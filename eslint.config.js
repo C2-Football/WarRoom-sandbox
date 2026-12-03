@@ -82,6 +82,7 @@ module.exports = [
         clearTimeout: "readonly",
         setInterval: "readonly",
         clearInterval: "readonly",
+        AbortController: "readonly",
         fetch: "readonly",
         alert: "readonly",
         confirm: "readonly",
@@ -170,6 +171,7 @@ module.exports = [
         MiniDonut: "readonly",
         CHART_COLORS: "readonly",
         // ── Shared UI components (components.js) ─────────────────────────────
+        EmpireLensBoard: "readonly", // js/components/empire-lens-board.js
         PlayerInlineCard: "readonly",
         InlineCareerStats: "readonly",
         SkeletonRows: "readonly",
