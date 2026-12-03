@@ -42,6 +42,7 @@ load('js/shared/empire-decisions.js');
 load('js/components/commish-sidebar.js');
 load('js/components/commish-governance-panel.js');
 const app = read('js/app.js');
+vm.runInContext(app.slice(app.indexOf('    function canEnterEmpire()'), app.indexOf('    window.App.EMPIRE_ENABLED')), context);
 vm.runInContext(app.slice(app.indexOf('    function buildPortfolioPlayerContext'), app.indexOf('    window.App.PortfolioContext =')), context);
 function all(tree, predicate) {
     const result = [];
@@ -105,6 +106,7 @@ test('real Sleeper IDs survive select, back and direct-link restore without cros
         selectedLeague: null, activeTab: 'dashboard', defaultTab: 'lenses', proMode: false, showSettings: false, customDisplayName: '', leagueMates: [], allWireOverlay: null,
         isNavigatingRef: { current: false }, initialRouteAppliedRef: { current: false },
         linkedRouteRequestRef: { current: 0 }, linkedLeaguesRef: { current: new Map() },
+        rememberEmpirePrices() {},
         setLeagueRouteStatus: value => { context.leagueRouteStatus = value; },
         sleeperLeagues: [league], espnLeagues: [], mflLeagues: [], visibleEspnLeagues: [], visibleMflLeagues: [], loading: false,
         setSelectedLeague: value => { context.selectedLeague = value; },
@@ -141,7 +143,7 @@ test('real Sleeper IDs survive select, back and direct-link restore without cros
     context.initialRouteAppliedRef.current = false;
     context.location.hash = '#league=' + league.id + '&tab=stats';
     const routeEffectStart = app.indexOf('        React.useEffect(() => {\n            if (initialRouteAppliedRef.current)');
-    const routeEffectEnd = app.indexOf('        // Show Empire Dashboard', routeEffectStart);
+    const routeEffectEnd = app.indexOf('        useEffect(', routeEffectStart);
     const originalEffect = React.useEffect; React.useEffect = fn => fn();
     try {
         // A known league whose provider details failed must retain the bookmark
@@ -169,10 +171,10 @@ test('real Sleeper IDs survive select, back and direct-link restore without cros
     assert.equal(context.readHubLastVisit('sleeper-a').id, league.id);
 });
 
-test('Empire exposes four workspaces and every prior specialized view remains reachable', () => {
+test('Empire exposes five workspaces and every prior specialized view remains reachable', () => {
     let tree = render();
     const nav = all(tree, n => n.props['aria-label'] === 'Empire workspaces')[0];
-    assert.deepEqual(all(nav, n => n.type === 'button').map(text), ['Overview', 'Actions', 'Leagues', 'Assets']);
+    assert.deepEqual(all(nav, n => n.type === 'button').map(text), ['Overview', 'Lenses', 'Actions', 'Leagues', 'Assets']);
     button(tree, 'Actions').props.onClick(); tree = render();
     for (const label of ['Priority queue', 'Trade opportunities', 'Decision journal', 'Trade Desk']) button(tree, label);
     button(tree, 'Leagues').props.onClick(); tree = render();
@@ -180,7 +182,7 @@ test('Empire exposes four workspaces and every prior specialized view remains re
     button(tree, 'Competitive windows').props.onClick(); tree = render(); assert.match(text(tree), /War Table/);
     button(tree, 'Assets').props.onClick(); tree = render();
     for (const label of ['Allocation', 'Players & picks', 'Exposure', 'Market index', 'Rankings']) button(tree, label);
-    button(tree, 'Rankings').props.onClick(); tree = render(); assert.match(text(tree), /Scout Board/);
+    button(tree, 'Rankings').props.onClick(); tree = render(); assert.match(text(tree), /Player Rankings/);
 });
 
 test('full Priority Queue preserves preview records and tracks them into the journal', () => {
