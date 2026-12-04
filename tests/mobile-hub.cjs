@@ -124,3 +124,21 @@ test('compact product entries keep paid routing and commissioner eligibility', (
     all(tree, cls('time-league-hero'))[0].props.onClick(); assert.equal(events.pop(), 'vault');
     all(tree, cls('hub-duat-card'))[0].props.onClick(); assert.equal(events.pop(), 'duat');
 });
+
+test('the seasonal home headline opens the portfolio playoff edition after half the regular season', () => {
+    const season = new Date().getFullYear();
+    const team = league('one', { season, settings: { playoff_week_start: 15, playoff_teams: 6 } });
+    let topic;
+    const { context, render } = fixture({ sleeperLeagues: [team], setAllWireOpen: value => { topic = value; } });
+    let week = 7;
+    context.window.App.LeagueLiveScores = { supported: () => true, currentWeek: () => week };
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/shared/league-wire-portfolio.js'), 'utf8'), context);
+    assert.equal(all(render([team]), cls('hub-playoff-lead')).length, 0);
+    week = 8;
+    const headline = all(render([team]), n => n.type === 'button')[0];
+    assert.match(text(headline), /The playoff race/);
+    headline.props.onClick();
+    assert.equal(topic, 'playoffs');
+    week = 15;
+    assert.match(text(all(render([team]), n => n.type === 'button')[0]), /The postseason/);
+});

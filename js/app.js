@@ -1433,7 +1433,7 @@
             );
         }
 
-        const allWireOverlay = allWireOpen && typeof window.WrAllLeaguesWire === 'function' ? <window.WrAllLeaguesWire key={sleeperUser?.user_id || sleeperUsername} accountId={sleeperUser?.user_id || sleeperUsername} leagues={sleeperLeagues} onClose={() => setAllWireOpen(false)} onOpenLeague={league => { setAllWireOpen(false); handleSelectLeague(league); }} /> : null;
+        const allWireOverlay = allWireOpen && typeof window.WrAllLeaguesWire === 'function' ? <window.WrAllLeaguesWire key={sleeperUser?.user_id || sleeperUsername} initialTopic={allWireOpen === 'playoffs' ? 'playoffs' : 'all'} accountId={sleeperUser?.user_id || sleeperUsername} leagues={sleeperLeagues} onClose={() => setAllWireOpen(false)} onOpenLeague={league => { setAllWireOpen(false); handleSelectLeague(league); }} /> : null;
 
         // Show league detail if selected
         const LeagueDetail = window.LeagueDetail;
@@ -1614,6 +1614,7 @@
         // Signed-in experience hub. Keep product entry points and league selection distinct.
         function FranchisePicker({ leagues, onSelect }) {
             const isPaid = canEnterEmpire();
+            const playoffLeagues = sleeperLeagues.filter(l => window.WrWirePortfolio?.playoffPhase?.(l));
             const query = leagueQuery.trim().toLowerCase();
             const resume = leagues.find(l => String(l.id) === String(lastLeagueId));
             const focusLeague = resume || leagues[0];
@@ -1635,8 +1636,12 @@
             });
             return (
                 <main className="hub-franchise-picker experience-hub">
-                    <div className="hub-welcome">
-                        <div><h1>{leagues.length ? 'Welcome back.' : 'Your home field.'}</h1></div>
+                    <div className={'hub-welcome' + (playoffLeagues.length ? ' hub-playoff-lead' : '')}>
+                        {playoffLeagues.length > 0 ? <h1><button type="button" onClick={() => { cancelLinkedLeagueRoute(true); setAllWireOpen('playoffs'); }}>
+                            <small>The Wire · Playoff edition</small>
+                            <strong>{playoffLeagues.every(l => window.WrWirePortfolio.playoffPhase(l) === 'Postseason') ? 'The postseason' : 'The playoff race'}</strong>
+                            <span>{playoffLeagues.length} {playoffLeagues.length === 1 ? 'league' : 'leagues'} in focus <b aria-hidden="true">→</b></span>
+                        </button></h1> : <div><h1>{leagues.length ? 'Welcome back.' : 'Your home field.'}</h1></div>}
                         <span className="hub-sync-status" role="status">{incomplete ? (hubSyncing ? 'Syncing · ' : '') + coverageText : leagues.length + ' connected league' + (leagues.length === 1 ? '' : 's')}</span>
                     </div>
                     {leagueRouteStatus.status !== 'idle' && <div className="hub-invite" role="status" data-testid="league-route-status" style={{ flexWrap: 'wrap' }}><div><strong style={{ fontSize: 16 }}>{leagueRouteStatus.status === 'loading' ? 'Opening linked league…' : 'League link could not open'}</strong><p style={{ fontSize: 16, lineHeight: 1.5 }}>{leagueRouteStatus.status === 'loading' ? 'Checking its season and your connected account.' : leagueRouteStatus.message}</p></div>{leagueRouteStatus.status === 'error' && <button type="button" className="hub-add-button" style={{ fontSize: 16, minHeight: 44 }} onClick={() => resolveLinkedLeagueRoute(leagueRouteStatus.route)}>Retry league link</button>}<button type="button" className="hub-add-button" style={{ fontSize: 16, minHeight: 44 }} onClick={() => { cancelLinkedLeagueRoute(); history.replaceState({ view: 'hub' }, '', routeUrl('')); }}>Stay on home</button></div>}

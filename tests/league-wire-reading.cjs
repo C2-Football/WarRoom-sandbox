@@ -104,3 +104,15 @@ allNodes(portfolioTree).find(n => n.type === 'button' && treeText(n) === 'League
 portfolioTree = render(); assert.match(treeText(portfolioTree), /The name debate/);
 assert(allNodes(portfolioTree).some(n => n.type === root.WrWireDraftReceipts && n.props.throughWeek === 2), 'draft desk receives the retained scoring scope');
 console.log('PASS League life: separate feature slot, text-only portfolio, owner search and retained scoring scope');
+
+root.WrWirePortfolio.playoffPhase = () => 'Playoff push';
+root.WrWireHuntDesk = function HuntDesk() {};
+const rows = [{ name: 'Alpha', record: '8–4' }, { name: 'Bravo', record: '7–5' }];
+state[0] = { a: { ...prior, race: { slots: 1, rows }, stories: [] } };
+allNodes(render()).find(n => n.type === 'button' && treeText(n) === 'Playoffs').props.onClick();
+portfolioTree = render();
+assert.match(treeText(portfolioTree), /Playoff central/);
+const raceCard = allNodes(portfolioTree).find(n => n.type === 'button' && treeText(n).includes('Alpha (8–4)'));
+raceCard.props.onClick();
+assert(allNodes(render()).some(n => n.type === root.WrWireHuntDesk && n.props.race.rows === rows));
+console.log('PASS portfolio Playoffs opens the selected league’s verified race');

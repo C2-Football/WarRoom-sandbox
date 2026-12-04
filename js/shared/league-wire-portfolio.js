@@ -114,5 +114,20 @@
         const key = scoped.map(e => `${keyFor(e.league)}:${e.week}`).sort().join(',');
         return root.WrWireStories.weeklyLookback(stories, key);
     }
-    root.WrWirePortfolio = { load, period, headlines, lookback };
+    function playoffPhase(league, week) {
+        const settings = league.settings || {};
+        const start = Number(settings.start_week) || 1;
+        const playoffs = Number(settings.playoff_week_start);
+        const season = Number(root.S?.nflState?.season) || new Date().getFullYear();
+        if (Number(league.season) !== season || !root.App.LeagueLiveScores.supported(league)
+            || root.App.Chopped?.isChopped?.(league) || league.type === 'chopped' || league.leagueSkin?.type === 'chopped'
+            || !(playoffs > start && playoffs <= 18 && Number(settings.playoff_teams) > 0)) return '';
+        const decisions = Number(league.wins || 0) + Number(league.losses || 0) + Number(league.ties || 0);
+        const weeksPlayed = Math.floor(decisions / (settings.league_average_match == 1 ? 2 : 1));
+        const current = week || Math.max(root.App.LeagueLiveScores.currentWeek(league), start + weeksPlayed);
+        if (current < start + Math.ceil((playoffs - start) / 2)) return '';
+        if (current >= playoffs || league.status === 'complete') return 'Postseason';
+        return playoffs - current <= 3 ? 'Playoff push' : 'Playoff hunt';
+    }
+    root.WrWirePortfolio = { load, period, headlines, lookback, playoffPhase };
 })(typeof window !== 'undefined' ? window : globalThis);
