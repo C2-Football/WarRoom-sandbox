@@ -280,7 +280,7 @@ function WrWireStudioRace({ race, season }) {
                 {weeksKnown && <div><strong>{race.remainingWeeks}</strong><span>regular-season {race.remainingWeeks === 1 ? 'week' : 'weeks'} left</span></div>}
             </div>
             <p className="wr-studio-race-context">{median ? `Head-to-head + median results.${futureKnown ? ` ${future} decisions left, two per week.` : ''}` : 'Head-to-head results.'}</p>
-            {!race.supported && <p className="wr-studio-race-caveat">League division or seeding rules decide the field.</p>}
+            {!race.supported && <p className="wr-studio-race-caveat">{race.seedReport?.body || race.seedingRule?.text || 'League division or seeding rules decide the field.'}</p>}
             <table className="wr-studio-race-table">
                 <caption><div><span>{recordOrder ? 'Record order' : 'Team records'} · not playoff seeds</span><span>Select a team ↗</span></div></caption>
                 <thead><tr><th scope="col">Team</th><th scope="col">Record</th>{showStatus && <th scope="col">Race</th>}</tr></thead>

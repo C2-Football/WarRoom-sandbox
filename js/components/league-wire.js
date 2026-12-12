@@ -147,6 +147,7 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
     const pastSeasons = past.key === pastKey ? past.seasons : [];
     const historicalEdition = readingSeason === 'current' ? null : pastSeasons.find(s => String(s.league.season) === readingSeason);
     const editionLeague = historicalEdition?.league || currentLeague;
+    const ruleSources = window.useWrWireDocuments?.(editionLeague, accountScope, !isPhone || expanded, historyRevision);
     const editionName = rid => historicalEdition ? window.WrWireStories.oldName(editionLeague, rid) : nameForStory(rid);
     const editionStart = historicalEdition ? window.WrWireStories.bounds(editionLeague).start : startWeek;
     const editionEnd = historicalEdition ? window.WrWireStories.bounds(editionLeague).end : historyEnd;
@@ -163,11 +164,11 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
     const edition = React.useMemo(() => window.WrWireStories.build({
         weeks: historicalEdition?.weeks || (archiveReady ? archive.weeks : []), start: editionStart, end: storyThrough,
         rivalries: window.WrWireRivalries?.list(editionLeague, pastSeasons) || [],
-        nameFor: editionName, playerName: _getPlayerName, headToHead, league: editionLeague,
+        documents: ruleSources?.docs, latest: editionWeek === 'latest', nameFor: editionName, playerName: _getPlayerName, headToHead, league: editionLeague,
         priorSeasons: pastSeasons.filter(s => Number(s.league.season) < Number(editionLeague.season)),
         archiveComplete: past.key === pastKey && past.complete,
         board: historicalEdition || !archiveReady || editionWeek !== 'latest' ? null : previewBoard,
-    }), [archive, archiveReady, historicalEdition, editionStart, storyThrough, editionWeek, standings, currentLeague, playersData, headToHead, past, previewBoard, rivalryRevision, accountScope]);
+    }), [archive, archiveReady, historicalEdition, editionStart, storyThrough, editionWeek, standings, currentLeague, playersData, headToHead, past, previewBoard, rivalryRevision, accountScope, ruleSources?.docs]);
     const editionStories = edition.stories.filter(it => it.documentary || editionWeek === 'all' || it.week === selectedWeek)
         .concat(editionWeek === 'latest' ? edition.previews : []);
 
@@ -397,7 +398,7 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
         }
 
 
-        if ((standings || []).length > playoffTeams && standings.some(t => Number(t.wins) + Number(t.losses) > 0)) {
+        if (!edition.seedingRule && (standings || []).length > playoffTeams && standings.some(t => Number(t.wins) + Number(t.losses) > 0)) {
             const inT = standings[playoffTeams - 1], outT = standings[playoffTeams];
             if (inT && outT) {
                 const gb = ((inT.wins - outT.wins) + (outT.losses - inT.losses)) / 2;
@@ -418,8 +419,10 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
         }
         if (historicalEdition || editionWeek !== 'latest') return editionStories;
         const priority = { record: -3, story: -2, recap: -1, nfllive: 0, score: 1, faab: 2, rec: 3, top: 4, nfl: 5, nflstat: 6, trend: 7 };
-        return out.filter((item, i) => out.findIndex(x => x.kind === item.kind && x.text === item.text) === i).sort((a, b) => priority[a.kind] - priority[b.kind]);
-    }, [editionStories, nflScores, nflLeaders, board, leaders, transactions, standings, currentLeague, playoffTeams, isPhone, expanded, historicalEdition, editionWeek]);
+        const clauses = window.WrWireBylaws?.clausesOf(ruleSources?.docs || []) || [];
+        const withRules = out.map(item => ['Trade desk', 'Waiver desk'].includes(item.category) ? window.WrWireBylaws?.annotate(item, clauses) || item : item);
+        return withRules.filter((item, i) => out.findIndex(x => x.kind === item.kind && x.text === item.text) === i).sort((a, b) => priority[a.kind] - priority[b.kind]);
+    }, [editionStories, nflScores, nflLeaders, board, leaders, transactions, standings, currentLeague, playoffTeams, isPhone, expanded, historicalEdition, editionWeek, ruleSources?.docs]);
 
     const [topic, setTopic] = React.useState('all');
     const [index, setIndex] = React.useState(0);
@@ -446,7 +449,7 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
     React.useEffect(() => {
         if (expanded) dialogRef.current?.showModal?.();
     }, [expanded]);
-    const visible = topic === 'opinion' ? [] : topic === 'life' ? (edition.features || []) : items.filter(it => (topic === 'history' || !it.documentary) && (topic === 'all' || (topic === 'history' ? it.documentary : topic === 'stories' ? ['story', 'record', 'recap'].includes(it.kind) : topic === 'matchups' ? it.preview : topic === 'recaps' ? it.kind === 'recap' : topic === 'records' ? it.kind === 'record' : topic === 'rivalries' ? it.category === 'Rivalry watch' || it.category === 'Revenge game' : topic === 'nfl' ? it.kind.startsWith('nfl') : topic === 'trends' ? false : topic === 'league' ? ['Trade desk', 'Waiver desk'].includes(it.category) || !['story', 'record', 'recap'].includes(it.kind) && !it.kind.startsWith('nfl') : !it.kind.startsWith('nfl'))));
+    const visible = topic === 'rules' || topic === 'opinion' ? [] : topic === 'life' ? (edition.features || []) : items.filter(it => (topic === 'history' || !it.documentary) && (topic === 'all' || (topic === 'history' ? it.documentary : topic === 'stories' ? ['story', 'record', 'recap'].includes(it.kind) : topic === 'matchups' ? it.preview : topic === 'recaps' ? it.kind === 'recap' : topic === 'records' ? it.kind === 'record' : topic === 'rivalries' ? it.category === 'Rivalry watch' || it.category === 'Revenge game' : topic === 'nfl' ? it.kind.startsWith('nfl') : topic === 'trends' ? false : topic === 'league' ? ['Trade desk', 'Waiver desk'].includes(it.category) || !['story', 'record', 'recap'].includes(it.kind) && !it.kind.startsWith('nfl') : !it.kind.startsWith('nfl'))));
     const currentIndex = visible.length ? index % visible.length : 0;
     React.useEffect(() => {
         if (isPhone || paused || hovered || focused || expanded || reduced || visible.length < 2) return undefined;
@@ -455,13 +458,13 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
     }, [isPhone, paused, hovered, focused, expanded, reduced, visible.length]);
     if (!currentLeague) return null;
     const current = visible[currentIndex];
-    const close = () => { setStudio(null); setExpanded(false); window.requestAnimationFrame?.(() => toggleRef.current?.focus()); };
+    const close = () => { setStudio(null); setExpanded(false); if (topic === 'rules') setTopic('all'); window.requestAnimationFrame?.(() => toggleRef.current?.focus()); };
     const studioAvailable = headToHead && window.App.LeagueLiveScores.supported(editionLeague) && typeof window.WrWireStudio === 'function';
     const openStudio = story => setStudio({ scope: studioScope, story });
     const race = studioAvailable ? window.WrWirePlayoffs?.race({ league: editionLeague, edition: { ...edition, expectedThrough: storyThrough } }) : null;
     const huntActive = !!window.WrWireHuntDesk && race?.rows.length > race?.slots && race.throughWeek - editionStart + 1 >= Math.ceil((race.throughWeek + race.remainingWeeks - editionStart + 1) / 2);
     const huntLeads = huntActive && race.remainingWeeks <= 3;
-    const huntDesk = expanded && huntActive && topic === 'all' && !search.trim() && <window.WrWireHuntDesk key={studioScope} league={editionLeague} weeks={historicalEdition?.weeks || archive.weeks} race={race} seasons={pastSeasons} refresh={historyRevision} teamFilter={teamFilter} openStudio={() => openStudio(null)} postseason={race.remainingWeeks === 0 && editionWeek === 'latest' && (!!historicalEdition || seasonFinished || currentLeague.status === 'complete' || Number(board.week) > lastRegular)} />;
+    const huntDesk = expanded && huntActive && topic === 'all' && !search.trim() && <window.WrWireHuntDesk showRuleStory={false} key={studioScope} league={editionLeague} weeks={historicalEdition?.weeks || archive.weeks} race={race} seasons={pastSeasons} refresh={historyRevision} teamFilter={teamFilter} openStudio={() => openStudio(null)} postseason={race.remainingWeeks === 0 && editionWeek === 'latest' && (!!historicalEdition || seasonFinished || currentLeague.status === 'complete' || Number(board.week) > lastRegular)} />;
     const playerLink = it => it.pid && typeof window.openPlayerModal === 'function';
     const openItem = () => setExpanded(true);
     const selectedRoster = teamFilter === 'all' ? null : editionLeague.rosters?.find(roster => sameId(roster.roster_id, teamFilter));
@@ -479,7 +482,7 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
     const trendLeague = historicalEdition ? { ...editionLeague, rosters: (editionLeague.rosters || []).map(roster => ({ ...roster, players: [...new Set((historicalEdition.weeks || []).filter(week => week.week <= storyThrough).flatMap(week => week.rows.filter(row => sameId(row.roster_id, roster.roster_id)).flatMap(row => row.starters || [])))].filter(pid => pid && String(pid) !== '0') })) } : editionLeague;
     const recordBook = window.WrWireRecords?.build({ edition, league: editionLeague, priorSeasons: pastSeasons.filter(s => Number(s.league.season) < Number(editionLeague.season)), complete: fullCoverage });
     const archiveTitle = historicalEdition || editionWeek !== 'latest' ? 'Archive through ' + editionLeague.season + ' · Wk ' + edition.completedThrough : fullCoverage && !edition.archive.rulesChanged ? 'All-time · linked seasons' : 'Available archive · same scoring';
-    const topics = [['all', 'Front page'], ['stories', 'Stories'], ['matchups', 'This week'], ['recaps', 'Recaps'], ['records', 'Records'], ['rivalries', 'Rivalries'], ['life', 'League life'], ['opinion', 'Opinion'], ...((edition.chronicle || edition.stories.some(story => story.documentary)) ? [['history', 'History']] : []), ['league', 'League feed'], ['nfl', 'NFL'], ['trends', 'Trends']];
+    const topics = [['all', 'Front page'], ['stories', 'Stories'], ['rules', 'League rules'], ['matchups', 'This week'], ['recaps', 'Recaps'], ['records', 'Records'], ['rivalries', 'Rivalries'], ['life', 'League life'], ['opinion', 'Opinion'], ...((edition.chronicle || edition.stories.some(story => story.documentary)) ? [['history', 'History']] : []), ['league', 'League feed'], ['nfl', 'NFL'], ['trends', 'Trends']];
     const cards = editorial.slice(lead ? 1 : 0);
     const identityFor = rid => window.WrWireIdentity?.resolve(editionLeague, rid, { priorSeasons: pastSeasons, teamName: editionName(rid) });
     const teamAndOwner = rid => { const person = identityFor(rid); return person?.ownerName && person.ownerName !== person.teamName ? `${person.ownerName} · ${person.teamName}` : editionName(rid); };
@@ -535,7 +538,7 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
     return <section className={'wr-wire' + (isPhone ? ' is-phone' : '')} aria-label="League wire" style={{ '--wire-inset': sidebarWidth + 'px' }} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} onFocus={() => setFocused(true)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
         {isPhone ? <button ref={toggleRef} type="button" className="wr-wire-mobile-launch" onClick={() => setExpanded(true)} aria-haspopup="dialog"><span><strong>THE WIRE</strong><small>{huntLeads ? 'Playoff edition' : 'League edition'}</small></span><span>Read the edition ↗</span></button> : <>
             <button ref={toggleRef} type="button" className="wr-wire-brand" aria-expanded={expanded} aria-haspopup="dialog" aria-controls="wr-wire-panel" onClick={() => setExpanded(v => !v)}>LEAGUE WIRE {expanded ? '▾' : '▴'}</button>
-            <select value={topic} aria-label="Wire topic" onChange={e => setTopic(e.target.value)}>{topics.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+            <select value={topic} aria-label="Wire topic" onChange={e => { setTopic(e.target.value); if (e.target.value === 'rules') setExpanded(true); }}>{topics.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
             <button type="button" className="wr-wire-headline" title={current ? current.label + ': ' + current.text : undefined} onClick={openItem}>{current ? <><span className={'wr-wire-tag' + (current.kind === 'nfllive' ? ' is-live' : '')}>{historicalEdition ? editionLeague.season + ' · ' : ''}{current.label}</span>{current.text}</> : 'Open The Wire for league stories and the season archive.'}</button>
             <span className="wr-wire-count">{visible.length ? currentIndex + 1 : 0}/{visible.length}</span>
             <button type="button" aria-label="Previous update" disabled={visible.length < 2} onClick={() => setIndex((currentIndex - 1 + visible.length) % visible.length)}>‹</button>
@@ -545,7 +548,7 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
         {expanded && <dialog ref={dialogRef} id="wr-wire-panel" className="wr-journal" aria-labelledby="wr-journal-title" onCancel={close} onClose={close}>
             <div className="wr-journal-bar"><h2 id="wr-journal-title">The Wire<span>.</span></h2><span>{editionLeague.name || 'Your league'} <span className="wr-journal-dot">•</span> {editionLeague.season}</span><span className="wr-journal-bar-actions">{onOpenAllWire && <button type="button" onClick={() => { close(); onOpenAllWire(); }}>All my leagues</button>}<button type="button" onClick={close} aria-label="Close The Wire">Close ×</button></span></div>
             <nav className="wr-journal-nav" aria-label="Wire sections">{topics.map(([value, label]) => <button key={value} type="button" aria-pressed={topic === value} onClick={() => { setTopic(value); setIndex(0); }}>{label}</button>)}</nav>
-            {topic !== 'nfl' && scorePairs.length > 0 && <section className="wr-journal-scorestrip" aria-label={'League scoreboard · Week ' + scoreWeek}>
+            {topic !== 'rules' && topic !== 'nfl' && scorePairs.length > 0 && <section className="wr-journal-scorestrip" aria-label={'League scoreboard · Week ' + scoreWeek}>
                 <div className="wr-journal-scorestrip-label"><strong>WEEK {scoreWeek}</strong><span>{scoresFinal ? 'Results' : 'Scoreboard'}</span></div>
                 <div className="wr-journal-scores" tabIndex={0} aria-label="Scroll league matchups">{scorePairs.map((pair, i) => {
                     const hasPoints = pair.some(r => Number(window.App.LeagueLiveScores.rosterPoints(r)) !== 0 && window.App.LeagueLiveScores.rosterPoints(r) != null);
@@ -553,7 +556,7 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
                 })}</div>
             </section>}
             <div className="wr-journal-paper">
-                {topic !== 'nfl' && <><header className="wr-journal-masthead"><div><span>{historicalEdition ? 'FROM THE ARCHIVE' : 'YOUR LEAGUE, COVERED'}</span><h3>{topics.find(([value]) => value === topic)?.[1] === 'Front page' ? 'League news' : topics.find(([value]) => value === topic)?.[1]}</h3></div><p>{editionLeague.season} <span> / </span> {editionWeek === 'all' ? 'Season in review' : selectedWeek >= editionStart ? 'Week ' + selectedWeek + ' edition' : 'Opening week'}</p></header>
+                {topic !== 'rules' && topic !== 'nfl' && <><header className="wr-journal-masthead"><div><span>{historicalEdition ? 'FROM THE ARCHIVE' : 'YOUR LEAGUE, COVERED'}</span><h3>{topics.find(([value]) => value === topic)?.[1] === 'Front page' ? 'League news' : topics.find(([value]) => value === topic)?.[1]}</h3></div><p>{editionLeague.season} <span> / </span> {editionWeek === 'all' ? 'Season in review' : selectedWeek >= editionStart ? 'Week ' + selectedWeek + ' edition' : 'Opening week'}</p></header>
                 <div className="wr-wire-edition-strip"><div><p>{edition.completedThrough >= editionStart ? `Results through Week ${edition.completedThrough}` : 'Awaiting the first completed results'}{!historicalEdition && editionWeek === 'latest' && previewWeek <= lastRegular ? ` · Week ${previewWeek} matchups` : ''}</p>{!historicalEdition && archiveReady && archive.checkedAt && <small>{archive.status === 'stale' ? 'Saved results · ' : archive.status === 'refreshing' ? 'Refreshing · ' : 'Results checked '}{reading.checked(archive.checkedAt)}</small>}</div><button type="button" disabled={archive.status === 'refreshing'} onClick={() => { setHistoryRevision(n => n + 1); board.refresh?.(); if (previewWeek !== board.week) upcomingBoard.refresh?.(); }}>{archive.status === 'refreshing' ? 'Refreshing…' : 'Refresh edition'}</button>{studioAvailable && <button type="button" onClick={() => openStudio(null)}>Playoff picture →</button>}</div>
                 <div className="wr-wire-reader-tools"><div className="wr-wire-search"><label>Find a story<input type="search" aria-label="Search this Wire" placeholder="Search this edition" value={search} onChange={e => setSearch(e.target.value)} /></label>{search && <button type="button" onClick={() => setSearch('')}>Clear search</button>}</div>
                 <details className="wr-journal-tools"><summary>Editions & teams <span className={teamFilter !== 'all' ? 'is-active' : ''}>{teamFilter !== 'all' ? editionName(teamFilter) : 'Browse another season, week, or team'}</span></summary>
@@ -572,7 +575,7 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
                 {!historicalEdition && board.error && <p className="wr-journal-notice" role="status">Live scores could not refresh. {board.updatedAt ? `Last checked ${reading.checked(board.updatedAt)}.` : 'Scores are unavailable right now.'}</p>}
                 </>}
                 {topic === 'rivalries' && !historicalEdition && headToHead && window.WrWireRivalryEditor && <window.WrWireRivalryEditor key={leagueId} league={currentLeague} priorSeasons={pastSeasons} />}
-                {topic === 'nfl' ? <window.WrNflDesk desk={nflDesk} leaders={nflLeaders} onRefresh={() => setNflRevision(value => value + 1)} /> : <div className="wr-journal-layout"><main className={'wr-journal-main' + (cards.length ? '' : ' is-single')}>
+                {topic === 'rules' && window.WrWireBylawsEditor ? <window.WrWireBylawsEditor key={accountScope + '|' + (editionLeague.league_id || editionLeague.id)} league={editionLeague} state={ruleSources} report={edition.seedReport} priorSeasons={pastSeasons} retry={() => setHistoryRevision(n => n + 1)} /> : topic === 'nfl' ? <window.WrNflDesk desk={nflDesk} leaders={nflLeaders} onRefresh={() => setNflRevision(value => value + 1)} /> : <div className="wr-journal-layout"><main className={'wr-journal-main' + (cards.length ? '' : ' is-single')}>
                     {topic === 'league' && <p className="wr-journal-footnote">Live scores, player leaders, and completed transactions from the past seven days.</p>}
                     {topic === 'opinion' && window.WrWireAnalystDesk && <window.WrWireAnalystDesk key={studioScope} scope={studioScope} analysis={analysis} league={editionLeague} search={search} ownerFilter={ownerFilter} draft={window.WrWireDraftReceipts ? <window.WrWireDraftReceipts opinionOnly key={studioScope + ':opinion'} accountScope={accountScope} league={editionLeague} weeks={historicalEdition?.weeks || (archiveReady ? archive.weeks : [])} priorSeasons={pastSeasons.filter(s => Number(s.league.season) < Number(editionLeague.season))} throughWeek={storyThrough} search={search} ownerFilter={ownerFilter} /> : null} />}
                     {topic === 'records' && window.WrWireRecordBook && <window.WrWireRecordBook book={recordBook} league={editionLeague} search={search} ownerFilter={ownerFilter} />}

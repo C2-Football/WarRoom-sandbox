@@ -171,5 +171,5 @@
         const ordered = features.slice().sort((a, b) => a.featureType.localeCompare(b.featureType));
         return { ...edition, features, weeklyFeature: ordered.length ? ordered[hash(key + ':feature') % ordered.length] : null };
     }
-    root.WrWireFeatures = { enrich };
+    root.WrWireFeatures = { enrich, linkedHistory };
 })(typeof window !== 'undefined' ? window : globalThis);

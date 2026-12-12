@@ -1,4 +1,4 @@
-window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, postseason, refresh, openStudio, teamFilter}) {
+window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, postseason, refresh, openStudio, teamFilter, showRuleStory = true}) {
     const api = window.WrWireHunt, odds = window.App.PlayoffOdds;
     const through = race.throughWeek, left = race.remainingWeeks;
     const [schedule, setSchedule] = React.useState(null);
@@ -61,7 +61,7 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
     const roundGames = round?.games.filter(g => !selected || g.teams.some(t => t.id === selected.id)) || [];
     const risk = ranks.filter(t => t.status === 'In the race' && projections.get(t.id)?.weeklyExitPct > 0)
         .sort((a,b) => projections.get(b.id).weeklyExitPct - projections.get(a.id).weeklyExitPct)[0];
-    const headline = postseason ? champ ? champ.name + ' takes the title' : round ? round.label + ' watch' : 'The field goes to the bracket'
+    const headline = !postseason && race.seedReport ? (showRuleStory ? race.seedReport.text : 'The wildcard race') : postseason ? champ ? champ.name + ' takes the title' : round ? round.label + ' watch' : 'The field goes to the bracket'
         : selected ? selected.name + ' · ' + selected.record : !race.supported ? 'Where the field stands'
         : !left ? 'The regular season is in the books' : gap === 0 ? inside.name + ' and ' + outside.name + ' are level at the cut'
         : outside.name + ' trails the final spot by ' + gap + (gap === 1 ? ' game' : ' games');
@@ -83,7 +83,7 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
         if (!loss || selected && selected.id !== path.team.id) return [];
         return [{team:path.team, loss}];
     });
-    const verdict = !race.supported && !postseason ? 'I can read the records. For the invitation list, I will need the division rules as well.'
+    const verdict = !postseason && race.seedingRule ? null : !race.supported && !postseason ? 'I can read the records. For the invitation list, I will need the division rules as well.'
         : champ ? 'The trophy settles the argument. Everyone else has an offseason to prepare a rebuttal.'
         : postseason ? 'Regular-season credentials have served their purpose. They got you through the door.'
         : bubble.status === 'Eliminated' ? 'Winning out would look lovely in the season recap. The invitation list is already closed.'
@@ -114,23 +114,23 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
     return <section className="wr-hunt" aria-label={phase}>
         <header><small>{phase} · {league.season}</small><h3>{headline}</h3>
         <p>{postseason ? champ ? 'Sleeper has recorded the championship result.' : round ? 'Official championship bracket' : bracket?.message || 'Checking the championship bracket…'
-            : !race.supported ? race.reason : selected ? selected.needed : inside.name + ' holds position ' + race.slots + ' at ' + inside.record + '. ' + outside.name + ' is first outside at ' + outside.record + '.'}</p></header>
+            : race.seedReport ? (showRuleStory ? window.WrWireReading?.deck(race.seedReport) || race.seedReport.body : race.seedingRule.text) : !race.supported ? race.reason : selected ? selected.needed : inside.name + ' holds position ' + race.slots + ' at ' + inside.record + '. ' + outside.name + ' is first outside at ' + outside.record + '.'}</p></header>
         {postseason && round && <ul className="wr-hunt-games">{roundGames.map(g => g.teams.every(t => t.id) ? showGame(...g.teams,true,g.winnerId) : <li key={g.id}>{g.teams.map(t => t.name).join(' vs. ')}</li>)}{round.byes.filter(t => !selected || selected.id === t.id).map(t => <li key={t.id}>{t.name} · first-round bye</li>)}</ul>}
         {!postseason && opponent && leverage(swing) >= 5 && <div className="wr-hunt-fixture"><small>Game of the week · Wk {through+1}</small><h4>{swing.name} vs. {opponent.name}</h4><p>{swing.name} makes the field in <b>{conditional.ifWin}%</b> of simulations with a win here. With a loss, that falls to <b>{conditional.ifLoss}%</b>.</p></div>}
         {!postseason && risk && (!selected || selected.id === risk.id) && <p className="wr-hunt-stakes"><b>Elimination watch</b> {risk.name}{rival ? ' faces ' + rival.name : ''} with a {projections.get(risk.id).weeklyExitPct}% chance of falling out by the end of Week {through+1}.</p>}
         {!postseason && exit && <p className="wr-hunt-stakes"><b>Exit interview</b> {exit.name} is out at {exit.record}. {historyLine(exit)}</p>}
         {postseason && recentExits.length > 0 && <details><summary>Elimination notebook</summary>{recentExits.map(({team,loss}) => <p key={team.id}><b>{team.name}</b> went out in the {loss.label.toLowerCase()}{loss.opponent ? ' against '+loss.opponent.name : ''}. {loss.points.every(Number.isFinite) ? loss.points.map(x => x.toFixed(2)).join('–')+'. ' : ''}{historyLine(team)}</p>)}</details>}
-        <blockquote><small>The Verdict · Vera Slate</small><p>{verdict}</p></blockquote>
-        {!postseason && <><div className="wr-hunt-board"><h4>Race board</h4><small>Through Wk {through} · {left} {left === 1 ? 'week' : 'weeks'} left</small></div>
+        {verdict && <blockquote><small>The Verdict · Vera Slate</small><p>{verdict}</p></blockquote>}
+        {!postseason && <><div className="wr-hunt-board"><h4>{race.seedingRule ? 'Teams by record' : 'Race board'}</h4><small>Through Wk {through} · {left} {left === 1 ? 'week' : 'weeks'} left</small></div>
         <div className="wr-hunt-table"><div className="wr-hunt-row wr-hunt-labels"><span>Team / record</span><span>Make field</span><span>{left ? 'Out W'+(through+1) : 'Exit risk'}</span></div>
-        {ranks.filter((t,i) => selected ? t.id === selected.id : showField || Math.abs(i-race.slots+0.5) < 2).map(t => {
+        {ranks.filter((t,i) => selected ? t.id === selected.id : showField || (race.seedReport?.rosterIds?.length ? race.seedReport.rosterIds.includes(t.id) : Math.abs(i-race.slots+0.5) < 2)).map(t => {
             const index = ranks.indexOf(t), projection = projections.get(t.id);
-            return <details key={t.id} className={index === race.slots ? 'wr-hunt-cut' : ''}><summary className="wr-hunt-row"><span><strong>{index+1}. {t.name}</strong><small>{t.record} · {t.status}</small></span><b>{projection ? projection.playoffPct+'%' : '—'}</b><b>{projection && t.status === 'In the race' ? projection.weeklyExitPct+'%' : '—'}</b></summary><p>{profile(t)} {t.needed} {historyLine(t)}</p></details>;
+            return <details key={t.id} className={!race.seedingRule && index === race.slots ? 'wr-hunt-cut' : ''}><summary className="wr-hunt-row"><span><strong>{index+1}. {t.name}</strong><small>{t.record} · {t.status}</small></span><b>{projection ? projection.playoffPct+'%' : '—'}</b><b>{projection && t.status === 'In the race' ? projection.weeklyExitPct+'%' : '—'}</b></summary><p>{profile(t)} {t.needed} {historyLine(t)}</p></details>;
         })}</div>
         {!selected && <button type="button" aria-expanded={showField} onClick={() => setShowField(!showField)}>{showField ? 'Show the bubble' : 'All '+ranks.length+' teams'}</button>}
         {left > 0 && race.supported && !forecast && <p>{schedule === null && data ? 'Checking remaining matchups…' : 'Odds need a complete schedule and scoring history.'}</p>}
         {race.supported && pairs.length >= 2 && <details className="wr-hunt-draw"><summary>If the playoffs started here</summary><ul className="wr-hunt-games">{field.slice(0,byes).map(t => <li key={t.id}>{t.name} · projected bye</li>)}{pairs.slice(0,pairs.length/2).map((a,i) => showGame(a,pairs[pairs.length-1-i],false,null))}</ul></details>}</>}
         {postseason && <button type="button" onClick={openStudio}>Full bracket &amp; team paths →</button>}
-        <details className="wr-hunt-method"><summary>How the odds work</summary><p>Field odds simulate the remaining schedule 2,000 times using each team’s season scoring, weighted toward recent weeks. Weekly exit counts finishes that put the cutline beyond a team’s remaining wins. In the last week, points break record ties. Earlier exits are conservative. Round odds compare every regular-season score for one opponent with every score for the other, splitting ties. They describe a single game before kickoff.</p></details>
+        {race.supported && <details className="wr-hunt-method"><summary>How the odds work</summary><p>Field odds simulate the remaining schedule 2,000 times using each team’s season scoring, weighted toward recent weeks. Weekly exit counts finishes that put the cutline beyond a team’s remaining wins. In the last week, points break record ties. Earlier exits are conservative. Round odds compare every regular-season score for one opponent with every score for the other, splitting ties. They describe a single game before kickoff.</p></details>}
     </section>;
 };

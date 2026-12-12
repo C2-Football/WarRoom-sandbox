@@ -22,7 +22,7 @@
             nfl = calendar?.nfl || await json('https://api.sleeper.app/v1/state/nfl');
             if (!nfl?.season) throw Error('No season');
         }
-        catch (_) { if (!signal?.aborted && stillCurrent()) eligible.forEach(league => onUpdate({ league, status: 'error', error: 'The league calendar could not load. Refresh to retry.', currentError: 'The league calendar could not load. Refresh to retry.', archiveError: '', currentReady: false, resultsReady: false, scheduleReady: false, currentUpdatedAt: null, stories: [] })); return; }
+        catch (_) { if (!signal?.aborted && stillCurrent()) eligible.forEach(league => onUpdate({ league, documentRevision: root.WrWireBylaws?.revision(league), status: 'error', error: 'The league calendar could not load. Refresh to retry.', currentError: 'The league calendar could not load. Refresh to retry.', archiveError: '', currentReady: false, resultsReady: false, scheduleReady: false, currentUpdatedAt: null, stories: [] })); return; }
         let cursor = 0;
         const archiveJobs = [];
         async function worker() {
@@ -30,19 +30,21 @@
                 const league = eligible[cursor++], span = period(league, calendar || nfl);
                 const analystSourceKey = root.WrWireAnalyst?.sourceKey?.(league, root.S?.players || {}) || '';
                 const cacheKey = `${ownerScope}|${accountId}|${keyFor(league)}|${span.week}|${!!span.provisional}|${analystSourceKey}`;
+                const documentRevision = root.WrWireBylaws?.revision(league);
                 const cached = recent.get(cacheKey);
-                if (!force && cached && cached.selectionKey === JSON.stringify(root.WrWireRivalries?.list(league, cached.value.rivalryHistory) || []) && now() - cached.at < 60000) { onUpdate(cached.value); continue; }
+                if (!force && cached && cached.documentRevision === documentRevision && cached.selectionKey === JSON.stringify(root.WrWireRivalries?.list(league, cached.value.rivalryHistory) || []) && now() - cached.at < 60000) { onUpdate(cached.value); continue; }
                 const nameFor = rid => root.WrWireStories.oldName(league, rid);
                 const scheduleExpected = span.live && span.week <= root.WrWireStories.bounds(league).end;
                 const scoresExpected = span.end >= span.start;
                 let weeks = [], past = { seasons: [], complete: false }, board = null;
+                let documents = [], documentState = { status: 'loading', docs: documents };
                 let scoresLoaded = false, scheduleLoaded = !scheduleExpected, scoresError = '', scheduleError = '', archiveError = '';
                 let scoresUpdatedAt = null, scheduleUpdatedAt = null, publishedSelectionKey = '', publishedAnalystKey = '';
                 const publish = status => {
                     if (signal?.aborted || !stillCurrent()) return null;
                     const rivalries = root.WrWireRivalries?.list(league, past.seasons) || [];
                     publishedSelectionKey = JSON.stringify(rivalries);
-                    const edition = root.WrWireStories.build({ rivalries, league, weeks, start: span.start, end: span.end, priorSeasons: past.seasons, archiveComplete: past.complete,
+                    const edition = root.WrWireStories.build({ rivalries, documents, league, weeks, start: span.start, end: span.end, priorSeasons: past.seasons, archiveComplete: past.complete,
                         board, nameFor, headToHead: !root.App?.Chopped?.isChopped?.(league) && league.type !== 'chopped' && league.leagueSkin?.type !== 'chopped',
                         playerName: pid => root.S?.players?.[pid]?.full_name || 'A starting player' });
                     const stories = edition.stories.filter(s => s.documentary || s.week === span.end).concat(edition.previews);
@@ -56,13 +58,21 @@
                     const currentUpdatedAt = currentTimes.length ? Math.min(...currentTimes) : null;
                     publishedAnalystKey = root.WrWireAnalyst?.sourceKey?.(league, root.S?.players || {}) || '';
                     const analysis = root.WrWireAnalyst?.build({ league, weeks, edition, throughWeek: span.end, players: root.S?.players || {}, nameFor, priorSeasons: past.seasons, rosterScope: span.live ? 'current' : 'archive' }) || { stories: [], weeklyOpinion: null, coverage: [] };
-                    const value = { analysis, recordBook: root.WrWireRecords?.build({ edition, league, priorSeasons: past.seasons, complete: past.complete && scoresReady }) || null, features: edition.features || [], weeklyFeature: edition.weeklyFeature || null, draftContext: { weeks, priorSeasons: past.seasons, throughWeek: span.end }, rivalryProfiles: edition.rivals || [], race: root.WrWirePlayoffs?.race({ league, edition: { ...edition, expectedThrough: span.end } }) || null, league, historical: Number(league.season) < Number(nfl.season), status: status === 'ready' && (error || !currentReady) ? 'partial' : status, error, currentError, archiveError, currentUpdatedAt, resultsReady: scoresExpected && scoresReady, scheduleReady: scheduleExpected && scheduleLoaded, stories, week: span.week, completedThrough: edition.completedThrough, priorSeasons: past.seasons.length, rivalryHistory: past.seasons.map(s => ({ league: s.league })), reusedSeasons: past.fromMemory ? past.seasons.length : past.savedCount || 0, currentReady, at: now() };
+                    const value = { analysis, documentState, seedReport: edition.seedReport, recordBook: root.WrWireRecords?.build({ edition, league, priorSeasons: past.seasons, complete: past.complete && scoresReady }) || null, features: edition.features || [], weeklyFeature: edition.weeklyFeature || null, draftContext: { weeks, priorSeasons: past.seasons, throughWeek: span.end }, rivalryProfiles: edition.rivals || [], race: root.WrWirePlayoffs?.race({ league, edition: { ...edition, expectedThrough: span.end } }) || null, league, historical: Number(league.season) < Number(nfl.season), status: status === 'ready' && (error || !currentReady) ? 'partial' : status, error, currentError, archiveError, currentUpdatedAt, resultsReady: scoresExpected && scoresReady, scheduleReady: scheduleExpected && scheduleLoaded, stories, week: span.week, completedThrough: edition.completedThrough, priorSeasons: past.seasons.length, rivalryHistory: past.seasons.map(s => ({ league: s.league })), reusedSeasons: past.fromMemory ? past.seasons.length : past.savedCount || 0, currentReady, at: now() };
+                    value.documentRevision = documentRevision;
                     value.provisional = !!span.provisional && scoresReady && scoresExpected;
                     onUpdate(value); return value;
                 };
                 publish('loading');
                 // Current news is usable while the older archive is still loading.
                 await Promise.allSettled([
+                    (async () => {
+                        try {
+                            documents = await root.WrWireBylaws?.load(league, signal) || [];
+                            documentState = { status: 'ready', docs: documents };
+                        } catch (error) { documentState = { status: 'error', docs: documents, error: error.message }; }
+                        publish('loading');
+                    })(),
                     (async () => {
                         try { const r = await root.App.LeagueLiveTable.loadHistory({ league, week: span.end + 1, signal, force, fetcher, now }); if (!Array.isArray(r?.priorWeeks)) throw Error('Invalid completed scores'); weeks = r.priorWeeks; scoresLoaded = true; scoresUpdatedAt = Number.isFinite(r.updatedAt) ? r.updatedAt : now(); }
                         catch (_) { scoresError = 'Some completed scores could not load. Refresh to retry.'; }
@@ -88,7 +98,7 @@
                     const value = publish('ready');
                     // Rules or player eligibility can change while history is
                     // loading. Never store new analysis under the old inputs.
-                    if (value?.status === 'ready' && publishedAnalystKey === analystSourceKey) { recent.set(cacheKey, { at: now(), value, selectionKey: publishedSelectionKey }); while (recent.size > 40) recent.delete(recent.keys().next().value); }
+                    if (value?.status === 'ready' && documentState.status === 'ready' && documentRevision === root.WrWireBylaws?.revision(league) && publishedAnalystKey === analystSourceKey) { recent.set(cacheKey, { at: now(), value, documentRevision, selectionKey: publishedSelectionKey }); while (recent.size > 40) recent.delete(recent.keys().next().value); }
                 });
             }
         }
@@ -123,7 +133,7 @@
             || root.App.Chopped?.isChopped?.(league) || league.type === 'chopped' || league.leagueSkin?.type === 'chopped'
             || !(playoffs > start && playoffs <= 18 && Number(settings.playoff_teams) > 0)) return '';
         const decisions = Number(league.wins || 0) + Number(league.losses || 0) + Number(league.ties || 0);
-        const weeksPlayed = Math.floor(decisions / (settings.league_average_match == 1 ? 2 : 1));
+        const weeksPlayed = Math.floor(decisions / (Number(settings.league_average_match) === 1 ? 2 : 1));
         const current = week || Math.max(root.App.LeagueLiveScores.currentWeek(league), start + weeksPlayed);
         if (current < start + Math.ceil((playoffs - start) / 2)) return '';
         if (current >= playoffs || league.status === 'complete') return 'Postseason';

@@ -151,5 +151,34 @@
 .wr-portfolio-races > div > button strong { font: 700 21px/1.15 Georgia,serif; }
 .wr-portfolio-races > div > button span { font-size: 14px; line-height: 1.45; }
 .wr-portfolio-races > button { margin-top: 12px; }
+.wr-wire-bylaws-editor { max-width: 50rem; margin: 0 0 2rem; color: var(--ink); }
+.wr-wire-bylaws-editor h3, .wr-wire-seed-rule h4 { margin: 0 0 .45rem; font: 700 1.45rem/1.2 var(--serif); }
+.wr-wire-bylaws-editor p { margin: .4rem 0 .85rem; line-height: 1.55; }
+.wr-wire-bylaws-editor form, .wr-wire-bylaws-editor label, .wr-wire-league-rule-picker > label { display: grid; gap: .45rem; }
+.wr-wire-bylaws-editor form { gap: 1rem; padding-block: 1rem; border-top: 1px solid var(--rule); }
+.wr-wire-bylaws-editor label, .wr-wire-league-rule-picker > label { font-weight: 650; }
+.wr-wire-bylaws-editor input, .wr-wire-bylaws-editor textarea, .wr-wire-bylaws-editor select, .wr-wire-league-rule-picker select {
+    box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: .65rem .8rem;
+    border: 1px solid #777; border-radius: var(--card-radius-sm); background: #fff; color: #1e2530; font: inherit;
+}
+.wr-wire-bylaws-editor textarea { resize: vertical; }
+.wr-wire-league-rule-picker > label { max-width: 32rem; margin-bottom: 1.5rem; }
+.wr-wire-source-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.wr-wire-bylaws-editor button { min-height: 44px; padding: .5rem 1rem; border: 1px solid var(--rule); border-radius: var(--card-radius-sm); background: var(--paper); color: var(--ink); font: inherit; cursor: pointer; }
+.wr-wire-bylaws-editor button[type=submit] { background: #23384a; color: white; }
+.wr-wire-bylaws-editor button:disabled { opacity: .55; cursor: default; }
+.wr-wire-bylaws-editor [role=alert] { color: #862a22; }
+.wr-wire-seed-rule { padding: 1rem; border-left: 3px solid #ad8753; background: #f4f0e8; margin: 1rem 0; }
+.wr-wire-bylaws-editor summary { cursor: pointer; padding-block: .55rem; overflow-wrap: anywhere; }
+.wr-wire-source-list { list-style: none; padding: 0; }
+.wr-wire-source-list li { display: flex; align-items: start; gap: .75rem; padding: .5rem 0; border-top: 1px solid var(--rule); }
+.wr-wire-source-list details { flex: 1; min-width: 0; }
+.wr-wire-source-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem; overflow: auto; }
+.wr-wire-seed-table { overflow-x: auto; margin-block: .8rem; }
+.wr-wire-seed-table table { width: 100%; border-collapse: collapse; text-align: right; font-variant-numeric: tabular-nums; }
+.wr-wire-seed-table caption, .wr-wire-seed-table th:first-child { text-align: left; }
+.wr-wire-seed-table caption { font-weight: 650; padding-bottom: .4rem; }
+.wr-wire-seed-table th, .wr-wire-seed-table td { padding: .45rem .55rem; border-bottom: 1px solid #d5ccba; }
+.wr-wire-seed-table .is-seventh { background: #e4ebdf; }
 .wr-wire-portfolio .wr-all-wire-story.is-lead { border-top: 3px solid var(--accent); padding-top: 16px; }
 .wr-wire-portfolio .wr-all-wire-story.is-lead h3 { font: 700 clamp(28px,4vw,44px)/1.08 Georgia,serif; }

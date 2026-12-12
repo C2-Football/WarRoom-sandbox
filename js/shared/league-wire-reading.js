@@ -29,7 +29,7 @@
     }
     function retain(previous, next) {
         const same = previous && String(previous.league.league_id || previous.league.id) === String(next.league.league_id || next.league.id) && String(previous.league.season) === String(next.league.season);
-        if (!same || !(previous.currentReady || previous.resultsReady || previous.scheduleReady) || next.currentReady) return next;
+        if (!same || previous.documentRevision !== next.documentRevision || !(previous.currentReady || previous.resultsReady || previous.scheduleReady) || next.currentReady) return next;
         if (previous.week !== next.week) {
             // New recaps can arrive before the next schedule. Publish the
             // verified results without carrying last week's previews forward.

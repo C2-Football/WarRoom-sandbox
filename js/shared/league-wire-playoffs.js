@@ -232,7 +232,8 @@
             || table.some(row => ![row.wins, row.losses, row.ties].every(integer) || Number(row.wins) + Number(row.losses) + Number(row.ties) !== decisions)) return no('Every team needs a complete, comparable regular-season record.');
         if (slots >= table.length) return no('This league does not have a competitive playoff cutline.');
         const divisions = Number(settings.divisions || 0), custom = settings.playoff_seed_type !== 0 || (league.bracket_overrides_id != null && str(league.bracket_overrides_id) !== '0');
-        const supported = divisions === 0 && !custom, futureDecisions = left * (median + 1);
+        const seedingRule = edition.seedingRule;
+        const supported = !seedingRule && divisions === 0 && !custom, futureDecisions = left * (median + 1);
         const rows = table.map(row => {
             const id = str(row.rid ?? row.id), wins = Number(row.wins), ties = Number(row.ties);
             const minimum = wins + ties / 2, maximum = minimum + futureDecisions;
@@ -251,7 +252,7 @@
                             : futureDecisions ? `Winning out reaches ${ceiling}; results elsewhere or tiebreaks still decide the cutoff.` : 'No regular-season decisions remain. The cutoff depends on the official tiebreak rules.';
             return { id, name: teamName(league, id), ownerName: root.WrWireIdentity?.resolve(league, id)?.ownerName || null, record: `${wins}–${Number(row.losses)}${ties ? '–' + ties : ''}`, wins, losses: Number(row.losses), ties, status, minWins: wins, maxWins: wins + futureDecisions, needed };
         });
-        return { ...baseResult, supported, reason: supported ? '' : divisions > 0 ? 'Division qualification rules can change the playoff field. These are record ranges, not clinch or elimination calls.' : 'Custom or unverified seeding can change the playoff field. These are record ranges, not clinch or elimination calls.', remainingWeeks: left, futureDecisions, decisionsPerWeek: median + 1, rows,
+        return { ...baseResult, supported, seedingRule, seedReport: edition.seedReport, reason: supported ? '' : seedingRule ? seedingRule.text : divisions > 0 ? 'Division qualification rules can change the playoff field. These are record ranges, not clinch or elimination calls.' : 'Custom or unverified seeding can change the playoff field. These are record ranges, not clinch or elimination calls.', remainingWeeks: left, futureDecisions, decisionsPerWeek: median + 1, rows,
             notes: [`Based on complete results through Week ${throughWeek}. Win ranges include ${median ? 'a head-to-head and median decision' : 'one head-to-head decision'} per remaining week.`, 'Clinch calls survive a winless finish; elimination calls survive winning every remaining decision. Ties at the cutoff remain unresolved; official seeding and commissioner changes still apply.'] };
     }
     function scenario({ race, teamId, wins }) {

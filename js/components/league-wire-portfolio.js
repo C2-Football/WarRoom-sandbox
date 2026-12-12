@@ -5,6 +5,7 @@ function WrAllLeaguesWire({ leagues = [], accountId = '', initialTopic = 'all', 
     const [leagueFilter, setLeagueFilter] = React.useState('all');
     const [topic, setTopic] = React.useState(initialTopic);
     const [revision, setRevision] = React.useState(0);
+    const [rulesRevision, setRulesRevision] = React.useState(0);
     const [limit, setLimit] = React.useState(18);
     const eligible = leagues.filter(l => window.App.LeagueLiveScores.supported(l));
     const [search, setSearch] = React.useState('');
@@ -15,6 +16,8 @@ function WrAllLeaguesWire({ leagues = [], accountId = '', initialTopic = 'all', 
     const [loadedScope, setLoadedScope] = React.useState(scope);
     const [studio, setStudio] = React.useState(null);
     const activeEntries = loadedScope === scope ? entries : {};
+    const ruleLeague = eligible.find(l => String(l.league_id || l.id) === leagueFilter);
+    const ruleSources = window.useWrWireDocuments?.(ruleLeague, accountScope, topic === 'rules', revision);
     const loadPending = React.useRef(false);
     React.useEffect(() => { dialog.current?.showModal(); return () => { window.requestAnimationFrame(() => { const target = opener.current?.isConnected ? opener.current : document.querySelector('.wr-wire-brand, .wr-wire-mobile-launch, .wr-all-wire-launch'); target?.focus?.(); }); }; }, []);
     React.useEffect(() => {
@@ -31,7 +34,7 @@ function WrAllLeaguesWire({ leagues = [], accountId = '', initialTopic = 'all', 
             if (alive) setEntries(old => Object.fromEntries(eligible.map(l => { const id = l.league_id || l.id, entry = old[id]; return [id, reading.finish(entry, l)]; })));
         });
         return () => { alive = false; loadPending.current = false; controller.abort(); clearTimeout(timeout); };
-    }, [scope, revision]);
+    }, [scope, revision, rulesRevision]);
     React.useEffect(() => {
         const refresh = () => { if (!document.hidden && !loadPending.current) setRevision(n => n + 1); };
         const timer = setInterval(refresh, 60000);
@@ -40,13 +43,18 @@ function WrAllLeaguesWire({ leagues = [], accountId = '', initialTopic = 'all', 
     }, [scope]);
     React.useEffect(() => {
         const refresh = event => { if (!event.key || event.key.includes('wire_rivalries_v1:')) setRevision(n => n + 1); };
+        const rulesChanged = event => {
+            if (event.type !== 'storage' || !event.key || event.key.includes('wire_bylaws_revision:')) setRulesRevision(n => n + 1);
+        };
+        window.addEventListener('wr:wire-bylaws-changed', rulesChanged);
+        window.addEventListener('storage', rulesChanged);
         window.addEventListener('wr:wire-rivalries-changed', refresh);
         window.addEventListener('storage', refresh);
-        return () => { window.removeEventListener('wr:wire-rivalries-changed', refresh); window.removeEventListener('storage', refresh); };
+        return () => { window.removeEventListener('wr:wire-bylaws-changed', rulesChanged); window.removeEventListener('storage', rulesChanged); window.removeEventListener('wr:wire-rivalries-changed', refresh); window.removeEventListener('storage', refresh); };
     }, []);
     React.useEffect(() => { if (leagueFilter !== 'all' && !eligible.some(l => String(l.league_id || l.id) === leagueFilter)) setLeagueFilter('all'); }, [scope, leagueFilter]);
     const current = eligible.map(l => activeEntries[l.league_id || l.id]).filter(Boolean);
-    const stories = (topic === 'opinion' || topic === 'playoffs' ? [] : topic === 'life' ? current.filter(e => leagueFilter === 'all' || String(e.league.league_id || e.league.id) === leagueFilter).flatMap(e => (e.features || []).map(s => ({ ...s, league: e.league }))) : window.WrWirePortfolio.headlines(current, topic === 'all' && search.trim() ? 'stories' : topic, leagueFilter)).filter(s => reading.matches(s, search));
+    const stories = (['opinion', 'playoffs', 'rules'].includes(topic) ? [] : topic === 'life' ? current.filter(e => leagueFilter === 'all' || String(e.league.league_id || e.league.id) === leagueFilter).flatMap(e => (e.features || []).map(s => ({ ...s, league: e.league }))) : window.WrWirePortfolio.headlines(current, topic === 'all' && search.trim() ? 'stories' : topic, leagueFilter)).filter(s => reading.matches(s, search));
     const lookback = window.WrWirePortfolio.lookback(current, leagueFilter);
     const ready = current.filter(e => e.currentReady || e.resultsReady || e.scheduleReady).length;
     const scoped = current.filter(e => leagueFilter === 'all' || String(e.league.league_id || e.league.id) === leagueFilter);
@@ -78,7 +86,7 @@ function WrAllLeaguesWire({ leagues = [], accountId = '', initialTopic = 'all', 
             const inside = race?.rows?.[race.slots - 1], outside = race?.rows?.[race.slots];
             return <button type="button" key={id} onClick={() => { setLeagueFilter(id); changeTopic('playoffs'); }}>
                 <small>{phase}</small><strong>{league.name}</strong>
-                <span>{phase === 'Postseason' ? 'Championship bracket and team paths' : inside && outside
+                <span>{phase === 'Postseason' ? 'Championship bracket and team paths' : entry?.seedReport ? entry.seedReport.text : race?.seedingRule ? race.seedingRule.text : inside && outside
                     ? inside.name + ' (' + inside.record + ') and ' + outside.name + ' (' + outside.record + ') at the cutoff'
                     : entry?.currentError || race?.reason || 'Gathering league standings…'}</span>
             </button>;
@@ -104,15 +112,19 @@ function WrAllLeaguesWire({ leagues = [], accountId = '', initialTopic = 'all', 
             </article>);
     return <dialog ref={dialog} className="wr-journal wr-wire-portfolio" aria-labelledby="wr-all-wire-title" onCancel={onClose} onClose={onClose}>
         <header className="wr-journal-bar"><h2 id="wr-all-wire-title">The Wire<span>.</span></h2><span>All your leagues. One edition.</span><button type="button" onClick={onClose} aria-label="Close all-league Wire">Close ×</button></header>
-        <nav className="wr-journal-nav" aria-label="All-league Wire sections">{[['all', 'Front page'], ...(races.length || topic === 'playoffs' ? [['playoffs', 'Playoffs']] : []), ['stories', 'Stories'], ['matchups', 'This week'], ['recaps', 'Recaps'], ['records', 'Records'], ['rivalries', 'Rivalries'], ['life', 'League life'], ['opinion', 'Opinion'], ['history', 'History']].map(([value, text]) => <button key={value} type="button" aria-pressed={topic === value} onClick={() => changeTopic(value)}>{text}</button>)}</nav>
+        <nav className="wr-journal-nav" aria-label="All-league Wire sections">{[['all', 'Front page'], ...(races.length || topic === 'playoffs' ? [['playoffs', 'Playoffs']] : []), ['stories', 'Stories'], ['rules', 'League rules'], ['matchups', 'This week'], ['recaps', 'Recaps'], ['records', 'Records'], ['rivalries', 'Rivalries'], ['life', 'League life'], ['opinion', 'Opinion'], ['history', 'History']].map(([value, text]) => <button key={value} type="button" aria-pressed={topic === value} onClick={() => changeTopic(value)}>{text}</button>)}</nav>
         <div className="wr-journal-paper">
             <header className="wr-journal-masthead"><div><span>ALL-LEAGUE EDITION</span><h3>{topic === 'playoffs' ? 'Playoff central' : topic === 'all' ? 'Across your leagues' : topic === 'matchups' ? 'This week' : topic === 'life' ? 'League life' : topic[0].toUpperCase() + topic.slice(1)}</h3></div><p role="status">{ready} of {eligible.length} leagues have current coverage</p></header>
             {(topic === 'playoffs' || topic === 'all' && visibleRaces.length > 0 && !search.trim()) && playoffBoard}
-            <section className="wr-wire-briefing" aria-label="Edition briefing"><header><div><strong>{periods.length === 1 ? periods[0] : `${scoped.length} league editions`}</strong>{checkTimes.length > 0 && <small>{scoped.some(e => e.stale) ? 'Saved coverage · ' : ''}{checkTimes.length > 1 ? 'Earliest check ' : 'Checked '}{reading.checked(Math.min(...checkTimes))}</small>}</div><button type="button" onClick={() => setRevision(n => n + 1)} disabled={refreshingCurrent}>{refreshingCurrent ? 'Updating…' : 'Refresh news'}</button></header>{scoped.some(e => e.currentError) && <p className="wr-wire-briefing-warning">Some current coverage could not refresh. Available stories are kept below.</p>}</section>
+            {topic !== 'rules' && <><section className="wr-wire-briefing" aria-label="Edition briefing"><header><div><strong>{periods.length === 1 ? periods[0] : `${scoped.length} league editions`}</strong>{checkTimes.length > 0 && <small>{scoped.some(e => e.stale) ? 'Saved coverage · ' : ''}{checkTimes.length > 1 ? 'Earliest check ' : 'Checked '}{reading.checked(Math.min(...checkTimes))}</small>}</div><button type="button" onClick={() => setRevision(n => n + 1)} disabled={refreshingCurrent}>{refreshingCurrent ? 'Updating…' : 'Refresh news'}</button></header>{scoped.some(e => e.currentError) && <p className="wr-wire-briefing-warning">Some current coverage could not refresh. Available stories are kept below.</p>}</section>
             <div className="wr-wire-reader-tools"><div className="wr-wire-search"><label>Find a story<input type="search" aria-label="Search all-league Wire" placeholder="Search teams, players, or stories" value={search} onChange={e => { setSearch(e.target.value); setLimit(18); }} /></label>{search && <button type="button" onClick={() => setSearch('')}>Clear search</button>}</div>
-            {coverage}</div>
+            {coverage}</div></>}
             {!eligible.length && <p className="wr-journal-notice">Connect a Sleeper league to read its Wire coverage.</p>}
             {leagues.length > eligible.length && <p className="wr-journal-footnote">This edition covers connected Sleeper leagues. Other platforms are not included.</p>}
+            {topic === 'rules' && <section className="wr-wire-league-rule-picker">
+                <label>Rules for league<select value={leagueFilter} onChange={e => setLeagueFilter(e.target.value)}><option value="all">Choose a league</option>{eligible.map(l => <option key={l.league_id || l.id} value={l.league_id || l.id}>{l.name}</option>)}</select></label>
+                {ruleLeague && window.WrWireBylawsEditor && <window.WrWireBylawsEditor key={accountScope + '|' + leagueFilter} league={ruleLeague} state={ruleSources} report={activeEntries[leagueFilter]?.seedReport} priorSeasons={activeEntries[leagueFilter]?.rivalryHistory} retry={() => setRevision(n => n + 1)} />}
+            </section>}
             {topic === 'rivalries' && <section className="wr-all-wire-rivalries"><label>Set up rivalries for<select aria-label="Rivalry league" value={leagueFilter} onChange={e => setLeagueFilter(e.target.value)}><option value="all">Choose a league</option>{eligible.map(l => <option key={l.league_id || l.id} value={l.league_id || l.id}>{l.name}</option>)}</select></label>{eligible.filter(l => String(l.league_id || l.id) === leagueFilter).map(l => window.App?.Chopped?.isChopped?.(l) || l.type === 'chopped' || l.leagueSkin?.type === 'chopped' ? <p key={l.league_id || l.id}>Rivalry coverage is available for head-to-head leagues.</p> : <window.WrWireRivalryEditor key={l.league_id || l.id} league={l} priorSeasons={activeEntries[l.league_id || l.id]?.rivalryHistory || []} />)}{scoped.some(e => e.rivalryProfiles?.some(r => r.broadcast)) && <div className="wr-wire-rivalry-links"><h4>Rivalry breakdowns</h4><ul>{scoped.flatMap(e => (e.rivalryProfiles || []).filter(r => r.broadcast && studioAvailable(e.league)).map(r => <li key={`${e.league.league_id || e.league.id}:${r.rosterIds.join(':')}`}><span>{e.league.name}</span><button type="button" onClick={() => openStudio(e.league, { broadcast: r.broadcast, text: r.name || `${r.a} vs. ${r.b}`, category: 'Rivalry watch' })}>{r.name || `${r.a} vs. ${r.b}`} →</button></li>))}</ul></div>}</section>}
             {topic === 'opinion' && window.WrWireAnalystDesk && scoped.map(e => <section className="wr-wire-analyst-league" key={e.league.league_id || e.league.id}><h3>{e.league.name} · {e.league.season}</h3><window.WrWireAnalystDesk scope={scope + ':' + e.league.season + ':' + e.completedThrough} league={e.league} analysis={e.analysis || {}} search={search} draft={window.WrWireDraftReceipts ? <window.WrWireDraftReceipts opinionOnly accountScope={accountScope} league={e.league} {...(e.draftContext || {})} search={search} /> : null} /></section>)}
             {topic === 'records' && window.WrWireRecordBook && scoped.map(e => <window.WrWireRecordBook key={e.league.league_id || e.league.id} league={e.league} book={e.recordBook} search={search} />)}
@@ -121,7 +133,7 @@ function WrAllLeaguesWire({ leagues = [], accountId = '', initialTopic = 'all', 
             {topic === 'all' && !search.trim() && lookback && <section className="wr-wire-lookback" aria-label="This week’s lookback"><header><span>FROM THE ARCHIVE · {lookback.eventSeason}</span><h3>This week’s lookback</h3><p>One chapter from the past, separate from today’s headlines.</p></header>{story(lookback, 1)}</section>}
             {topic === 'all' && !search.trim() && featureEntry && <section className="wr-wire-lighter-side" aria-label="The lighter side"><header><span className="wr-wire-feature-kicker">THE LIGHTER SIDE</span><h3>A little league personality</h3></header>{story({ ...featureEntry.weeklyFeature, league: featureEntry.league }, 1)}<button type="button" onClick={() => changeTopic('life')}>More league life →</button></section>}
             {topic === 'life' && window.WrWireDraftReceipts && scoped.map(e => <section className="wr-wire-draft-league" key={e.league.league_id || e.league.id}><h3>{e.league.name}</h3><window.WrWireDraftReceipts accountScope={accountScope} league={e.league} {...(e.draftContext || {})} search={search} /></section>)}
-            {!stories.length && !['records', 'life', 'opinion', 'playoffs'].includes(topic) && <p className="wr-journal-notice">{search.trim() ? 'No matching stories in this section. Try another name, clear your search, or open Stories for full coverage.' : loading && !ready ? 'Gathering your headlines… Each league appears as its news arrives.' : scoped.some(e => e.currentError) ? 'Some current coverage could not load. Refresh news to try again.' : 'No stories in this section yet. Try the front page or another league.'}</p>}
+            {!stories.length && !['records', 'life', 'opinion', 'playoffs', 'rules'].includes(topic) && <p className="wr-journal-notice">{search.trim() ? 'No matching stories in this section. Try another name, clear your search, or open Stories for full coverage.' : loading && !ready ? 'Gathering your headlines… Each league appears as its news arrives.' : scoped.some(e => e.currentError) ? 'Some current coverage could not load. Refresh news to try again.' : 'No stories in this section yet. Try the front page or another league.'}</p>}
             {stories.length > limit && <button className="wr-all-wire-more" type="button" onClick={() => setLimit(n => n + 18)}>More stories · {stories.length - limit} remaining</button>}
             <footer className="wr-journal-footer"><strong>FROM EVERY LEAGUE YOU CALL HOME.</strong><p>Scores and rivalries stay within their own league. Completed older seasons are saved on this device and reused across visits. Current news is a snapshot; refresh to update it. Use a league’s Sources & coverage → Recheck older seasons for historical corrections.</p></footer>
         </div>

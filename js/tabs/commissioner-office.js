@@ -374,7 +374,11 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
                     await Promise.all(mine.map(async l => {
                         const lid = String(l.league_id || l.id);
                         try {
-                            const text = await window.OD.getLeagueDocsContext(lid);
+                            const docs = C.Bylaws.loadDocuments && window.OD.getClient && window.App.AccountStorage?.owner?.()
+                                ? await C.Bylaws.loadDocuments(lid) : null;
+                            const text = docs ? docs.filter(d => !d.imported || d.category !== 'general')
+                                .map(d => '[' + (d.category || 'general').toUpperCase() + ': ' + d.name + ']\n' + d.text).join('\n\n---\n\n')
+                                : await window.OD.getLeagueDocsContext(lid);
                             constitutions[lid] = text ? { text, clauses: C.Bylaws.parseClauses(text) } : null;
                         } catch (e) { constitutions[lid] = null; }
                     }));

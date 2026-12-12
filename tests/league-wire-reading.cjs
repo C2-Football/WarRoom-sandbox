@@ -16,6 +16,7 @@ const league = { league_id:'a', season:'2026' };
 const prior = { league, currentReady:true, currentUpdatedAt:1000, completedThrough:2, week:3, stories:[{text:'Week 2 recap'}] };
 const failure = {league, currentReady:false, resultsReady:false, scheduleReady:false, status:'partial', currentError:'Failed', week:4, completedThrough:0, stories:[]};
 const retained = api.retain(prior, failure);
+assert.equal(api.retain({ ...prior, documentRevision: 'before' }, { ...failure, documentRevision: 'after' }).stories.length, 0, 'a saved change removes obsolete source text even if scores are still loading');
 assert.equal(retained.week,3, 'saved edition keeps its original week after rollover');
 assert.equal(retained.currentUpdatedAt,1000);
 assert.equal(retained.stale,true);

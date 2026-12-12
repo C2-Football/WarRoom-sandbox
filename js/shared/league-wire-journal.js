@@ -134,7 +134,7 @@
         for (const char of String(editionKey)) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
         return archive[hash % archive.length];
     }
-    function build({ weeks = [], start = 1, end = 0, nameFor = rid => `Team ${rid}`, playerName = pid => `Player ${pid}`, headToHead = true, league = {}, priorSeasons = [], archiveComplete = false, board = null, rivalries = [] }) {
+    function build({ weeks = [], start = 1, end = 0, nameFor = rid => `Team ${rid}`, playerName = pid => `Player ${pid}`, headToHead = true, league = {}, priorSeasons = [], archiveComplete = false, board = null, rivalries = [], documents = [], latest = true }) {
         const stories = [], records = [], games = [], stats = new Map(), runs = new Map(), scoreTotals = new Map();
         const season = String(league.season || '');
         const identities = new Map();
@@ -234,7 +234,14 @@
         let latestTable = [], previousTable = [], currentForm = [];
         const seats = Number(league.settings?.playoff_teams) || 0;
         const lastReg = bounds(league).end;
-        const simpleRace = headToHead && seats > 0 && Number(league.settings?.divisions || 0) < 2 && !league.settings?.playoff_seed_type;
+        const bylaws = root.WrWireBylaws;
+        const activeDocs = latest ? documents : documents.filter(d => !d.imported || d.category === 'bylaws');
+        const clauses = bylaws?.clausesOf(activeDocs) || [];
+        const psycho = root.WrWireSeventhSeed?.applies(league, priorSeasons);
+        const ruling = activeDocs.find(d => d.imported && d.category === 'playoff_ruling');
+        const playoffReference = bylaws?.playoffClause(clauses);
+        const seedingRule = ruling ? { label: ruling.name, text: ruling.text } : psycho ? { label: root.WrWireSeventhSeed.source, text: root.WrWireSeventhSeed.rule } : playoffReference;
+        const simpleRace = !seedingRule && headToHead && seats > 0 && Number(league.settings?.divisions || 0) < 2 && !league.settings?.playoff_seed_type;
         const briefCategories = new Set(['Record book', 'History made', 'Scoring crown', 'Milestone', 'Career milestone', 'Streak snapped', 'Back in business', 'On a roll', 'Hard luck', 'Power shift']);
         for (let week = start; week <= end; week++) {
             const rows = previous.get(week), pairs = inspect(rows, league);
@@ -523,7 +530,30 @@
             archive: { historicalHigh, historicalRecords, allSeasons: [...new Set([...priorSeasons.map(s => String(s.league.season)), ...(completedThrough >= start ? [season] : [])])].sort(), high: archiveHigh, margin: archiveMargin, records: archiveRecords, margins: archiveMargins, complete: archiveComplete, rulesChanged, seasons: [...new Set([...comparableSeasons, ...(completedThrough >= start ? [season] : [])])].sort(), priorCount: priorSeasons.length } };
         const enriched = root.WrWireChronicles?.enrich(result, { league, board: headToHead ? board : null, start, end, nameFor, priorSeasons, currentForm, previousTable }) || result;
         const features = root.WrWireFeatures?.enrich(enriched, { league, weeks, start, end, priorSeasons, archiveComplete, nameFor, headToHead }) || enriched;
-        const withPeople = { ...features, stories: features.stories.map(s => ({ ...s, participants: s.participants || (s.rosterIds || []).map(participant) })), previews: features.previews.map(s => ({ ...s, participants: s.participants || (s.rosterIds || []).map(participant) })) };
+        const comparison = psycho && headToHead ? root.WrWireSeventhSeed.build({ league, table: latestTable, weeks, start, end, completedThrough, nameFor, priorSeasons }) : null;
+        if (comparison && playoffReference) {
+            comparison.related.splice(-1, 0, { label: 'Saved clause · ' + playoffReference.label, text: playoffReference.text });
+        }
+        const seedReport = ruling ? { text: ruling.name, body: ruling.text, rosterIds: comparison?.rosterIds || [], comparison: comparison?.comparison,
+            related: [...(comparison?.related || []).filter(r => r.label !== root.WrWireSeventhSeed?.source), { label: 'Imported playoff ruling', text: ruling.name }] } : comparison;
+        const storiesWithRules = features.stories.slice();
+        for (const doc of activeDocs.filter(d => d.imported && d.category === 'general')) {
+            storiesWithRules.push({ id: 'note:' + doc.key, kind: 'story', category: 'League notebook', label: 'LEAGUE NOTE',
+                season, week: end, weight: 76, bylawReport: true, rosterIds: [], text: doc.name, body: doc.text });
+        }
+        if (seedingRule && headToHead && (ruling || completedThrough >= start && completedThrough === end)) {
+            storiesWithRules.unshift({
+                id: 'bylaws:' + season + ':' + end, kind: 'story', category: 'Playoff race', label: 'WK ' + end + ' · PLAYOFF RULES',
+                season, week: end, weight: 92, bylawReport: true,
+                text: 'How the playoff field is decided', body: seedingRule.text, rosterIds: [],
+                related: [{ label: 'League rules · ' + seedingRule.label, text: seedingRule.text }], ...(seedReport || {}),
+            });
+        }
+        const withContext = s => {
+            const story = { ...s, participants: s.participants || (s.rosterIds || []).map(participant) };
+            return bylaws ? bylaws.annotate(story, clauses) : story;
+        };
+        const withPeople = { ...features, seedingRule, seedReport, stories: storiesWithRules.map(withContext), previews: features.previews.map(withContext) };
         return root.WrWireGraphics?.enrich(withPeople, { league, weeks, start, end, priorSeasons, archiveComplete, nameFor }) || withPeople;
     }
     root.WrWireStories = { build, loadArchive, signature, inspect, bounds, oldName, frontPage, weeklyLookback };

@@ -250,6 +250,41 @@
         return lines.join('\n');
     }
 
+    // Shared document library for the commissioner and the Wire. Imported files
+    // have immutable storage names but display their original, readable titles.
+    const WIRE_IMPORT_SUFFIX = / · Wire [a-f0-9-]{36}$/;
+    const isWireImport = key => WIRE_IMPORT_SUFFIX.test(key);
+
+    async function loadDocuments(leagueId, signal) {
+        const id = String(leagueId || ''), owner = App.AccountStorage?.owner?.();
+        if (!owner || !id) return [];
+        const db = root.OD?.getClient?.();
+        if (!db) throw Error('League documents are unavailable. Refresh to try again.');
+        // Read individual sources so a quoted clause always has its actual title.
+        // The older combined AI context has no reliable document boundaries.
+        const docs = new Map(), page = 200;
+        for (let offset = 0; ; offset += page) {
+            let query = db.from('league_docs').select('doc_name,category,created_at,chunk_idx,chunk_text')
+                .eq('league_id', id).order('doc_name').order('chunk_idx').range(offset, offset + page - 1);
+            if (signal) query = query.abortSignal(signal);
+            const { data, error } = await query;
+            if (owner !== App.AccountStorage?.owner?.() || signal?.aborted) return [];
+            if (error || !Array.isArray(data)) throw Error('League documents could not load. Refresh to try again.');
+            for (const row of data) {
+                const key = row.doc_name;
+                if (!docs.has(key)) docs.set(key, { chunks: [], category: row.category, createdAt: row.created_at });
+                const { chunks } = docs.get(key);
+                if (row.chunk_idx !== chunks.length || typeof row.chunk_text !== 'string') throw Error('A league document is incomplete. Refresh to check its source.');
+                chunks.push(row.chunk_text);
+            }
+            if (data.length < page) break;
+        }
+        return Array.from(docs, ([key, { chunks, category, createdAt }]) => {
+            const name = key.replace(WIRE_IMPORT_SUFFIX, ''), text = chunks.join('');
+            return { key, name, text, category, createdAt, imported: isWireImport(key), clauses: parseClauses(text) };
+        }).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    }
+
     // ── Amendment ledger (storage) ───────────────────────────────────
     // Constitutional history: every acknowledged Drift change ('drift_ack')
     // or hand-recorded amendment ('manual') lands here, newest last on disk,
@@ -304,7 +339,7 @@
 
     App.Commish = App.Commish || {};
     App.Commish.Bylaws = {
-        parseClauses, searchClauses, buildRulingContext,
+        parseClauses, searchClauses, buildRulingContext, loadDocuments, isWireImport,
         recordAmendment, recordAmendments, amendments,
         RULING_INSTRUCTION, _mem,
     };
