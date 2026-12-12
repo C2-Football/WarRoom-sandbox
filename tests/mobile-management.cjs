@@ -14,7 +14,7 @@ function harness(files, phone = true, extra = {}) {
         Fragment: 'fragment',
         createElement(type, props, ...children) { return typeof type === 'function' ? type({ ...props, children }) : { type, props: props || {}, children }; },
         useState(init) { const i = cursor++; if (!(i in slots)) slots[i] = typeof init === 'function' ? init() : init; return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }]; },
-        useMemo: fn => fn(), useCallback: fn => fn, useRef: value => ({ current: value }), useEffect: fn => { effects.push(fn); },
+        useMemo: fn => fn(), useCallback: fn => fn, useLayoutEffect: fn => { effects.push(fn); }, useRef: value => ({ current: value }), useEffect: fn => { effects.push(fn); },
     };
     const ctx = vm.createContext({ React, console, URLSearchParams, setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame: fn => fn(),
         document: { activeElement: null, querySelector: () => null, getElementById: () => ({}) }, navigator: {},
@@ -37,6 +37,8 @@ test('Empire asset destinations mount only their selected content and announce s
     const h = harness(['js/tabs/global-view.js']);
     let tree = h.render('EmpireDashboard', empireProps); click(nav(tree, 'Empire workspaces'), 'Assets');
     tree = h.render('EmpireDashboard', empireProps);
+    assert.equal(button(nav(tree, 'Assets views'), 'Players & picks').props['aria-current'], 'page', 'Phone opens the holdings list first');
+    click(nav(tree, 'Assets views'), 'Allocation'); tree = h.render('EmpireDashboard', empireProps);
     assert.equal(button(nav(tree, 'Assets views'), 'Allocation').props['aria-current'], 'page');
     assert.equal(byClass(tree, 'empire-main-grid').length, 1); assert.equal(byClass(tree, 'empire-floor').length, 0); assert.equal(byClass(tree, 'empire-workspace').length, 0);
     click(nav(tree, 'Assets views'), 'Players & picks'); tree = h.render('EmpireDashboard', empireProps);
@@ -62,9 +64,9 @@ test('Empire filters keep league scope and expose filtered asset rows', () => {
 test('Empire empty account returns to league connection instead of resetting nonexistent filters', () => {
     const h = harness(['js/tabs/global-view.js']); let returned = 0;
     const tree = h.render('EmpireDashboard', { ...empireProps, allLeagues: [], onBack: () => returned++ });
-    assert.match(text(tree), /Your portfolio starts with a league/); assert.doesNotMatch(text(tree), /current lens removes/);
+    assert.match(text(tree), /No connected leagues/); assert.doesNotMatch(text(tree), /No portfolio results match this view/);
     click(tree, 'Connect a league in the hub'); assert.equal(returned, 1);
-    assert.equal(all(tree, n => n.props['data-testid'] === 'empire-command-strip')[0].props.hidden, true);
+    assert.equal(all(tree, n => n.props['data-testid'] === 'empire-command-strip' && !n.props.hidden).length, 0, 'Empty portfolios have no visible command strip');
 });
 test('mobile People searches all members and preserves personal evidence inside details', () => {
     const h = harness(['js/components/commish-people-panel.js']);

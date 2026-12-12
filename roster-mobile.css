@@ -131,7 +131,7 @@
   .wr-career-stats .fwpm-career-row { display:flex !important; width:max-content; min-width:100%; gap:0 !important; padding:0 !important; border-bottom:1px solid var(--ov-4, rgba(255,255,255,.08)); }
   .wr-career-stats .fwpm-career-row > div { flex:0 0 72px; padding:12px 10px; font-size:14px !important; white-space:nowrap !important; overflow-wrap:normal !important; word-break:normal !important; text-align:right; font-variant-numeric:tabular-nums; }
   .wr-career-stats .fwpm-career-row > div * { white-space:nowrap !important; overflow-wrap:normal !important; word-break:normal !important; }
-  .wr-career-stats .fwpm-career-row > div:first-child { flex-basis:60px; order:-4; position:sticky; left:0; z-index:1; text-align:left; background:var(--surf-solid, #15171b); }
+  .wr-career-stats .fwpm-career-row > div:first-child { flex-basis:60px; order:-4; position:sticky; left:0; z-index:1; text-align:left; background:var(--dhq-raised, #1d3044); }
   .wr-career-stats .fwpm-career-row > div:last-child { order:-3; }
   .wr-career-stats .fwpm-career-row > div:nth-child(3) { order:-2; }
   .wr-career-stats .fwpm-career-row > div:nth-child(2) { order:-1; }

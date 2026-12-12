@@ -100,3 +100,12 @@ assert(!seasonalCards.some(card => /rebuild|cash in now/.test(card.body)));
 const dynastyCards = computeInsights({ ...props, currentLeague: { ...league, settings: { type: 2 } } }, {});
 assert(dynastyCards.some(card => /cash in now/.test(card.body)));
 console.log('PASS redraft suppresses dynasty-only heuristic rebuild advice');
+
+const workspaceRoutes = require('../js/shared/league-workspaces.js');
+const actionCards = computeInsights({ ...props, currentLeague: { ...props.currentLeague, settings: { type: 2 } } }, { tradeCount: 4, tradeNetDhq: -2200 });
+const historyCard = actionCards.find(card => card.ctaLabel === 'Review decision history');
+assert.equal(historyCard?.ctaTab, 'decisions', 'Trade performance warning links to the actual decision history');
+for (const card of actionCards.filter(card => card.ctaLabel)) {
+  assert.equal(workspaceRoutes.resolve(card.ctaTab, { standardLeague: true }).tab, card.ctaTab, card.ctaLabel + ' has a registered league destination');
+}
+console.log('PASS GM insight action routes');

@@ -469,9 +469,11 @@
         const scoutNote = draftScoutNote(pid);
         const age = p.age || 0;
         const team = p.team || 'FA';
-        const dhq = window.App?.LI?.sourceLeagueId && String(window.App.LI.sourceLeagueId) !== String(window.S?.currentLeagueId)
-            ? null : window.App?.LI?.playerScores?.[pid] ?? null;
-        const meta = window.App?.LI?.playerMeta?.[pid] || {};
+        const activeLeagueId = currentLeague.league_id || currentLeague.id || window.S?.currentLeagueId;
+        const loadedIntel = window.App?.LI;
+        const intel = loadedIntel?.sourceLeagueId && String(loadedIntel.sourceLeagueId) !== String(activeLeagueId) ? null : loadedIntel;
+        const dhq = intel?.playerScores?.[pid] ?? null;
+        const meta = intel?.playerMeta?.[pid] || {};
         const st = statsData?.[pid] || {};
         const curve = typeof window.App?.getAgeCurve === 'function'
             ? window.App.getAgeCurve(nPos)
@@ -513,11 +515,11 @@
         // are Pro reads; raw DHQ/PPG/tier/curve stay free. Fail-open when
         // pro-gate.js isn't on the page.
         const isPro = typeof window.wrIsPro !== 'function' || window.wrIsPro();
-        const pa = typeof window.getPlayerAction === 'function' ? window.getPlayerAction(pid) : null;
+        const pa = intel && typeof window.getPlayerAction === 'function' ? window.getPlayerAction(pid) : null;
         const rec = pa ? pa.label.toUpperCase() :
             (valueYrs <= 0 && trend <= -10 ? 'SELL NOW' : valueYrs <= 0 ? 'SELL' : peakYrs <= 1 ? 'SELL' : dhq >= 7000 && peakYrs >= 3 ? 'HOLD CORE' : 'HOLD');
         const recCol = rec.includes('SELL') ? 'var(--k-e74c3c, #e74c3c)' : rec.includes('BUY') ? 'var(--k-2ecc71, #2ecc71)' : 'var(--k-d4af37, #d4af37)';
-        const rosterRecommendation = isPro && typeof window.App?.Intelligence?.buildRosterRecommendation === 'function'
+        const rosterRecommendation = intel && isPro && typeof window.App?.Intelligence?.buildRosterRecommendation === 'function'
             ? window.App.Intelligence.buildRosterRecommendation({
                 id: 'player_card_' + pid,
                 pid,
@@ -560,7 +562,7 @@
         // → Pro at render (clean absence), matching draft-room's teamFitInsight
         // gate; the raw dhqContext facts line above it stays free.
         const nflFit = (() => {
-            try { return window.App?.computeNFLFit?.(pid, { pos, player: p, dhq }) || null; }
+            try { return intel ? window.App?.computeNFLFit?.(pid, { pos, player: p, dhq }) || null : null; }
             catch (e) { return null; }
         })();
         const fitNarrative = nflFitText === undefined ? nflFit?.narrative : nflFitText;

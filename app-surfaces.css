@@ -192,3 +192,34 @@
 .dhq-settings-dialog::backdrop { background: rgba(6,14,24,.72); }
 .dhq-settings-dialog .wr-settings-modal { max-width: 100% !important; }
 .dhq-settings-dialog .wr-account-modal button[aria-label="Close"] { min-width: 44px; min-height: 44px; }
+
+
+/* Embedded and standalone profiles share the career renderer; its data client
+   supplies inline colors and replaces an individual chart on a stat change. */
+:where(.wr-career-stats, .wr-college-stats, #fwpm-career) {
+  color: var(--dhq-ink); font-variant-numeric: tabular-nums;
+}
+:where(.wr-career-stats, #fwpm-career) .fwpm-career-row,
+.wr-college-stats > div > div { border-color: var(--dhq-line) !important; }
+:where(.wr-career-stats, .wr-college-stats, #fwpm-career) [style*="color:#d4af37" i] { color: var(--dhq-accent) !important; }
+:where(.wr-career-stats, .wr-college-stats, #fwpm-career) [style*="color:#f0f0f3" i] { color: var(--dhq-ink) !important; }
+:where(.wr-career-stats, .wr-college-stats, #fwpm-career) :is(.fwpm-career-hdr,[style*="color:#7d8291" i],[style*="color:#a8acb8" i]) { color: var(--dhq-muted) !important; }
+:where(.wr-career-stats, .wr-college-stats, #fwpm-career) [style*="color:#2ecc71" i] { color: #80dfb5 !important; }
+:where(.wr-career-stats, #fwpm-career) [style*="color:#e74c3c" i] { color: #ffa69d !important; }
+:where(.wr-career-stats, #fwpm-career) [id^="fwpm-trend-panel-"] {
+  color-scheme: dark; background: var(--dhq-surface) !important; border-color: var(--dhq-line) !important;
+}
+:where(.wr-career-stats, #fwpm-career) [id^="fwpm-trend-panel-"] select {
+  min-height: 36px; border-color: var(--dhq-line) !important; background: var(--dhq-raised) !important;
+  color: var(--dhq-ink) !important; font-size: 14px !important;
+}
+:where(.wr-career-stats, #fwpm-career) [stroke="#d4af37" i] { stroke: var(--dhq-accent); }
+:where(.wr-career-stats, #fwpm-career) [fill="#d4af37" i] { fill: var(--dhq-accent); }
+:where(.wr-career-stats, #fwpm-career) stop[stop-color="#d4af37" i] { stop-color: var(--dhq-accent); }
+.wr-college-stats { min-width: 0; max-width: 100%; overflow-x: auto; }
+.wr-college-stats > div { min-width: max-content; }
+.wr-college-stats > div > div > div:nth-child(2) { background: var(--dhq-raised) !important; }
+.dhq-career-coverage { margin: 8px 0; color: var(--dhq-muted); font-size: 13px; line-height: 1.45; }
+@media (max-width: 767px) {
+  :where(.wr-career-stats, #fwpm-career) [id^="fwpm-trend-panel-"] select { min-height: 44px; }
+}

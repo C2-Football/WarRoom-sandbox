@@ -1386,7 +1386,7 @@ function LeagueMapTab({
       context: 'league_pick_ledger',
       year: row.year,
       round: row.round,
-      label: row.label,
+      label: row.year + ' projected ' + row.label,
       status: row.status,
       value: row.value || 0,
       traded: !!row.traded,

@@ -166,7 +166,7 @@
                 body: kpis.tradeCount + ' trade' + (kpis.tradeCount === 1 ? '' : 's') + ' against a league average of ~' + Math.round(leagueTradeAvg) + ' \u2014 ' + (kpis.tradeNetDhq > 0
                     ? 'you win when you deal, so more reps is value you\u2019re leaving on the table.'
                     : 'more reps on the trade market is the fastest lever you\u2019re not pulling.'),
-                ctaLabel: 'Explore trade targets',
+                ctaLabel: 'Find trade targets', ctaTab: 'trades',
             });
         }
         if (kpis.tradeCount >= 3 && kpis.tradeNetDhq > 0) {
@@ -174,7 +174,7 @@
                 focus: 'trades', severity: 'edge', confidence: 84,
                 title: 'Your trades net +' + (kpis.tradeNetDhq / 1000).toFixed(1) + 'k DHQ across ' + kpis.tradeCount + ' deals',
                 body: 'Keep hunting deals \u2014 this is your highest-ROI activity.',
-                ctaLabel: 'Continue & scale',
+                ctaLabel: 'Open Trade Desk', ctaTab: 'trades',
             });
         }
         if (kpis.tradeCount >= 3 && kpis.tradeNetDhq < -1000) {
@@ -182,7 +182,7 @@
                 focus: 'trades', severity: 'warning', confidence: 82,
                 title: 'Your trades are net -' + Math.abs(Math.round(kpis.tradeNetDhq / 1000)) + 'k DHQ',
                 body: 'Across ' + kpis.tradeCount + ' trades you\u2019re giving up more than you get \u2014 run proposals through the Trade Center analyzer before accepting.',
-                ctaLabel: 'Review trade history',
+                ctaLabel: 'Review decision history', ctaTab: 'decisions',
             });
         }
         // NEW: Trade partner diversity (concentration OR notable breadth)
@@ -201,14 +201,14 @@
                     focus: 'trades', severity: 'pattern', confidence: 72,
                     title: 'Most of your trades go through just 2 managers',
                     body: Math.round(top2Share * 100) + '% of your ' + kpis.tradeCount + ' trades sit with 2 of ' + partners.length + ' partners — broaden the pool and the mismatched-need deals open up.',
-                    ctaLabel: 'See all owners',
+                    ctaLabel: 'Review trade partners', ctaTab: 'patterns',
                 });
             } else if (partners.length >= Math.min(10, rosterCount - 2)) {
                 out.push({
                     focus: 'trades', severity: 'edge', confidence: 78,
                     title: 'You\u2019ve traded with ' + partners.length + ' different owners',
                     body: 'You\u2019re working the whole room across ' + kpis.tradeCount + ' deals, not a couple of usual suspects \u2014 breadth is where mismatched needs surface.',
-                    ctaLabel: 'Keep hunting',
+                    ctaLabel: 'Find trade ideas', ctaTab: 'trades',
                 });
             }
         }
@@ -218,7 +218,7 @@
                 focus: 'trades', severity: 'edge', confidence: 75,
                 title: 'You\u2019re a high-volume trader (' + kpis.tradeCount + ' deals)',
                 body: 'Most managers in this league sit under 20 deals \u2014 stay disciplined, volume without net value is churn.',
-                ctaLabel: 'Open Trade Center',
+                ctaLabel: 'Open Trade Desk', ctaTab: 'trades',
             });
         }
 
@@ -228,7 +228,7 @@
                 focus: 'waivers', severity: 'edge', confidence: 80,
                 title: 'You retain ' + kpis.waiverHitPct + '% of your waiver adds',
                 body: 'That\u2019s above league-average stickiness \u2014 keep adding aggressively at the position-scarcity windows.',
-                ctaLabel: 'Continue & scale',
+                ctaLabel: 'Find waiver targets', ctaTab: 'fa',
             });
         }
         if (kpis.waiverHitPct != null && kpis.waiverHitPct < 25 && kpis.waiverTotal >= 6) {
@@ -236,7 +236,7 @@
                 focus: 'waivers', severity: 'pattern', confidence: 78,
                 title: 'Your waiver retention rate is ' + kpis.waiverHitPct + '%',
                 body: Math.round(kpis.waiverTotal - kpis.waiverKept) + ' of ' + kpis.waiverTotal + ' waiver/FA adds were dropped within weeks — run DHQ + tier checks before burning FAAB.',
-                ctaLabel: 'Review FAAB log',
+                ctaLabel: 'Review decision history', ctaTab: 'decisions',
             });
         }
         // NEW: FAAB usage pattern
@@ -258,7 +258,7 @@
                     focus: 'waivers', severity: 'opportunity', confidence: 72,
                     title: 'You\u2019re sitting on ' + Math.round((1 - spentPct) * 100) + '% of your FAAB',
                     body: 'League average is ' + Math.round(leagueAvgPct * 100) + '% spent \u2014 unspent FAAB is worth nothing in December, so bid aggressively on the impact adds you\u2019re tracking.',
-                    ctaLabel: 'Open Free Agency',
+                    ctaLabel: 'Open waivers', ctaTab: 'fa',
                 });
             }
             if (spentPct > 0.85 && (currentLeague?.settings?.waiver_budget > 0)) {
@@ -266,7 +266,7 @@
                     focus: 'waivers', severity: 'warning', confidence: 70,
                     title: 'You\u2019ve burned ' + Math.round(spentPct * 100) + '% of your FAAB',
                     body: 'Only $' + Math.round(budget * (1 - spentPct)) + ' left \u2014 conserve it for clear playoff-push upgrades.',
-                    ctaLabel: 'Review waiver log',
+                    ctaLabel: 'Review decision history', ctaTab: 'decisions',
                 });
             }
         }
@@ -279,7 +279,7 @@
                 focus: 'draft', severity: 'pattern', confidence: 82,
                 title: 'Your draft hit rate (' + kpis.draftHitPct + '%) trails starter caliber',
                 body: 'Only ' + kpis.draftHits + ' of ' + kpis.draftTotal + ' picks reached contributor DHQ (3000+) \u2014 lean harder on DHQ rankings over gut in rounds 1\u20133.',
-                ctaLabel: 'Review draft board',
+                ctaLabel: 'Review draft board', ctaTab: 'draft',
             });
         }
         if (dynasty && kpis.draftHitPct != null && kpis.draftTotal >= 5 && kpis.draftHitPct >= 55) {
@@ -287,7 +287,7 @@
                 focus: 'draft', severity: 'edge', confidence: 80,
                 title: 'Your drafts hit ' + kpis.draftHitPct + '% \u2014 elite',
                 body: kpis.draftHits + '/' + kpis.draftTotal + ' picks reached contributor DHQ \u2014 you\u2019re outdrafting the league, so prioritize draft capital in any trade.',
-                ctaLabel: 'See pick values',
+                ctaLabel: 'Review players & picks', ctaTab: 'research-players',
             });
         }
         // NEW: Position bias in drafting — lowered from 8 picks / 45% to 5 picks / 40%.
@@ -301,7 +301,7 @@
                     focus: 'draft', severity: 'pattern', confidence: 74,
                     title: 'You draft ' + topPos[0] + ' ' + Math.round(topPos[1] / draftPicks.length * 100) + '% of the time',
                     body: topPos[1] + ' of your ' + draftPicks.length + ' career picks went to ' + topPos[0] + ' \u2014 concentration that heavy starves depth elsewhere.',
-                    ctaLabel: 'Open Roster Analytics',
+                    ctaLabel: 'See team outlook', ctaTab: 'team-outlook',
                 });
             }
         }
@@ -322,7 +322,7 @@
                 focus: 'gmStyle', severity: 'warning', confidence: 91,
 	                title: Math.round((agingDhq / totalDhq) * 100) + '% of your roster DHQ is past the value window',
 	                body: agingPids.length + ' players sit past their position\u2019s value window \u2014 cash in now or commit to the rebuild.',
-                ctaLabel: 'See aging assets',
+                ctaLabel: 'Review roster age', ctaTab: 'team-outlook',
             });
         }
         // Elite concentration — uses the canonical "7000+ DHQ or top-5 at position" rule
@@ -336,14 +336,14 @@
                 focus: 'gmStyle', severity: 'warning', confidence: 85,
                 title: 'Your roster has zero elite-tier players',
                 body: 'Championship cores run on 2\u20134 elites (7000+ DHQ or top-5 at position) \u2014 flip mid-tier depth and picks for a cornerstone.',
-                ctaLabel: 'Find a cornerstone target',
+                ctaLabel: 'Find trade targets', ctaTab: 'trades',
             });
         } else if (dynasty && eliteCount >= 4) {
             out.push({
                 focus: 'gmStyle', severity: 'edge', confidence: 80,
                 title: 'You hold ' + eliteCount + ' elite-tier players',
                 body: 'Protect this core \u2014 prioritize ageing-RB insurance and FLEX depth before chasing another star.',
-                ctaLabel: 'Stabilize lineup',
+                ctaLabel: 'Review lineup', ctaTab: 'lineup',
             });
         }
         // NEW: Rebuild tier + young stud surplus (rebuilder edge)
@@ -357,7 +357,7 @@
                 focus: 'gmStyle', severity: 'opportunity', confidence: 76,
                 title: 'You\u2019re sitting on ' + risingPids.length + ' rising mid-tier players',
                 body: 'Pre-peak 4000+ DHQ players are your highest-appreciation assets \u2014 if you aren\u2019t contending, bundle two for a proven elite now.',
-                ctaLabel: 'Explore consolidation trades',
+                ctaLabel: 'Find trade ideas', ctaTab: 'trades',
             });
         }
 
@@ -380,7 +380,7 @@
                         pointsDelta: Math.max(...lowWeekDeltas),
                         title: lowWeeks + ' of ' + mine.length + ' weeks were 25%+ below your average',
                         body: 'Scoring dipped in these weeks. This alone does not prove a lineup mistake; compare the starters and eligible bench alternatives before changing your approach.',
-                        ctaLabel: 'Open Compare',
+                        ctaLabel: 'Open Compare', ctaTab: 'compare',
                     });
                 }
             }
@@ -397,7 +397,7 @@
                 focus: 'injury', severity: 'warning', confidence: 73,
                 title: injuredHigh.length + ' high-DHQ players are injured',
                 body: 'Deploy IR slots and hunt short-term-upside replacements before the news breaks league-wide.',
-                ctaLabel: 'Open Free Agency',
+                ctaLabel: 'Open waivers', ctaTab: 'fa',
             });
         }
 
@@ -407,7 +407,7 @@
                 focus: 'gmStyle', severity: 'edge', confidence: 70,
                 title: 'You win value on the trade market without leaning on FAAB',
                 body: 'Only ' + Math.round((myFaab / budget) * 100) + '% of your FAAB spent and still a positive trade ledger \u2014 that describes your activity, but does not prove trading outperforms waivers.',
-                ctaLabel: 'Keep trading',
+                ctaLabel: 'Open Trade Desk', ctaTab: 'trades',
             });
         }
 
@@ -426,7 +426,7 @@
                 focus: 'streaming', severity: 'opportunity', confidence: 60,
                 title: 'You don\u2019t roster a K or DEF',
                 body: 'Stream them weekly by matchup \u2014 an empty slot can cost you 6\u20138 points a week.',
-                ctaLabel: 'Check Free Agency',
+                ctaLabel: 'Open waivers', ctaTab: 'fa',
             });
         }
 
@@ -451,7 +451,7 @@
                         title: recentConflicts.length + ' of your recent moves cut against your ' + gmFx.modeLabel + ' plan',
                         body: 'Recommit to the plan or update it — a strategy you trade against steers every surface wrong'
                             + (recentConflicts[0]?.reasons?.length ? ' (latest: ' + recentConflicts[0].reasons[0] + ')' : '') + '.',
-                        ctaLabel: 'Review GM Strategy',
+                        ctaLabel: 'Review GM plan', ctaTab: 'strategy',
                     });
                 }
                 // 2. Aging core vs a long-horizon plan.
@@ -460,7 +460,7 @@
                         focus: 'gmStyle', severity: 'warning', confidence: 78,
                         title: Math.round((agingDhq / totalDhq) * 100) + '% of your value sits in vets your ' + gmFx.modeLabel + ' plan says to move',
                         body: agingPids.length + ' player' + (agingPids.length === 1 ? ' sits' : 's sit') + ' past the value window — convert them to picks and youth before the market does it for you.',
-                        ctaLabel: 'Open Trade Center',
+                        ctaLabel: 'Open Trade Desk', ctaTab: 'trades',
                     });
                 }
                 // 3. Sell-rule / sell-position players still rostered.
@@ -483,7 +483,7 @@
                             focus: 'gmStyle', severity: 'opportunity', confidence: 74,
                             title: flagged.length + ' rostered players trip your own sell rules',
                             body: 'Shop the ones with real markets — sell rules only pay off when you act on them.',
-                            ctaLabel: 'See flagged players',
+                            ctaLabel: 'Review roster', ctaTab: 'myteam',
                         });
                     }
                 }
@@ -816,6 +816,14 @@
             [decoratedAiInsights, settings]
         );
         const merged = React.useMemo(() => [...insights, ...aiInsights], [insights, aiInsights]);
+        const canOpenTrades = window.WR?.AIContext?.decisionContext?.(props.currentLeague)?.canTrade !== false;
+        const destinations = {
+            trades: ['trades', 'Open Trade Desk'], waivers: ['fa', 'Open waivers'],
+            draft: ['draft', 'Review draft board'], startSit: ['lineup', 'Review lineup'],
+            injury: ['myteam', 'Review roster'], streaming: ['fa', 'Open waivers'],
+            gmStyle: ['strategy', 'Review GM plan'], performance: ['stats', 'View player stats'],
+            leagueOutlook: ['central', 'View standings'],
+        };
 
         useEffect(() => {
             if (!isPro) return; // free publishes no recommendations app-wide
@@ -1031,7 +1039,12 @@
                         // Chips win: when the why-chips render under a card, the
                         // body would just restate them — suppress it (never body
                         // + why-chips together).
-                        const cardBase = ins.recommendationWhy?.length > 0 ? { ...ins, body: null } : ins;
+                        const destination = ins.ctaTab ? [ins.ctaTab, ins.ctaLabel] : ins.ctaLabel && destinations[ins.focus];
+                        const canNavigate = destination && typeof props.setActiveTab === 'function'
+                            && (destination[0] !== 'trades' || canOpenTrades);
+                        const cardBase = { ...ins, body: ins.recommendationWhy?.length ? null : ins.body,
+                            ctaLabel: canNavigate ? destination[1] : null,
+                            ctaOnClick: canNavigate ? () => props.setActiveTab(destination[0]) : undefined };
                         // Phone: compact card density; the .gmoff-phone-ins
                         // wrapper class drives the full-width CTA (scoped CSS).
                         const cardIns = _phone ? { ...cardBase, compact: true } : cardBase;
@@ -1390,7 +1403,7 @@
                 // Deep-link to the Analytics draft tab for full tabular detail.
                 h('div', { style: { marginTop: '12px', paddingTop: '12px', borderTop: '1px solid var(--ov-3, rgba(255,255,255,0.05))', fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.55 } },
                     'For the full draft record, open ',
-                    h('a', { href: '#', onClick: e => { e.preventDefault(); props?.setActiveTab?.('draft-analysis'); }, style: { color: 'var(--gold)', textDecoration: 'underline' } }, 'Draft analysis'), '.')
+                    h('a', { href: '#', onClick: e => { e.preventDefault(); props?.setActiveTab?.('draft-review'); }, style: { color: 'var(--gold)', textDecoration: 'underline' } }, 'Draft analysis'), '.')
             ))
         );
     }

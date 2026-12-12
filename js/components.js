@@ -262,7 +262,9 @@
 
     // ===== INLINE CAREER STATS (for expanded player card) =====
     function InlineCareerStats({ pid, pos, player, scoringSettings, statsData, hideHistoricalTrends = false }) {
-        const [html, setHtml] = React.useState(null);
+        const [career, setCareer] = React.useState(null);
+        const html = career?.pid === pid ? career.html : null;
+        const careerRoot = React.useRef(null);
         const [collegeHtml, setCollegeHtml] = React.useState(null);
         const [loading, setLoading] = React.useState(true);
         React.useEffect(() => {
@@ -271,11 +273,9 @@
             const curYear = parseInt(window.S?.season) || new Date().getFullYear();
             const exp = player?.years_exp || 0;
 
-            // Check for college stats first
-            if (typeof window.buildCollegeStatsTable === 'function') {
-                const cHtml = window.buildCollegeStatsTable(pid);
-                if (cHtml) setCollegeHtml(cHtml);
-            }
+            setLoading(true);
+            setCollegeHtml(window.buildCollegeStatsTable?.(pid) || null);
+            const show = seasons => setCareer({ pid, seasons, html: window.fwBuildCareerTable(pid, seasons, pos, sc, player, { includeHistoricalTrends: !hideHistoricalTrends }) });
 
             // Show immediate data from statsData while fetching career
             const quickData = {};
@@ -283,7 +283,7 @@
             if (st && Object.keys(st).length > 1) quickData[curYear] = st;
 
             if (typeof window.fwBuildCareerTable === 'function' && Object.keys(quickData).length) {
-                setHtml(window.fwBuildCareerTable(pid, quickData, pos, sc, player, { includeHistoricalTrends: !hideHistoricalTrends }));
+                show(quickData);
                 setLoading(false);
             }
 
@@ -292,7 +292,7 @@
                 window.fwFetchCareerStats(pid, curYear, exp).then(careerData => {
                     if (cancelled) return;
                     if (Object.keys(careerData).length && typeof window.fwBuildCareerTable === 'function') {
-                        setHtml(window.fwBuildCareerTable(pid, careerData, pos, sc, player, { includeHistoricalTrends: !hideHistoricalTrends }));
+                        show(careerData);
                     }
                     setLoading(false);
                 }).catch(() => setLoading(false));
@@ -300,7 +300,10 @@
                 setLoading(false);
             }
             return () => { cancelled = true; };
-        }, [pid, hideHistoricalTrends]);
+        }, [pid, pos, scoringSettings, statsData, hideHistoricalTrends]);
+        React.useLayoutEffect(() => {
+            if (html) return window.WR?.enhanceCareerStats?.(careerRoot.current, { pid, pos, player, scoring: scoringSettings, seasons: career.seasons });
+        }, [career, html, pid, pos, scoringSettings]);
 
         const collegeData = window.COLLEGE_STATS?.[pid];
         const sections = [];
@@ -312,7 +315,7 @@
                     'College Stats',
                     collegeData && React.createElement('span', { style: { fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.5, textTransform: 'none', fontFamily: 'inherit', letterSpacing: 0 } }, collegeData.school + ' \u00B7 ' + collegeData.conf + ' \u00B7 ' + collegeData.years)
                 ),
-                React.createElement('div', { dangerouslySetInnerHTML: { __html: collegeHtml }, style: { fontSize: 'var(--text-body, 1rem)' } })
+                React.createElement('div', { className: 'wr-college-stats', role: 'region', tabIndex: 0, 'aria-label': 'College stats; scroll horizontally for more columns', dangerouslySetInnerHTML: { __html: collegeHtml }, style: { fontSize: 'var(--text-body, 1rem)' } })
             ));
         }
 
@@ -321,7 +324,7 @@
         if (html && !isRookie) {
             sections.push(React.createElement('div', { key: 'nfl' },
                 React.createElement('div', { style: { fontFamily: 'var(--font-body)', fontSize: 'var(--text-label, 0.75rem)', color: 'var(--gold)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '6px' } }, 'NFL Stats'),
-                React.createElement('div', { className: 'wr-career-stats', role: 'region', tabIndex: 0, 'aria-label': 'Career stats; scroll horizontally for more columns', dangerouslySetInnerHTML: { __html: html }, style: { fontSize: 'var(--text-body, 1rem)' } })
+                React.createElement('div', { ref: careerRoot, className: 'wr-career-stats', role: 'region', tabIndex: 0, 'aria-label': 'Career stats; scroll horizontally for more columns', dangerouslySetInnerHTML: { __html: html }, style: { fontSize: 'var(--text-body, 1rem)' } })
             ));
         } else if (loading && !isRookie) {
             sections.push(React.createElement('div', { key: 'loading', style: { fontSize: 'var(--text-body, 1rem)', color: 'var(--silver)', opacity: 0.5 } }, 'Loading stats...'));
