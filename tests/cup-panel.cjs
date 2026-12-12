@@ -5,11 +5,33 @@ const vm = require('node:vm');
 const Babel = require('@babel/standalone');
 const Cup = require('../js/shared/woeppel-cup.js');
 const source = Babel.transform(fs.readFileSync('js/components/woeppel-cup-panel.js', 'utf8'), { presets: ['react'] }).code;
+// Render the bracket's presentational children as well as the host panel. Scroll
+// measurements need a real browser and remain covered by the responsive walkthrough.
+const bracketContext = vm.createContext({
+    window: { WoeppelCup: Cup },
+    React: {
+        createElement(type, props, ...children) { return { type, props: props || {}, children }; },
+        useRef(initial) { return { current: initial }; },
+        useState(initial) { return [typeof initial === 'function' ? initial() : initial, () => {}]; },
+        useEffect() {}
+    }
+});
+for (const file of ['cup-elimination-bracket', 'cup-stage-brackets']) {
+    const script = fs.readFileSync('js/components/' + file + '.js', 'utf8');
+    vm.runInContext(Babel.transform(script, { presets: ['react'] }).code, bracketContext);
+}
+function expandBracket(node) {
+    if (Array.isArray(node)) return node.map(expandBracket);
+    if (!node || typeof node !== 'object') return node;
+    if (typeof node.type === 'function') return expandBracket(node.type({ ...node.props, children: node.children }));
+    return { ...node, children: expandBracket(node.children) };
+}
 const league = { league_id: '1234567890123456789', season: '2026', name: 'Test League', rosters: Array.from({ length: 5 }, (_, i) => ({ roster_id: i + 1 })), settings: { playoff_week_start: 15 } };
 const walk = node => node == null || typeof node === 'boolean' ? [] : Array.isArray(node) ? node.flatMap(walk) : typeof node === 'object' ? [node, ...walk(node.children)] : [node];
 const text = node => walk(node).filter(value => typeof value !== 'object').join('');
 const find = (tree, predicate) => walk(tree).find(node => typeof node === 'object' && predicate(node));
 const button = (tree, label) => find(tree, node => node.type === 'button' && text(node).startsWith(label));
+const bracket = tree => expandBracket(find(tree, node => node.props['aria-label'] === 'Tournament bracket'));
 const control = (tree, label) => find(tree, node => ['input', 'select'].includes(node.type) && node.props['aria-label'] === label);
 const changeControl = async (app, label, value) => {
     const target = control(app.tree, label);
@@ -52,7 +74,7 @@ function harness({ canManage = false, saved = null, deny = false, saveError = ''
         return { data, error: null };
     } } };
     const liveScores = { currentWeek: () => config.currentWeek, useScores: options => { config.subscriptions.push({week:options.week,enabled:options.enabled}); return options.enabled ? config.board : null; } };
-    const context = { React, console, document: { visibilityState: 'visible' }, setInterval: fn => intervals.push(fn), clearInterval() {}, localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) }, window: { WoeppelCup: Cup, App: { LeagueLiveScores: liveScores, OD: { getClient: () => client } }, location: { pathname: '/dist-preview/index.html' }, confirm: () => true, prompt: () => 'Verified league tiebreak evidence', fetchMatchups: async () => config.matchups } };
+    const context = { React, console, document: { visibilityState: 'visible' }, setInterval: fn => intervals.push(fn), clearInterval() {}, localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) }, window: { ...bracketContext.window, App: { LeagueLiveScores: liveScores, OD: { getClient: () => client } }, location: { pathname: '/dist-preview/index.html' }, confirm: () => true, prompt: () => 'Verified league tiebreak evidence', fetchMatchups: async () => config.matchups } };
     vm.createContext(context); vm.runInContext(source, context);
     const props = { league: { ...league, rosters: Array.from({ length: legacy ? 12 : teamCount }, (_, i) => ({ roster_id: i + 1 })) }, getOwnerName: id => 'Team ' + id, myRoster: { roster_id: 1 } };
     const render = () => { index = 0; dirty = false; tree = (legacy ? context.LegacyWoeppelCupPanel : context.window.WoeppelCupPanel)(props); pendingEffects.splice(0).forEach(effect => effect()); return tree; };
@@ -94,6 +116,27 @@ function harness({ canManage = false, saved = null, deny = false, saveError = ''
         assert.equal(writes(app).length, 0, 'Rejected authentication cannot save through a tap or submit');
         await app.choose(format.id);
         assert.equal(writes(app).length, 0, 'Choosing ' + format.id + ' is local');
+        const preview = bracket(app.tree);
+        assert(preview, format.id + ' has a bracket before any save or sample');
+        if (format.id === 'survivor') {
+            assert.match(text(preview), /Cut 1/);
+            assert.match(text(preview), /Winner of cut 3/);
+        } else {
+            assert.match(text(preview), /Final/);
+            const columns = walk(preview).filter(node => node.props?.className === 'cup-tree-column');
+            assert(columns.length, 'A two-qualifier field still has a visible final');
+            if (columns.length > 1) assert(find(preview, node => node.type === 'path'), format.id + ' connects advancing rounds');
+            if (format.id === 'knockout') {
+                assert.equal(walk(preview).filter(node => node.type === 'article').length, 7, 'Five entrants occupy a complete eight-slot bracket');
+                assert.match(text(preview), /Bye/);
+                assert.match(text(preview), /Winner of SF/);
+            } else {
+                await app.click(format.id === 'groups' ? 'Group stage' : 'Qualifying');
+                assert.match(text(bracket(app.tree)), /Knockout field/);
+                assert.match(text(bracket(app.tree)), /Team 1/);
+                await app.click('Knockout');
+            }
+        }
         await app.click('Try a sample Cup');
         assert(!button(app.tree, 'Save & lock Cup'), 'Sample mode has no creation save action');
         assert(!button(app.tree, 'Save draft'), 'Sample mode has no draft save action');
@@ -456,9 +499,10 @@ function harness({ canManage = false, saved = null, deny = false, saveError = ''
     doubleState.weeks[doubleState.knockoutStart + 1] = { final: true, scores: { '1': 90, '2': 110 } };
     const twoLosses = harness({ saved: structuredClone(doubleState) }); await twoLosses.flush();
     assert.match(text(yourCup(twoLosses)), /Knocked out/, 'Second double-elimination loss ends the run');
-    assert(text(twoLosses.tree).includes('Not needed · champion decided'), 'An unbeaten champion does not leave a pending reset');
+    assert(text(bracket(twoLosses.tree)).includes('Not needed · champion decided'), 'An unbeaten champion does not leave a pending reset');
     doubleState.weeks[doubleState.knockoutStart + 1].scores = { '1': 120, '2': 100 };
     const resetPending = harness({ saved: structuredClone(doubleState) }); await resetPending.flush();
+    assert.match(text(bracket(resetPending.tree)), /Required/, 'A loss for the upper finalist activates the reset');
     assert.match(text(yourCup(resetPending)), /Still in the hunt/, 'Both finalists stay alive after the first championship upset');
     doubleState.weeks[doubleState.knockoutStart + 2] = { final: true, scores: { '1': 120, '2': 100 } };
     const resetChampion = harness({ saved: structuredClone(doubleState) }); await resetChampion.flush();
@@ -477,6 +521,7 @@ function harness({ canManage = false, saved = null, deny = false, saveError = ''
     tied.weeks[tied.knockoutStart] = { final: true, scores: { '1': 100, '2': 100, '3': 100, '4': 100 } };
     const pairings = Cup.tournament.knockout(tied)[0];
     const tieApp = harness({ canManage: true, saved: tied }); await tieApp.flush();
+    assert.match(text(bracket(tieApp.tree)), /Tiebreak pending/, 'A finalized equal score leaves the winner unresolved on the tree');
     await tieApp.click('Advance Team ' + pairings[0].a);
     await tieApp.click('Advance Team ' + pairings[1].a);
     const rulings = writes(tieApp).at(-1).state.tieRulings;
@@ -527,6 +572,9 @@ function harness({ canManage = false, saved = null, deny = false, saveError = ''
     assert(!immutable.config.subscriptions.some(s=>s.enabled),'Finalized weeks do not subscribe to automatic score changes');
     assert.equal(immutable.config.saved.weeks[9].scores['1'],100);
     const legacyAuto=harness({legacy:true,saved:{...legacyDraw,locked:true}});await legacyAuto.flush();
+    const legacyTree = bracket(legacyAuto.tree);
+    assert.equal(walk(legacyTree).filter(node => node.type === 'article').length, 7, 'The legacy eight-place draw shows three connected rounds before qualifying is settled');
+    assert.match(text(legacyTree), /Group qualifier/);
     const legacyBoard={...providerBoard,rows:Array.from({length:12},(_,i)=>({roster_id:i+1,points:31+i}))};
     await legacyAuto.pushBoard(legacyBoard);assert.match(text(legacyAuto.tree),/31.00/);assert.match(text(legacyAuto.tree),/Live scores · auto refresh/);
     assert.equal(writes(legacyAuto).length,0,'Legacy auto scores do not save previews or lock results');

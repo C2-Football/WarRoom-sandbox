@@ -1220,7 +1220,10 @@ function LeagueCentralTab({
             )}
 
             {(isPhone || wideLeague) && seasonDetail ? renderSeasonView(phoneLeagueView) : cupVisible && innerTab === 'cup' ? <React.Fragment>
-                {React.createElement(window.WoeppelCupPanel, { key: leagueId + ':' + season, league: currentLeague, getOwnerName: _getOwnerName, myRoster })}
+                {React.createElement(window.WoeppelCupPanel, {
+                    key: leagueId + ':' + season, league: currentLeague, getOwnerName: _getOwnerName, myRoster,
+                    getTeamName: id => teamName(standings?.find(team => sameId(team.rosterId, id)) || { rosterId: id })
+                })}
             </React.Fragment> : homeMerged && innerTab === 'kpis' ? (
                 <div style={{ margin: isPhone ? '0 -14px' : '0 -24px' }}>{kpiSlot}</div>
             ) : (

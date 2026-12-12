@@ -1,4 +1,4 @@
-function LegacyWoeppelCupPanel({ league, getOwnerName, myRoster }) {
+function LegacyWoeppelCupPanel({ league, getOwnerName, getTeamName, myRoster }) {
     const key='wr_woeppel_v1_'+(league.league_id||league.id)+'_'+league.season;
     const blank=()=>({groups:{A:[],B:[],C:[]},drawMargin:4,weeks:{},locked:false});
     const [state,setState]=React.useState(()=>{try{const saved=JSON.parse(localStorage.getItem(key));if(!saved)return blank();if(!saved.groups||!saved.weeks||!['A','B','C'].every(g=>Array.isArray(saved.groups[g])))return blank();if(saved.locked){window.WoeppelCup.validate(saved);window.WoeppelCup.tables(saved);}return saved;}catch{return blank();}});
@@ -21,11 +21,12 @@ function LegacyWoeppelCupPanel({ league, getOwnerName, myRoster }) {
     const refresh=async()=>{if(request.current.kind)return;const generation=++request.current.generation;request.current.kind='load';try{const data=await call({action:'load'});if(generation!==request.current.generation)return;setState(data.cup?.state||blank());setAccess({ready:true,canManage:data.canManage,revision:data.cup?.revision||0,updatedAt:data.cup?.updated_at});setError('');}catch(e){if(generation===request.current.generation)setError(e.message);}finally{if(generation===request.current.generation)request.current.kind=null;}};
     React.useEffect(()=>{refresh();const timer=setInterval(()=>{if(document.visibilityState==='visible')refresh();},30000);return()=>{clearInterval(timer);request.current.generation++;request.current.kind=null;};},[]);
     const save=async next=>{if(!access.canManage||request.current.kind==='save')return;const generation=++request.current.generation;request.current.kind='save';setSaving(true);try{const data=await call({action:'save',state:next,revision:access.revision});if(generation!==request.current.generation)return;setState(data.cup.state);setAccess({...access,revision:data.cup.revision,updatedAt:data.cup.updated_at});try{localStorage.setItem(key,JSON.stringify(data.cup.state));}catch{}setError('');}catch(e){if(generation===request.current.generation)setError(e.message);}finally{if(generation===request.current.generation){request.current.kind=null;setSaving(false);}}};
-    const name=id=>getOwnerName(Number(id))||('Team '+id);
+    const ownerName=id=>getOwnerName(Number(id))||('Team '+id);
+    const name=id=>getTeamName?.(Number(id))||ownerName(id);
     const rosters=league.rosters||[];
     const assign=(id,g)=>{const next={...state,groups:Object.fromEntries(['A','B','C'].map(k=>[k,state.groups[k].filter(x=>x!==id)]))};if(g)next.groups[g].push(id);save(next);};
     let tables=null,rounds=[],bracketNote='';
-    if(state.locked){try{tables=engine.tables(state);rounds=engine.knockout(state);}catch(e){bracketNote=e.message;}}
+    if(state.locked){try{tables=engine.tables(state);rounds=engine.knockout(displayState);}catch(e){bracketNote=e.message;}}
     const pull=async()=>{setBusy(true);setError('');try{const rows=await window.fetchMatchups(league.league_id||league.id,week);if(!Array.isArray(rows))throw Error('Scores unavailable.');const scores={};rows.forEach(r=>{if(typeof r.points==='number'&&Number.isFinite(r.points))scores[String(r.roster_id)]=r.points;});if(Object.values(state.groups).flat().some(id=>!Number.isFinite(scores[id])))throw Error('Not all twelve teams have scores yet.');save({...state,weeks:{...state.weeks,[week]:{scores,final:false,fetchedAt:new Date().toISOString()}}});}catch(e){setError(e.message);}finally{setBusy(false);}};
     const exportFile=()=>{const blob=new Blob([JSON.stringify({leagueId:String(league.league_id||league.id),season:String(league.season),state},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='woeppel-cup-'+league.season+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
     const myId=String(myRoster?.roster_id||'');
@@ -35,11 +36,16 @@ function LegacyWoeppelCupPanel({ league, getOwnerName, myRoster }) {
     const mine=matches.find(f=>f.a===myId||f.b===myId);
     const champion=rounds[2]?.[0]?.winner;
     const score=id=>Number.isFinite(displayWeek?.scores[id])?displayWeek.scores[id].toFixed(2):'—';
-    const archiveChampion=async()=>{if(!champion||!access.canManage)return;setSaving(true);try{const history=await call({action:'history'});const previous=history.records?.find(r=>r.season===String(league.season));if(!window.confirm((previous?'Update':'Record')+' the '+league.season+' Hall of Fame Cup result with '+name(champion)+' as champion?'))return;const final=rounds[2][0];const runner=final.a===champion?final.b:final.a;await call({action:'save-history',revision:previous?.revision||0,state:{winner:name(champion),runnerUp:name(runner),winnerScore:state.weeks[17].scores[champion],runnerScore:state.weeks[17].scores[runner],notes:'Confirmed from the finalized Woeppel Cup tracker.'}});setHonourNotice('Saved to Hall of Fame → Woeppel Cup.');}catch(e){setError(e.message);}finally{setSaving(false);}};
+    const archiveChampion=async()=>{if(!champion||!access.canManage)return;setSaving(true);try{const history=await call({action:'history'});const previous=history.records?.find(r=>r.season===String(league.season));if(!window.confirm((previous?'Update':'Record')+' the '+league.season+' Hall of Fame Cup result with '+ownerName(champion)+' as champion?'))return;const final=rounds[2][0];const runner=final.a===champion?final.b:final.a;await call({action:'save-history',revision:previous?.revision||0,state:{winner:ownerName(champion),runnerUp:ownerName(runner),winnerScore:state.weeks[17].scores[champion],runnerScore:state.weeks[17].scores[runner],notes:'Confirmed from the finalized Woeppel Cup tracker.'}});setHonourNotice('Saved to Hall of Fame → Woeppel Cup.');}catch(e){setError(e.message);}finally{setSaving(false);}};
     const trophy=<svg className="cup-trophy" viewBox="0 0 80 96" aria-hidden="true"><path d="M22 10h36v25c0 16-8 25-18 25S22 51 22 35V10Z" fill="currentColor"/><path d="M22 17H9v13c0 13 8 20 19 20M58 17h13v13c0 13-8 20-19 20" fill="none" stroke="currentColor" strokeWidth="5"/><path d="M40 59v18M25 81h30M20 88h40" stroke="currentColor" strokeWidth="7"/><path d="m40 21 3 7 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1Z" fill="#101b21"/></svg>;
     return <section className="cup-panel">
         <header className="cup-hero">{trophy}<div><span className="cup-eyebrow">CTB THE ONE · {league.season}</span><h2>WOEPPEL <em>CUP</em></h2><p>{champion?'The crown has a home.':state.locked?'Twelve teams. One name on the trophy.':'The road to the Cup starts with the draw.'}</p></div><div className="cup-hero-actions">{access.canManage&&<button aria-pressed={manage} onClick={()=>setManage(v=>!v)}>{manage?'Back to the Cup':'Manage Cup'}</button>}<button onClick={refresh} disabled={saving}>Refresh</button></div></header>
         {manage&&<div className="cup-admin-tools"><button onClick={exportFile}>Export backup</button><label hidden={!access.canManage}>Import backup<input type="file" accept="application/json" onChange={async e=>{try{const data=JSON.parse(await e.target.files[0].text());if(data.leagueId!==String(league.league_id||league.id)||data.season!==String(league.season))throw Error('This backup belongs to another league or season.');engine.validate(data.state);if(!data.state.weeks || typeof data.state.weeks!=='object')throw Error('Invalid week data.');engine.tables(data.state);if(Object.values(data.state.groups).flat().some(id=>!rosters.some(r=>String(r.roster_id)===id)))throw Error('Unknown roster in backup.');if(!window.confirm('Replace the shared league Cup with this backup?'))return;save(data.state);}catch(err){setError(err.message);}}}/></label></div>}
+        <section className="cup-tournament-board" aria-label="Tournament bracket">
+            <div className="cup-board-heading"><div><h3>Tournament bracket</h3><p>8 qualifiers · Championship W17</p></div></div>
+            <window.CupEliminationBracket state={displayState} rounds={rounds} name={name} myId={myId} legacy/>
+            {bracketNote && <p className="cup-note">{bracketNote}</p>}
+        </section>
         <div className="cup-stage-rail" aria-label="Tournament stages">{[['GROUPS','W6–11'],['QUARTERFINALS','W15'],['SEMIFINALS','W16'],['FINAL','W17']].map(([label,time],i)=><div key={label} className={(week<12?0:week-14)===i?'is-current':''}><span>{label}</span><b>{time}</b></div>)}</div>
         {champion&&<section className="cup-champion">{trophy}<div><span className="cup-eyebrow">WOEPPEL CUP CHAMPION</span><h3>{name(champion)}</h3><p>{league.season} · The last team standing.</p>{access.canManage&&<button disabled={saving} onClick={archiveChampion}>Record in Hall of Fame</button>}{honourNotice&&<p role="status">{honourNotice}</p>}</div></section>}
         {myRow&&<section className="cup-your-team"><div><span className="cup-eyebrow">YOUR CUP · GROUP {myGroup}</span><strong>{name(myId)}</strong></div><div><b>{myRow.points} PTS</b><span>{myRow.played?`Position ${tables[myGroup].indexOf(myRow)+1} · ${6-myRow.played} group games left`:'Group games have not started'}</span></div><div><strong>{mine?'vs '+name(mine.a===myId?mine.b:mine.a):'No fixture in this round'}</strong><span>{mine?score(myId)+' — '+score(mine.a===myId?mine.b:mine.a):'Follow the road to the Cup below'}</span></div></section>}
@@ -54,9 +60,6 @@ function LegacyWoeppelCupPanel({ league, getOwnerName, myRoster }) {
         <div className="cup-groups">{tables&&Object.entries(tables).map(([g,rows])=><section key={g}><div className="cup-group-head"><span className="cup-group-letter">{g}</span><div><h3>GROUP {g}</h3><span>Top 2 + wildcard race</span></div></div><table><thead><tr>{['Team','P','W-D-L','Pts','PF'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={r.id} className={[r.id===myId?'is-mine':'',r.played?(i<2?'cup-top-two':i===2?'cup-wildcard':''):''].join(' ')}><td><span className="cup-rank">{r.played?i+1:'—'}</span>{name(r.id)}</td><td>{r.played}</td><td>{r.w}-{r.d}-{r.l}</td><td><b>{r.points}</b></td><td>{r.pf.toFixed(1)}</td></tr>)}</tbody></table><p data-mobile-caption className="cup-note">{rows.every(r=>r.played===6)?'Group play complete; qualification subject to tiebreaks.':'Positions are provisional, not clinched places.'}</p></section>)}</div>
         <div className="cup-section-heading"><h3>MATCHDAY {week<12?week-5:week-14}</h3><span>Week {week} · {state.weeks[week]?.final?'FINAL SCORES':'SCORE PREVIEW'}</span></div>
         <div className="cup-fixtures">{matches.map(f=>{const x=displayWeek?.scores[f.a],y=displayWeek?.scores[f.b];const close=Number.isFinite(x)&&Number.isFinite(y)&&Math.abs(x-y)<=state.drawMargin;return <article key={f.a+'-'+f.b} className="cup-match"><span className="cup-eyebrow">{f.group?'GROUP '+f.group:'KNOCKOUT'}{close&&week<12?' · '+(state.weeks[week]?.final?'DRAW':'WITHIN DRAW RANGE'):''}</span><div><strong>{name(f.a)}</strong><b>{score(f.a)}</b></div><div><strong>{name(f.b)}</strong><b>{score(f.b)}</b></div>{f.winner&&<small>{name(f.winner)} advances</small>}</article>;})}</div>{!matches.length&&<p className="cup-note">Matchups appear when the previous stage is settled.</p>}
-        <div className="cup-section-heading"><h3>ROAD TO THE CUP</h3><span>8 contenders → 1 champion</span></div>
-        {bracketNote&&<p className="cup-note">{bracketNote}</p>}
-        <div className="cup-bracket">{['Quarterfinals','Semifinals','Final'].map((title,i)=><section className="cup-round" key={title}><h4>{title} <span>W{15+i}</span></h4><div className="cup-round-matches">{Array.from({length:4/Math.pow(2,i)},(_,j)=>{const r=rounds[i]?.[j];return <article className="cup-bracket-match" key={j}>{[0,1].map(k=>{const id=r?.[k?'b':'a'];return <div className={id&&r.winner===id?'is-winner':''} key={k}><span>{id?name(id):i===0?'Qualifier TBD':`Winner ${i===1?'QF':'SF'} ${j*2+k+1}`}</span><b>{id&&Number.isFinite(displayState.weeks[15+i]?.scores[id])?displayState.weeks[15+i].scores[id].toFixed(2):'—'}</b></div>;})}</article>;})}</div></section>)}</div>
         </>}
         {manage && state.locked && access.canManage && <details><summary>Commissioner rulings</summary><p>Only use a seeding override to apply an unresolved tiebreak or a league-approved correction. Record the evidence (Cup Max PF, PA, or the agreed fallback). This overrides automatic qualification and seeding.</p><div className="cup-setup">{rulingIds.map((id,i)=><label key={i}>Seed {i+1}<select value={id} onChange={e=>setRulingIds(prev=>prev.map((x,k)=>k===i?e.target.value:x))}><option value="">Choose team</option>{rosters.map(r=><option key={r.roster_id} value={String(r.roster_id)}>{name(r.roster_id)}</option>)}</select></label>)}</div><input aria-label="Reason and evidence for seeding ruling" value={rulingReason} onChange={e=>setRulingReason(e.target.value)} placeholder="Reason and supporting tiebreak evidence"/><button disabled={!rulingReason.trim()||rulingIds.some(x=>!x)||new Set(rulingIds).size!==8} onClick={()=>{try{const next={...state,seedRuling:{ids:rulingIds,reason:rulingReason,at:new Date().toISOString()}};engine.bracket(next);if(window.confirm('Apply this commissioner seeding override?'))save(next);}catch(e){setError(e.message);}}}>Apply seeding ruling</button>{state.seedRuling&&<p>Seeding ruling: {state.seedRuling.reason} <button onClick={()=>save({...state,seedRuling:null})}>Restore automatic seeding</button></p>}{rounds.flat().filter(r=>state.weeks[r.week]?.final&&r.x===r.y).map(r=><div key={r.a}><p>Week {r.week}: {name(r.a)} / {name(r.b)} exact tie</p>{[r.a,r.b].map(id=><button key={id} onClick={()=>{const reason=window.prompt('Record the agreed tiebreak and evidence for advancing '+name(id));if(reason?.trim())save({...state,tieRulings:{...state.tieRulings,[r.week+':'+r.a+':'+r.b]:{winner:id,reason,at:new Date().toISOString()}}});}}>Advance {name(id)}</button>)}{state.tieRulings?.[r.week+':'+r.a+':'+r.b]&&<p>{state.tieRulings[r.week+':'+r.a+':'+r.b].reason}</p>}</div>)}</details>}
         <details><summary>Rules &amp; limits</summary><p>Group wins earn 3 points, draws 1. Standings use Cup points then Cup PF. Missing Max PF is never estimated: ties on those criteria block automatic seeding for commissioner review. Exact-score knockout ties also block advancement. No prize amount or payout is recorded until the conflicting bylaws are resolved.</p></details>
@@ -95,7 +98,7 @@ function prepareCupEdit(original, draft, engine) {
 }
 
 function WoeppelCupPanel(props) {
-    const { league, getOwnerName, myRoster } = props;
+    const { league, getOwnerName, getTeamName, myRoster } = props;
     const engine = window.WoeppelCup.tournament;
     const formats = engine.formats;
     const [saved, setSaved] = React.useState(null);
@@ -108,6 +111,7 @@ function WoeppelCupPanel(props) {
     const [notice, setNotice] = React.useState('');
     const [explore, setExplore] = React.useState(false);
     const [editing, setEditing] = React.useState(false);
+    const [bracketView, setBracketView] = React.useState('knockout');
     const [showRules, setShowRules] = React.useState(false);
     const [sample, setSample] = React.useState(null);
     const [week, setWeek] = React.useState(null);
@@ -117,7 +121,8 @@ function WoeppelCupPanel(props) {
     const [reason, setReason] = React.useState('');
     const touched = React.useRef(false);
     const inFlight = React.useRef(false);
-    const name = id => id == null ? 'Bye' : getOwnerName?.(Number(id)) || 'Team ' + id;
+    const ownerName = id => getOwnerName?.(Number(id)) || 'Team ' + id;
+    const name = id => id == null ? 'Bye' : getTeamName?.(Number(id)) || ownerName(id);
     const myId = String(myRoster?.roster_id || '');
     const icons = { points: '◎', groups: '▦', 'round-robin': '↔', 'round-robin-double': '⇄', 'all-play': '✦', median: '↑', knockout: '⚡', survivor: '♜' };
     const isRoundRobin = s => ['round-robin', 'round-robin-double', 'groups'].includes(s.format);
@@ -182,6 +187,7 @@ function WoeppelCupPanel(props) {
             let planned = next;
             try { planned = engine.withChampionshipWeek(next, target); } catch {}
             editDraft(planned);
+            setBracketView('knockout');
             if (engine.championshipWeek(planned) !== target) setNotice('This format needs a different schedule. The suggested championship is Week ' + engine.championshipWeek(planned) + '; choose your preferred final below.');
         } catch (e) { setError(e.message); }
     };
@@ -274,12 +280,11 @@ function WoeppelCupPanel(props) {
         try {
             const history = await call({ action: 'history' }), previous = history.records?.find(r => r.season === String(league.season));
             if (previous && !window.confirm('Replace this season’s existing Cup honour?')) return;
-            await call({ action: 'save-history', revision: previous?.revision || 0, state: { cupName: active.name, winner: name(result.champion), runnerUp: result.runnerUp ? name(result.runnerUp) : '', winnerScore: result.winnerScore, runnerScore: result.runnerScore, notes: 'Confirmed from the finalized ' + active.name + ' tournament (' + viewFormat.name + ').' } });
+            await call({ action: 'save-history', revision: previous?.revision || 0, state: { cupName: active.name, winner: ownerName(result.champion), runnerUp: result.runnerUp ? ownerName(result.runnerUp) : '', winnerScore: result.winnerScore, runnerScore: result.runnerScore, notes: 'Confirmed from the finalized ' + active.name + ' tournament (' + viewFormat.name + ').' } });
             setNotice('Champion recorded in Hall of Fame → Cup history.');
         } catch (e) { setError(e.message); }
         finally { setBusy(false); }
     };
-    const roundLabel = (index, count) => count - index === 1 ? 'Final' : count - index === 2 ? 'Semifinals' : count - index === 3 ? 'Quarterfinals' : 'Round ' + (index + 1);
     const canManage = access?.canManage && !sample;
     const signInUrl = (window.location?.pathname?.includes('/dist-preview/') ? '../login.html' : 'login.html') + '?reauth=1';
     const saveBlocked = !canManage || !!connection || busy || !!setupError;
@@ -305,10 +310,39 @@ function WoeppelCupPanel(props) {
         return groups;
     }, new Map())];
     const rulesPanel = active && showRules && <section className="cup-rules" aria-label="Cup rules"><div className="cup-section-heading"><h3>{viewFormat.name} rules</h3><button type="button" onClick={() => setShowRules(false)}>Close rules</button></div><p>{viewFormat.description} {active.format === 'all-play' ? 'Earn 1 Cup point for every opponent beaten and half a point for each tied opponent.' : active.format === 'median' ? 'Earn 1 Cup point above the field’s median score, half a point on the median, and 0 below it.' : isRoundRobin(active) ? 'Wins earn 3 Cup points and draws earn 1; PF breaks standings ties.' : active.format === 'points' ? 'Total qualifying fantasy points set the seeds.' : active.format === 'survivor' ? 'Each round removes enough low scorers to leave one champion in the final week. Only that week’s score determines survival.' : 'Seed order sets the opening bracket. Highest seeds receive byes when needed.'} {isQualifier(active) && (isDouble(active) ? 'Qualifiers enter upper and lower brackets. A second loss eliminates a team. If the unbeaten finalist loses the championship, both finalists play a reset the following week.' : 'The selected qualifiers enter a seeded knockout bracket; PF breaks Cup-points ties.')} Finalized scores count; unresolved exact ties require a commissioner ruling. {sample ? 'This is a sample with illustrative scores.' : 'One shared Cup is stored per league season.'}</p></section>;
+    const bracketState = active ? displayState : editing ? editPreview?.state : draft;
+    const showBoard = Boolean(bracketState && (active || !setupError));
+    const boardIsQualifier = isQualifier(state);
+    const qualifyingView = boardIsQualifier && bracketView === 'qualifying';
+    const qualifyingLabel = state.format === 'groups' ? 'Group stage' : 'Qualifying';
+    const fieldSummary = state.format === 'groups' ? state.groupCount + ' groups · Top ' + state.qualifiersPerGroup + ' from each advance'
+        : boardIsQualifier ? state.teams.length + ' teams · Top ' + state.qualifierCount + ' advance'
+        : state.teams.length + ' teams';
+    let bracketRounds = displayRounds;
+    if (!active && showBoard && state.format !== 'survivor') {
+        try { bracketRounds = engine.knockout(bracketState); } catch { /* Seed slots stay open until qualifying is settled. */ }
+    }
+    const connectionNotice = !sample && (connection || (!active && access && !access.canManage)) && <div className="cup-connection"><strong>{connection ? 'Explore now. Connect to save.' : 'Commissioner access is needed to save & lock.'}</strong><span>{connection ? 'Format previews work here. Shared setup needs a verified commissioner account.' : 'This sign-in can view the Cup. To save, use your commissioner’s Sleeper username and Dynasty HQ password, or a site administrator account.'}</span>{connection && <details><summary>Connection details</summary><p>{connection}</p></details>}<a href={(window.location?.pathname?.includes('/dist-preview/') ? '../login.html' : 'login.html') + '?reauth=1'}>Open sign-in</a></div>;
+    const tournamentBoard = <section className="cup-tournament-board" aria-label="Tournament bracket" data-cup-format={state.format}>
+        <div className="cup-board-heading">
+            <div><h3>Tournament bracket</h3><p>{fieldSummary}{showBoard && ' · Championship W' + engine.championshipWeek(bracketState)}</p></div>
+            {!active && !editing && <button type="button" className="cup-board-try" disabled={!showBoard || busy} onClick={startSample}>Try a sample Cup <span aria-hidden="true">→</span></button>}
+        </div>
+        {showBoard ? <>
+            {boardIsQualifier && <div className="cup-board-switch" role="group" aria-label="Tournament stage">
+                <button type="button" aria-pressed={qualifyingView} onClick={() => setBracketView('qualifying')}>{qualifyingLabel}</button>
+                <button type="button" aria-pressed={!qualifyingView} onClick={() => setBracketView('knockout')}>Knockout</button>
+            </div>}
+            {state.format === 'survivor' ? <window.CupSurvivorBracket state={bracketState} engine={engine} name={name} myId={myId}/>
+                : qualifyingView ? <window.CupQualificationBracket key={state.format} state={bracketState} engine={engine} name={name} myId={myId} selectedWeek={selectedWeek}/>
+                : <window.CupEliminationBracket key={state.format} state={bracketState} rounds={bracketRounds} name={name} myId={myId}/>}
+            {bracketNote && !/^Finalize all qualifying weeks/.test(bracketNote) && <p className="cup-note">{bracketNote}</p>}
+        </> : <p className="cup-board-empty" role="status">{setupError || 'Select the tournament field to preview the bracket.'}</p>}
+    </section>;
     return <section className={'cup-panel cup-studio' + (active ? ' cup-follow' : '')} aria-label="League Cup">
         <header className="cup-hero">
             <span className="cup-studio-emblem" aria-hidden="true">🏆</span>
-            <div><span className="cup-eyebrow">{league.name} · {league.season}</span><h2>{editing ? 'Edit ' + saved.name : active ? active.name : 'Make it a Cup season.'}</h2><p>{active ? viewFormat.tagline : 'Choose your competition. Make every week count.'}</p></div>
+            <div><span className="cup-eyebrow">{league.name} · {league.season}</span><h2>{editing ? 'Edit ' + saved.name : active ? active.name : 'In-season Cup'}</h2><p>{active ? viewFormat.tagline : 'Tournament setup'}</p></div>
             <div className="cup-hero-actions">
                 {active && canManage && <button type="button" className="cup-primary" disabled={busy || !!connection} onClick={beginEditing}>Edit Cup</button>}
                 {active && <details className="cup-options"><summary>Cup options</summary><div>
@@ -323,18 +357,23 @@ function WoeppelCupPanel(props) {
         {error && <p className="cup-message" role="alert">{error}</p>}{notice && <p className="cup-message" role="status">{notice}</p>}
         {editing && /changed.*session|refresh before/i.test(error) && <p className="cup-note">Your edits are kept here. Cancel editing and refresh to review the newer saved Cup.</p>}
         {rulesPanel}
-        {!sample && (connection || (!active && access && !access.canManage)) && <div className="cup-connection"><strong>{connection ? 'Explore now. Connect to save.' : 'Commissioner access is needed to save & lock.'}</strong><span>{connection ? 'Format previews work here. Shared setup needs a verified commissioner account.' : 'This sign-in can view the Cup. To save, use your commissioner’s Sleeper username and Dynasty HQ password, or a site administrator account.'}</span>{connection && <details><summary>Connection details</summary><p>{connection}</p></details>}<a href={(window.location?.pathname?.includes('/dist-preview/') ? '../login.html' : 'login.html') + '?reauth=1'}>Open sign-in</a></div>}
         {!active && <>
             {editing && <section className="cup-edit-notice" aria-label="Cup changes"><strong>Your saved Cup stays active until you save.</strong><p>{editPreview?.reviewWeeks ? editPreview.reviewWeeks + ' finalized score week' + (editPreview.reviewWeeks === 1 ? ' will need' : 's will need') + ' review. Earlier results and compatible scores are kept.' : 'Existing scores are kept. Changes to the field, format or dates may require results to be reviewed.'}</p>{!!editPreview?.omittedWeeks && <p>{editPreview.omittedWeeks} score week{editPreview.omittedWeeks === 1 ? ' falls' : 's fall'} outside the new schedule and will be removed from this Cup.</p>}</section>}
-            <div className="cup-format-chooser">
-                <div className="cup-section-heading"><h3>CHOOSE YOUR COMPETITION</h3><span>Uses your league’s weekly fantasy scores</span></div>
+            <details className="cup-format-chooser">
+                <summary><span>Cup format</span><strong>{chosen.name}</strong></summary>
                 <div className="cup-format-grid" role="radiogroup" aria-label="Cup format">
-                    {formats.map(f => <button type="button" role="radio" data-format={f.id} disabled={busy} aria-checked={draft.format === f.id} className={'cup-format-card' + (draft.format === f.id ? ' is-selected' : '')} key={f.id} onClick={() => chooseFormat(f.id)}>
+                    {formats.map(f => <button type="button" role="radio" data-format={f.id} disabled={busy} aria-checked={draft.format === f.id} className={'cup-format-card' + (draft.format === f.id ? ' is-selected' : '')} key={f.id} onClick={event => {
+                        chooseFormat(f.id);
+                        const picker = event?.currentTarget?.closest('details');
+                        if (picker) { picker.open = false; picker.querySelector('summary')?.focus(); }
+                    }}>
                         <span className="cup-format-icon" aria-hidden="true">{icons[f.id]}</span><span className="cup-format-copy"><strong>{f.name}</strong><span>{f.tagline}</span><small>{f.description}</small></span><span className="cup-format-check" aria-hidden="true">{draft.format === f.id ? '✓' : '○'}</span>
                     </button>)}
                 </div>
                 <div className="cup-format-detail" aria-live="polite"><span className="cup-eyebrow">Selected · {chosen.name}</span><span>{formatWeeks(draft)} · {draft.teams.length} teams</span><p>{chosen.description}</p></div>
-            </div>
+            </details>
+            {tournamentBoard}
+            {connectionNotice}
             <div className="cup-plan-layout">
                 <form className="cup-plan-form" onSubmit={e => { e.preventDefault(); if (editing) saveEdits(); else if (!saved?.locked) save({ ...draft, enabled: true, locked: true }); }}>
                     <fieldset className="cup-plan-controls" disabled={busy}>
@@ -360,7 +399,6 @@ function WoeppelCupPanel(props) {
                         <button type="button" onClick={() => editDraft(d => engine.configure(league, d.format, d))}>Suggest dates for this field</button>
                     </details>
                     {setupError && <p className="cup-validation" role="status">{setupError}</p>}
-                    {!editing && <div className="cup-plan-actions"><button type="button" disabled={!!setupError || busy} onClick={startSample}>Try a sample Cup <span aria-hidden="true">→</span></button></div>}
                     {(!saved?.locked || editing) && <div className="cup-save-actions" aria-label={editing ? 'Save Cup changes' : 'Save league Cup'} aria-busy={busy}>
                         <p className="cup-note" role="status">{saveStatus}</p>
                         {!busy && (connection || access && !canManage) && <div className="cup-save-recovery">{connection && <button type="button" onClick={load}>Retry connection</button>}<a href={signInUrl}>Sign in to save</a></div>}
@@ -373,11 +411,13 @@ function WoeppelCupPanel(props) {
             </div>
         </>}
         {active && <>
+            {connectionNotice}
             {!sample && <div className="cup-locked-status" role="status"><strong>✓ Saved &amp; locked</strong><span>{active.name} · {active.teams.length} teams · {formatWeeks(active)}</span></div>}
             {sample && <div className="cup-sample-banner"><div><strong>SAMPLE CUP · MADE-UP SCORES</strong><span>Play through the format. Your league Cup is unchanged.</span></div><button className="cup-primary" disabled={!!result || engine.schedule(sample).every(w => sample.weeks[w]?.final)} onClick={sampleWeek}>{result ? 'Sample complete' : 'Play next sample week'}</button><button onClick={() => { setSample({ ...sample, weeks: {}, seedRuling: null, tieRulings: {}, survivorRulings: {} }); setWeek(null); }}>Restart sample</button></div>}
             <div className="cup-live-summary"><span>{viewFormat.name}</span>{active.format === 'groups' && <span>{isDouble(active) ? 'Double elimination' : 'Single elimination'}</span>}<span>{active.teams.length} teams</span><span>{formatWeeks(active)} · Final W{engine.championshipWeek(active)}</span><span>{sample ? 'Preview' : active.enabled ? 'Active' : 'Paused'}</span>{!sample && !canManage && <span>View only</span>}</div>
             {result && <div className="cup-champion"><span className="cup-studio-emblem" aria-hidden="true">🏆</span><div><span className="cup-eyebrow">{sample ? 'SAMPLE CHAMPION' : active.name + ' CHAMPION'}</span><h3>{name(result.champion)}</h3>{result.runnerUp && <p>Runner-up: {name(result.runnerUp)} · {points(result.winnerScore)}–{points(result.runnerScore)}</p>}{canManage && <button disabled={busy} onClick={archive}>Record in Hall of Fame</button>}</div></div>}
             {active.teams.includes(myId) && <div className="cup-your-team"><div><span className="cup-eyebrow">YOUR CUP</span><strong>{name(myId)}</strong></div><div><strong>{result?.champion === myId ? 'Champion' : active.format === 'survivor' ? survival.some(r => r.eliminated?.includes(myId)) ? 'Eliminated' : 'Still in the hunt' : rounds.flat().filter(r => r.winner && [r.a, r.b].includes(myId) && r.winner !== myId).length >= (isDouble(active) ? 2 : 1) ? 'Knocked out' : isDouble(active) ? 'Still in the hunt' : 'Follow your road to the trophy'}</strong><span>{sample ? 'Sample results' : 'Finalized results only'}</span></div></div>}
+            {tournamentBoard}
             <div className="cup-tools"><label>Week<select aria-label="Tournament week" value={selectedWeek} onChange={e => setWeek(Number(e.target.value))}>{schedule.map(w => <option key={w} value={w}>Week {w}{isDouble(active) && w >= active.knockoutStart ? ' · ' + (w === active.knockoutStart + engine.roundCount(active) - 1 ? 'Reset' : w === active.knockoutStart + engine.roundCount(active) - 2 ? 'Final' : 'Bracket') : ''}{active.weeks[w]?.final ? ' · Final' : ''}</option>)}</select></label><span className="cup-note">{livePreview.live ? 'Live scores · auto refresh every 30s · not finalized' : active.weeks[selectedWeek]?.final ? 'Finalized' : active.weeks[selectedWeek] ? 'Score preview · not counted yet' : 'Awaiting scores'}</span></div>
             {isQualifier(active) && <div className={'cup-groups cup-qualification' + (active.format === 'groups' ? ' cup-group-tables' : '')}>{(active.format === 'groups' ? Object.entries(groupRows) : [['', rows]]).map(([group, standings]) => <section key={group}>
                 <div className="cup-section-heading"><h3>{group ? 'Group ' + group : 'Qualification race'}</h3><span>Top {group ? active.qualifiersPerGroup : active.qualifierCount} advance</span></div>
@@ -393,8 +433,6 @@ function WoeppelCupPanel(props) {
             {active.format === 'survivor' && <section className="cup-survival"><div className="cup-section-heading"><h3>THE SURVIVAL LINE</h3><span>Week {selectedWeek}{currentSurvival ? ' · ' + currentSurvival.active.length + ' entered · ' + currentSurvival.cutCount + ' to leave' : ''}</span></div>{currentSurvival ? <><div className="cup-survival-rows">{(currentSurvival.ranked.length ? currentSurvival.ranked.map(r => r.id) : currentSurvival.active).map(id => <div key={id} className={currentSurvival.eliminated.includes(id) ? 'is-eliminated' : ''}><strong>{name(id)}</strong><b>{points(displayScore(id))}</b><span>{currentSurvival.eliminated.includes(id) ? 'OUT' : currentSurvival.survivors.includes(id) ? 'THROUGH' : currentSurvival.pendingTie?.ids.includes(id) ? 'TIE AT CUT' : 'PENDING'}</span></div>)}</div>{currentSurvival.pendingTie && <p className="cup-validation">A tie at the cut needs a commissioner ruling before anyone advances.</p>}</> : <p>Finalize the previous cut to reveal this round’s field.</p>}</section>}
             {!!fixtures.length && <div className="cup-follow-fixtures" aria-label={'Week ' + selectedWeek + ' Cup matchups'}>{fixtureGroups.map(([label, matches]) => <section className="cup-fixture-group" aria-label={label + ' matchups'} key={label}><h3>{label}<span>Week {selectedWeek}</span></h3><div className="cup-fixtures">{matches.map(f => <article className={'cup-match' + ([f.a, f.b].includes(myId) ? ' is-mine' : '')} key={f.a + ':' + f.b}>{[f.a, f.b].map((id, i) => <div className={id && f.winner === id ? 'is-winner' : ''} key={i}><strong>{name(id)}{id === myId && <small className="cup-match-you">You</small>}</strong><b>{id == null ? 'BYE' : points(displayScore(id))}</b></div>)}{f.winner && <small className="cup-match-outcome">{f.b == null ? 'Bye · ' : ''}{name(f.winner)} advances</small>}</article>)}</div></section>)}</div>}
             {livePreview.live && isQualifier(active) && !fixtures.length && <section aria-label="Live Cup scores"><div className="cup-section-heading"><h3>This week’s scores</h3><span>Week {selectedWeek} · not finalized</span></div><div className="cup-fixtures">{requiredTeams.map(id=><article className={'cup-match'+(id===myId?' is-mine':'')} key={id}><div><strong>{name(id)}</strong><b>{points(displayScore(id))}</b></div></article>)}</div></section>}
-            {bracketNote && <p className="cup-message">{bracketNote}</p>}
-            {active.format !== 'survivor' && <><div className="cup-section-heading"><h3>ROAD TO THE TROPHY</h3><span>{isDouble(active) ? 'Up to ' : ''}{engine.roundCount(active)} {isDouble(active) ? 'bracket weeks' : 'rounds'}</span></div><div className="cup-bracket cup-studio-bracket">{Array.from({ length: engine.roundCount(active) }, (_, i) => <section className="cup-round" key={i}><h4>{isDouble(active) ? engine.stageLabel(active, active.knockoutStart + i) : roundLabel(i, engine.roundCount(active))} · W{active.knockoutStart + i}</h4>{displayRounds[i]?.map(r => <article className={'cup-bracket-match' + (r.bracket ? ' cup-bracket-' + r.bracket : '')} key={r.a + ':' + r.b}>{r.stageLabel && <span className="cup-match-stage">{r.stageLabel}</span>}{[r.a, r.b].map((id, j) => <div key={j} className={id && r.winner === id ? 'is-winner' : ''}><span>{name(id)}</span><b>{id == null ? 'BYE' : points(j ? r.y : r.x)}</b></div>)}</article>) || <p className="cup-note">{isDouble(active) && i === engine.roundCount(active) - 1 ? result ? 'Not needed · champion decided' : 'Only needed if the unbeaten finalist loses the championship.' : 'Awaiting previous results'}</p>}</section>)}</div></>}
             {canManage && <>
                 <details><summary>Manage Week {selectedWeek} scores</summary>{scoresBlocked && <p className="cup-note">{scoresBlocked}</p>}<fieldset disabled={busy || !active.enabled || !!scoresBlocked || active.weeks[selectedWeek]?.final} className="cup-settings"><button onClick={pull}>Fetch Sleeper scores</button><p>Review actual fantasy points for the teams competing this week. The Cup uses your existing lineups; eliminated teams and knockout byes need no score.</p><div className="cup-setup">{requiredTeams.map(id => <label key={id}>{name(id)}<input type="number" step="0.01" value={scores[id] ?? ''} onChange={e => setScores({ ...scores, [id]: e.target.value })}/></label>)}</div><div className="cup-plan-actions"><button onClick={() => persistScores(false)}>Save score preview</button><button onClick={() => { if (window.confirm('Confirm all Week ' + selectedWeek + ' scores are final?')) persistScores(true); }}>Finalize week</button></div></fieldset>{active.weeks[selectedWeek]?.final && <button disabled={busy || !active.enabled} onClick={() => { if (window.confirm('Reopen this week? Later weeks and rulings will need review again.')) save(clearAfter(active, selectedWeek)); }}>Reopen week</button>}</details>
                 <details><summary>Commissioner tiebreak rulings</summary><fieldset disabled={busy || !active.enabled} className="cup-settings"><p>Ties never advance a team automatically. Apply your league’s agreed tiebreak and record the evidence.</p>
