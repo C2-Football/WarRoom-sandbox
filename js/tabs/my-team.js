@@ -1442,7 +1442,7 @@ function MyTeamTab({
         return <div key={colKey} style={{...base}}><span style={{ color: 'var(--silver)', fontSize: '0.72rem' }}>{h ? Math.floor(h/12)+"'"+h%12+'"' : '\u2014'}</span></div>;
       }
       case 'weight': return <div key={colKey} style={{...base}}><span style={{ color: 'var(--silver)', fontSize: '0.72rem' }}>{r.p.weight || '\u2014'}</span></div>;
-      case 'depthChart': return <div key={colKey} style={{...base}}><span style={{ color: r.p.depth_chart_order != null ? 'var(--silver)' : 'var(--ov-8, rgba(255,255,255,0.3))', fontSize: '0.72rem' }}>{r.p.depth_chart_order != null ? r.pos + (r.p.depth_chart_order + 1) : (r.section === 'ir' ? 'IR' : (!r.p.team || r.p.team === 'FA') ? 'FA' : 'N/A')}</span></div>;
+      case 'depthChart': return <div key={colKey} style={{...base}}><span style={{ color: r.p.depth_chart_order != null ? 'var(--silver)' : 'var(--ov-8, rgba(255,255,255,0.3))', fontSize: '0.72rem' }}>{r.p.depth_chart_order != null ? r.pos + r.p.depth_chart_order : (r.section === 'ir' ? 'IR' : (!r.p.team || r.p.team === 'FA') ? 'FA' : 'N/A')}</span></div>;
       case 'slot': return <div key={colKey} style={{...base}}><span style={{ fontSize:'0.76rem',color:'var(--silver)',opacity:0.65,textTransform:'uppercase' }}>{r.section==='starter'?'STR':r.section==='ir'?'IR':r.section==='taxi'?'TAX':'BN'}</span></div>;
       case 'acquired': {
         const acq = getAcquisitionInfo(r.pid, myRoster?.roster_id);
@@ -1820,11 +1820,11 @@ function MyTeamTab({
     const hasRecord = Number.isFinite(record.wins) && Number.isFinite(record.losses);
     const recordLabel = hasRecord && !isChoppedRoster ? `${record.wins}–${record.losses}${record.ties ? '–' + record.ties : ''}` : null;
     const scopeCounts = {
-      All: rows.length,
-      Starters: rows.filter(r => r.isStarter).length,
-      Bench: rows.filter(r => !r.isStarter && !r.isIR && !r.isTaxi).length,
-      IR: rows.filter(r => r.isIR).length,
-      Taxi: rows.filter(r => r.isTaxi).length,
+      All: allPlayers.length,
+      Starters: allPlayers.filter(id => starters.has(String(id))).length,
+      Bench: allPlayers.filter(id => ![starters, reserve, taxi].some(group => group.has(String(id)))).length,
+      IR: allPlayers.filter(id => reserve.has(String(id))).length,
+      Taxi: allPlayers.filter(id => taxi.has(String(id))).length,
     };
     const phoneScopes = ['All', 'Starters', 'Bench', 'IR', 'Taxi'].filter(scope => {
       if (!rosterFilterOptions.includes(scope)) return false;
@@ -2488,10 +2488,11 @@ function MyTeamTab({
 
       {rosterWorkspace && <section className="wr-roster-mobile-players" aria-label="Your players">
         {rosterLens && rosterLens.mode !== 'off' ? <details className="wr-lens-roster-settings"><summary>Roster filters · {rosterFilter}{phoneSearch.trim() ? ' · “' + phoneSearch.trim() + '”' : ''}</summary>{_phonePillsEl}</details> : _phonePillsEl}
-        {phoneTableOpen ? <div className="wr-sticky-table-wrap" style={{ border: 'none' }}>{_renderRosterBoard()}</div> : <div className="wr-roster-list-workspace" data-split={splitDetail && !!selectedRow || undefined}>
+        {rows.length < allPlayers.length && <p className="wr-roster-mobile-empty" role="status">Player details available for {rows.length} of {allPlayers.length} rostered players.</p>}
+        {(rows.length > 0 || !allPlayers.length) && (phoneTableOpen ? <div className="wr-sticky-table-wrap" style={{ border: 'none' }}>{_renderRosterBoard()}</div> : <div className="wr-roster-list-workspace" data-split={splitDetail && !!selectedRow || undefined}>
           {_renderPhoneCards()}
           {splitDetail && selectedRow && renderPlayerDetail(selectedRow)}
-        </div>}
+        </div>)}
       </section>}
 
       {/* GM's Desk — the standing cut/taxi advisory, framed as a decision memo

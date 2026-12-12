@@ -160,6 +160,42 @@
         return fallback;
     }
 
+    function LeagueSidebarSearch({ players, workspaceOptions, onSelect }) {
+        const [query, setQuery] = React.useState('');
+        const input = React.useRef(null);
+        const term = query.trim().toLowerCase();
+        const matches = [];
+        if (term.length >= 2) {
+            for (const [pid, player] of Object.entries(players || {})) {
+                if (!player.full_name?.toLowerCase().includes(term)) continue;
+                matches.push({ pid, label: player.full_name, position: window.App?.normPos?.(player.position) || player.position });
+                if (matches.length === 6) break;
+            }
+            const navigation = window.WR.LeagueWorkspaces;
+            const seenTabs = new Set();
+            for (const group of navigation.navigation(workspaceOptions)) {
+                for (const route of [group, ...navigation.views(group.id, workspaceOptions)]) {
+                    if (seenTabs.has(route.tab) || !route.label.toLowerCase().includes(term)) continue;
+                    seenTabs.add(route.tab);
+                    matches.push({ tab: route.tab, label: route.label });
+                }
+            }
+        }
+        return <div className="wr-sidebar-search" onKeyDown={event => {
+            if (event.key === 'Escape') { setQuery(''); input.current?.focus(); }
+        }}>
+            <input ref={input} type="search" aria-label="Search players and league views" placeholder="Search…" value={query} onChange={event => setQuery(event.target.value)} />
+            {term.length >= 2 && <div className="wr-sidebar-search-results">
+                {matches.length ? matches.slice(0, 8).map(result => <button type="button" key={result.pid || result.tab} onClick={() => {
+                    input.current?.focus();
+                    setQuery('');
+                    onSelect(result);
+                }}><span>{result.label}</span>{result.position && <small>{result.position}</small>}</button>)
+                    : <p role="status">No matching players or views.</p>}
+            </div>}
+        </div>;
+    }
+
     function leagueTypeHeaderMeta(profile) {
         const type = window.App?.LeagueSkin?.normalizeType?.(profile?.type)
             || String(profile?.type || 'unknown').toLowerCase();
@@ -2056,6 +2092,7 @@
                     setDhqStatus({ loading: true, step: 'Analyzing league history...', progress: 20 });
                     try {
                         await window.App.loadLeagueIntel();
+                        window.dispatchEvent(new CustomEvent('wr:league-values-loaded'));
                         console.log('[War Room] DHQ engine loaded:', Object.keys(window.App.LI?.playerScores || {}).length, 'players valued');
                         setDhqStatus({ loading: false, step: 'Complete!', progress: 100 });
                         setStatsData(prev => ({ ...prev })); // force re-render
@@ -3089,59 +3126,11 @@
                     {/* Alerts removed — rolled into Brief */}
 
                     {/* Sidebar Search */}
-                    {!sidebarCollapsed && React.createElement(function SidebarSearch() {
-                        const [q, setQ] = React.useState('');
-                        const [results, setResults] = React.useState([]);
-                        const inputRef = React.useRef(null);
-                        React.useEffect(() => {
-                            if (!q || q.length < 2) { setResults([]); return; }
-                            const lower = q.toLowerCase();
-                            const matches = [];
-                            // Search players
-                            Object.entries(playersData || {}).forEach(([pid, p]) => {
-                                if (matches.length >= 6) return;
-                                const name = p.full_name || '';
-                                if (name.toLowerCase().includes(lower)) matches.push({ type: 'player', pid, name, pos: p.position || '?', team: p.team || 'FA' });
-                            });
-                            // Search tabs
-                            window.WR.LeagueWorkspaces.navigation(workspaceOptions).flatMap(group => [{ label: group.label, tab: group.tab }, ...window.WR.LeagueWorkspaces.views(group.id, workspaceOptions)]).forEach(t => {
-                                if (t.label.toLowerCase().includes(lower)) matches.push({ type: 'tab', label: t.label, tab: t.tab });
-                            });
-                            setResults(matches.slice(0, 8));
-                        }, [q]);
-                        return React.createElement('div', { className: 'wr-sidebar-search', style: { padding: '4px 12px 8px', position: 'relative' } },
-                            React.createElement('input', {
-                                ref: inputRef, type: 'text', placeholder: 'Search...', value: q,
-                                onChange: e => setQ(e.target.value),
-                                onKeyDown: e => { if (e.key === 'Escape') { setQ(''); setResults([]); } },
-                                style: { width: '100%', padding: '7px 10px 7px 28px', fontSize: 'var(--text-label, 0.75rem)', background: 'var(--ov-3, rgba(255,255,255,0.04))', border: '1px solid var(--acc-fill3, rgba(212,175,55,0.15))', borderRadius: 'var(--card-radius-sm, 8px)', color: 'var(--silver)', fontFamily: 'var(--font-body)', outline: 'none', boxSizing: 'border-box' }
-                            }),
-                            React.createElement('svg', { viewBox: '0 0 24 24', width: 12, height: 12, fill: 'none', stroke: 'var(--acc-line3, rgba(212,175,55,0.4))', strokeWidth: 2, style: { position: 'absolute', left: '20px', top: '11px', pointerEvents: 'none' } },
-                                React.createElement('circle', { cx: 11, cy: 11, r: 8 }),
-                                React.createElement('line', { x1: 21, y1: 21, x2: 16.65, y2: 16.65 })
-                            ),
-                            results.length > 0 && React.createElement('div', { style: { position: 'absolute', left: '12px', right: '12px', top: '100%', background: 'var(--k-0d0d0d, #0d0d0d)', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', borderRadius: '0 0 8px 8px', zIndex: 200, boxShadow: '0 8px 24px rgba(0,0,0,0.5)', maxHeight: '240px', overflowY: 'auto' } },
-                                results.map((r, i) => React.createElement('div', {
-                                    key: i,
-                                    onClick: () => {
-                                        if (r.type === 'player') { setSidebarOpen(false); selectPlayer(r.pid); }
-                                        else if (r.type === 'tab') { setSidebarOpen(false); setActiveTab(r.tab); }
-                                        setQ(''); setResults([]);
-                                    },
-                                    style: { padding: '6px 10px', cursor: 'pointer', fontSize: 'var(--text-label, 0.75rem)', display: 'flex', alignItems: 'center', gap: '6px', borderBottom: '1px solid var(--ov-3, rgba(255,255,255,0.04))' },
-                                    onMouseEnter: e => e.currentTarget.style.background = 'var(--acc-fill2, rgba(212,175,55,0.08))',
-                                    onMouseLeave: e => e.currentTarget.style.background = 'transparent',
-                                },
-                                    r.type === 'player'
-                                        ? [
-                                            React.createElement('span', { key: 'n', style: { color: 'var(--white)', fontWeight: 500, flex: 1 } }, r.name),
-                                            React.createElement('span', { key: 'p', style: { fontSize: 'var(--text-label, 0.75rem)', color: window.App?.POS_COLORS?.[window.App.normPos(r.pos)] || 'var(--silver)', fontWeight: 700 } }, window.App.normPos(r.pos)),
-                                        ]
-                                        : React.createElement('span', { style: { color: 'var(--gold)', fontWeight: 600 } }, '\u2192 ' + r.label)
-                                ))
-                            )
-                        );
-                    })}
+                    {!sidebarCollapsed && <LeagueSidebarSearch players={playersData} workspaceOptions={workspaceOptions} onSelect={result => {
+                        setSidebarOpen(false);
+                        if (result.pid) selectPlayer(result.pid);
+                        else setActiveTab(result.tab);
+                    }} />}
 
                     {/* Expanded desktop exposes permitted views directly. The compact
                         icon rail and tablet drawer retain workspace navigation. */}
@@ -3308,7 +3297,7 @@
                                     </button>
                                     <button type="button" className="mc-alex-trigger" onClick={() => window.dispatchEvent(new CustomEvent('wr:mission-alex-open'))} aria-label="Chat with Alex"><span aria-hidden="true">✦</span> Alex</button>
                                 </div>
-                                {phHdrSheetOpen && ReactDOM.createPortal(<window.WR.Sheet open={true} onClose={() => setPhHdrSheetOpen(false)} title="League options">
+                                {phHdrSheetOpen && ReactDOM.createPortal(<window.WR.Sheet open={true} modalOnDesktop onClose={() => setPhHdrSheetOpen(false)} title="League options">
                                     <div style={{ padding: '2px 16px 8px' }}>
                                         <p style={{ margin: '0 0 8px', color: 'var(--silver)', fontSize: '.875rem' }}>{currentLeague.name}</p>
                                         {gm && leagueSkin?.type !== 'chopped' && <button style={rowSt} onClick={() => { setPhHdrSheetOpen(false); if (setActiveTab) setActiveTab('strategy'); }}>

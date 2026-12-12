@@ -10,6 +10,10 @@
 // lineup-write API, so Sleeper lineups are still set on the platform.
 // ══════════════════════════════════════════════════════════════════
 
+function formatLineupPoints(value, digits = 1) {
+    return Number.isFinite(value) ? value.toFixed(digits) : '—';
+}
+
 // Text + color communicate risk without relying on color alone.
 function LineupInjuryBadge({ status }) {
     const code = String(status || '').trim().toUpperCase();
@@ -331,7 +335,8 @@ function MyLineupTab({
     const [phoneSortChoice, setPhoneSortChoice] = React.useState({ scope: '', key: null, dir: -1 });
     const [pickerSortChoice, setPickerSortChoice] = React.useState({ scope: '', key: null, dir: -1 });
     const [appliedMoves, setAppliedMoves] = React.useState(null); // phone: swap list shown after Apply Optimal ({sl,cur,opt,gain}[])
-    const [explainPid, setExplainPid] = React.useState(null);     // "why this number" ledger target (Pro; tap a projection)
+    const [explanation, setExplanation] = React.useState(null);
+    const explainPid = explanation?.pid;
     // Phone season views are hosted by League. Desktop keeps its season rail
     // alongside the lineup and the This Week | Odds switch.
     const [gdView, setGdView] = React.useState('week');
@@ -1205,12 +1210,16 @@ function MyLineupTab({
             </span>
             <ProjectionCell type={ProjectionCell === 'button' ? 'button' : undefined}
                 className={ProjectionCell === 'button' ? 'gd-ledger-control' : undefined}
+                data-gd-ledger={ProjectionCell === 'button' ? pid : undefined}
                 aria-label={ProjectionCell === 'button' ? 'Projection breakdown for ' + meta.name : undefined}
                 style={{ textAlign: 'right', ...(pro && pts ? { cursor: 'pointer' } : {}) }}
                 title={pro && pts ? 'Why this number — tap for the projection ledger' : undefined}
-                onClick={pro && pts ? (e => { e.stopPropagation(); setExplainPid(pid); }) : undefined}>
-                <span style={{ color: TEXT, fontWeight: 700, fontVariantNumeric: 'tabular-nums', ...(pro && pts ? { borderBottom: '1px dotted var(--league-selection-line, rgba(212,175,55,0.5))' } : {}) }}>{pts ? (pts[objective] || 0).toFixed(1) : '—'}</span>
-                {pro && pts ? <span style={{ display: 'block', color: SILVER, opacity: 0.6, fontSize: fz('0.56rem'), fontVariantNumeric: 'tabular-nums' }}>{pts.floor.toFixed(0)}–{pts.ceiling.toFixed(0)}</span> : null}
+                onClick={pro && pts ? (event => {
+                    event.stopPropagation();
+                    setExplanation({ pid, slot: event.currentTarget.closest('[data-gd-slot]')?.dataset.gdSlot });
+                }) : undefined}>
+                <span style={{ color: TEXT, fontWeight: 700, fontVariantNumeric: 'tabular-nums', ...(pro && pts ? { borderBottom: '1px dotted var(--league-selection-line, rgba(212,175,55,0.5))' } : {}) }}>{formatLineupPoints(pts?.[objective])}</span>
+                {pro && (Number.isFinite(pts?.floor) || Number.isFinite(pts?.ceiling)) ? <span style={{ display: 'block', color: SILVER, opacity: 0.6, fontSize: fz('0.56rem'), fontVariantNumeric: 'tabular-nums' }}>{formatLineupPoints(pts.floor, 0)}–{formatLineupPoints(pts.ceiling, 0)}</span> : null}
             </ProjectionCell>
             {pro ? <span style={{ textAlign: 'center' }}><span title={opp && opp.abbr ? ('vs ' + opp.abbr) : ('Matchup ' + grade)} style={{ fontWeight: 700, color: gradeColor(grade), fontSize: '0.78rem' }}>{grade}</span></span> : null}
             {!isPhone ? (<React.Fragment>
@@ -1229,7 +1238,14 @@ function MyLineupTab({
     const ledgerNode = (() => {
         if (!explainPid || !pro) return null;
         const MONO = 'var(--font-mono, "JetBrains Mono", monospace)';
-        const close = () => setExplainPid(null);
+        const close = () => {
+            setExplanation(null);
+            if (standardLeague) window.requestAnimationFrame?.(() => {
+                const controls = Array.from(document.querySelectorAll('[data-gd-ledger]'));
+                controls.find(control => control.dataset.gdLedger === String(explainPid)
+                    && control.closest('[data-gd-slot]')?.dataset.gdSlot === explanation.slot)?.focus();
+            });
+        };
         const ex = WP.explainPlayer
             ? WP.explainPlayer(explainPid, { playersData, statsData, priorData: stats2025Data, scoring: result.scoring, week: result.week })
             : null;
@@ -1238,14 +1254,17 @@ function MyLineupTab({
         const pts = proj && proj.points;
         const num = v => (v == null ? '—' : (Math.round(v * 10) / 10).toFixed(1));
         const deltaCol = d => d > 0.05 ? GREEN : d < -0.05 ? RED : SILVER;
-        const band = pts && pts.ceiling > pts.floor ? Math.max(0, Math.min(1, (pts.median - pts.floor) / (pts.ceiling - pts.floor))) : 0.5;
+        const bandPoints = [pts?.floor, pts?.median, pts?.ceiling];
+        const hasBand = bandPoints.every(Number.isFinite);
+        const band = hasBand && pts.ceiling > pts.floor ? Math.max(0, Math.min(1, (pts.median - pts.floor) / (pts.ceiling - pts.floor))) : 0.5;
         const content = (
             <div style={{ fontFamily: 'var(--font-body)', minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 700, color: TEXT, fontSize: fz('0.95rem') }}>{meta.name}</span>
                     <span style={{ color: SILVER, fontSize: fz('0.7rem') }}>{meta.pos}{meta.team ? ' · ' + meta.team : ''}{ex && ex.opponent ? ' · vs ' + ex.opponent : ''} · Wk {result.week}</span>
                 </div>
-                {!ex ? (
+                {proj?.available === false && proj.unavailableReason && <p role="status" style={{ color: SILVER, fontSize: fz('0.78rem') }}>{proj.unavailableReason}</p>}
+                {proj?.scoringSupport?.supported === false ? null : !ex ? (
                     <div style={{ color: SILVER, fontSize: fz('0.78rem') }}>No ledger for this player yet — it needs a stat baseline or a published analyst line.</div>
                 ) : (
                     <React.Fragment>
@@ -1263,21 +1282,21 @@ function MyLineupTab({
                         ))}
                         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 104px', gap: '8px', alignItems: 'center', padding: '8px 0', borderBottom: `1px solid ${LINE}` }}>
                             <span>
-                                <span style={{ display: 'block', color: GOLD, fontWeight: 700, fontSize: fz('0.76rem') }}>Your league's scoring</span>
+                                <span style={{ display: 'block', color: GOLD, fontWeight: 700, fontSize: fz('0.76rem') }}>{proj?.availabilityUnknown ? 'If active · your league’s scoring' : 'Your league’s scoring'}</span>
                                 <span style={{ display: 'block', color: SILVER, opacity: 0.75, fontSize: fz('0.62rem'), fontFamily: MONO }}>same stat line · 0.5-PPR baseline scores it {num(ex.standardPts)}</span>
                             </span>
                             <span style={{ textAlign: 'right', fontFamily: MONO, fontVariantNumeric: 'tabular-nums', color: GOLD, fontWeight: 700, fontSize: fz('0.85rem') }}>
                                 {num(ex.leaguePts)} <span style={{ fontSize: fz('0.66rem'), color: ex.scoringEdge >= 0 ? GREEN : RED }}>({ex.scoringEdge > 0 ? '+' : ''}{num(ex.scoringEdge)})</span>
                             </span>
                         </div>
-                        {pts ? (
+                        {bandPoints.some(Number.isFinite) ? (
                             <div style={{ marginTop: '10px' }}>
-                                <div style={{ position: 'relative', height: '8px', background: '#0C0E13', border: '1px solid rgba(255,255,255,0.09)', borderRadius: '3px' }}>
+                                {hasBand && <div style={{ position: 'relative', height: '8px', background: '#0C0E13', border: '1px solid rgba(255,255,255,0.09)', borderRadius: '3px' }}>
                                     <i style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, background: 'rgba(93,173,226,0.16)', borderRadius: '3px' }} />
                                     <b style={{ position: 'absolute', top: '-3px', bottom: '-3px', width: '2px', left: 'calc(' + Math.round(band * 100) + '% - 1px)', background: GOLD }} />
-                                </div>
+                                </div>}
                                 <div style={{ fontFamily: MONO, fontSize: fz('0.62rem'), color: SILVER, marginTop: '5px', fontVariantNumeric: 'tabular-nums' }}>
-                                    {pts.floor.toFixed(1)} floor — <span style={{ color: GOLD }}>{pts.median.toFixed(1)} proj</span> — {pts.ceiling.toFixed(1)} ceiling
+                                    {formatLineupPoints(pts.floor)} floor — <span style={{ color: GOLD }}>{formatLineupPoints(pts.median)} proj</span> — {formatLineupPoints(pts.ceiling)} ceiling
                                 </div>
                             </div>
                         ) : null}
@@ -1323,7 +1342,7 @@ function MyLineupTab({
                 <div onClick={e => e.stopPropagation()} style={{ background: PANEL, border: `1px solid ${LINE}`, borderLeft: `3px solid ${GOLD}`, borderRadius: 'var(--card-radius-sm, 8px)', padding: '16px 18px', maxWidth: '480px', width: '100%', maxHeight: '80vh', overflowY: 'auto' }}>
                     <div style={{ display: 'flex', alignItems: 'center', marginBottom: '6px' }}>
                         <span style={{ fontFamily: MONO, fontSize: fz('0.66rem'), fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: GOLD }}>Why this number</span>
-                        <button onClick={close} style={{ marginLeft: 'auto', background: 'none', border: `1px solid ${LINE}`, borderRadius: 'var(--card-radius-xs, 5px)', color: SILVER, cursor: 'pointer', padding: '3px 9px', fontSize: fz('0.7rem') }}>✕</button>
+                        <button type="button" aria-label="Close projection breakdown" onClick={close} style={{ marginLeft: 'auto', background: 'none', border: `1px solid ${LINE}`, borderRadius: 'var(--card-radius-xs, 5px)', color: SILVER, cursor: 'pointer', padding: '3px 9px', fontSize: fz('0.7rem') }}>✕</button>
                     </div>
                     {content}
                 </div>
@@ -1331,7 +1350,7 @@ function MyLineupTab({
         );
         const Sheet = window.WR && window.WR.Sheet;
         return Sheet
-            ? <Sheet open onClose={close} title="Why this number" desktop={overlay}>{content}</Sheet>
+            ? <Sheet open onClose={close} title="Why this number" modalOnDesktop={standardLeague} desktop={overlay}>{content}</Sheet>
             : overlay;
     })();
 

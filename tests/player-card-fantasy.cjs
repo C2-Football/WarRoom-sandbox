@@ -40,6 +40,24 @@ assert(!text(out).includes('DHQ dynasty'));
 ctx.window.App.LeagueSkin.build=()=>({type:'dynasty'});out=await render('PlayerFantasySummary');assert(text(out).includes('8,000'));
 ctx.window.App.PlayerValue.computePrices=()=>null;ctx.window.App.WeeklyProj.projectPlayer=()=>({available:false});
 out=await render('PlayerFantasySummary');assert(!text(out).includes('180.0'));assert(!text(out).includes('12.5'));
+const app = ctx.window.App;
+for (const file of ['js/shared/weekly-proj.js', 'js/utils/nfl-byes.js', 'js/utils/gamelog-engine.js']) {
+    if (file.includes('weekly-proj')) delete app.WeeklyProj;
+    vm.runInContext(fs.readFileSync(file, 'utf8'), ctx);
+}
+app.WeeklyProj.setContext({byTeamWeek:{'LAR|14':{opp:'SF',home:false}}});
+assert.equal(app.GameLog.matchupForWeek('LAR',14).opponent, 'SF');
+assert.equal(app.GameLog.matchupForWeek('LAR',14).context.home,false);
+app.SOS = {schedule:{8:{LAR:'LAC'}},getWeekStats:async (_season,week) => week===8 ? {k:{fgm:2}} : {}};
+ctx.window.calcFantasyPts = (stats,scoring) => stats.fgm*scoring.fgm;
+const logOptions = {playersData:{k:{team:'LAR'}},scoring:{fgm:3},upToWeek:14};
+const log = await app.GameLog.buildPlayerLog('k',2026,logOptions);
+assert.equal(log[10].isBye,true);
+assert.equal(log[13].isBye,false);
+assert.equal(log[13].pts,null);
+assert.equal(log[7].pts,6);
+const rescored = await app.GameLog.buildPlayerLog('k',2026,{...logOptions,scoring:{fgm:4}});
+assert.equal(rescored[7].pts,8);
 if(process.env.CARD_PREVIEW){
  const escape=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
  const html=n=>typeof n!=='object'?escape(n):n.type==='fragment'?n.children.map(html).join(''):'<'+n.type+Object.entries(n.props).filter(([k])=>!k.startsWith('on')&&!['key','style'].includes(k)).map(([k,v])=>' '+k+'="'+escape(v)+'"').join('')+(n.props.style?' style="'+Object.entries(n.props.style).map(([k,v])=>k.replace(/[A-Z]/g,c=>'-'+c.toLowerCase())+':'+(typeof v==='number'&&v!==0&&!['fontWeight','flex','zIndex'].includes(k)?v+'px':v)).join(';')+'"':'')+'>'+n.children.map(html).join('')+'</'+n.type+'>';

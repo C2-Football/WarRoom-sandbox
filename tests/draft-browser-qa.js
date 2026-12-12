@@ -260,6 +260,13 @@ async function main() {
       failures.push('mock-draft-center@1365: analyst mock should live on Flash Brief, not Mock Draft Center');
     }
     // Rounds now uses the shared accessible listbox, not a native select.
+    const draftPosition = desktop.getByRole('button', { name: 'Your draft position', exact: true });
+    await draftPosition.click();
+    const positions = await desktop.getByRole('option').allTextContents();
+    if (positions.length < 2 || positions.some((text, i) => !text.includes('1.' + String(i + 1).padStart(2, '0')))) {
+      failures.push('mock-draft-center@1365: starting slots must display first-round pick numbers');
+    }
+    await desktop.keyboard.press('Escape');
     const rounds = desktop.getByRole('button', { name: 'Draft Rounds', exact: true });
     await rounds.click();
     const roundOptions = await desktop.getByRole('option').allTextContents();

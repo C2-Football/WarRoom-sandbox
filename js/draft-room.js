@@ -241,21 +241,6 @@
         // the map means the effect's own 'loading' write re-runs it, and the cleanup
         // from the first pass would cancel the fetch that pass just started.
         const histBoardReqRef = React.useRef({});
-        useEffect(() => {
-            const id = histBoardId;
-            if (!id || histBoardReqRef.current[id]) return;
-            histBoardReqRef.current[id] = true;
-            setHistBoards(prev => ({ ...prev, [id]: 'loading' }));
-            fetch('https://api.sleeper.app/v1/draft/' + id + '/picks')
-                .then(r => (r.ok ? r.json() : null))
-                .then(rows => setHistBoards(prev => ({ ...prev, [id]: Array.isArray(rows) && rows.length ? rows : 'error' })))
-                .catch(e => {
-                    delete histBoardReqRef.current[id];
-                    setHistBoards(prev => ({ ...prev, [id]: 'error' }));
-                    window.wrLog?.('draftHistory.picks', e);
-                });
-        }, [histBoardId]);
-
         const [recapPullTick, setRecapPullTick] = useState(0);
 
         // ── Live-draft bridge (shared by the Analyst Mock lock + Recommended Draft lock) ──
@@ -387,6 +372,35 @@
             poll();
             return () => { cancelled = true; if (timer) clearTimeout(timer); };
         }, [currentLeague?.league_id, currentLeague?.id]);
+        // A completed Sleeper board is public even before its live cockpit has been opened.
+        const completedBoardId = liveDraftStatus === 'complete' && !currentLeague?._mfl
+            && !String(currentLeague?.league_id || currentLeague?.id || '').startsWith('mfl_') ? liveDraftId : null;
+        const requestedBoardId = histBoardId || completedBoardId;
+        useEffect(() => {
+            const id = requestedBoardId;
+            if (!id || histBoardReqRef.current[id]) return;
+            histBoardReqRef.current[id] = true;
+            setHistBoards(prev => ({ ...prev, [id]: 'loading' }));
+            fetch('https://api.sleeper.app/v1/draft/' + id + '/picks')
+                .then(r => (r.ok ? r.json() : null))
+                .then(rows => setHistBoards(prev => ({ ...prev, [id]: Array.isArray(rows) && rows.length ? rows : 'error' })))
+                .catch(e => {
+                    delete histBoardReqRef.current[id];
+                    setHistBoards(prev => ({ ...prev, [id]: 'error' }));
+                    window.wrLog?.('draftHistory.picks', e);
+                });
+        }, [requestedBoardId]);
+
+        const recordedPickIds = useMemo(() => {
+            const ids = new Set(liveDraftSnapshot.allPids);
+            const recordedPicks = completedBoardId && histBoards[completedBoardId];
+            if (Array.isArray(recordedPicks)) {
+                recordedPicks.forEach(pick => {
+                    if (pick?.player_id != null) ids.add(String(pick.player_id));
+                });
+            }
+            return ids;
+        }, [completedBoardId, histBoards, liveDraftSnapshot]);
         // War Room is "locked" (generation frozen, tracking mode) when the Sleeper draft is live
         // OR picks are already mirroring through the live-sync store.
         const liveDraftOn = liveDraftStatus === 'drafting' || liveDraftStatus === 'complete' || liveDraftSnapshot.active;
@@ -684,14 +698,14 @@
                     const name = p.full_name || '';
                     if (!name || /Duplicate|Invalid|DUP/i.test(name)) return false;
                     if (!p.position || ['HC','OC','DC','GM'].includes(p.position)) return false;
-                    if (p.status === 'Inactive') return false;
+                    if (p.status === 'Inactive' && !recordedPickIds.has(pid)) return false;
                     const hasValue = (window.App?.LI?.playerScores?.[pid] || 0) > 0;
                     const isIDP = ['DL','DE','DT','NT','IDL','EDGE','LB','OLB','ILB','MLB','DB','CB','S','SS','FS'].includes(p.position);
                     if (isIDP && !leagueHasIDP) return false;
                     // OL is never a fantasy scoring position — exclude offensive linemen
                     const isOL = ['OL','OT','OG','G','C','T','IOL'].includes(p.position);
                     if (isOL) return false;
-                    return hasValue || p.team;
+                    return hasValue || p.team || recordedPickIds.has(pid);
                 })
                 .map(([pid, p]) => {
                     let csv = typeof window.findProspect === 'function' ? window.findProspect((p.first_name || '') + ' ' + (p.last_name || '')) : null;
@@ -795,7 +809,7 @@
                 if (aRank !== bRank) return aRank - bRank;
                 return b.dhq - a.dhq;
             });
-        }, [playersData, timeRecomputeTs, rookieMarket]);
+        }, [playersData, timeRecomputeTs, rookieMarket, recordedPickIds]);
 
         const draftPoolRows = useMemo(() => {
             if (isRookieDraft) return rookies;
@@ -3454,14 +3468,6 @@
                     const toggleSort = (key) => setBoardSort(prev => prev.key === key ? { ...prev, dir: prev.dir * -1 } : { key, dir: ['name','school','team','rank','tier','draft','speed','age'].includes(key) ? 1 : -1 });
                     const sortHdr = { cursor: 'pointer', userSelect: 'none' };
                     const renderCompactBoard = (players, isDhq) => {
-                        // Auto cross-off players already taken in the live draft (parallel to
-                        // the live Command Center board), merged with manual "Off" marks.
-                        const liveDrafted = (() => {
-                            try {
-                                const lid = window.S?.currentLeagueId || currentLeague?.league_id || currentLeague?.id;
-                                return window.DraftCC?.state?.loadFromLocal?.(lid, 'live-sync')?.draftedPids || null;
-                            } catch (e) { return null; }
-                        })();
                         const boardGridCols = isSeasonalDraft
                             ? '58px minmax(220px, 1.25fr) 96px 88px 68px 72px 64px minmax(156px, 0.95fr) 92px'
                             : '58px minmax(205px, 1.15fr) minmax(128px, 0.82fr) 88px 64px 58px 82px 64px 58px minmax(156px, 0.95fr) 92px';
@@ -3500,7 +3506,7 @@
                             {players.map((r, idx) => {
                                 const pos = normPos(r.p.position) || r.p.position;
                                 const dhqC = r.dhq >= 7000 ? 'var(--good)' : r.dhq >= 4000 ? 'var(--k-3498db, #3498db)' : r.dhq >= 2000 ? 'var(--silver)' : 'var(--ov-8, rgba(255,255,255,0.3))';
-                                const isDrafted = draftedPids.has(r.pid) || !!(liveDrafted && liveDrafted[r.pid]);
+                                const isDrafted = isRowDrafted(r);
                                 const tag = boardTags[r.pid];
                                 const note = boardNotes[r.pid] || '';
                                 const isExp = expandedDraftPid === r.pid;
@@ -3622,7 +3628,7 @@
                                                 style={{ fontSize: 'var(--text-micro, 0.6875rem)', padding: '3px 6px', border: '1px solid var(--acc-line1, rgba(212,175,55,0.22))', borderRadius: 5, cursor: 'pointer', background: isExp ? 'var(--acc-fill3, rgba(212,175,55,0.14))' : 'var(--ov-3, rgba(255,255,255,0.035))', color: isExp ? 'var(--gold)' : 'var(--silver)', fontFamily: 'var(--font-body)', fontWeight: 800 }}>
                                                 {isExp ? 'Hide' : 'Open'}
                                             </button>
-                                            {!isDhq && (
+                                            {!isDhq && !recordedPickIds.has(String(r.pid)) && (
                                                 <button type="button" onClick={e => { e.stopPropagation(); setDraftedPids(prev => { const n = new Set(prev); if (n.has(r.pid)) n.delete(r.pid); else n.add(r.pid); return n; }); }}
                                                     style={{ fontSize: 'var(--text-micro, 0.6875rem)', padding: '3px 6px', border: '1px solid var(--ov-6, rgba(255,255,255,0.1))', borderRadius: 5, cursor: 'pointer', background: isDrafted ? 'rgba(231,76,60,0.15)' : 'var(--ov-3, rgba(255,255,255,0.035))', color: isDrafted ? 'var(--bad)' : 'var(--silver)', fontFamily: 'var(--font-body)', fontWeight: 800 }}>
                                                     {isDrafted ? 'Undo' : 'Off'}
@@ -3735,16 +3741,7 @@
                     ];
                     const activeBoardInfo = boardModeOptions.find(opt => opt.k === boardMode) || boardModeOptions[0];
                     const allBoardPlayers = boardMode === 'my' ? myBoardPlayers : boardMode === 'ai' ? aiBoardPlayers : dhqBoardPlayers;
-                    // Combined drafted lookup (manual "Off" set + live-sync drafted map), hoisted
-                    // here so the "Hide drafted" toggle can drop rows when building the visible
-                    // list — mirrors the per-row isDrafted inside renderCompactBoard (L2565).
-                    const liveDraftedMap = (() => {
-                        try {
-                            const lid = window.S?.currentLeagueId || currentLeague?.league_id || currentLeague?.id;
-                            return window.DraftCC?.state?.loadFromLocal?.(lid, 'live-sync')?.draftedPids || null;
-                        } catch (e) { return null; }
-                    })();
-                    const isRowDrafted = (r) => draftedPids.has(r.pid) || !!(liveDraftedMap && liveDraftedMap[r.pid]);
+                    const isRowDrafted = r => draftedPids.has(r.pid) || recordedPickIds.has(String(r.pid));
                     const boardQuery = boardSearch.trim().toLowerCase();
                     let visibleBoardPlayers = allBoardPlayers;
                     if (hideDrafted) visibleBoardPlayers = visibleBoardPlayers.filter(r => !isRowDrafted(r));
@@ -3792,7 +3789,7 @@
                                             <button key={tKey} type="button" style={phChipBtn(tag === tKey, tDef.color)} onClick={(e) => { e.stopPropagation(); const wasActive = boardTags[r.pid] === tKey; setBoardTags(prev => ({ ...prev, [r.pid]: prev[r.pid] === tKey ? undefined : tKey })); if (!wasActive) { window.wrLogAction?.('TAG', 'Tagged ' + pName(r.p) + ' on draft board', 'draft', { players: [{ name: pName(r.p) }], actionType: 'board-tag' }); } }}>{tDef.label}</button>
                                         ))}
                                         {boardMode === 'my' && (
-                                            <button type="button" style={phChipBtn(isRowDrafted(r), 'var(--bad)')} onClick={e => { e.stopPropagation(); setDraftedPids(prev => { const n = new Set(prev); if (n.has(r.pid)) n.delete(r.pid); else n.add(r.pid); return n; }); }}>{isRowDrafted(r) ? 'Undo Off' : 'Off Board'}</button>
+                                            <button type="button" disabled={recordedPickIds.has(String(r.pid))} style={phChipBtn(isRowDrafted(r), 'var(--bad)')} onClick={e => { e.stopPropagation(); setDraftedPids(prev => { const n = new Set(prev); if (n.has(r.pid)) n.delete(r.pid); else n.add(r.pid); return n; }); }}>{recordedPickIds.has(String(r.pid)) ? 'Drafted' : isRowDrafted(r) ? 'Undo Off' : 'Off Board'}</button>
                                         )}
                                     </div>
                                     {window.WR?.PlayerNotebook?.NotebookEditor ? React.createElement(window.WR.PlayerNotebook.NotebookEditor, { pid: r.pid, leagueId: leagueKey, leagueName: currentLeague?.name || "This league" }) : <textarea value={note} onChange={e => setBoardNotes(prev => ({ ...prev, [r.pid]: e.target.value }))} onClick={e => e.stopPropagation()} placeholder={'Add your scouting notes on ' + pName(r.p) + '...'} style={{ width: '100%', minHeight: 72, padding: '8px 10px', fontSize: '16px', background: 'var(--ov-2, rgba(255,255,255,0.03))', border: '1px solid var(--ov-5, rgba(255,255,255,0.08))', borderRadius: 6, color: 'var(--silver)', fontFamily: 'inherit', resize: 'vertical', lineHeight: 1.5, outline: 'none', boxSizing: 'border-box' }} />}

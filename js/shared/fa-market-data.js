@@ -41,5 +41,13 @@
         if (!rows.length) return null;
         return { value: Math.round(rows.reduce((sum, row) => sum + row.pts, 0) / rows.length * 10) / 10, count: rows.length };
     }
-    App.FAMarketData = { signature, ppg, recentPpg };
+    // Sleeper retains old player records with an "Active" status and a former team.
+    // Keep them searchable and identify the stale listing when there is no recent NFL evidence.
+    function unconfirmedListing(player, season, currentStats, priorStats) {
+        if (!player?.birth_date || !Number.isInteger(player.age) || player.age <= 0 || Number(player.depth_chart_order) > 0
+            || currentStats?.gp > 0 || priorStats?.gp > 0) return false;
+        const birthYear = Number(String(player.birth_date).slice(0, 4));
+        return birthYear > 1900 && Number(season) - birthYear - player.age >= 3;
+    }
+    App.FAMarketData = { signature, ppg, recentPpg, unconfirmedListing };
 })(typeof window !== 'undefined' ? window : globalThis);

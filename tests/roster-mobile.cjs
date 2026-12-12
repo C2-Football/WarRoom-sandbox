@@ -62,6 +62,17 @@ assert(text(find(tree, n => n.props.className === 'wr-roster-mobile-summary')).i
 assert(text(tree).includes('1 open'));
 assert(text(tree).includes('0–0 record'), 'An actual zero record stays visible');
 assert.equal(rowPids().length, 4);
+props.playersData = {};
+render();
+assert(button('All4') && button('Starters1') && button('Bench1') && button('IR1') && button('Taxi1'), 'Official membership counts remain available while player details load');
+assert.match(text(tree), /Player details available for 0 of 4/);
+assert.doesNotMatch(text(tree), /No players match/);
+props.playersData = { starter: playersData.starter };
+render();
+assert.equal(rowPids().length, 1);
+assert.match(text(tree), /Player details available for 1 of 4/);
+props.playersData = playersData;
+render();
 const controls = find(tree, n => n.props.className === 'wr-roster-mobile-controls');
 assert.equal(all(controls, n => n.type === 'input' && n.props.type === 'search').length, 1, 'The player controls contain one search');
 assert.equal(all(controls, n => n.type === 'h3').length, 0, 'A repeated Players title does not consume a control row');

@@ -360,7 +360,7 @@ function MockDraftSimulator({ playersData, myRoster, currentLeague, draftRounds:
                     const info = draftMeta.slotToRoster[slot];
                     const isMine = slot === draftMeta.mySlot;
                     const ownerLabel = info?.ownerName ? ` — ${info.ownerName}` : '';
-                    return { v: slot, l: `${slot}.01${ownerLabel}${isMine ? ' (YOU)' : ''}` };
+                    return { v: slot, l: `1.${String(slot).padStart(2, '0')}${ownerLabel}${isMine ? ' (YOU)' : ''}` };
                 }),
             },
             {

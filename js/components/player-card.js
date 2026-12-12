@@ -346,6 +346,12 @@
         const _useVp = window.WR && window.WR.useViewport;
         const isPhone = _useVp ? !!_useVp().isPhone : false;
         const sleeperPlayer = playersData?.[pid];
+        const [, refreshLeagueValues] = useState(0);
+        useEffect(() => {
+            const refresh = () => refreshLeagueValues(version => version + 1);
+            window.addEventListener('wr:league-values-loaded', refresh);
+            return () => window.removeEventListener('wr:league-values-loaded', refresh);
+        }, []);
 
         // Resolve a draft prospect for this card via window.findProspect (keyed by
         // name with alias matching). Covers (1) a Sleeper player who is also a
@@ -411,6 +417,7 @@
 
         // ── Scouting tab data — loaded lazily, only when that tab is open ──
         const [gameLog, setGameLog] = useState(null);           // null = loading, [] = none
+        const [schedulePending, setSchedulePending] = useState(true);
         const [, setScoutTick] = useState(0);          // bumps when SOS / weather finish loading
 
         // ── Value History tab data — loaded lazily, only when that tab is open ──
@@ -441,7 +448,12 @@
             setGameLog(null);
             // Warm the matchup engines so opponent + weather fill in when ready.
             if (A.SOS && A.SOS.initialize && !A.SOS.ready) A.SOS.initialize(season, playersData, () => { if (alive) setScoutTick(t => t + 1); });
-            if (A.NflContext && A.NflContext.loadCurrent) A.NflContext.loadCurrent(season).then(() => { if (alive) setScoutTick(t => t + 1); }).catch(() => {});
+            if (A.NflContext?.loadCurrent) {
+                setSchedulePending(true);
+                A.NflContext.loadCurrent(season).catch(() => {}).finally(() => {
+                    if (alive) { setSchedulePending(false); setScoutTick(t => t + 1); }
+                });
+            } else setSchedulePending(false);
             // Game-by-game log.
             if (A.GameLog && A.GameLog.buildPlayerLog) {
                 A.GameLog.buildPlayerLog(pid, season, { playersData, scoring }).then(r => { if (alive) setGameLog(r || []); }).catch(() => { if (alive) setGameLog([]); });
@@ -457,7 +469,8 @@
         const scoutNote = draftScoutNote(pid);
         const age = p.age || 0;
         const team = p.team || 'FA';
-        const dhq = window.App?.LI?.playerScores?.[pid] || 0;
+        const dhq = window.App?.LI?.sourceLeagueId && String(window.App.LI.sourceLeagueId) !== String(window.S?.currentLeagueId)
+            ? null : window.App?.LI?.playerScores?.[pid] ?? null;
         const meta = window.App?.LI?.playerMeta?.[pid] || {};
         const st = statsData?.[pid] || {};
         const curve = typeof window.App?.getAgeCurve === 'function'
@@ -530,8 +543,8 @@
             window.App.Intelligence.publishRecommendations('player-card', [rosterRecommendation], { surface: 'player-card', playerId: pid });
         }
         const tier = tierFromDhq(dhq);
-        const depthChart = typeof p.depth_chart_order === 'number'
-            ? (pos + (p.depth_chart_order + 1))
+        const depthChart = Number(p.depth_chart_order) > 0
+            ? (pos + p.depth_chart_order)
             : null;
         const dhqContext = meta.statusReason
             ? (meta.statusReason + (meta.roleLabel ? ' · ' + meta.roleLabel : ''))
@@ -563,7 +576,10 @@
         const isOnMyTeam = cardAction.mine;
         const portfolio = window.App?.PortfolioContext?.player?.(pid);
 
-        const heightWeight = [p.height, p.weight].filter(Boolean).join(' / ');
+        const inches = Number(p.height);
+        const height = inches > 0 && Number.isInteger(inches) ? Math.floor(inches / 12) + '′ ' + (inches % 12) + '″' : p.height;
+        const weight = Number(p.weight) > 0 ? p.weight + ' lb' : p.weight;
+        const heightWeight = [height, weight].filter(Boolean).join(' · ');
 
         // customAwards is computed above (hoisted for stable hook order).
 
@@ -771,8 +787,8 @@
             const GREEN = 'var(--k-2ecc71, #2ecc71)', AMBER = 'var(--k-f0a500, #f0a500)', RED = 'var(--k-e74c3c, #e74c3c)', SILVER = 'var(--silver)';
             const week = (A.WeeklyProj && A.WeeklyProj.currentWeek && A.WeeklyProj.currentWeek()) || 1;
             const teamU = String(team || '').toUpperCase();
-            const opp = (A.SOS && A.SOS.schedule && A.SOS.schedule[week] && A.SOS.schedule[week][teamU]) || null;
-            const ctx = (A.NflContext && A.NflContext.teamWeekCtx) ? A.NflContext.teamWeekCtx(team, week) : null;
+            const { context: ctx, opponent: opp } = A.GameLog?.matchupForWeek?.(teamU, week) || {};
+            const bye = A.NFLByes?.weekForPlayer?.(p, scoutingSeason) === week;
             const weather = ctx && ctx.weather, vegas = ctx && ctx.vegas, home = ctx ? ctx.home : null;
             const ranks = A.SOS && A.SOS.defenseRankings;
             const dvpRank = (opp && ranks && ranks[opp]) ? ranks[opp]['vs' + nPos] : null;
@@ -788,7 +804,7 @@
                     React.createElement('div', { style: hdrStyle }, 'Week ' + week + ' Matchup'),
                     opp ? React.createElement('div', null,
                         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
-                            React.createElement('span', { style: { fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)' } }, (home ? 'vs ' : '@ ') + opp),
+                            React.createElement('span', { style: { fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)' } }, (home === true ? 'vs ' : home === false ? '@ ' : '') + opp),
                             dvp ? React.createElement('span', { style: { fontSize: 'var(--text-label, 0.8rem)', fontWeight: 700, color: dvp.c } }, dvp.t + (dvpRank ? ' (D#' + dvpRank + ' vs ' + nPos + ')' : '')) : null
                         ),
                         React.createElement('div', { style: { display: 'flex', gap: '14px', marginTop: '6px', fontSize: 'var(--text-label, 0.78rem)', color: 'var(--text-muted)' } },
@@ -796,7 +812,7 @@
                             (vegas && vegas.spread != null) ? React.createElement('span', { key: 'sp' }, 'Spread ' + (vegas.spread > 0 ? '+' : '') + vegas.spread) : null,
                             wxText ? React.createElement('span', { key: 'wx' }, wxText) : null
                         )
-                    ) : React.createElement('div', { style: { fontSize: 'var(--text-body, 1rem)', color: 'var(--silver)', opacity: 0.6 } }, 'Opponent not set yet (off-season or schedule pending).')
+                    ) : React.createElement('div', { style: { fontSize: 'var(--text-body, 1rem)', color: 'var(--silver)', opacity: 0.6 } }, bye ? 'Bye week' : schedulePending ? 'Loading matchup…' : 'Opponent unavailable for this week.')
                 ),
                 p.injury_status ? React.createElement('div', { style: sectionStyle },
                     React.createElement('div', { style: hdrStyle }, 'Injury'),

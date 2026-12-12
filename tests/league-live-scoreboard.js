@@ -78,6 +78,12 @@ assert(rival && text(rival).includes('0.00') && text(rival).includes('-2.00'), '
 rival.props.onClick();
 assert.equal(tab, 'lineup');
 assert.deepEqual(JSON.parse(JSON.stringify(tabOptions)), { view: 'matchup', matchup: { leagueId: 'A', season: '2026', week: 2, rosterIds: ['1', '2'] } }, 'Rival entry carries the exact displayed pair and scoring context');
+const namedTeams = render({ fullBoard: true, standardLeague: true, currentLeague: { ...props.currentLeague,
+    rosters: [{ ...rows[0], metadata: { team_name: 'GasMan612' } }, { ...rows[1], owner_id: 'second' }, rows[2]],
+    users: [{ user_id: 'second', metadata: { team_name: 'Living on a Prayer' } }]
+} });
+assert(nodes(namedTeams).some(n => n.props?.['aria-label'] === 'Open GasMan612 vs Living on a Prayer matchup in Game Day'),
+    'Competition uses the same official team names as the matchup it opens, including user metadata');
 // Past weeks and archived seasons stay in the selected score context, even for our own game.
 for (const extra of [
     { selectedWeek: 1 },

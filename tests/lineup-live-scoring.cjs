@@ -41,6 +41,10 @@ ctx.window.App.LeagueLiveScores = {
 };
 const source = babel.transform(fs.readFileSync('js/tabs/lineup.js', 'utf8'), { presets: ['react'] }).code;
 vm.runInContext(source, ctx);
+assert.equal(ctx.formatLineupPoints(null), '—');
+assert.equal(ctx.formatLineupPoints(undefined, 0), '—');
+assert.equal(ctx.formatLineupPoints(0), '0.0');
+assert.equal(ctx.formatLineupPoints(-1.5), '-1.5');
 const out = ctx.LineupTab({ rosterView: true, myRoster: { roster_id: 1, starters: ['other'] }, currentLeague: { league_id: '123', season: 2026, roster_positions: ['QB', 'QB', 'QB'] }, playersData: { a: { full_name: 'Zero Starter' }, b: { full_name: 'Negative Starter' }, c: { full_name: 'Missing Starter' } } });
 const rendered = JSON.stringify(out);
 assert.match(rendered, /Zero Starter/);

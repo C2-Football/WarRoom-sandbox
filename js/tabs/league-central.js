@@ -1081,7 +1081,7 @@ function LeagueCentralTab({
 
     const renderScoreboard = () => window.LeagueLiveScoreboard && React.createElement(window.LeagueLiveScoreboard, {
         key: leagueId + ':' + season,
-        currentLeague, myRoster, playersData, statsData, priorData, onOpenTeam,
+        currentLeague, myRoster, playersData, statsData, priorData, onOpenTeam, standardLeague,
         getOwnerName: _getOwnerName, getPlayerName: _getPlayerName, setActiveTab,
         selectedWeek: scoreWeek, onWeekChange: week => setScoreSelection({ key: `${leagueId}|${season}`, week }),
         onRefresh: liveContext?.refresh, fullBoard: isPhone || overview, overview,

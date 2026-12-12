@@ -6,13 +6,19 @@
 
 function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleeperUserId, initialView }) {
     const { useState, useMemo, useEffect } = React;
-    const [selectedOwner, setSelectedOwner] = useState(null);
+    const [inspectedOwner, setInspectedOwner] = useState(null);
     // History views retain their direct links. Calendar now has its own route.
     const [view, setView] = useState(() => {
         if (initialView && initialView !== 'calendar') return initialView;
         try { const v = window._wrTrophyView; if (v) { delete window._wrTrophyView; if (v !== 'calendar') return v; } } catch (e) {}
         return 'league';
     }); // 'league' | 'personal' | 'alltime' | 'chronicles' | 'import'
+    const selectedOwner = view === 'personal' ? myRoster?.roster_id : inspectedOwner;
+    const historyButtonStyle = { appearance: 'none', width: '100%', color: 'inherit', font: 'inherit', textAlign: 'left', border: 0, minWidth: 0 };
+    function openOwnerHistory(rosterId) {
+        setInspectedOwner(rosterId);
+        setView(String(rosterId) === String(myRoster?.roster_id) ? 'personal' : 'owner');
+    }
     const [importText, setImportText] = useState('');
     const [importStatus, setImportStatus] = useState(''); // '' | 'parsing' | 'done' | 'error'
     const [recapStatus, setRecapStatus] = useState(''); // '' | 'generating' | 'done'
@@ -300,10 +306,8 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
                             const champLeft = !champOwner && c.championName && !c.manual;
                             const runnerName = runnerOwner?.ownerName || c.runnerUpName || null;
                             const runnerLeft = !runnerOwner && c.runnerUpName && !c.manual;
-                            const onClick = () => {
-                                if (c.champion != null) { setSelectedOwner(c.champion); setView('personal'); }
-                            };
-                            return React.createElement('div', { key: season, style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 10px', background: 'var(--acc-fill1, rgba(212,175,55,0.06))', borderRadius: 'var(--card-radius-sm, 8px)', cursor: c.champion != null ? 'pointer' : 'default' }, onClick },
+                            const canOpen = !!champOwner;
+                            return React.createElement(canOpen ? 'button' : 'div', { key: season, type: canOpen ? 'button' : undefined, onClick: canOpen ? () => openOwnerHistory(c.champion) : undefined, style: { ...(canOpen ? historyButtonStyle : {}), display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 10px', background: 'var(--acc-fill1, rgba(212,175,55,0.06))', borderRadius: 'var(--card-radius-sm, 8px)', cursor: canOpen ? 'pointer' : 'default' } },
                                 React.createElement('span', { style: { fontSize: '1.2rem' } }, '\uD83C\uDFC6'),
                                 React.createElement('div', { style: { flex: 1 } },
                                     React.createElement('div', { style: { fontSize: _phone ? '14px' : '0.85rem', fontWeight: 700, color: 'var(--gold)' } },
@@ -386,12 +390,12 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
                     const winPct = total > 0 ? Math.round((o.wins / total) * 100) : 0;
                     const wpCol = winPct >= 60 ? 'var(--good)' : winPct >= 50 ? 'var(--gold)' : winPct >= 40 ? 'var(--silver)' : 'var(--bad)';
                     const avatarUrl = o.avatar ? 'https://sleepercdn.com/avatars/thumbs/' + o.avatar : null;
-                    return React.createElement('div', {
-                        key: o.rosterId,
-                        onClick: () => { if (!o.isFormer) { setSelectedOwner(o.rosterId); setView('personal'); } },
+                    return React.createElement(o.isFormer ? 'div' : 'button', {
+                        key: o.rosterId, type: o.isFormer ? undefined : 'button',
+                        onClick: o.isFormer ? undefined : () => openOwnerHistory(o.rosterId),
                         title: o.isFormer ? 'Former owner — no longer in the league' : 'Open profile',
                         style: {
-                            display: 'grid', gridTemplateColumns: cols, gap: '8px',
+                            ...historyButtonStyle, display: 'grid', gridTemplateColumns: cols, gap: '8px',
                             alignItems: 'center', padding: '6px 8px',
                             borderRadius: 'var(--card-radius-xs, 5px)', cursor: o.isFormer ? 'default' : 'pointer',
                             background: isMe ? 'var(--acc-fill2, rgba(212,175,55,0.08))' : 'var(--ov-1, rgba(255,255,255,0.01))',
@@ -441,7 +445,7 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
             React.createElement('div', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', textTransform: 'uppercase', letterSpacing: '0.04em' } }, title),
             React.createElement('div', { style: { fontSize: _phone ? '14px' : '0.72rem', color: 'var(--silver)', marginTop: '4px' } }, '\u2014'),
         );
-        return React.createElement('div', { key: title, style: { padding: '8px', background: 'var(--acc-fill1, rgba(212,175,55,0.06))', borderRadius: 'var(--card-radius-sm, 8px)', cursor: 'pointer' }, onClick: () => { setSelectedOwner(leader.rosterId); setView('personal'); } },
+        return React.createElement('button', { type: 'button', key: title, style: { ...historyButtonStyle, padding: '8px', background: 'var(--acc-fill1, rgba(212,175,55,0.06))', borderRadius: 'var(--card-radius-sm, 8px)', cursor: 'pointer' }, onClick: () => openOwnerHistory(leader.rosterId) },
             React.createElement('div', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--gold)', textTransform: 'uppercase', letterSpacing: '0.04em' } }, title),
             React.createElement('div', { style: { fontSize: '1rem', fontWeight: 700, color: 'var(--white)', fontFamily: 'JetBrains Mono, monospace' } }, displayFn(leader)),
             React.createElement('div', { style: { fontSize: _phone ? '14px' : '0.72rem', color: 'var(--silver)', marginTop: '2px' } }, leader.ownerName),
@@ -474,7 +478,7 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
             React.createElement('div', { style: { ...cardStyle, display: 'flex', alignItems: 'center', gap: '12px' } },
                 avatarUrl && React.createElement('img', { src: avatarUrl, style: { width: 48, height: 48, borderRadius: '50%', objectFit: 'cover' }, onError: e => e.target.style.display = 'none' }),
                 React.createElement('div', { style: { flex: 1 } },
-                    React.createElement('div', { style: { fontSize: '1.1rem', fontWeight: 700, color: 'var(--white)' } }, o.ownerName),
+                    React.createElement('h2', { style: { margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--white)' } }, o.ownerName),
                     React.createElement('div', { style: { fontSize: _phone ? '14px' : '0.78rem', color: 'var(--silver)' } }, displayRecord, ' \u00B7 ', o.tenure, ' seasons \u00B7 ', o.pointsFor.toLocaleString(), ' PF'),
                     chronRow && React.createElement('div', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--gold)', opacity: 0.7, marginTop: '2px' } }, 'All-time record imported from Chronicles'),
                 ),
@@ -1012,9 +1016,9 @@ ${importText.substring(0, 8000)}`;
                     ...hof.map(p => {
                         const meta = resolve(p.pid);
                         const posCol = POS_COLORS[meta.pos] || 'var(--k-8d887e, #8d887e)';
-                        return React.createElement('div', {
-                            key: p.pid, onClick: () => { if (typeof window.openPlayerModal === 'function') window.openPlayerModal(p.pid); },
-                            style: { padding: '10px 12px', background: 'var(--acc-fill1, rgba(212,175,55,0.06))', border: '1px solid var(--acc-line1, rgba(212,175,55,0.25))', borderRadius: 'var(--card-radius-sm, 8px)', cursor: 'pointer' },
+                        return React.createElement('button', {
+                            type: 'button', key: p.pid, onClick: () => { if (typeof window.openPlayerModal === 'function') window.openPlayerModal(p.pid); },
+                            style: { ...historyButtonStyle, padding: '10px 12px', background: 'var(--acc-fill1, rgba(212,175,55,0.06))', border: '1px solid var(--acc-line1, rgba(212,175,55,0.25))', borderRadius: 'var(--card-radius-sm, 8px)', cursor: 'pointer' },
                         },
                             React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' } },
                                 React.createElement('span', { style: { fontSize: 'var(--text-micro, 0.6875rem)', fontWeight: 700, color: posCol, padding: '2px 6px', borderRadius: '3px', background: wrAlpha(posCol, '22') } }, meta.pos),
@@ -1048,9 +1052,9 @@ ${importText.substring(0, 8000)}`;
                         return (order.indexOf(a) === -1 ? 99 : order.indexOf(a)) - (order.indexOf(b) === -1 ? 99 : order.indexOf(b));
                     }).map(([slot, p]) => {
                         const posCol = POS_COLORS[p.pos] || 'var(--k-8d887e, #8d887e)';
-                        return React.createElement('div', {
-                            key: slot, onClick: () => { if (typeof window.openPlayerModal === 'function') window.openPlayerModal(p.pid); },
-                            style: { padding: '8px 10px', background: 'var(--ov-1, rgba(255,255,255,0.02))', border: '1px solid ' + wrAlpha(posCol, '44'), borderRadius: 'var(--card-radius-sm, 8px)', cursor: 'pointer' },
+                        return React.createElement('button', {
+                            type: 'button', key: slot, onClick: () => { if (typeof window.openPlayerModal === 'function') window.openPlayerModal(p.pid); },
+                            style: { ...historyButtonStyle, padding: '8px 10px', background: 'var(--ov-1, rgba(255,255,255,0.02))', border: '1px solid ' + wrAlpha(posCol, '44'), borderRadius: 'var(--card-radius-sm, 8px)', cursor: 'pointer' },
                         },
                             React.createElement('div', { style: { fontSize: 'var(--text-micro, 0.6875rem)', fontWeight: 700, color: posCol, textTransform: 'uppercase', letterSpacing: '0.08em' } }, _posLabelOf(slot)),
                             React.createElement('div', { style: { fontSize: _phone ? '14px' : '0.85rem', fontWeight: 700, color: 'var(--white)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: '3px' } }, p.name),
@@ -1070,7 +1074,7 @@ ${importText.substring(0, 8000)}`;
                     React.createElement('span', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', textTransform: 'none', letterSpacing: 0 } }, sortedRoster.length + ' players'),
                 ),
                 React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px', overflowX: 'auto', WebkitOverflowScrolling: 'touch' } },
-                    React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '40px 1fr 60px 70px 60px 1fr', gap: '8px', padding: '4px 8px', fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 700, opacity: 0.65, borderBottom: '1px solid var(--ov-5, rgba(255,255,255,0.08))' } },
+                    React.createElement('div', { style: { ...historyButtonStyle, display: 'grid', gridTemplateColumns: '40px 1fr 60px 70px 60px 1fr', gap: '8px', padding: '4px 8px', fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 700, opacity: 0.65, borderBottom: '1px solid var(--ov-5, rgba(255,255,255,0.08))' } },
                         React.createElement('span', null, 'Pos'),
                         React.createElement('span', null, 'Player'),
                         React.createElement('span', { style: { textAlign: 'right' } }, 'Titles'),
@@ -1088,9 +1092,9 @@ ${importText.substring(0, 8000)}`;
                             const meta = resolve(p.pid);
                             const posCol = POS_COLORS[meta.pos] || 'var(--k-8d887e, #8d887e)';
                             const avg = (p.totalPoints / p.appearances).toFixed(1);
-                            return React.createElement('div', {
-                                key: p.pid, onClick: () => { if (typeof window.openPlayerModal === 'function') window.openPlayerModal(p.pid); },
-                                style: { display: 'grid', gridTemplateColumns: '40px 1fr 60px 70px 60px 1fr', gap: '8px', padding: '5px 8px', fontSize: _phone ? '14px' : '0.74rem', alignItems: 'center', cursor: 'pointer', background: p.appearances >= 2 ? 'var(--acc-fill1, rgba(212,175,55,0.04))' : 'var(--ov-1, rgba(255,255,255,0.01))', borderRadius: 'var(--card-radius-xs, 5px)' },
+                            return React.createElement('button', {
+                                type: 'button', key: p.pid, onClick: () => { if (typeof window.openPlayerModal === 'function') window.openPlayerModal(p.pid); },
+                                style: { ...historyButtonStyle, display: 'grid', gridTemplateColumns: '40px 1fr 60px 70px 60px 1fr', gap: '8px', padding: '5px 8px', fontSize: _phone ? '14px' : '0.74rem', alignItems: 'center', cursor: 'pointer', background: p.appearances >= 2 ? 'var(--acc-fill1, rgba(212,175,55,0.04))' : 'var(--ov-1, rgba(255,255,255,0.01))', borderRadius: 'var(--card-radius-xs, 5px)' },
                             },
                                 React.createElement('span', { style: { fontSize: 'var(--text-micro, 0.6875rem)', fontWeight: 700, color: posCol, padding: '2px 5px', borderRadius: '3px', background: wrAlpha(posCol, '22'), textAlign: 'center' } }, meta.pos),
                                 React.createElement('span', { style: { color: 'var(--white)', fontWeight: p.appearances >= 2 ? 700 : 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, meta.name + (p.appearances >= 2 ? ' 🎓' : '')),
@@ -1161,9 +1165,9 @@ Make it feel like a real sports story. Give it a compelling headline. End with a
     // full-width row under the seg (league view only), identical Pro-gated
     // labels/handler as the desktop toolbar button.
     function _renderPhoneToolbar() {
-        const choices = [['league','League'],['personal','Me'],['alltime','All-time'],...(cupEnabled ? [['cup','Cup history']] : []),...(chronicles ? [['chronicles','Chronicles']] : []),['import','Import history']];
+        const choices = [['league','League'],['personal','Me'],...(view === 'owner' ? [['owner', ownerHistory[inspectedOwner]?.ownerName || 'Owner history']] : []),['alltime','All-time'],...(cupEnabled ? [['cup','Cup history']] : []),...(chronicles ? [['chronicles','Chronicles']] : []),['import','Import history']];
         return React.createElement(React.Fragment, null,
-            React.createElement('label', { className: 'la-view-select' }, 'History view', React.createElement('select', { value: view, onChange: event => { const next = event.target.value; setView(next); if (next === 'personal' && !selectedOwner) setSelectedOwner(myRoster?.roster_id); } }, choices.map(([value,label]) => React.createElement('option', { key: value, value }, label)))),
+            React.createElement('label', { className: 'la-view-select' }, 'History view', React.createElement('select', { value: view, onChange: event => setView(event.target.value) }, choices.map(([value,label]) => React.createElement('option', { key: value, value }, label)))),
             view === 'league' && React.createElement(window.WR.MobileSection, { title: 'Create a season recap' }, React.createElement('button', { type:'button', onClick:generateSeasonRecap, disabled:recapStatus === 'generating', className:'la-show-more' }, !isPro ? 'Season recap · Pro' : recapStatus === 'generating' ? 'Alex is writing…' : 'Create season recap')),
         );
     }
@@ -1234,7 +1238,7 @@ Make it feel like a real sports story. Give it a compelling headline. End with a
                         name: champName + (c.manual ? '' : (!champOwner && c.championName ? ' (former)' : '')),
                         tag: (runnerName ? 'DEF. ' + runnerName : 'CHAMPION') + (c.manual ? ' · ADDED BY HAND' : ''),
                         slots: [{ label: 'SZN', value: season, tone: 'gold' }],
-                        onClick: c.champion != null ? () => { setSelectedOwner(c.champion); setView('personal'); } : undefined,
+                        onClick: champOwner ? () => openOwnerHistory(c.champion) : undefined,
                     });
                 }),
             ),
@@ -1258,7 +1262,7 @@ Make it feel like a real sports story. Give it a compelling headline. End with a
             return h('details',{ key:owner.rosterId ?? index, className:'la-report-row' },
                 h('summary',null,h('span',null,h('strong',null,(index + 1) + '. ' + owner.ownerName),h('small',null,(owner.tenure || 0) + ' seasons' + (owner.isFormer ? ' · Former owner' : ''))),h('span',{className:'la-main-value'},h('strong',null,owner.championships || 0),h('small',null,'Titles')),h('span',{className:'la-detail-cue','aria-hidden':true},'+')),
                 h('dl',{className:'la-fields'},fields.map(([label,value]) => h('div',{key:label},h('dt',null,label),h('dd',null,value)))),
-                !owner.isFormer && h('button',{type:'button',onClick:()=>{setSelectedOwner(owner.rosterId);setView('personal');}},'View owner history')
+                !owner.isFormer && h('button',{type:'button',onClick:()=>openOwnerHistory(owner.rosterId)},'View owner history')
             );
         }));
     }
@@ -1298,7 +1302,7 @@ Make it feel like a real sports story. Give it a compelling headline. End with a
     // MAIN RENDER
     // ══════════════════════════════════════════════════════════════
     const tabBtn = (label, tabKey, clickOverride) => React.createElement('button', {
-        onClick: clickOverride || (() => setView(tabKey)),
+        type: 'button', 'aria-pressed': view === tabKey, onClick: clickOverride || (() => setView(tabKey)),
         style: { padding: '6px 12px', minHeight: '44px', fontSize: _phone ? '14px' : '0.72rem', fontWeight: 700, borderRadius: 'var(--card-radius-sm, 8px)', border: '1px solid ' + (view === tabKey ? 'var(--gold)' : 'var(--ov-6, rgba(255,255,255,0.1))'), background: view === tabKey ? 'var(--gold)' : 'transparent', color: view === tabKey ? 'var(--black)' : 'var(--silver)', cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }
     }, label);
 
@@ -1307,7 +1311,7 @@ Make it feel like a real sports story. Give it a compelling headline. End with a
         _phone ? _renderPhoneToolbar() :
         React.createElement('div', { style: { display: 'flex', gap: 'var(--space-sm, 8px)', marginBottom: 'var(--space-md, 12px)', overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', alignItems: 'center', flexWrap: 'wrap' } },
             tabBtn('League', 'league'),
-            tabBtn('My Trophies', 'personal', () => { setView('personal'); if (!selectedOwner) setSelectedOwner(myRoster?.roster_id); }),
+            tabBtn('My Trophies', 'personal'),
             tabBtn('All-Time', 'alltime'),
             cupEnabled && tabBtn('Cup history', 'cup'),
             chronicles && tabBtn('Chronicles', 'chronicles'),
@@ -1330,7 +1334,7 @@ Make it feel like a real sports story. Give it a compelling headline. End with a
         ),
 
         view === 'cup' && cupEnabled ? React.createElement(window.CupHonours,{key:leagueId,league:currentLeague}) : view === 'league' ? renderLeagueView()
-            : view === 'personal' ? renderPersonalView()
+            : view === 'personal' || view === 'owner' ? renderPersonalView()
             : view === 'alltime' ? renderAllTimeView()
             : view === 'chronicles' ? renderChroniclesView()
             : view === 'import' ? renderImportView()

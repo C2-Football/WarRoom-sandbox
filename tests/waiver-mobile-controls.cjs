@@ -9,7 +9,7 @@ const ast = Babel.packages.parser.parse(source, { plugins: ['jsx'] });
 let sortNormalizationEffect, paginationResetEffect;
 Babel.packages.traverse.default(ast, { CallExpression(p) {
     if (p.node.callee.name === 'useEffect' && source.slice(p.node.start, p.node.end).includes('metricPreference.selected.find')) sortNormalizationEffect = source.slice(p.node.start, p.node.end);
-    if (source.slice(p.node.start, p.node.end).startsWith('React.useEffect') && source.slice(p.node.start, p.node.end).includes('setFaPhoneLimit(25)')) paginationResetEffect = source.slice(p.node.start, p.node.end);
+    if (source.slice(p.node.start, p.node.end).startsWith('React.useEffect') && source.slice(p.node.start, p.node.end).includes('setFaPages(1)')) paginationResetEffect = source.slice(p.node.start, p.node.end);
 } });
 assert.ok(sortNormalizationEffect, 'Missing production visible-column sort normalization');
 function declaration(name, kind = 'FunctionDeclaration') {
@@ -37,7 +37,7 @@ function fixture(overrides = {}) {
         useMemo: fn => fn(), useEffect: (effect, deps) => { captured.push({ kind: 'effect', deps }); effect(); }, _faPhone: true,
         currentLeague: { league_id: 'league-a', season: 2026, scoring_settings: { rec: 1, rec_yd: .1 } },
         acquisitionLeagueId: 'league-a', marketSeason: '2026', marketWeek: 3, marketIsCurrent: true,
-        faPhoneLimit: 75, faPanel: null, faSearch: '', faFilter: '', rookieOnly: false, rookieTeamFilter: '', rookieCollegeFilter: '', rookieSlotFilter: '',
+        faPages: 3, faPanel: null, faSearch: '', faFilter: '', rookieOnly: false, rookieTeamFilter: '', rookieCollegeFilter: '', rookieSlotFilter: '',
         ppgWindow: 'season', faSort: { key: 'dhq', dir: -1 }, faActivePresetKey: 'custom', faColPreset: 'custom', showFaColPicker: false,
         visibleFaCols: ['pos','dhq','ppg'], shownFaCols: ['pos','dhq','ppg'],
         statsData: { a: { gp: 2, rec: 4 }, b: { gp: 2, rec: 20 }, z: { gp: 2, rec: 0 }, n: { gp: 2, rec: 0, rec_yd: -60 } },
@@ -68,7 +68,7 @@ function fixture(overrides = {}) {
     ctx.window.WR.FilterPill = props => h('button', { type: 'button', onClick: props.onClick }, props.label, props.value);
     ctx.window.WR.SavedViews = { SavedViewBar: props => { captured.push({ kind: 'saved', props }); return h('saved-view-bar', props); } };
     ctx.metricPreference && (ctx.metricPreference.setSelected = value => { mutations.push('sharedColumns'); ctx.metricPreference.selected = plain(value); });
-    const setters = { FaPanel: 'faPanel', FaSearch: 'faSearch', FaFilter: 'faFilter', RookieOnly: 'rookieOnly', RookieTeamFilter: 'rookieTeamFilter', RookieCollegeFilter: 'rookieCollegeFilter', RookieSlotFilter: 'rookieSlotFilter', FaSort: 'faSort', PpgWindow: 'ppgWindow', VisibleFaCols: 'visibleFaCols', FaColPreset: 'faColPreset', ShowFaColPicker: 'showFaColPicker', FaPhoneLimit: 'faPhoneLimit' };
+    const setters = { FaPanel: 'faPanel', FaSearch: 'faSearch', FaFilter: 'faFilter', RookieOnly: 'rookieOnly', RookieTeamFilter: 'rookieTeamFilter', RookieCollegeFilter: 'rookieCollegeFilter', RookieSlotFilter: 'rookieSlotFilter', FaSort: 'faSort', PpgWindow: 'ppgWindow', VisibleFaCols: 'visibleFaCols', FaColPreset: 'faColPreset', ShowFaColPicker: 'showFaColPicker', FaPages: 'faPages' };
     for (const [suffix, key] of Object.entries(setters)) ctx['set' + suffix] = next => { mutations.push(key); ctx[key] = typeof next === 'function' ? next(ctx[key]) : next; };
     vm.runInContext(source.slice(source.indexOf('    const FA_COLUMNS ='), source.indexOf('    const ROOKIE_DRAFT_LOCK_STATUSES')), ctx);
     vm.runInContext('function faTierCols(cols) { return cols; }', ctx);
@@ -141,7 +141,7 @@ function fixture(overrides = {}) {
     assert.deepEqual([f.ctx.faSearch,f.ctx.faFilter,f.ctx.rookieOnly],['a','FLEX',false],'Column sorting retains the current filters');
     tap('Player');assert.deepEqual(plain(f.ctx.faSort),{key:'name',dir:1});tap('Player');assert.deepEqual(plain(f.ctx.faSort),{key:'name',dir:-1});
     tap('AGE');assert.deepEqual(plain(f.ctx.faSort),{key:'age',dir:1},'A newly selected age header starts youngest first');
-    f.ctx.faPhoneLimit=75;f.resetPagination();assert.equal(f.ctx.faPhoneLimit,25);assert(f.captured.at(-1).deps.includes(f.ctx.faSort),'The production pagination reset reacts to the same sort state');
+    f.ctx.faPages=3;f.resetPagination();assert.equal(f.ctx.faPages,1);assert(f.captured.at(-1).deps.includes(f.ctx.faSort),'The production pagination reset reacts to the same sort state');
     f.ctx.metricPreference.setSelected(['bye','season','matchup']);tap('BYE');assert.deepEqual(plain(f.ctx.faSort),{key:'bye',dir:1});
     tap('MATCH');assert.deepEqual(plain(f.ctx.faSort),{key:'matchup',dir:-1},'A new matchup sort starts with the strongest grade');
     f.ctx.isPro=false;assert.equal(f.values('a').matchup,null);assert(f.slots('a').find(slot=>slot.key==='matchup').value==='—','The free row never reveals a matchup grade through sorting');

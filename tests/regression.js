@@ -355,7 +355,13 @@ test('redraft shell, history, calendar, and analytics hide dynasty-only assumpti
   sourceHas(analyticsSrc, "'Resolved from roster-slot skin rules'", 'analytics draft tab must explain redraft round resolution');
   sourceHas(leagueMapSrc, 'const shouldShowDraftPool = isPreDraftPhase || !!(resolvedLeagueSkin?.state?.isSeasonal &&', 'pre-draft redraft player table must use the player universe');
   sourceHas(leagueMapSrc, "teamName: 'Draft Pool'", 'pre-draft redraft players should be labeled as draft pool');
-  sourceHas(leagueMapSrc, 'const years = skinFeatures.showFuturePicks === false ? [leagueSeason] : [leagueSeason, leagueSeason + 1, leagueSeason + 2];', 'pick ledger must hide future years in redraft');
+  const yearFunction = leagueMapSrc.match(/function leaguePickLedgerYears\([^]*?\n}/)?.[0];
+  const ledgerYears = require('node:vm').runInNewContext('(' + yearFunction + ')');
+  const assertYears = (actual, expected) => require('node:assert/strict').deepEqual(Array.from(actual), expected);
+  assertYears(ledgerYears(2026, false, false, null), [2026]);
+  assertYears(ledgerYears(2026, true, true, 'drafting'), [2026, 2027, 2028]);
+  assertYears(ledgerYears(2026, true, true, 'complete'), [2027, 2028]);
+  assertYears(ledgerYears(2026, true, true, null), [2027, 2028]);
   sourceHas(leagueMapSrc, 'window.App?.LeagueSkin?.resolveDraftRounds?.({', 'pick ledger must use skin-aware draft rounds');
   sourceHas(draftRoomSrc, 'window.App?.LeagueSkin?.resolveDraftRounds?.({', 'draft room must pass skin-aware draft rounds into Mock Draft Center');
   sourceHas(calendarSrc, 'window.App?.LeagueSkin?.resolveDraftRounds?.({', 'calendar must use skin-aware draft rounds');

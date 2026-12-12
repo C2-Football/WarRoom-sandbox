@@ -243,6 +243,15 @@ async function checkScheduleForecastCoverage() {
         assert(badge,'Game Day retains '+alias+' as a visible player role');assert.equal(textOf(badge),alias);
         assert.equal(badge.props.style['--gd-position-ink'],color,'Game Day uses the same defensive family color as My Roster');
     }
+    const partialProjection = await fixture({ width: 1440, upcoming: true });
+    partialProjection.props.standardLeague = true;
+    partialProjection.result.projections.a.points = { median: 0, floor: null, ceiling: 11 };
+    partialProjection.result.projections.b.points = { median: null, floor: null, ceiling: null };
+    await partialProjection.render();
+    const partialCell = select(partialProjection.out, n => n.props['aria-label'] === 'Projection breakdown for Zero Starter');
+    assert.match(textOf(partialCell), /0\.0—–11/, 'A genuine zero estimate and reported upper bound remain visible');
+    const missingCell = select(partialProjection.out, n => n.props['aria-label'] === 'Projection breakdown for Negative Starter');
+    assert.equal(textOf(missingCell), '—', 'A published empty points object has no made-up estimate or range');
     const active = await fixture();
     const currentWeekOption = all(active.out).find(node => node.type === 'option' && textOf(node) === 'Wk 2 · Current');
     assert(currentWeekOption, 'the phone week picker identifies the current week with its compact label');

@@ -9,7 +9,7 @@ function leagueScoreboardProjectedFinish(...args) {
     return window.App.LeagueLiveScores.projectedFinish(...args);
 }
 
-function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData, priorData, getOwnerName, getPlayerName, setActiveTab, selectedWeek, onWeekChange, onRefresh, onOpenTeam, fullBoard = false, overview = false }) {
+function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData, priorData, getOwnerName, getPlayerName, setActiveTab, selectedWeek, onWeekChange, onRefresh, onOpenTeam, fullBoard = false, overview = false, standardLeague = false }) {
     const service = window.App.LeagueLiveScores;
     const isPhone = !!window.WR?.useViewport?.().isPhone;
     const leagueId = currentLeague?.league_id || currentLeague?.id || '';
@@ -65,7 +65,8 @@ function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData,
     const ownerName = row => {
         const roster = rosterFor(row);
         const user = (currentLeague?.users || []).find(u => u.user_id === roster?.owner_id);
-        return getOwnerName?.(row.roster_id) || user?.metadata?.team_name || user?.display_name || `Team ${row.roster_id}`;
+        const teamName = standardLeague && (roster?.metadata?.team_name || user?.metadata?.team_name);
+        return teamName || getOwnerName?.(row.roster_id) || user?.metadata?.team_name || user?.display_name || `Team ${row.roster_id}`;
     };
     const points = value => value == null || !Number.isFinite(Number(value)) ? '—' : Number(value).toFixed(2);
     const teamPoints = row => service.rosterPoints(row);

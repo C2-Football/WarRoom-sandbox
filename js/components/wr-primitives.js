@@ -412,14 +412,14 @@
 
     const openSheets = [];
     let sheetPreviousOverflow = '';
-    function Sheet({ open, onClose, title, ariaLabel, children, height, showClose, desktop }) {
+    function Sheet({ open, onClose, title, ariaLabel, children, height, showClose, desktop, modalOnDesktop = false }) {
         // Hook-order safety: viewport.js is a plain script loaded before the
         // babel chain, so this branch is fixed for the page's lifetime.
         const useVp = window.WR && window.WR.useViewport;
         const vp = useVp ? useVp() : { isPhone: false, kbOpen: false, kbHeight: 0 };
         const sheetRef = React.useRef(null);
         const dragRef = React.useRef(null);
-        const locked = !!(open && vp.isPhone);
+        const locked = !!(open && (vp.isPhone || modalOnDesktop));
         const closeRef = React.useRef(onClose);
         closeRef.current = onClose;
         const useDialogEffect = React.useLayoutEffect || React.useEffect;
@@ -463,7 +463,7 @@
         }, [locked]);
 
         if (!open) return null;
-        if (!vp.isPhone) return (desktop !== undefined ? desktop : children) || null;
+        if (!vp.isPhone && !modalOnDesktop) return (desktop !== undefined ? desktop : children) || null;
 
         ensureSheetCss();
         // Landscape phones (SE at 667×375 stays in the phone tier): the 85dvh
@@ -514,6 +514,7 @@
         return h('div', {
             className: 'wr-sheet-backdrop',
             style: {
+                ...(!vp.isPhone && { display: 'grid', placeItems: 'center', padding: '20px' }),
                 position: 'fixed', inset: 0,
                 zIndex: 'var(--wr-z-sheet, 200)',
                 background: 'rgba(3, 4, 7, 0.6)',
@@ -542,6 +543,11 @@
                     boxShadow: '0 -18px 60px rgba(0,0,0,0.7)',
                     animation: 'wrSheetUp 0.24s cubic-bezier(0.22, 0.9, 0.32, 1)',
                     transition: 'bottom 0.2s ease, max-height 0.2s ease',
+                    ...(!vp.isPhone && {
+                        position: 'relative', bottom: 'auto', width: 'min(100%, 480px)',
+                        border: '1px solid var(--dhq-line)', borderRadius: 'var(--card-radius-lg, 14px)',
+                        maxHeight: 'min(85dvh, 760px)', animation: 'none',
+                    }),
                 },
             },
                 h('div', {
@@ -555,12 +561,12 @@
                             : (topInset ? topInset + ' 0 0' : '0'),
                         touchAction: 'none',
                     },
-                    onTouchStart: onGrabStart,
+                    onTouchStart: vp.isPhone ? onGrabStart : undefined,
                     onTouchMove: onGrabMove,
                     onTouchEnd: onGrabEnd,
                     onTouchCancel: onGrabEnd,
                 },
-                    h('div', {
+                    vp.isPhone && h('div', {
                         'aria-hidden': 'true',
                         style: { position: 'absolute', top: 'calc(6px + ' + (topInset || '0px') + ')', left: '50%', transform: 'translateX(-50%)', width: '38px', height: '4px', borderRadius: '2px', background: 'var(--ov-6, rgba(255,255,255,0.16))' }
                     }),

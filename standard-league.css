@@ -137,3 +137,11 @@
     min-height: 44px; padding: 6px 14px; border: 1px solid var(--sl-line);
     border-radius: var(--card-radius-sm); color: var(--sl-accent); background: var(--sl-raised); cursor: pointer;
 }
+
+.wr-sidebar-search { position: relative; padding: 4px 12px 8px; }
+.wr-sidebar-search > input { width: 100%; min-height: 38px; padding: 7px 10px; background: var(--dhq-surface, var(--off-black)); border: 1px solid var(--dhq-line, var(--acc-line1)); border-radius: var(--card-radius-sm, 8px); color: var(--white); font: inherit; }
+.wr-sidebar-search-results { position: absolute; z-index: 200; inset: 100% 12px auto; max-height: 260px; overflow: auto; border: 1px solid var(--dhq-line, var(--acc-line1)); border-radius: var(--card-radius-sm, 8px); background: var(--dhq-raised, var(--off-black)); }
+.wr-sidebar-search-results button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--dhq-line, var(--acc-line1)); background: transparent; color: var(--white); text-align: left; font: inherit; cursor: pointer; }
+.wr-sidebar-search-results button:is(:hover,:focus-visible) { background: var(--acc-fill3); }
+.wr-sidebar-search-results :is(p,small) { color: var(--silver); }
+.wr-sidebar-search-results p { margin: 10px; }

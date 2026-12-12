@@ -13,11 +13,15 @@
 (function (root) {
     'use strict';
     const App = root.App = root.App || {};
-    const _cache = {};                 // cacheKey -> { ts, data }
-    const TTL_MS = 30 * 60 * 1000;
 
     function currentWeek() {
         return (App.WeeklyProj && App.WeeklyProj.currentWeek && App.WeeklyProj.currentWeek()) || 18;
+    }
+
+    function matchupForWeek(team, week) {
+        const key = String(team || '').toUpperCase();
+        const context = App.WeeklyProj?._ctx?.byTeamWeek?.[key + '|' + week];
+        return { context, opponent: context?.opp || App.SOS?.schedule?.[week]?.[key] || null };
     }
 
     // Build a week-by-week log for one player, this season.
@@ -29,26 +33,20 @@
         const scoring = opts.scoring || {};
         const player = playersData[pid] || {};
         const team = String(player.team || '').toUpperCase();
-        const bye = Number(player.bye_week) || 0;
+        const bye = App.NFLByes?.weekForPlayer?.(player, season);
         const lastWeek = Math.min(18, Math.max(1, opts.upToWeek || currentWeek()));
         const calc = root.calcFantasyPts || (App.Sleeper && App.Sleeper.calcFantasyPts);
-
-        // Cache key includes whether the SOS schedule is loaded, so opponents fill
-        // in (recompute) once SOS initializes rather than serving a stale no-opp log.
-        const cacheKey = [pid, season, lastWeek, SOS.schedule ? 's' : 'n'].join('|');
-        const hit = _cache[cacheKey];
-        if (hit && Date.now() - hit.ts < TTL_MS) return hit.data;
 
         const weeks = [];
         for (let w = 1; w <= lastWeek; w++) weeks.push(w);
         const weekStats = await Promise.all(weeks.map(w => Promise.resolve(SOS.getWeekStats(season, w)).catch(() => ({}))));
         const sched = SOS.schedule || {};
 
-        const rows = weeks.map((w, i) => {
+        return weeks.map((w, i) => {
             const wd = weekStats[i] || {};
             const raw = wd[pid] || null;
             const opp = (sched[w] && sched[w][team]) || null;
-            const isBye = bye ? (w === bye) : (!opp && !raw);
+            const isBye = !raw && !opp && w === bye;
             let pts = null;
             if (raw) {
                 if (typeof calc === 'function') pts = calc(raw, scoring);
@@ -57,9 +55,6 @@
             }
             return { week: w, opp, isBye, played: !!raw, pts, statLine: raw };
         });
-
-        _cache[cacheKey] = { ts: Date.now(), data: rows };
-        return rows;
     }
 
     // Position-aware key stat summary for one game row.
@@ -105,5 +100,5 @@
         return { label, avg, series: pts };
     }
 
-    App.GameLog = App.GameLog || { buildPlayerLog, keyStats, usageSeries, _cache };
+    App.GameLog = App.GameLog || { buildPlayerLog, keyStats, usageSeries, matchupForWeek };
 })(typeof window !== 'undefined' ? window : globalThis);

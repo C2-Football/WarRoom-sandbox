@@ -221,7 +221,7 @@ const WrCalendar = (function () {
             items.push({
                 id: e.id,
                 title: e.title,
-                date: new Date(e.date),
+                date: new Date(/^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date + 'T00:00:00' : e.date),
                 icon: '📌',
                 type: 'custom',
                 isCustom: true,
@@ -242,8 +242,10 @@ const WrCalendar = (function () {
     // Upcoming events only (now onward, with a small grace window so dates
     // earlier today — e.g. midnight waiver runs — still surface).
     function getUpcoming(currentLeague, leagueSkin) {
-        const cutoff = Date.now() - 12 * 3600000;
-        return getEvents(currentLeague, leagueSkin).filter(e => e.tbd || (e.date && e.date.getTime() >= cutoff));
+        const now = Date.now();
+        const cutoff = now - 12 * 3600000;
+        const today = new Date(now).setHours(0, 0, 0, 0);
+        return getEvents(currentLeague, leagueSkin).filter(e => e.tbd || (e.date && e.date.getTime() >= (e.isCustom ? today : cutoff)));
     }
 
     return { eventsKey, readCustomEvents, build, getEvents, getUpcoming };
@@ -296,8 +298,10 @@ function CalendarTab({ currentLeague, myRoster, leagueSkin }) {
     const headerStyle = { fontFamily: 'Rajdhani, sans-serif', fontSize: 'var(--text-hero, 2rem)', fontWeight: 600, color: 'var(--gold)', letterSpacing: '0.06em' };
 
     const now = Date.now();
-    const nextEventId = events.find(event => !event.tbd && event.date?.getTime() >= now)?.id;
-    const visibleEvents = isPhone ? events.filter(event => calendarScope === 'all' || (calendarScope === 'past' ? event.date?.getTime() < now : event.tbd || !(event.date?.getTime() < now))) : events;
+    const today = new Date(now).setHours(0, 0, 0, 0);
+    const eventHasPassed = event => event.date != null && event.date.getTime() < (event.isCustom ? today : now);
+    const nextEventId = events.find(event => !event.tbd && event.date && !eventHasPassed(event))?.id;
+    const visibleEvents = isPhone ? events.filter(event => calendarScope === 'all' || (calendarScope === 'past' ? eventHasPassed(event) : event.tbd || !eventHasPassed(event))) : events;
 
     return React.createElement('div', { className: isPhone ? 'la-mobile la-calendar' : undefined },
         // Phone leads with upcoming dates; the workspace already supplies its title.
@@ -311,9 +315,9 @@ function CalendarTab({ currentLeague, myRoster, leagueSkin }) {
 
         // Add event form
         showAdd && React.createElement('div', { style: { ...cardStyle, padding: '12px', marginBottom: '12px' } },
-            React.createElement('input', { value: newTitle, onChange: e => setNewTitle(e.target.value), placeholder: 'Event title (e.g. "League Meeting")', style: { width: '100%', padding: '8px 10px', minHeight: '44px', background: 'var(--ov-3, rgba(255,255,255,0.04))', border: '1px solid var(--ov-6, rgba(255,255,255,0.1))', borderRadius: 'var(--card-radius-sm)', color: 'var(--white)', fontSize: 'var(--text-label)', fontFamily: 'inherit', marginBottom: '8px', boxSizing: 'border-box' } }),
-            React.createElement('input', { type: 'date', value: newDate, onChange: e => setNewDate(e.target.value), style: { width: '100%', padding: '8px 10px', minHeight: '44px', background: 'var(--ov-3, rgba(255,255,255,0.04))', border: '1px solid var(--ov-6, rgba(255,255,255,0.1))', borderRadius: 'var(--card-radius-sm)', color: 'var(--white)', fontSize: 'var(--text-label)', fontFamily: 'inherit', marginBottom: '8px', boxSizing: 'border-box' } }),
-            React.createElement('button', { onClick: addEvent, style: { width: '100%', padding: '8px', minHeight: '44px', background: 'var(--gold)', color: 'var(--black)', border: 'none', borderRadius: 'var(--card-radius-sm)', fontSize: 'var(--text-label)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' } }, 'Add to Calendar'),
+            React.createElement('label', null, 'Event title', React.createElement('input', { value: newTitle, onChange: e => setNewTitle(e.target.value), placeholder: 'Event title (e.g. "League Meeting")', style: { width: '100%', padding: '8px 10px', minHeight: '44px', background: 'var(--ov-3, rgba(255,255,255,0.04))', border: '1px solid var(--ov-6, rgba(255,255,255,0.1))', borderRadius: 'var(--card-radius-sm)', color: 'var(--white)', fontSize: 'var(--text-label)', fontFamily: 'inherit', marginBottom: '8px', boxSizing: 'border-box' } })),
+            React.createElement('label', null, 'Event date', React.createElement('input', { type: 'date', value: newDate, onChange: e => setNewDate(e.target.value), style: { width: '100%', padding: '8px 10px', minHeight: '44px', background: 'var(--ov-3, rgba(255,255,255,0.04))', border: '1px solid var(--ov-6, rgba(255,255,255,0.1))', borderRadius: 'var(--card-radius-sm)', color: 'var(--white)', fontSize: 'var(--text-label)', fontFamily: 'inherit', marginBottom: '8px', boxSizing: 'border-box' } })),
+            React.createElement('button', { onClick: addEvent, disabled: !newTitle.trim() || !newDate, style: { width: '100%', padding: '8px', minHeight: '44px', background: 'var(--gold)', color: 'var(--black)', border: 'none', borderRadius: 'var(--card-radius-sm)', fontSize: 'var(--text-label)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' } }, 'Add to Calendar'),
         ),
 
         // Events timeline
@@ -323,7 +327,7 @@ function CalendarTab({ currentLeague, myRoster, leagueSkin }) {
                 : React.createElement('div', null,
                     visibleEvents.map((event, i) => {
                         const timestamp = event.date?.getTime();
-                        const isPast = Number.isFinite(timestamp) && timestamp < now;
+                        const isPast = eventHasPassed(event);
                         const isNext = event.id === nextEventId;
                         const daysAway = Number.isFinite(timestamp) ? Math.ceil((timestamp - now) / 86400000) : null;
                         const dateStr = event.tbd ? 'Date TBD' : (event.estimated ? 'Estimated · ' : '') + event.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: event.date.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined });

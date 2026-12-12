@@ -38,3 +38,9 @@ assert.deepEqual(M.recentPpg([{ week: 1, pts: 10 }, { week: 2, pts: 0 }, { week:
 assert.deepEqual(M.recentPpg([{ week: 1, pts: 40 }, { week: 2, pts: 10 }, { week: 3, pts: 14 }, { week: 4, pts: NaN }], 5, 2), { value: 12, count: 2 }, 'lookback uses the latest reported completed weeks');
 assert.equal(M.recentPpg([{ week: 1, pts: 0 }], 1, 3), null);
 console.log('FA market data: season rates, per-game usage, zero/missing, precision, league scoring and completed-week averages passed.');
+
+const archived = { birth_date: '1982-03-02', age: 39, team: 'PIT', status: 'Active' };
+assert.equal(M.unconfirmedListing(archived, 2026), true);
+assert.equal(M.unconfirmedListing(archived, 2021), false);
+assert.equal(M.unconfirmedListing(archived, 2026, { gp: 1 }), false);
+assert.equal(M.unconfirmedListing({ ...archived, depth_chart_order: 2 }, 2026), false);

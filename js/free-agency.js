@@ -286,7 +286,13 @@
         const PV=window.App?.PlayerValue;
         const type=window.App?.LeagueSkin?.build?.({league})?.type || skin?.type || ({0:'redraft',1:'keeper',2:'dynasty',3:'chopped'})[league?.settings?.type];
         if (['redraft','keeper','chopped','best_ball'].includes(type)) return PV?.getSeasonValue ? PV.getSeasonValue(pid) : PV?.getValue?.(pid,{skin:skin || {type}}) ?? null;
-        return PV?.getValue ? PV.getValue(pid,{skin}) : window.App?.LI?.playerScores?.[pid] ?? null;
+        const intel = window.App?.LI;
+        if (intel) {
+            const leagueId = league?.league_id || league?.id;
+            if (leagueId && intel.sourceLeagueId && String(intel.sourceLeagueId) !== String(leagueId)) return null;
+            return intel.playerScores?.[pid] ?? null;
+        }
+        return PV?.getValue?.(pid, { skin }) ?? null;
     }
     function buildFreeAgencyActionBoard(args = {}) {
         const playersData = args.playersData || {};
@@ -815,7 +821,7 @@
         // guarded call keeps hook order stable across renders.
         const _faUseVp = window.WR && window.WR.useViewport;
         const _faVp = _faUseVp ? _faUseVp() : { isPhone: false };
-        const [faPhoneLimit, setFaPhoneLimit] = useState(25);
+        const [faPages, setFaPages] = useState(1);
         const [faPanel, setFaPanel] = useState(null);   // inline chooser: null|'filters'|'sort'|'view'
         const _faPhone = !!_faVp.isPhone && !!(window.WR && window.WR.HeroCard && window.WR.AssetRow && window.WR.CardList && window.WR.FilterPill && window.WR.FilterSheet && window.WR.Sheet);
         // Redraft → build rest-of-season values so waiver/FA targets rank by ROS
@@ -1064,10 +1070,11 @@
                             if (pr?.available) matchup = pr.matchupGrade || null;
                         } catch (e) { /* Missing forecast stays unavailable. */ }
                     }
-                    return { pid, p, dhq, proj, matchup, pos: normPos(p.position) || p.position };
+                    const unconfirmed = window.App?.FAMarketData?.unconfirmedListing?.(p, marketSeason, statsData?.[pid], prevStatsData?.[pid]) || false;
+                    return { pid, p, dhq, proj, matchup, unconfirmed, pos: normPos(p.position) || p.position };
                 })
                 .sort((a, b) => b.dhq - a.dhq);
-        }, [rosterState.isUsable, playersData, statsData, prevStatsData, currentLeague, rostered, timeRecomputeTs, isDraftProspect, leaguePosSet, marketIsCurrent, marketWeek, marketDataVersion]);
+        }, [rosterState.isUsable, playersData, statsData, prevStatsData, currentLeague, rostered, timeRecomputeTs, isDraftProspect, leaguePosSet, marketIsCurrent, marketSeason, marketWeek, marketDataVersion]);
 
         // Compare the same legal add/drop across both scoring horizons.
         const streamCandidates = useMemo(() => {
@@ -1170,7 +1177,7 @@
             return { teams: [...teams].sort(), colleges: [...colleges].sort() };
         }, [rookieOnly, availablePlayers, isRookiePlayer, rookieTeamOf, rookieCollegeOf]);
 
-        React.useEffect(() => { setFaPhoneLimit(25); }, [faFilter, faSearch, faSort, rookieOnly, rookieTeamFilter, rookieCollegeFilter, rookieSlotFilter, currentLeague?.league_id, currentLeague?.id]);
+        React.useEffect(() => { setFaPages(1); }, [faFilter, faSearch, faSort, rookieOnly, rookieTeamFilter, rookieCollegeFilter, rookieSlotFilter, currentLeague?.league_id, currentLeague?.id]);
 
         function faSortIndicator(key) { return faSort.key === key ? (faSort.dir === -1 ? ' \u25BC' : ' \u25B2') : ''; }
         function defaultFaSortDirection(key) { return window.WR?.PlayerMetrics?.defaultDirection?.(key) ?? (['name', 'age', 'bye'].includes(key) ? 1 : -1); }
@@ -1254,8 +1261,13 @@
                     return compareMarketNumber(rank(ra), rank(rb), dir);
                 }
                 return 0;
-            }).slice(0, _faPhone ? undefined : 50);
+            });
         }, [_faPhone, availablePlayers, faFilter, faSearch, faSort, statsData, rookieOnly, isRookiePlayer, rookieTeamFilter, rookieCollegeFilter, rookieSlotFilter, rookieTeamOf, rookieCollegeOf, rookieSlotMatch, prospectFor, prevStatsData, ppgWindow, marketDataVersion, isPro]);
+
+        const pageSize = _faPhone ? 25 : 50;
+        const visibleMarketPlayers = sortedPlayers.slice(0, faPages * pageSize);
+        const nextPageCount = Math.min(pageSize, sortedPlayers.length - visibleMarketPlayers.length);
+        const morePlayers = nextPageCount > 0 && <button type="button" className="fa-mobile-more fa-market-more" onClick={() => setFaPages(pages => pages + 1)}>Show {nextPageCount} more players</button>;
 
         const faHeaderStyle = { fontSize: '0.78rem', fontWeight: 700, color: 'var(--gold)', fontFamily: 'var(--font-body)', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap', cursor: 'pointer', userSelect: 'none' };
 
@@ -1886,7 +1898,7 @@
                     case 'yrsExp': return { label: short, value: p.years_exp != null ? p.years_exp : '—', tone: 'mute' };
                     case 'height': return { label: short, value: p.height ? Math.floor(p.height / 12) + "'" + (p.height % 12) + '"' : '—', tone: 'mute' };
                     case 'weight': return { label: short, value: p.weight || '—', tone: 'mute' };
-                    case 'depthChart': return { label: short, value: p.depth_chart_order != null ? x.pos + (p.depth_chart_order + 1) : '—', tone: 'mute' };
+                    case 'depthChart': return { label: short, value: Number(p.depth_chart_order) > 0 ? x.pos + p.depth_chart_order : '—', tone: 'mute' };
                     case 'injury': return { label: short, value: p.injury_status || '—', tone: p.injury_status ? 'bad' : 'mute' };
                     case 'rkSlot': case 'rkTeam': case 'rkRank': case 'rkTier': {
                         const rf = window.App?.RookieFields?.fields?.(prospectFor(p)) || null;
@@ -2076,7 +2088,7 @@
             // Phone shows a tighter top slice (owner ask: fewer by default) —
             // desktop's sortedPlayers cap is untouched; sort/search/filters
             // surface anyone below the cut.
-            const _faPhoneMkt = sortedPlayers.slice(0, faPhoneLimit);
+            const _faPhoneMkt = visibleMarketPlayers;
             const _faMetricSlots = x => {
                 if (!metricPreference || !window.WR?.PlayerMetrics?.slots) return _faSlotKeys.map(k => ({ key: k, ..._faSlotFor(k, x) }));
                 return window.WR.PlayerMetrics.slots(metricPreference.selected, mobileMarketValues(x));
@@ -2090,7 +2102,7 @@
             const _faMarketHeader = window.WR?.PlayerMetrics?.SortHeader
                 ? <window.WR.PlayerMetrics.SortHeader className="mc-market-heading" columns={_faHeaderColumns} sort={faSort} onSort={handleFaSort} nameLabel="Player" style={{ gridTemplateColumns: 'minmax(105px,1fr) repeat(' + _faHeaderColumns.length + ',minmax(33px,.44fr))' }} />
                 : <div className="mc-market-heading" style={{ gridTemplateColumns: 'minmax(105px,1fr) repeat(' + _faHeaderColumns.length + ',minmax(33px,.44fr))' }}><span>PLAYER</span>{_faHeaderColumns.map(column => <span key={column.key}>{column.label}</span>)}</div>;
-            const _faMktRows = _faPhoneMkt.map(x => <button key={x.pid} type="button" className="mc-market-row" onClick={() => openFaPlayer(x.pid)} aria-label={playerName(x.p, x.pid) + ': player details'} style={{ gridTemplateColumns: 'minmax(105px,1fr) repeat(' + _faMetricSlots(x).length + ',minmax(33px,.44fr))' }}><span className="mc-market-name"><strong>{playerName(x.p, x.pid)}</strong><small>{x.pos} · {x.p.team || 'FA'}{x.p.injury_status ? ' · ' + x.p.injury_status : ''}</small></span>{_faMetricSlots(x).map(slot => <span key={slot.key} className="mc-market-stat"><b>{slot.value}</b></span>)}</button>);
+            const _faMktRows = _faPhoneMkt.map(x => <button key={x.pid} type="button" className="mc-market-row" onClick={() => openFaPlayer(x.pid)} aria-label={playerName(x.p, x.pid) + ': player details'} style={{ gridTemplateColumns: 'minmax(105px,1fr) repeat(' + _faMetricSlots(x).length + ',minmax(33px,.44fr))' }}><span className="mc-market-name"><strong>{playerName(x.p, x.pid)}</strong><small>{x.pos} · {x.p.team || 'FA'}{x.unconfirmed ? ' · NFL role unconfirmed' : ''}{x.p.injury_status ? ' · ' + x.p.injury_status : ''}</small></span>{_faMetricSlots(x).map(slot => <span key={slot.key} className="mc-market-stat"><b>{slot.value}</b></span>)}</button>);
             const _faMktRowNodes = _faMktRows.length ? _faMktRows : [
                 <div key="fa-mkt-empty" style={{ padding: '14px', border: '1px dashed var(--ov-6, rgba(255,255,255,0.12))', borderRadius: 'var(--card-radius, 10px)', color: 'var(--silver)', opacity: 0.7, fontSize: '0.78rem' }}>No available players match this view.</div>
             ];
@@ -2129,7 +2141,7 @@
                                 <div className="mc-market-summary"><strong>Available players <span>{sortedPlayers.length}</span></strong>{hasFAAB && <span>{_faBalance == null ? 'Budget unknown' : '$' + _faBalance + ' left'}</span>}</div>
                                 {_faToolsEl}{_faPanelEl}
                                 <div className="mc-market-table" aria-label="Available player comparison">{_faMarketHeader}{_faMktRowNodes}</div>
-                                {faPhoneLimit < sortedPlayers.length && <button type="button" className="fa-mobile-more" onClick={() => setFaPhoneLimit(n => n + 25)}>Show {Math.min(25, sortedPlayers.length - faPhoneLimit)} more players</button>}
+                                {morePlayers}
                             </>}
                         </div>
                     </div>
@@ -2170,7 +2182,7 @@
                     scroll under it (D6 pattern 1, proven on My Roster). Class hooks
                     only — ≥768 is pixel-identical. Sticky cells need SOLID
                     backgrounds: hexes are the composites of the semi-transparent
-                    gold tints over the --black (#121217) table card. */}
+                    use opaque surfaces so scrolled columns stay behind the player name. */}
                 <style>{`
                     @media (max-width: 767px) {
                         .fa-mkt-head > :nth-child(2), .fa-mkt-row > :nth-child(2) {
@@ -2178,8 +2190,8 @@
                             background: var(--black, #121217);
                             box-shadow: 6px 0 8px -6px rgba(0,0,0,0.6);
                         }
-                        .fa-mkt-head > :nth-child(2) { background: #1e1b19; }
-                        .fa-mkt-row.is-sel > :nth-child(2) { background: #221f1a; }
+                        .fa-mkt-head > :nth-child(2) { background: var(--dhq-surface, var(--off-black)); }
+                        .fa-mkt-row.is-sel > :nth-child(2) { background: var(--dhq-raised, var(--charcoal)); }
                     }
                 `}</style>
 
@@ -2192,7 +2204,7 @@
                 <div className="fa-market-head">
                     <div>
                         <span>{standardLeague ? 'Available players' : 'Market Explorer'}</span>
-                        <p>{standardLeague ? sortedPlayers.length + ' of ' + availablePlayers.length + ' players' : sortedPlayers.length + ' shown from ' + availablePlayers.length + ' available players'} · {marketSeason} season</p>
+                        <p>{standardLeague ? visibleMarketPlayers.length + ' of ' + sortedPlayers.length + ' matching players' : visibleMarketPlayers.length + ' shown from ' + sortedPlayers.length + ' matching players'} · {marketSeason} season</p>
                     </div>
                     <div className="fa-market-search">
                         <input aria-label="Search available players" value={faSearch} onChange={e => setFaSearch(e.target.value)} placeholder="Search player, team, college..." />
@@ -2395,7 +2407,7 @@
                         {!sortedPlayers.length && <p role="status" className="fa-market-no-results">{availablePlayers.length ? 'No available players match these filters.' : 'No available players.'}</p>}
                         {/* Body */}
                         <div style={{ maxHeight: 'none', overflow: 'visible', minWidth: tableMinWidth + 'px' }}>
-                            {sortedPlayers.map(({ pid, p, dhq, proj }) => {
+                            {visibleMarketPlayers.map(({ pid, p, dhq, proj, unconfirmed }) => {
                                 const pos = normPos(p.position) || p.position;
                                 const statSource = marketStatSource(pid);
                                 const ppgRead = marketPpgRead(pid, pos);
@@ -2422,7 +2434,7 @@
                                         case 'college':    return <span style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.8, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.college || '\u2014'}</span>;
                                         case 'height':     return <span style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)' }}>{p.height ? Math.floor(p.height/12) + "'" + (p.height%12) + '"' : '\u2014'}</span>;
                                         case 'weight':     return <span style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)' }}>{p.weight || '\u2014'}</span>;
-                                        case 'depthChart': return <span style={{ fontSize: 'var(--text-label, 0.75rem)', color: p.depth_chart_order != null ? 'var(--silver)' : 'var(--ov-8, rgba(255,255,255,0.3))' }}>{p.depth_chart_order != null ? pos + (p.depth_chart_order + 1) : '\u2014'}</span>;
+                                        case 'depthChart': return <span style={{ fontSize: 'var(--text-label, 0.75rem)', color: p.depth_chart_order != null ? 'var(--silver)' : 'var(--ov-8, rgba(255,255,255,0.3))' }}>{Number(p.depth_chart_order) > 0 ? pos + p.depth_chart_order : '\u2014'}</span>;
                                         case 'injury':     return <span style={{ fontSize: 'var(--text-label, 0.75rem)', fontWeight: 600, color: p.injury_status ? 'var(--bad)' : 'var(--ov-8, rgba(255,255,255,0.3))' }}>{p.injury_status || '—'}</span>;
                                         case 'faab': return <span className="fa-market-number fa-market-bid"><strong>{faab ? `$${faab.lo}–${faab.hi}` : '—'}</strong>{faab && remaining > 0 && <small>{(faab.lo / remaining * 100).toFixed(1)}–{(faab.hi / remaining * 100).toFixed(1)}% of balance</small>}</span>;
                                         case 'sig1':
@@ -2459,7 +2471,7 @@
                                     </div>
                                     <div className="fa-market-name" style={{ overflow: 'hidden' }}>
                                         <div title={playerName(p, pid)} style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--white)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{playerName(p, pid)}</div>
-                                        <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.55 }}>{p.team || 'FA'}{p.injury_status ? ' · ' : ''}{p.injury_status ? <span style={{ color: 'var(--bad)' }}>{p.injury_status}</span> : ''}</div>
+                                        <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.55 }}>{p.team || 'FA'}{unconfirmed ? ' · NFL role unconfirmed' : ''}{p.injury_status ? ' · ' : ''}{p.injury_status ? <span style={{ color: 'var(--bad)' }}>{p.injury_status}</span> : ''}</div>
                                     </div>
                                     {shownFaCols.map(k => <span key={k} className={`fa-market-cell fa-market-col-${k}`}>{renderCell(k)}</span>)}
                                 </div>;
@@ -2467,6 +2479,7 @@
                         </div>
                     </div>;
                 })()}
+                {morePlayers}
                 </section>
 
                 {/* ── RIGHT: PLAYER DETAIL PANEL ── */}

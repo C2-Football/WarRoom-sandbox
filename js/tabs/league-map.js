@@ -25,6 +25,13 @@ function leagueReportPageRows(rows, page, size = 25) {
   return { rows: visible, total, page: safePage, pages: Math.max(1, Math.ceil(total / size)) };
 }
 
+function leaguePickLedgerYears(season, showFuturePicks, verifyProgress, phase) {
+  if (showFuturePicks === false) return [season];
+  const future = [season + 1, season + 2];
+  if (verifyProgress && (!phase || phase === 'complete')) return future;
+  return [season, ...future];
+}
+
 function leagueMapPosLabel(pos) {
   return window.App?.posLabel?.(pos) || (pos === 'DEF' ? 'D/ST' : pos);
 }
@@ -950,6 +957,31 @@ function LeagueMapTab({
   const [pickOwnerFilter, setPickOwnerFilter] = React.useState('all');
   const [pickStatusFilter, setPickStatusFilter] = React.useState('all');
   const [pickYearFilter, setPickYearFilter] = React.useState('all');
+  const ledgerTab = embedSubView || leagueSubView;
+  const ledgerVisible = ledgerTab === 'picks' || (ledgerTab === 'assets' && assetsView === 'picks');
+  const ledgerFormat = resolvedLeagueSkin?.type || ({ 1: 'keeper', 2: 'dynasty' })[currentLeague?.settings?.type];
+  const ledgerPlatform = currentLeague?._platform || currentLeague?._source || currentLeague?.platform || currentLeague?.provider;
+  const verifyLedger = ['dynasty', 'keeper'].includes(ledgerFormat) && !currentLeague?._mfl && !currentLeague?._espn && !currentLeague?._yahoo
+      && (!ledgerPlatform || String(ledgerPlatform).toLowerCase() === 'sleeper');
+  const ledgerDataKey = window.App.TeamComparisonData?.contextKey(currentLeague) + ':' + (currentLeague?.draft_id || '');
+  const [ledgerRead, setLedgerRead] = React.useState(null);
+  const [ledgerRetry, setLedgerRetry] = React.useState(0);
+  React.useEffect(() => {
+      if (!ledgerVisible || !verifyLedger) return;
+      let current = true, timer;
+      const read = async force => {
+          try {
+              const result = await window.App.TeamComparisonData.load(currentLeague, { skin: resolvedLeagueSkin, force, isCurrent: () => current });
+              if (!current) return;
+              setLedgerRead({ key: ledgerDataKey, result });
+              if (result.context?._draftInventory?.phase === 'drafting') timer = setTimeout(() => read(true), 15000);
+          } catch (_) {
+              if (current) setLedgerRead({ key: ledgerDataKey, result: null });
+          }
+      };
+      read(ledgerRetry > 0);
+      return () => { current = false; clearTimeout(timer); };
+  }, [ledgerVisible, verifyLedger, ledgerDataKey, ledgerRetry]);
   const [, forcePpgRerender] = React.useState(0);
   React.useEffect(() => {
       const h = () => forcePpgRerender(n => n + 1);
@@ -2178,16 +2210,22 @@ function LeagueMapTab({
         );
       })()}
 	      {(_activeSubView === 'picks' || (_activeSubView === 'assets' && assetsView === 'picks')) && (() => {
-		        const tradedPicks = _sTradedPicks;
-		        const leagueSeason = parseInt(currentLeague.season || activeYear);
-		        const draftRounds = window.App?.LeagueSkin?.resolveDraftRounds?.({
-		            league: currentLeague,
-		            leagueSkin: resolvedLeagueSkin,
-		            drafts: window.S?.drafts || currentLeague?.drafts || [],
-		            fallbackRounds: currentLeague.settings?.draft_rounds || 5,
-		        }) || currentLeague.settings?.draft_rounds || 5;
-		        const years = skinFeatures.showFuturePicks === false ? [leagueSeason] : [leagueSeason, leagueSeason + 1, leagueSeason + 2];
-	        const totalTeams = currentLeague.rosters?.length || 12;
+		        const verified = ledgerRead?.key === ledgerDataKey ? ledgerRead : null;
+                if (verifyLedger && !verified) return <p role="status">Checking pick ownership and draft progress…</p>;
+                const ledgerContext = verified?.result?.context;
+                if (verifyLedger && (ledgerContext?._pickFeedState !== 'ready' || !Array.isArray(ledgerContext.tradedPicks))) {
+                    return <div role="status"><p>Pick ownership is unavailable.</p><button type="button" onClick={() => setLedgerRetry(n => n + 1)}>Retry pick data</button></div>;
+                }
+                const tradedPicks = verifyLedger ? ledgerContext.tradedPicks : _sTradedPicks;
+                const draftInventory = verifyLedger && ledgerContext._draftInventoryState === 'ready' ? ledgerContext._draftInventory : null;
+                const consumed = new Set((draftInventory?.consumed || []).map(p => p.round + ':' + p.rosterId));
+                const leagueSeason = parseInt(currentLeague.season || activeYear);
+                const draftRounds = window.App?.LeagueSkin?.resolveDraftRounds?.({
+                    league: currentLeague, leagueSkin: resolvedLeagueSkin, drafts: window.S?.drafts || currentLeague?.drafts || [],
+                    fallbackRounds: currentLeague.settings?.draft_rounds || 5,
+                }) || currentLeague.settings?.draft_rounds || 5;
+                const years = leaguePickLedgerYears(leagueSeason, skinFeatures.showFuturePicks, verifyLedger, draftInventory?.phase);
+                const totalTeams = currentLeague.rosters?.length || 12;
         const sortedRosters = [...(currentLeague.rosters || [])].sort((a, b) => {
             const stA = standings.find(s => { const rr = currentLeague.rosters.find(r => sameId(r.owner_id, s.userId)); return sameId(rr?.roster_id, a.roster_id); });
             const stB = standings.find(s => { const rr = currentLeague.rosters.find(r => sameId(r.owner_id, s.userId)); return sameId(rr?.roster_id, b.roster_id); });
@@ -2215,8 +2253,8 @@ function LeagueMapTab({
             if (value > 0) return discountSlotValue(value, yr);
             return window.App?.PlayerValue?.getPickValue?.(yr, rd, totalTeams) || Math.max(100, 9000 - rd * 1600);
         };
-        const pickRows = years.flatMap(yr => Array.from({ length: draftRounds }, (_, rd) => rd + 1).flatMap(rd => {
-            return sortedRosters.map(r => {
+        const pickRows = years.flatMap(yr => Array.from({ length: yr === leagueSeason && draftInventory ? draftInventory.rounds : draftRounds }, (_, rd) => rd + 1).flatMap(rd => {
+            return sortedRosters.filter(r => yr !== leagueSeason || !consumed.has(rd + ':' + r.roster_id)).map(r => {
                 const originalRid = r.roster_id;
                 const pickInRound = pickOrder[String(originalRid)] || 1;
                 const trade = tradedPicks.find(tp =>
@@ -2263,10 +2301,10 @@ function LeagueMapTab({
         });
         const leaders = Object.values(ownerSummary).sort((a, b) => b.value - a.value).slice(0, 4);
 
-        // Use shared getOwnerName() defined above
-
         return (
             <div>
+                {verifyLedger && !draftInventory && <p role="status">Current draft progress is unavailable. Showing future years. <button type="button" onClick={() => setLedgerRetry(n => n + 1)}>Retry draft progress</button></p>}
+                {draftInventory?.phase === 'complete' && <p className="ink-soft">{leagueSeason} draft complete. Completed picks are in Draft history.</p>}
                 {/* Summary cards, evidence head, and leader strip are desktop-only
                     (owner ask) — on phone they stacked into screens of chrome
                     before the pick ledger. */}
@@ -2333,7 +2371,7 @@ function LeagueMapTab({
                         const yearRows = filteredRows.filter(row => row.year === yr);
                         return {
                             label: yr + ' draft',
-                            sub: yearRows.length + (yearRows.length === 1 ? ' pick' : ' picks'),
+                            sub: yearRows.length + (yearRows.length === 1 ? ' pick' : ' picks') + ' · projected order',
                             rows: yearRows.map(row => React.createElement(window.WR.AssetRow, {
                                 key: yr + '-' + row.round + '-' + row.originalRid,
                                 pos: 'R' + row.round,
@@ -2351,9 +2389,9 @@ function LeagueMapTab({
                         return <div style={{ padding: '18px', color: 'var(--silver)', opacity: 0.65, fontSize: '0.78rem', textAlign: 'center' }}>No picks match these filters.</div>;
                     }
                     return React.createElement(window.WR.CardList, { groups });
-                })() : years.map(yr => (
+                })() : !filteredRows.length ? <p>No picks match these filters.</p> : years.filter(yr => filteredRows.some(row => row.year === yr)).map(yr => (
                     <div key={yr} style={{ marginBottom: '16px' }}>
-                        <div style={{ fontFamily: 'var(--font-title)', fontSize: '1.2rem', color: 'var(--gold)', marginBottom: '8px' }}>{yr} DRAFT PICKS</div>
+                        <div style={{ fontFamily: 'var(--font-title)', fontSize: '1.2rem', color: 'var(--gold)', marginBottom: '8px' }}>{yr} draft picks · projected order</div>
                         <div className="lm-pk-card" style={{ background: 'var(--black)', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', borderRadius: 'var(--card-radius-sm, 8px)', overflow: 'hidden' }}>
                             <div className="lm-pk-head" style={{ display: 'grid', gridTemplateColumns: '70px 1fr 1fr 90px 80px', gap: '4px', padding: '6px 10px', background: 'var(--acc-fill2, rgba(212,175,55,0.08))', borderBottom: '2px solid var(--acc-line1, rgba(212,175,55,0.2))', fontSize: '0.78rem', fontWeight: 700, color: 'var(--gold)', fontFamily: 'var(--font-body)', textTransform: 'uppercase' }}>
                                 <span>Pick</span><span>Current Owner</span><span>Original Owner</span><span>Status</span><span>Value</span>

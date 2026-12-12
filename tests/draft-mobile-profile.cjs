@@ -45,6 +45,19 @@ assert.equal(card.props['aria-label'], 'Bijan Robinson player profile');
 assert.equal(nodes(card).find(n => n.type === 'button' && text(n) === 'Overview').props['aria-pressed'], true);
 
 const draftSource = fs.readFileSync('js/draft-room.js', 'utf8');
+// Sleeper can mark a selected rookie inactive after the draft. The board must
+// retain that player's provider identity when matching and hiding actual picks.
+const poolStart = draftSource.indexOf('            const sleeperRookies = Object.entries(playersData)');
+const poolFilter = draftSource.slice(poolStart, draftSource.indexOf('                .map(([pid, p])', poolStart));
+const testedRookies = vm.runInNewContext(poolFilter + '; sleeperRookies.map(([pid]) => pid)', {
+    playersData: {
+        '13287': { full_name: 'Jeremiyah Love', position: 'RB', team: 'ARI', status: 'Inactive', years_exp: 0 },
+        inactive: { full_name: 'Unranked rookie', position: 'RB', status: 'Inactive', years_exp: 0 },
+    },
+    recordedPickIds: new Set(['13287']), leagueHasIDP: true, window: { App: {} },
+});
+assert.deepEqual(Array.from(testedRookies), ['13287'], 'Drafted inactive rookie keeps the provider ID');
+
 const dossierStart = draftSource.indexOf('                        const phDossier =');
 const fitStart = draftSource.indexOf('                            const _fit =', dossierStart);
 const fitSource = draftSource.slice(fitStart, draftSource.indexOf('                            const fitText =', fitStart));
