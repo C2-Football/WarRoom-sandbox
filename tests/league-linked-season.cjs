@@ -64,9 +64,9 @@ function controller(fetcher, installed = false) {
         accountSessionCurrent: () => principalCurrent, AppStorage: { set() {} }, APP_WR_KEYS: {},
         rememberHubLastVisit: (value, owner) => { context.lastVisit = { value, owner }; },
         setActiveLeagueId: value => { context.activeLeagueId = value; }, setSelectedLeague: value => { context.selectedLeague = value; },
-        setActiveTab: value => { context.activeTab = value; }, setSleeperUser: value => { context.sleeperUser = value; },
+        setActiveTab: value => { context.activeTab = value; }, setLeagueRouteContext: value => { context.routeContext = value; }, setSleeperUser: value => { context.sleeperUser = value; },
         setLeagueRouteStatus: value => { context.leagueRouteStatus = value; }, setProMode() {},
-        window: { location, AbortController, fetch: fetcher }, history: { replaceState: (state, title, url) => { location.hash = new URL(url, 'http://localhost').hash; } },
+        window: { location, AbortController, fetch: fetcher }, history: { replaceState: (state, title, url) => { context.history.state = state; location.hash = new URL(url, 'http://localhost').hash; } },
     });
     vm.runInContext(helper, context);
     vm.runInContext(source.slice(source.indexOf('        function buildHash('), source.indexOf('        useEffect(() => {\n            if (sleeperUsername)')), context);
@@ -89,6 +89,23 @@ test('browser and installed launches open Overview while explicit links retain t
         context.window.location.search = '?leagueId=' + league.league_id + '&tab=lenses';
         assert.equal(context.parseHash('').tab, 'lenses');
     }
+});
+
+test('restoring a profile or matchup keeps its history context and an ordinary route clears it', () => {
+    const { context } = controller(api().fetcher);
+    const id = league.league_id;
+    const scope = [id, league.season, 1].join('|');
+    for (const [tab, detail] of [
+        ['league-team', { scope, rosterId: 3, sourceTab: 'dashboard', year: Number(league.season) }],
+        ['lineup', { scope, view: 'matchup', matchup: { leagueId: id, week: 8, rosterIds: ['2', '3'] } }],
+    ]) {
+        context.restoreLinkedLeague({ id }, { leagueId: id, tab, context: detail });
+        assert.equal(context.routeContext, detail);
+        assert.equal(context.history.state.context, detail);
+    }
+    context.restoreLinkedLeague({ id }, { leagueId: id, tab: 'dashboard' });
+    assert.equal(context.routeContext, null);
+    assert.equal(context.history.state.context, undefined);
 });
 
 test('actual route controller recovers after an error without mixing historical leagues into current portfolio', async () => {

@@ -49,7 +49,8 @@ for (const options of [
 }
 const desktop = tabs(groups({ isPhone: false, leagueType: 'dynasty' }));
 for (const tab of ['team-outlook', 'market-review', 'research-players', 'research-reports']) assert(desktop.includes(tab), 'Browser retains ' + tab);
-assert(!desktop.includes('mock-draft'), 'Phone-only mock-draft stays out of browser navigation');
+assert(desktop.includes('mock-draft'), 'Mock Draft stays accessible across standard league widths');
+assert(!tabs(groups({ isPhone: false, standardLeague: false })).includes('mock-draft'), 'Legacy desktop navigation retains the original draft entry');
 const chopped = tabs(groups({ isPhone: false, leagueType: 'chopped', showTrades: false, showGmOffice: false, showGameDay: false }));
 for (const tab of ['trades', 'strategy', 'decisions', 'patterns', 'lineup']) assert(!chopped.includes(tab), 'Capability gate excludes ' + tab);
 assert(chopped.includes('gm-settings'), 'Global Alex preferences remain available in Chopped');
@@ -93,7 +94,7 @@ for (const options of [
         }
     }
     assert.deepEqual([...reachable].sort(), allowedTabs(options).sort(), 'Every permitted browser route remains reachable');
-    assert(!reachable.has('mock-draft'), 'Phone-only mock draft stays outside browser navigation');
+    assert(reachable.has('mock-draft'), 'Mock Draft has a working desktop destination');
 }
 
 const outlook = render('team-outlook', { isPhone: false, leagueType: 'dynasty' });

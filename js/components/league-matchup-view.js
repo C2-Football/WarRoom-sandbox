@@ -1,6 +1,6 @@
 // Read-only Game Day entry for a selected league game. This component never
 // mounts the lineup planner or substitutes a different roster for myRoster.
-function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData, statsData, stats2025Data, setActiveTab, getOwnerName }) {
+function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData, statsData, stats2025Data, setActiveTab, getOwnerName, standardLeague = false }) {
     const App = window.App || {};
     const Live = App.LeagueLiveScores;
     const leagueId = String(currentLeague?.league_id || currentLeague?.id || '');
@@ -87,7 +87,8 @@ function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData
     const nameFor = row => {
         const roster = rosters.find(item => String(item.roster_id) === String(row.roster_id));
         const user = (currentLeague?.users || []).find(item => String(item.user_id) === String(roster?.owner_id));
-        return getOwnerName?.(row.roster_id) || user?.display_name || roster?.ownerName || user?.metadata?.team_name || roster?.metadata?.team_name || roster?.name || ('Team ' + row.roster_id);
+        const teamName = standardLeague && (roster?.metadata?.team_name || user?.metadata?.team_name);
+        return teamName || getOwnerName?.(row.roster_id) || user?.display_name || roster?.ownerName || user?.metadata?.team_name || roster?.metadata?.team_name || roster?.name || ('Team ' + row.roster_id);
     };
     const names = rows.map(nameFor);
     const projectedFinish = row => Live.projectedFinish?.(row, playersData, games, currentLeague, week, projections) ?? null;

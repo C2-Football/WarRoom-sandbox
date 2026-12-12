@@ -112,6 +112,8 @@ test('real Sleeper IDs survive select, back and direct-link restore without cros
         setSelectedLeague: value => { context.selectedLeague = value; },
         setActiveLeagueId: value => { context.activeLeagueId = value; },
         setActiveTab: value => { context.activeTab = value; },
+        leagueRouteContext: null,
+        setLeagueRouteContext: value => { context.leagueRouteContext = value; },
         setTimeout: fn => fn(), handleTabChange() {}, ErrorBoundary: props => props.children,
         LeagueDetail: props => ({ type: 'league-detail', props, children: [] }),
     });

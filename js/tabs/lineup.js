@@ -200,6 +200,12 @@ function MatchupBreakdown({ matchup, comparison, week, pro, pmeta, upgrade, comp
 
 // Viewing another game never mounts the planner or changes the managed roster.
 function LineupTab(props) {
+    if (props.standardLeague && !props.matchupTarget && !props.seasonView && !props.rosterView && !props.myRoster && Array.isArray(props.currentLeague?.rosters)) {
+        return <section className="gd-standard-workspace" aria-label="Game Day">
+            <p>No team is linked to this account in this league.</p>
+            <button type="button" className="gd-secondary" onClick={() => props.setActiveTab?.('central')}>League standings</button>
+        </section>;
+    }
     return props.matchupTarget
         ? <window.LeagueMatchupView {...props} key={[props.matchupTarget.leagueId, props.matchupTarget.season, props.matchupTarget.week, ...(Array.isArray(props.matchupTarget.rosterIds) ? props.matchupTarget.rosterIds : [])].join('|')} />
         : <MyLineupTab {...props} />;
@@ -928,10 +934,11 @@ function MyLineupTab({
         reviewComparison.updatedAt = reviewScores.updatedAt;
     }
     const reviewNavigator = <div className="gd-review-navigation"><label>Matchup week<select aria-label="Matchup week" value={reviewWeek} onChange={event => setReviewChoice({ scope: forecastContextKey, week: Number(event.target.value) })}>{Array.from({ length: planningWeek }, (_, i) => i + 1).map(value => <option key={value} value={value}>Week {value}{value === liveWeek ? ' · Current' : value < liveWeek ? ' · Review' : ''}</option>)}</select></label><button type="button" disabled={!reviewScores.supported || ['loading', 'refreshing'].includes(reviewScores.status)} onClick={() => reviewScores.refresh?.()}>Refresh scores</button></div>;
-    const mobileScoreStatus = liveScores.error ? 'Last available scores'
+    const awaitingScores = standardLeague && liveTotal == null && liveOpponentTotal == null;
+    const mobileScoreStatus = liveScores.error ? (awaitingScores ? 'Scores unavailable' : 'Last available scores')
         : liveScores.status === 'loading' ? 'Loading scores'
         : !liveScores.supported ? 'Scoring unavailable'
-        : weekStarted ? 'Actual points' : 'Submitted lineup · actual points';
+        : awaitingScores ? 'Awaiting scores' : weekStarted ? 'Actual points' : 'Submitted lineup · actual points';
     const trackingLineup = !isFutureWeek && (weekStarted || (liveTotal != null && liveTotal !== 0));
     // The existing Game Day lineup is the single home for planning and scores.
     function LineupLiveStatus({ pid, scoreVisible = false }) {
@@ -972,7 +979,7 @@ function MyLineupTab({
                 {liveOpponent ? <React.Fragment><span className="gd-versus" aria-hidden="true">vs</span><div><span className="gd-team-name">{liveOpponentName}</span><strong>{liveOpponentTotal == null ? '—' : liveOpponentTotal.toFixed(2)}</strong></div></React.Fragment> : null}
             </div>
             <div className="gd-score-update">
-                <span>{liveScores.error ? 'Refresh failed · check your platform.' : liveScores.updatedAt ? 'Updated ' + new Date(liveScores.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : liveScores.supported ? 'Waiting for this week’s scoring.' : 'Follow scoring on your league platform.'}</span>
+                <span>{liveScores.error ? 'Refresh failed · check your platform.' : liveScores.updatedAt ? (awaitingScores ? 'Checked ' : 'Updated ') + new Date(liveScores.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : liveScores.supported ? 'Waiting for this week’s scoring.' : 'Follow scoring on your league platform.'}</span>
                 {liveScores.supported && liveScores.refresh ? <button type="button" onClick={() => liveScores.refresh()} aria-label="Refresh scores">Refresh</button> : null}
             </div>
         </section>

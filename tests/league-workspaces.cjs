@@ -90,7 +90,8 @@ test('phone navigation has focused destinations and its own mock draft route', (
     }
     assert.equal(W.resolve('mock-draft',phone).tab,'mock-draft');
     assert(W.views('draft',phone).some(route=>route.tab==='mock-draft'));
-    assert.equal(W.resolve('mock-draft').tab,'draft');
+    assert.equal(W.resolve('mock-draft').tab,'mock-draft');
+    assert.equal(W.resolve('mock-draft',{standardLeague:false}).tab,'draft');
     assert.equal(W.resolve('stats',phone).label,'Research');
     assert.equal(W.workspace('stats',phone).label,'Research');
     assert(W.views('league',phone).some(route=>route.tab==='wire'),'Wire remains in the menu');

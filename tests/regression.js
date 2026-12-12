@@ -142,9 +142,9 @@ test('route helper preserves dev/user query while adding league hash', () => {
   }
 });
 
-test('initial history replacement keeps the incoming hash on cold load', () => {
+test('initial history replacement preserves query and hash deep links on cold load', () => {
   sourceHas(appSrc, 'const route = parseHash(window.location.hash);', 'cold-load path must parse current hash');
-  sourceHas(appSrc, 'history.replaceState(state, \'\', routeUrl(window.location.hash));', 'initial replaceState must keep hash');
+  sourceHas(appSrc, "history.replaceState(state, '');", 'record initial state without changing URL before league hydration');
   sourceHas(appSrc, 'routeUrl(buildHash(league.id, tab))', 'league restore must rebuild hash via routeUrl');
 });
 

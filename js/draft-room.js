@@ -427,11 +427,12 @@
         // shortcuts). Programmatic view changes keep calling setDraftView directly.
         const navDraftView = (view) => {
             draftNavTouchedRef.current = true;
-            if (_phone && view === 'mock' && typeof window.wrNavigateTab === 'function') {
+            if ((standardLeague || _phone) && view === 'mock' && typeof window.wrNavigateTab === 'function') {
                 window.wrNavigateTab('mock-draft');
                 return;
             }
             setDraftView(view);
+            if (standardLeague && viewMode === 'mock') window.wrNavigateTab?.('draft');
         };
 
         useEffect(() => {
@@ -2582,9 +2583,8 @@
             live: 'Live Sleeper mirror with your board, roster build, and opponent intel.'
         };
         const launchLiveDraft = () => {
-            draftNavTouchedRef.current = true; // always click-driven (banner/strip buttons)
             setLiveAutoStartToken(Date.now());
-            setDraftView('live');
+            navDraftView('live');
         };
         const pickFocusLabel = pickFocus?.label || (pickFocus ? `${pickFocus.year || ''} R${pickFocus.round || '?'}` : '');
         const pickFocusSummary = pickFocus

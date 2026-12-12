@@ -61,7 +61,7 @@ const navStart = draftSource.indexOf('                    <div className="mc-dra
 const navEnd = draftSource.indexOf('\n                )}', navStart);
 const navigation = draftSource.slice(navStart, navEnd);
 const seen = [];
-const navCtx = vm.createContext({ React, window: { wrNavigateTab: route => seen.push(['route', route]) }, draftNavTouchedRef: { current: false }, _phone: true, setDraftView: view => seen.push(['view', view]), setShowDraftHistory() {}, openHistory() {}, launchLiveDraft() {}, activeView: 'board', commandTabAllowed: false, showDraftHistory: false });
+const navCtx = vm.createContext({ React, window: { wrNavigateTab: route => seen.push(['route', route]) }, draftNavTouchedRef: { current: false }, _phone: true, standardLeague: true, viewMode: 'analyst', setDraftView: view => seen.push(['view', view]), setShowDraftHistory() {}, openHistory() {}, launchLiveDraft() {}, activeView: 'board', commandTabAllowed: false, showDraftHistory: false });
 vm.runInContext(Babel.transform(navSource + '\n function renderDraftNav() { return (' + navigation + '); }', { presets: ['react'] }).code, navCtx);
 let nav = navCtx.renderDraftNav();
 assert(draftSource.includes("{_phone && activeView !== 'mock' && ("), 'Mock Draft stays on its separate phone destination rather than adding a redundant workspace switcher');
@@ -69,4 +69,13 @@ assert(!nodes(nav).some(node => node.props['aria-label'] === 'Draft workspaces')
 assert(nodes(nav).some(node => node.props['aria-label'] === 'Draft views'), 'Phone Draft keeps its useful room views');
 assert(!text(nav).includes('Mock draft'), 'Mock Draft is absent from the Draft room inner tabs');
 assert(text(nav).includes('Big Board') && text(nav).includes('Live'), 'Phone Draft retains direct board and live-room navigation');
+navCtx._phone = false;
+vm.runInContext("navDraftView('mock')", navCtx);
+assert.deepEqual(seen.pop(), ['route', 'mock-draft'], 'Mock is a history destination on desktop and phone');
+navCtx.viewMode = 'mock';
+vm.runInContext("navDraftView('board')", navCtx);
+assert.deepEqual(seen.splice(0), [['view', 'board'], ['route', 'draft']], 'The board action leaves the mock route and selects the board');
+navCtx.standardLeague = false;
+vm.runInContext("navDraftView('mock')", navCtx);
+assert.deepEqual(seen.splice(0), [['view', 'mock']], 'Excluded desktop experiences keep their existing local mock navigation');
 console.log('PASS inline normal player profile, fit-only draft analysis, Pro boundary, modal compatibility, and focused phone Draft navigation');

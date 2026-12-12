@@ -155,15 +155,25 @@ const summary = text(find(tree, n => n.props.className === 'wr-roster-mobile-sum
 assert(!summary.includes('record') && !summary.includes('open') && !summary.includes('full'), 'Unknown record and capacity stay unknown');
 width = 1024; render(); assert.equal(tree.props.className, undefined); assert(!find(tree, n => n.props.className === 'wr-roster-mobile-players')); assert(text(tree).includes('Roster Board'), 'Desktop retains the full roster board');
 assert(text(tree).includes('GM’s Desk · Roster Review'), 'Desktop retains the GM desk planning panel');
+root.WR.SavedViews = { SavedViewBar: 'saved-roster-view' };
 props.standardLeague = true; render();
 assert.equal(tree.props['data-league-roster'], true);
 assert.equal(rowPids().length, 4, 'The standard tablet roster opens in the player list');
 click('Full table');
 assert.equal(rowPids().length, 0);
 assert(text(tree).includes('Roster Board'), 'Full table opens the roster board from the main toolbar');
+let savedTable = find(tree, n => n.type === 'saved-roster-view');
+assert.equal(savedTable.props.leagueId, 'league', 'Provider league_id scopes the saved roster table');
+savedTable.props.onApply({ filters: { ppgWindow: 'l3', rowDensity: 'compact' } }); render();
+savedTable = find(tree, n => n.type === 'saved-roster-view');
+assert.equal(savedTable.props.currentState.filters.ppgWindow, 'l3');
+assert.equal(savedTable.props.currentState.filters.rowDensity, 'compact');
+savedTable.props.onApply({ filters: { rowDensity: 'comfortable' } }); render();
+assert.equal(find(tree, n => n.type === 'saved-roster-view').props.currentState.filters.ppgWindow, 'l3', 'Legacy saved tables preserve the current PPG window');
 click('Player list');
 assert.equal(rowPids().length, 4, 'The toolbar returns to the same roster in list layout');
 delete props.standardLeague;
+delete root.WR.SavedViews;
 console.log('PASS mobile roster: capacity, roster scopes, skin restrictions, search, direct player profile, view controls, unknown facts, and desktop path');
 // Redraft points must never inherit the value rating's units, order, or fallback.
 width = 390; slots = [];

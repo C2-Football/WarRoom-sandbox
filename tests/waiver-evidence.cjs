@@ -14,6 +14,10 @@ const e=c.waiverBidEvidence([...txns,txns[0],tx('bad',99,{status:'failed'}),tx('
 assert.equal(e.sampleSize,5);assert.equal(e.low,5);assert.equal(e.median,10);assert.equal(e.high,15);assert.equal(e.remaining,30);assert.equal(e.minBid,0);
 assert.equal(c.waiverBidEvidence(txns.slice(0,4),league,{}, {q:{position:'QB'}},'QB').low,null);
 assert.equal(c.waiverBidEvidence([],league,{}, {},'QB').remaining,null);
+for (const spent of ['', ' ', -1, 'unknown']) {
+    assert.equal(c.waiverBidEvidence([], league, { settings: { waiver_budget_used: spent } }, {}, 'QB').remaining, null);
+}
+assert.equal(c.waiverBidEvidence([], { settings: { waiver_budget: 100 } }, { settings: { waiver_budget_used: 100 } }, {}, 'QB').remaining, 0);
 const player={pid:'a',name:'Available Starter',pos:'QB',p:{position:'QB',team:'KC',depth_chart_order:1},dhq:6000,fit:{dropPid:'q',dropName:'Current Backup',weeklyGain:3,seasonGain:1000,candidateProjection:25,dropProjection:15,dropValue:3000,label:'3 points'}};
 const read={week:2,owned:[{pid:'q',projection:15,available:true}],beforeWeekly:{total:22}};
 const snap=c.buildWaiverTakeContext([player],league,read,roster),sig=JSON.stringify(snap);

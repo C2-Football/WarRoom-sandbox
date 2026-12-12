@@ -1216,7 +1216,7 @@ function CompareTab({
                 .cmp-remove-x::after { content: ''; position: absolute; top: -11px; right: -11px; bottom: -11px; left: -11px; }
             }
         `}</style>
-        {standardLeague && rosterReturnRef?.current?.scope === playerHandoffScope && <button type="button" className="wr-compare-roster-return"
+        {standardLeague && rosterReturnRef?.current?.scope === playerHandoffScope && rosterReturnRef.current.action !== 'trade' && <button type="button" className="wr-compare-roster-return"
           onClick={() => setActiveTab('myteam')}>‹ Back to {playersData?.[rosterReturnRef.current.pid]?.full_name || 'roster'}</button>}
         <div className="wr-module-strip">
           <div className="wr-module-actions">

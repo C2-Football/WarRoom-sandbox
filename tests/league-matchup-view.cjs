@@ -149,6 +149,12 @@ async function fixture({ deferred = false, direct = false, mutate } = {}) {
     await game.render();
     assert.match(text(game.out), /Scoreboard manager name/);
     assert.doesNotMatch(text(game.out), /Left manager/, 'Manager naming matches the Overview helper');
+    game.props.standardLeague = true;
+    game.props.currentLeague.rosters[1].metadata = { team_name: 'Austin Comets' };
+    game.props.currentLeague.users[2].metadata = { team_name: 'Brooklyn Knights' };
+    await game.render();
+    assert.match(text(game.out), /Austin Comets.*Brooklyn Knights/);
+    assert.doesNotMatch(text(game.out), /Scoreboard manager name|Right manager/);
     game.props.matchupTarget = { ...game.props.matchupTarget, rosterIds: [4, '5'] }; await game.render();
     assert.match(text(game.out), /Second left.*Future starter.*Second right/);
     assert.doesNotMatch(text(game.out), /Scoreboard manager name|Negative actual starter|Zero actual starter/);

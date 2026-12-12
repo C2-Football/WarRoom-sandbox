@@ -65,7 +65,7 @@
     function allowed(route, options) {
         const opts = options || {};
         if (opts.isPhone && opts.standardLeague === false && route.phoneHidden) return false;
-        if (!opts.isPhone && route.phoneOnly) return false;
+        if (!opts.isPhone && opts.standardLeague === false && route.phoneOnly) return false;
         if (route.capability === 'trades') return opts.showTrades !== false;
         if (route.capability === 'gm') return opts.showGmOffice !== false;
         if (route.capability === 'patterns') return opts.showGmOffice !== false && (!opts.leagueType || opts.leagueType === 'dynasty' || opts.leagueType === 'unknown');

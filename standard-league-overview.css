@@ -119,3 +119,11 @@
 .league-sports-overview .league-sports-fixture .league-sports-fixture-foot button { background: #d0e3ff; color: #13253a; }
 .league-sports-week-team, .league-sports-week-field { display: grid; align-content: start; gap: 12px; min-width: 0; }
 .league-sports-week-field .lls { min-width: 0; }
+
+.sl-competition .lct-profile-link {
+    display: inline-block; min-height: 44px; max-width: 100%; padding: 3px 0;
+    border: 0; background: transparent; color: #c4dcff; cursor: pointer;
+    font: inherit; text-align: start; white-space: normal; overflow-wrap: anywhere;
+}
+.sl-competition .lct-profile-link:hover { text-decoration: underline; }
+.sl-competition .lct-profile-link:focus-visible { outline: 2px solid #bad7ff; outline-offset: 2px; }

@@ -390,12 +390,15 @@ function LeagueOverviewHome(props) {
     const draft = activeDraft && (!activeDraft.league_id || String(activeDraft.league_id) === leagueId) ? activeDraft : null;
     const start = Number(draft?.start_time);
     const hasStart = phase === 'pre_draft' && draft?.status === 'pre_draft' && Number.isFinite(start) && start > 0;
-    const gameDay = !!weeklyView && leagueSkin?.features?.showGameDay !== false;
-    const primaryTab = draftPhase ? 'draft' : gameDay ? 'lineup' : phase === 'complete' ? 'central' : 'myteam';
-    const primaryLabel = draftPhase ? 'Draft room' : gameDay ? 'Game Day' : phase === 'complete' ? 'Season standings' : 'Roster';
+    const noManagedTeam = teamId == null && Array.isArray(currentLeague.rosters);
+    const gameDay = !!weeklyView && !noManagedTeam && leagueSkin?.features?.showGameDay !== false;
+    const primaryTab = draftPhase ? 'draft' : gameDay ? 'lineup' : noManagedTeam || phase === 'complete' ? 'central' : 'myteam';
+    const primaryLabel = draftPhase ? 'Draft room' : gameDay ? 'Game Day' : noManagedTeam ? 'League standings' : phase === 'complete' ? 'Season standings' : 'Roster';
     const headline = weeklyView ? 'Week ' + week + (opponent ? ' · Your matchup' : leagueSkin?.type === 'chopped' ? ' · Survival race' : '')
         : [currentLeague.season, phase === 'unknown' ? null : leagueSkin?.phaseMeta?.label].filter(Boolean).join(' · ');
-    const scoreNote = board.error || board.status === 'stale' ? 'Last available scores' : 'Actual points';
+    const hasScores = [myScore, opponent].some(row => window.App.LeagueLiveScores.rosterPoints(row) != null);
+    const scoreNote = board.error || board.status === 'stale' ? (hasScores ? 'Last available scores' : 'Scores unavailable')
+        : hasScores ? 'Actual points' : 'Awaiting scores';
     const rosterCount = Array.isArray(myRoster?.players) ? myRoster.players.length : null;
 
     function teamRow(id, scoreRow, yourTeam) {
@@ -435,6 +438,7 @@ function LeagueOverviewHome(props) {
                 <div className="league-sports-fixture-foot">
                     <span>{hasStart ? new Date(start).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
                         : phase === 'pre_draft' ? 'Draft preparation' : phase === 'drafting' ? 'Draft in progress'
+                        : noManagedTeam ? 'No team is linked to this account.'
                         : !myScore && weeklyView && board.supported && teamId != null ? ['idle','loading'].includes(board.status) ? 'Loading weekly scores…' : board.error ? 'Weekly scores could not refresh.' : 'No weekly score reported yet.' : null}</span>
                     <button type="button" onClick={() => setActiveTab(primaryTab, gameDay && opponent ? { view: 'matchup' } : undefined)}>{primaryLabel} <span aria-hidden="true">→</span></button>
                 </div>

@@ -563,6 +563,7 @@
         const defaultTab = window.WR?.LeagueWorkspaces?.defaultTab?.({ accountId: sleeperUser?.user_id, standardLeague: !proMode }) || 'dashboard';
         // Lifted tab state for browser history navigation
         const [activeTab, setActiveTab] = useState(defaultTab);
+        const [leagueRouteContext, setLeagueRouteContext] = useState(null);
         const isNavigatingRef = React.useRef(false);
         const initialRouteAppliedRef = React.useRef(false);
         // When the hub's league cards (records/rosters) last finished loading —
@@ -690,10 +691,11 @@
             const startView = route.useStartView && window.WR?.LeagueWorkspaces?.defaultTab({ accountId: providerUserId, standardLeague: !route.fromEmpire });
             const tab = startView || (route.tab === 'brief' ? 'dashboard' : (route.tab || defaultTab));
             setActiveTab(tab);
+            setLeagueRouteContext(route.context || null);
             AppStorage.set(APP_WR_KEYS.LAST_LEAGUE_ID, league.id);
             AppStorage.set(APP_WR_KEYS.LAST_LEAGUE_NAME, league.name);
             rememberHubLastVisit(league, providerUserId);
-            history.replaceState({ view: 'league', leagueId: league.id, tab, ...(route.fromEmpire && { fromEmpire: true, empireLenses: route.empireLenses }) }, '', routeUrl(buildHash(league.id, tab)));
+            history.replaceState({ view: 'league', leagueId: league.id, tab, ...(route.context && { context: route.context }), ...(route.fromEmpire && { fromEmpire: true, empireLenses: route.empireLenses }) }, '', routeUrl(buildHash(league.id, tab)));
             setTimeout(() => { isNavigatingRef.current = false; }, 0);
         }
         async function resolveLinkedLeagueRoute(route) {
@@ -920,7 +922,7 @@
                 const state = route.leagueId
                     ? { view: 'league', leagueId: route.leagueId, tab: route.tab }
                     : { view: 'hub' };
-                history.replaceState(state, '', routeUrl(window.location.hash));
+                history.replaceState(state, '');
             }
             return () => window.removeEventListener('popstate', onPopState);
         }, [sleeperLeagues, espnLeagues, mflLeagues, sleeperUser?.user_id, selectedLeague, empireOwnerKey]);
@@ -931,6 +933,10 @@
             if (!route.leagueId) {
                 if (!loading) initialRouteAppliedRef.current = true;
                 return;
+            }
+            const saved = history.state;
+            if (saved?.view === 'league' && String(saved.leagueId) === String(route.leagueId) && saved.tab === route.tab) {
+                route.context = saved.context;
             }
             const allLeagues = [...sleeperLeagues, ...visibleEspnLeagues, ...visibleMflLeagues];
             const league = allLeagues.find(l => String(l.id) === String(route.leagueId));
@@ -1465,6 +1471,7 @@
                             }
                         }}
                         activeTab={activeTab}
+                        routeContext={leagueRouteContext}
                         onTabChange={handleTabChange}
                         sleeperUserId={sleeperUser?.user_id}
                         settingsProps={{
@@ -1702,6 +1709,7 @@
             setActiveLeagueId(league.id);
             setSelectedLeague(league);
             setActiveTab(tab);
+            setLeagueRouteContext(null);
             if (empireReturn) setEmpireOpenLenses(empireReturn.empireLenses);
             AppStorage.set(APP_WR_KEYS.LAST_LEAGUE_ID, league.id);
             AppStorage.set(APP_WR_KEYS.LAST_LEAGUE_NAME, league.name);
@@ -1711,11 +1719,12 @@
             }
         }
 
-        function handleTabChange(tab) {
+        function handleTabChange(tab, context) {
             if (window.App.NavigationGuard?.canNavigate() === false) return;
             setActiveTab(tab);
+            setLeagueRouteContext(context || null);
             if (!isNavigatingRef.current && selectedLeague) {
-                history.pushState({ view: 'league', leagueId: selectedLeague.id, tab, ...(proMode && { fromEmpire: true, empireLenses: empireOpenLenses }) }, '', routeUrl(buildHash(selectedLeague.id, tab)));
+                history.pushState({ view: 'league', leagueId: selectedLeague.id, tab, ...(context && { context }), ...(proMode && { fromEmpire: true, empireLenses: empireOpenLenses }) }, '', routeUrl(buildHash(selectedLeague.id, tab)));
             }
         }
 

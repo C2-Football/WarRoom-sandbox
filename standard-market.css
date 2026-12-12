@@ -87,3 +87,5 @@
   }
   [data-league-market] .mc-waiver-board > .mc-board-method { padding-block: 0; }
 }
+
+[data-league-market] .fa-market-no-results { margin: 0; padding: 16px; color: var(--silver); }

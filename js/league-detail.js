@@ -454,7 +454,7 @@
     }
 
     // League Detail Component
-    function LeagueDetail({ lensLeagues = [], lensPortfolioCoverage, league, onBack, onOpenAllWire, sleeperUserId, onOpenSettings, settingsProps = {}, activeTab: propActiveTab, onTabChange, returningToEmpire }) {
+    function LeagueDetail({ lensLeagues = [], lensPortfolioCoverage, league, onBack, onOpenAllWire, sleeperUserId, onOpenSettings, settingsProps = {}, activeTab: propActiveTab, routeContext, onTabChange, returningToEmpire }) {
         const [loading, setLoading] = useState(true);
         const [error, setError] = useState(null);
         const standardLeague = !returningToEmpire;
@@ -478,18 +478,23 @@
         const [localActiveTab, setLocalActiveTab] = useState('dashboard');
         const [helpContext, setHelpContext] = useState(null);
         const activeTab = propActiveTab !== undefined ? propActiveTab : localActiveTab;
-        const [gameDayEntry, setGameDayEntry] = useState(null);
+        const [localRouteContext, setLocalRouteContext] = useState(null);
+        const entryContext = routeContext === undefined ? localRouteContext : routeContext;
+        const gameDayEntry = activeTab === 'lineup' && entryContext?.view === 'matchup' ? entryContext : null;
         const gameDayScope = [currentLeague?.league_id || currentLeague?.id || '', currentLeague?.season || '', myRoster?.roster_id || ''].join('|');
         // Keep the entry view in the shell so it survives deferred module loading.
         // Ordinary navigation clears the intent; it never changes the default dock destination.
         const setActiveTab = React.useCallback((tab, options) => {
-            setGameDayEntry(tab === 'lineup' && options?.view === 'matchup' ? { scope: gameDayScope, view: 'matchup', matchup: options.matchup || null } : null);
-            (onTabChange || setLocalActiveTab)(tab);
-        }, [onTabChange, gameDayScope]);
-        // Browser history changes the controlled tab without calling the wrapper.
-        React.useEffect(() => {
-            setGameDayEntry(entry => activeTab !== 'lineup' || entry?.scope !== gameDayScope ? null : entry);
-        }, [activeTab, gameDayScope]);
+            let context = null;
+            if (tab === 'lineup' && options?.view === 'matchup') {
+                context = { scope: gameDayScope, view: 'matchup', matchup: options.matchup || null };
+            } else if (tab === 'league-team' && options?.rosterId != null) {
+                context = { scope: gameDayScope, rosterId: options.rosterId, sourceTab: options.sourceTab, year: options.year };
+            }
+            if (routeContext === undefined) setLocalRouteContext(context);
+            if (onTabChange) onTabChange(tab, context);
+            else setLocalActiveTab(tab);
+        }, [onTabChange, gameDayScope, routeContext]);
         const [tradeSubTab, setTradeSubTab] = useState(null); // when set, TradeCalcTab opens this sub-tab
         const [selectedPlayerPid, setSelectedPlayerPid] = useState(null);
         const [headerDraftInfo, setHeaderDraftInfo] = useState(null);
@@ -746,7 +751,8 @@
         };
 
         useEffect(() => {
-            if (window.S) window.S.activeTab = activeTab;
+            window.S = window.S || {};
+            window.S.activeTab = activeTab;
             window.OD?.track?.('module_viewed', {
                 platform: 'warroom',
                 leagueId: currentLeague?.league_id || currentLeague?.id || null,
@@ -1289,7 +1295,11 @@
         const teamProfileOrigin = React.useRef(null);
         const teamProfileTrigger = React.useRef(null);
         const origin = teamProfileOrigin.current;
-        const teamReturnTab = origin?.scope === gameDayScope && origin.year === timeYear ? origin.tab : null;
+        const profileEntry = viewTab === 'league-team' && entryContext?.scope === gameDayScope && entryContext.year === timeYear ? entryContext : null;
+        const savedSource = ['central', 'dashboard'].includes(profileEntry?.sourceTab) ? profileEntry.sourceTab : null;
+        const sameOrigin = origin?.scope === gameDayScope && origin.year === timeYear
+            && (!profileEntry || String(profileEntry.rosterId) === String(origin.rosterId));
+        const teamReturnTab = savedSource || (sameOrigin ? origin.tab : null);
         const sourceView = viewTab === 'league-team' ? teamReturnTab : viewTab;
         const retainTeamSource = standardLeague && ['dashboard', 'central'].includes(sourceView);
         React.useLayoutEffect(() => {
@@ -1302,6 +1312,7 @@
             if (viewTab === teamReturnTab) {
                 if (saved.trigger?.isConnected) saved.trigger.focus({ preventScroll: true });
                 window.scrollTo({ left: saved.x, top: saved.y, behavior: 'instant' });
+                return;
             }
             teamProfileOrigin.current = null;
         }, [viewTab, gameDayScope, timeYear]);
@@ -1628,6 +1639,7 @@
         // while the sheet primitive is actually live, so a kit-load failure
         // falls back to the stacked header + hamburger instead of stranding nav.
         const [phHdrSheetOpen, setPhHdrSheetOpen] = useState(false);
+        const leagueShellRef = React.useRef(null);
         const phoneHdrKit = alexPhone && !!(window.WR && window.WR.Sheet);
         const wideLeagueHeader = standardLeague && !alexPhone && !!window.WR?.Sheet;
         const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -2873,18 +2885,29 @@
             />
         );
 
-        const openLeagueTeam = (rosterId, context = {}) => {
+        function teamForRoster(rosterId, context = {}) {
             const roster = currentLeague?.rosters?.find(row => String(row.roster_id) === String(rosterId));
-            if (!roster) return;
-            const standing = standings.find(row => String(row.rosterId) === String(rosterId) || String(row.userId) === String(roster.owner_id)) || {};
+            if (!roster) return null;
+            const standing = standings.find(row => String(row.rosterId) === String(rosterId)) || {};
+            return { ...standing, ...context, roster, rosterId: roster.roster_id, userId: roster.owner_id,
+                teamName: context.teamName || standing.teamName || roster.metadata?.team_name, displayName: getOwnerName(roster.roster_id) };
+        }
+        const openLeagueTeam = (rosterId, context) => {
+            const team = teamForRoster(rosterId, context);
+            if (!team) return;
             if (retainTeamSource) {
                 teamProfileOrigin.current = { tab: viewTab, scope: gameDayScope, year: timeYear,
-                    trigger: teamProfileTrigger.current || document.activeElement, x: window.scrollX, y: window.scrollY };
+                    rosterId: team.rosterId, trigger: teamProfileTrigger.current || document.activeElement,
+                    x: window.scrollX, y: window.scrollY };
             }
-            setLeagueSelectedTeam({ ...standing, ...context, roster, rosterId: roster.roster_id, userId: roster.owner_id, displayName: getOwnerName(roster.roster_id) });
+            setLeagueSelectedTeam(team);
             setLeagueViewMode('roster');
-            setActiveTab('league-team');
+            setActiveTab('league-team', retainTeamSource ? { rosterId: team.rosterId, sourceTab: viewTab, year: timeYear } : null);
         };
+        let profileTeam = leagueSelectedTeam;
+        if (profileEntry?.rosterId != null && String(profileTeam?.rosterId) !== String(profileEntry.rosterId)) {
+            profileTeam = teamForRoster(profileEntry.rosterId);
+        }
         const showLeagueOverview = isCurrentYear && leagueSkin?.phase === 'in_season';
         const weeklyOverview = showLeagueOverview && (standardLeague || alexPhone) ? (
             <div className="mc-overview"><LeagueCentralTabLazy currentLeague={currentLeague} leagueSkin={leagueSkin}
@@ -2893,7 +2916,16 @@
                 getOwnerName={standardLeague ? id => standings.find(team => String(team.rosterId) === String(id))?.teamName || getOwnerName(id) : getOwnerName}
                 getPlayerName={getPlayerName} timeAgo={timeAgo} setActiveTab={setActiveTab} onOpenTeam={openLeagueTeam} overview={true} sportsOverview={standardLeague} /></div>
         ) : null;
-        const renderCompetition = () => React.createElement(LeagueCentralTabLazy, {
+        const competitionYear = Number(currentLeague?.season) || currentSeason;
+        const differentCompetitionYear = standardLeague && timeYear !== competitionYear;
+        const showCompetitionSeason = destination => (
+            <section className="sl-season-notice">
+                <h2>{destination} uses the {competitionYear} league season</h2>
+                <p>{timeYear} is the selected year for player analysis. League records, matchups and lineup plans belong to the connected season.</p>
+                <button type="button" onClick={() => handleTimeYearChange(competitionYear)}>View {competitionYear} {destination}</button>
+            </section>
+        );
+        const renderCompetition = () => differentCompetitionYear ? showCompetitionSeason('Standings') : React.createElement(LeagueCentralTabLazy, {
             standardLeague,
             currentLeague, leagueSkin, myRoster, playersData, statsData, priorData: stats2025Data, standings, transactions,
             sleeperUserId, getOwnerName, getPlayerName, timeAgo, setActiveTab,
@@ -2909,7 +2941,7 @@
 
         return (
           <window.App.SeasonContext.Provider value={_seasonCtxValue}>
-            <div className={'app-container wr-mission-control wr-mission-v8 ' + (standardLeague ? 'wr-standard-league ' : '') + (desktopCommandExpanded ? 'wr-browser-command-expanded ' : '') + leagueSkinClassName} data-league-skin-type={leagueSkin?.type || 'unknown'} data-league-skin-theme={leagueSkin?.theme?.id || 'war-room-default'} onWheel={rerouteWheelToPage} style={{ paddingBottom: '60px' }}>
+            <div ref={leagueShellRef} className={'app-container wr-mission-control wr-mission-v8 ' + (standardLeague ? 'wr-standard-league ' : '') + (desktopCommandExpanded ? 'wr-browser-command-expanded ' : '') + leagueSkinClassName} data-league-skin-type={leagueSkin?.type || 'unknown'} data-league-skin-theme={leagueSkin?.theme?.id || 'war-room-default'} onWheel={rerouteWheelToPage} style={{ paddingBottom: '60px' }}>
                 {/* DHQ Loading Bubble — .wr-dhq-bubble: phone tier repoints it
                     above the bottom dock (index.html PHONE TIER block). */}
                 {dhqStatus.loading && (
@@ -3276,7 +3308,7 @@
                                     </button>
                                     <button type="button" className="mc-alex-trigger" onClick={() => window.dispatchEvent(new CustomEvent('wr:mission-alex-open'))} aria-label="Chat with Alex"><span aria-hidden="true">✦</span> Alex</button>
                                 </div>
-                                {phHdrSheetOpen && <window.WR.Sheet open={true} onClose={() => setPhHdrSheetOpen(false)} title="League options">
+                                {phHdrSheetOpen && ReactDOM.createPortal(<window.WR.Sheet open={true} onClose={() => setPhHdrSheetOpen(false)} title="League options">
                                     <div style={{ padding: '2px 16px 8px' }}>
                                         <p style={{ margin: '0 0 8px', color: 'var(--silver)', fontSize: '.875rem' }}>{currentLeague.name}</p>
                                         {gm && leagueSkin?.type !== 'chopped' && <button style={rowSt} onClick={() => { setPhHdrSheetOpen(false); if (setActiveTab) setActiveTab('strategy'); }}>
@@ -3321,7 +3353,7 @@
                                             <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontSize: '0.8rem' }}>›</span>
                                         </button>}
                                     </div>
-                                </window.WR.Sheet>}
+                                </window.WR.Sheet>, leagueShellRef.current || document.body)}
                             </React.Fragment>
                         );
                     })() : (
@@ -3687,7 +3719,7 @@
                     timeRecomputeTs={timeRecomputeTs}
                     setTimeRecomputeTs={setTimeRecomputeTs}
                     getAcquisitionInfo={getAcquisitionInfo}
-                /> : viewTab === 'lineup' ? <LineupTabLazy
+                /> : viewTab === 'lineup' && differentCompetitionYear ? showCompetitionSeason('Game Day') : viewTab === 'lineup' ? <LineupTabLazy
                     standardLeague={standardLeague}
                     initialView={gameDayEntry?.scope === gameDayScope ? gameDayEntry.view : 'week'}
                     matchupTarget={gameDayEntry?.scope === gameDayScope ? gameDayEntry.matchup : null}
@@ -3706,7 +3738,7 @@
                 /> : viewTab === 'league-team' ? <LeagueMapTabLazy
                     leagueViewTab={leagueViewTab}
                     setLeagueViewTab={setLeagueViewTab}
-                    leagueSelectedTeam={leagueSelectedTeam}
+                    leagueSelectedTeam={profileTeam}
                     setLeagueSelectedTeam={setLeagueSelectedTeam}
                     teamReturnTab={teamReturnTab}
                     leagueSort={leagueSort}
@@ -3773,7 +3805,7 @@
                     briefDraftInfo={briefDraftInfo}
                 /> : (viewTab === 'draft' || viewTab === 'mock-draft') ? <DraftTabLazy
                     standardLeague={standardLeague}
-                    key={viewTab}
+                    key={standardLeague ? (currentLeague?.league_id || currentLeague?.id) : viewTab}
                     playersData={playersData}
                     statsData={statsData}
                     myRoster={myRoster}

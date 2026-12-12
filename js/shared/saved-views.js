@@ -91,22 +91,52 @@
     //   onApply(view)   — caller applies view.columns / view.sort / view.filters to their UI
     //   label           — optional button label prefix (default "VIEW")
     function SavedViewBar(props) {
-        const { useState, useEffect, useMemo } = React;
+        const { useState, useEffect } = React;
         const { surface, leagueId, currentState, onApply, label } = props;
         const [views, setViews] = useState(() => API.list(surface, leagueId));
-        const [activeId, setActiveId] = useState(null);
+        const [localActiveId, setLocalActiveId] = useState(null);
+        const managedSelection = typeof props.onActiveViewChange === 'function';
+        const activeId = managedSelection ? props.activeViewId : localActiveId;
+        const setActiveId = managedSelection ? props.onActiveViewChange : setLocalActiveId;
         const [menuOpen, setMenuOpen] = useState(false);
         const trigger = React.useRef(null);
+        const saveTrigger = React.useRef(null);
+        const bar = React.useRef(null);
         const [saveDialog, setSaveDialog] = useState(null); // { name, replacingId? }
 
-        // Apply default view on mount (once per league/surface)
+        // Reload the list when a mounted workspace switches leagues. Controlled callers apply their own default.
         useEffect(() => {
+            setViews(API.list(surface, leagueId));
+            if (managedSelection) return;
             const def = API.getDefault(surface, leagueId);
-            if (def) {
-                setActiveId(def.id);
-                if (typeof onApply === 'function') onApply(def);
-            }
-        }, [surface, leagueId]);
+            setActiveId(def?.id || null);
+            if (def && typeof onApply === 'function') onApply(def);
+        }, [surface, leagueId, managedSelection]);
+
+        const editing = !!saveDialog;
+        useEffect(() => {
+            if (!menuOpen && !editing) return;
+            const closeOutside = event => {
+                if (bar.current?.contains(event.target)) return;
+                setMenuOpen(false);
+                setSaveDialog(null);
+            };
+            const escape = event => {
+                if (event.key !== 'Escape' || !bar.current?.contains(event.target)) return;
+                event.preventDefault();
+                // Dismiss this popover before its containing sheet handles the same Escape.
+                event.stopPropagation();
+                setMenuOpen(false);
+                setSaveDialog(null);
+                (editing ? saveTrigger : trigger).current?.focus();
+            };
+            document.addEventListener('pointerdown', closeOutside, true);
+            window.addEventListener('keydown', escape, true);
+            return () => {
+                document.removeEventListener('pointerdown', closeOutside, true);
+                window.removeEventListener('keydown', escape, true);
+            };
+        }, [menuOpen, editing]);
 
         function refresh() { setViews(API.list(surface, leagueId)); }
 
@@ -125,6 +155,7 @@
                 filters: currentState.filters || {},
             });
             setSaveDialog(null); setActiveId(saved.id); refresh();
+            saveTrigger.current?.focus();
         }
         function doUpdate() {
             if (!activeId) return;
@@ -168,18 +199,19 @@
         };
         const btnActive = { ...btnBase, background: 'var(--gold)', color: 'var(--black)', border: '1px solid var(--gold)', fontWeight: 700 };
 
-        return React.createElement('div', { style: { display: 'inline-flex', gap: '6px', alignItems: 'center', position: 'relative' } },
+        return React.createElement('div', { ref: bar, className: 'wr-saved-view-bar', style: { display: 'inline-flex', gap: '6px', alignItems: 'center', position: 'relative' } },
             React.createElement('span', { style: { fontSize: 'var(--text-label)', color: 'var(--silver)', opacity: 0.65, fontFamily: 'var(--font-body)' } }, lbl + ':'),
             // View selector (dropdown trigger)
             React.createElement('button', {
                 ref: trigger, type: 'button', 'aria-expanded': menuOpen,
-                onClick: () => setMenuOpen(!menuOpen),
+                onClick: () => { setSaveDialog(null); setMenuOpen(!menuOpen); },
                 style: activeView ? btnActive : btnBase,
                 title: 'Select saved view'
             }, (activeView ? activeView.name : 'Default') + ' \u25BE'),
             // Save as... (always visible)
             React.createElement('button', {
-                onClick: () => setSaveDialog({ name: '' }),
+                ref: saveTrigger, type: 'button',
+                onClick: () => { setMenuOpen(false); setSaveDialog({ name: '' }); },
                 style: btnBase, title: 'Save current column/sort/filter selection as a new view'
             }, 'Save as'),
             // Update (only if an active view exists)
@@ -239,24 +271,16 @@
                     type: 'text', autoFocus: true,
                     value: saveDialog.name,
                     onChange: (e) => setSaveDialog({ ...saveDialog, name: e.target.value }),
-                    onKeyDown: (e) => { if (e.key === 'Enter') doSaveNew(); if (e.key === 'Escape') setSaveDialog(null); },
+                    onKeyDown: (e) => { if (e.key === 'Enter') doSaveNew(); },
                     placeholder: 'View name',
                     style: { width: '100%', padding: '6px 8px', fontSize: 'var(--text-body)', background: 'var(--ov-3, rgba(255,255,255,0.04))', border: '1px solid var(--ov-6, rgba(255,255,255,0.1))', borderRadius: 'var(--card-radius-sm)', color: 'var(--white)', marginBottom: '8px', fontFamily: 'var(--font-body)', minHeight: '44px' }
                 }),
                 React.createElement('div', { style: { display: 'flex', gap: '6px', justifyContent: 'flex-end' } },
-                    React.createElement('button', { onClick: () => setSaveDialog(null), style: btnBase }, 'Cancel'),
+                    React.createElement('button', { onClick: () => { setSaveDialog(null); saveTrigger.current?.focus(); }, style: btnBase }, 'Cancel'),
                     React.createElement('button', { onClick: doSaveNew, style: btnActive, disabled: !saveDialog.name.trim() }, 'Save')
                 )
             ) : null
         );
-    }
-
-    // ── Global click-outside handler for menu dismissal ────────────
-    // (Simpler than per-component; we rely on click propagation to close.)
-    if (typeof document !== 'undefined') {
-        document.addEventListener('click', () => {
-            // Menus close on next React tick via state — no-op here but reserved.
-        }, false);
     }
 
     window.WR = window.WR || {};

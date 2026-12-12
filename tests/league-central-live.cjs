@@ -291,3 +291,20 @@ assert.match(text(find(render(), n => n.props.className === 'mc-overview-summary
 root.App.LI_LOADED = true; root.App.LI = { sourceLeagueId: league.league_id };
 assert.match(text(find(render(), n => n.props.className === 'mc-overview-summary')), /Roster health0/);
 console.log('PASS roster health waits for the selected league intelligence and preserves a genuine zero');
+
+props.overview = false;
+props.standardLeague = true;
+const teamDrills = [];
+props.onOpenTeam = (id, team) => teamDrills.push([id, team.rosterId]);
+props.currentLeague = { ...league, _platform: 'espn' };
+reset();
+liveContext.enabled = false;
+tree = render();
+const profileLinks = walk(tree).filter(n => n.type === 'button' && n.props.className === 'lct-profile-link');
+assert(profileLinks.length, 'Wide standings provide a keyboard control for team profiles');
+profileLinks[0].props.onClick();
+assert.equal(teamDrills[0][0], teamDrills[0][1], 'The selected standings team opens its own roster');
+assert.match(text(tree), /Posted by ESPN/);
+assert.match(text(tree), /Official record from ESPN/);
+assert.doesNotMatch(text(tree), /Sleeper/);
+console.log('PASS wide official standings preserve the source provider and direct team profile drill-in');

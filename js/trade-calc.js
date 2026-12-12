@@ -1269,6 +1269,10 @@
         // state. Declared unconditionally (hook-order safety); inert off-phone.
         const setPhBuilderOpen = open => setTcTab(open ? 'builder' : 'desk');
         const [builderPlayerContext, setBuilderPlayerContext] = useState(null);
+        const playerReturnButton = builderPlayerContext && <button className="mc-trade-player-back" type="button" onClick={() => {
+            window.wrNavigateTab?.(builderPlayerContext.returnTab || 'myteam');
+            if (!builderPlayerContext.rosterScope) window.setTimeout(() => (window._wrSelectPlayer || window.openPlayerModal)?.(builderPlayerContext.pid), 100);
+        }}>‹ {playersData[builderPlayerContext.pid]?.full_name || 'Player details'}</button>;
         const [phFiltersOpen, setPhFiltersOpen] = useState(false);
         const [ownerSection, setOwnerSection] = useState('scout');
         const [phBuilderSide, setPhBuilderSide] = useState('A');   // WR.ActionBar → builder + verdict WR.Sheet
@@ -3540,6 +3544,10 @@
                     return;
                 }
                 if (!target?.pid) return;
+                if (target.rosterScope && target.rosterScope !== JSON.stringify(window.WR?.PlayerCompareHandoff?.context(currentLeague, sleeperUserId) || {})) {
+                    window._wrTradeBuilderTarget = null;
+                    return;
+                }
                 const roster = allRosters.find(r => [...(r.players || []), ...(r.reserve || []), ...(r.taxi || [])].some(id => String(id) === String(target.pid)));
                 if (!roster) { window._wrTradeBuilderTarget = null; setDealHqNotice('This player is not on a roster in this league.'); return; }
                 const pid = [...(roster.players || []), ...(roster.reserve || []), ...(roster.taxi || [])].find(id => String(id) === String(target.pid));
@@ -4262,6 +4270,7 @@
             );
             return (
                 <div className="tc-trade-root">
+                    {builderPlayerContext?.rosterScope && playerReturnButton}
                     {/* Phone-tier touch bumps for the class-styled Trade Desk controls
                         (index.html base CSS sizes them ~28-32px). Scoped ≤767 so the
                         tablet/desktop tiers are untouched (cardinal guardrail); scoped
@@ -5267,7 +5276,7 @@
             // Phone summary precedes the packages; the full analysis follows the pickers.
             const builderSheetEl = (
                 <TcMobileTradeAnalysis verdict={_verdict} FAAB_RATE={FAAB_RATE} secondOpinion={_verdict.hasTrade ? renderAlexVerdict() : null} onSave={saveManualTrade}>
-                        {builderPlayerContext && <button className="mc-trade-player-back" type="button" onClick={() => { window.wrNavigateTab?.(builderPlayerContext.returnTab || 'myteam'); window.setTimeout(() => (window._wrSelectPlayer || window.openPlayerModal)?.(builderPlayerContext.pid), 100); }}>‹ {playersData[builderPlayerContext.pid]?.full_name || 'Player details'}</button>}
+                        {playerReturnButton}
                         <div className="mc-trade-packages">{['A', 'B'].map(side => <div key={side}><header><span>{side === 'A' ? 'YOU SEND' : 'YOU GET'}</span><b>{(side === 'A' ? _verdict.totalA : _verdict.totalB)?.toLocaleString() ?? 'unknown'}</b></header>{tradeIds[side].map(pid => <div key={pid}><span>{playersData[pid]?.full_name || String(pid)}</span><button type="button" aria-label={'Remove ' + (playersData[pid]?.full_name || pid) + ' from ' + side} onClick={() => _tsDeps.removePlayer(side, pid)}>×</button></div>)}{tradePickIds[side].map(id => { const p = id.split('-'); return <div key={id}><span>{formatPickLabel(p[1], Number(p[2]), p[3], p[4]?.startsWith('s') ? Number(p[4].slice(1)) : null)}</span><button type="button" aria-label={'Remove pick from ' + side} onClick={() => _tsDeps.removePick(side, id)}>×</button></div>; })}{tradeFaab[side] > 0 && <p>${tradeFaab[side]} FAAB</p>}{!tradeIds[side].length && !tradePickIds[side].length && !tradeFaab[side] && <p>Add players, picks or FAAB</p>}</div>)}</div>
                         {resolvedLeagueSkin?.type === 'redraft' && <TcCbsBasis league={currentLeague} playersData={playersData} giveIds={tradeIds.A} receiveIds={tradeIds.B} impact={seasonImpactController.status === 'ready' ? seasonImpactController.analyze(_verdict.seasonImpactDeal, true) : null} controls />}
                         <div className="mc-trade-builder-toolbar">

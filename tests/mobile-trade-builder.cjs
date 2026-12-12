@@ -26,8 +26,11 @@ const partner=context.TcTradeSide({...props,side:'B',label:'YOU GET'});
 assert.ok(walk(partner).find(n=>n.props['aria-label']==='YOU GET team'));
 assert.deepEqual(props.tradeIds.A,['p'],'showing the other side does not reset selected assets');
 // Exercise the actual phone Builder composition with both live asset pickers.
-let builderNode;
-Babel.packages.traverse.default(ast,{VariableDeclarator(p){if(p.node.id.name==='builderSheetEl')builderNode=p.node.init;}});
+let builderNode, returnNode;
+Babel.packages.traverse.default(ast,{VariableDeclarator(p){
+    if(p.node.id.name==='builderSheetEl')builderNode=p.node.init;
+    if(p.node.id.name==='playerReturnButton')returnNode=p.node.init;
+}});
 assert.ok(builderNode);
 props.tradeOwner.B='partner';props.tradeFaab.B=5;
 props.rosterPlayersFor=side=>side==='A'?[{id:'p',name:'Complete Long Player Name',pos:'QB',team:'KC',value:1000}]:[{id:'q',name:'Partner Running Back',pos:'RB',team:'DET',value:2000}];
@@ -38,6 +41,18 @@ for(const name of ['TcSeasonImpact','TcBuilderSummary','TcMobileTradeAnalysis','
     vm.runInContext(Babel.transform(source.slice(component.start,component.end),{presets:['react']}).code,context);
 }
 Object.assign(context,{resolvedLeagueSkin:{type:'dynasty'},builderPlayerContext:null,tradeIds:props.tradeIds,tradePickIds:props.tradePickIds,tradeFaab:props.tradeFaab,playersData:props.playersData,_tsDeps:sideDeps,_verdict:{totalA:1000,totalB:5,hasTrade:false},skinVocabulary:{valueShortLabel:'DHQ'},valueSourceLabel:'format-adjusted values',metricPreference:{},FAAB_RATE:1,renderAlexVerdict:()=>h('p',{},'Alex second opinion fixture'),saveManualTrade(){},Tip:()=>null});
+const buildReturn = () => vm.runInContext(Babel.transform('var playerReturnButton = '+source.slice(returnNode.start,returnNode.end),{presets:['react']}).code,context);
+const routeActions = [];
+context.window.wrNavigateTab = tab => routeActions.push(tab);
+context.window.setTimeout = callback => callback();
+context.window.openPlayerModal = pid => routeActions.push(pid);
+context.builderPlayerContext = { pid:'p', returnTab:'myteam', rosterScope:'league-scope' };
+buildReturn(); context.playerReturnButton.props.onClick();
+assert.deepEqual(routeActions,['myteam'],'Roster dossier return keeps its in-page stats and focus');
+delete context.builderPlayerContext.rosterScope;
+buildReturn(); context.playerReturnButton.props.onClick();
+assert.deepEqual(routeActions,['myteam','myteam','p'],'A player-card entry returns to its original modal');
+context.builderPlayerContext=null; buildReturn();
 vm.runInContext(Babel.transform('var simultaneousBuilder = '+source.slice(builderNode.start,builderNode.end),{presets:['react']}).code,context);
 tree=context.simultaneousBuilder;
 assert.ok(find('Assets you send'));assert.ok(find('Assets you receive'));

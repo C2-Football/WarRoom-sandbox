@@ -11,7 +11,7 @@
     --sl-gap: clamp(16px, 2.45vw, 38px);
     color-scheme: dark;
 }
-.wr-standard-league :is(button, a, input, select, summary, [tabindex]):focus-visible {
+.wr-standard-league :is(button, a, input, select, summary, [tabindex]):where(:not(.wr-wire-studio *)):focus-visible {
     outline: 2px solid #b9dcff !important; outline-offset: 2px;
 }
 .wr-standard-league .sl-start-setting {
@@ -95,6 +95,7 @@
     .wr-standard-league .wr-workspace-views button { min-height: 44px; }
 }
 @media (min-width: 768px) and (pointer:coarse) {
+    .wr-standard-league .wr-main-content > .sl-topbar { padding-top: calc(8px + var(--sat, 0px)) !important; }
     .wr-standard-league :is(.wr-desktop-command-workspace, .wr-desktop-command-view, .sl-topbar button, .sl-season-select, .wr-workspace-shortcuts button, .gd-week-nav button) { min-height: 44px; }
 }
 @media (max-width: 1023px) {
@@ -124,4 +125,15 @@
 @media (max-width: 767px) {
     .wr-standard-league .sl-draft-dialog { padding: max(8px, var(--sat)) 8px max(8px, var(--sab)) !important; }
     .wr-standard-league .sl-draft-dialog > div { width: 100% !important; }
+}
+
+.wr-standard-league .sl-season-notice {
+    background: var(--sl-panel); color: var(--sl-ink); padding: 20px;
+    border: 1px solid var(--sl-line); border-radius: var(--card-radius);
+}
+.wr-standard-league .sl-season-notice h2 { margin: 0; font-size: 1.25rem; }
+.wr-standard-league .sl-season-notice p { color: var(--sl-muted); max-width: 66ch; }
+.wr-standard-league .sl-season-notice button {
+    min-height: 44px; padding: 6px 14px; border: 1px solid var(--sl-line);
+    border-radius: var(--card-radius-sm); color: var(--sl-accent); background: var(--sl-raised); cursor: pointer;
 }

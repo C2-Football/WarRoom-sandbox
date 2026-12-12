@@ -1156,6 +1156,19 @@ function MyTeamTab({
     }
   };
   const [replaceCompare, setReplaceCompare] = React.useState(null);
+  React.useEffect(() => { setReplaceCompare(null); }, [expandedPid]);
+  const rememberDetail = (r, action) => {
+    if (!rosterReturnRef) return;
+    const pid = String(r.pid), row = rowTrigger(pid), panel = document.getElementById('roster-detail-' + pid);
+    rosterReturnRef.current = {
+      scope: returnScope, action, pid, search: phoneSearch, table: phoneTableOpen, stats: statsSelection.current,
+      top: row?.getBoundingClientRect().top, detailTop: panel?.scrollTop || 0,
+    };
+  };
+  const cancelReplacement = pid => {
+    document.getElementById('roster-detail-' + pid)?.querySelector('[data-compare-player]')?.focus({ preventScroll: true });
+    setReplaceCompare(null);
+  };
   const comparePlayer = (r, replacement) => {
     const handoff = window.WR?.PlayerCompareHandoff;
     if (!handoff || !window.wrComparePlayers) return;
@@ -1169,11 +1182,7 @@ function MyTeamTab({
     }
     if (replacement) ids = ids.filter(id => id !== replacement);
     if (!ids.includes(pid)) ids.push(pid);
-    const row = rowTrigger(pid), panel = document.getElementById('roster-detail-' + pid);
-    if (rosterReturnRef) rosterReturnRef.current = {
-      scope: returnScope, pid, search: phoneSearch, table: phoneTableOpen, stats: statsSelection.current,
-      top: row?.getBoundingClientRect().top, detailTop: panel?.scrollTop || 0,
-    };
+    rememberDetail(r, 'compare');
     if (!window.wrComparePlayers(ids, { ...context, replace: true, source: 'roster' }) && rosterReturnRef) rosterReturnRef.current = null;
     setReplaceCompare(null);
   };
@@ -1185,7 +1194,7 @@ function MyTeamTab({
       detailOpener.current = { pid: resume.pid, top: resume.top, keyboard: false };
       const panel = document.getElementById('roster-detail-' + resume.pid);
       if (panel) panel.scrollTop = resume.detailTop;
-      (panel?.querySelector('[data-compare-player]') || row)?.focus({ preventScroll: true });
+      (panel?.querySelector(resume.action === 'trade' ? '[data-build-trade]' : '[data-compare-player]') || row)?.focus({ preventScroll: true });
       if (rosterReturnRef.current === resume) rosterReturnRef.current = null;
     });
     return () => cancelAnimationFrame(frame);
@@ -1784,14 +1793,15 @@ function MyTeamTab({
   // Compact roster facts, direct scope controls, and the existing view sheet.
   const savedTableViews = window.WR?.SavedViews?.SavedViewBar && React.createElement(window.WR.SavedViews.SavedViewBar, {
               surface: 'roster', label: standardLeague ? 'Saved views' : undefined,
-              leagueId: currentLeague?.id,
-              currentState: { columns: visibleCols, sort: rosterSort, filters: { rosterFilter, rosterGroupMode, rowDensity } },
+              leagueId: currentLeague?.league_id || currentLeague?.id,
+              currentState: { columns: visibleCols, sort: rosterSort, filters: { rosterFilter, rosterGroupMode, rowDensity, ppgWindow } },
               onApply: (v) => {
                 if (Array.isArray(v.columns) && v.columns.length) { setVisibleCols(v.columns); setColPreset('custom'); }
                 if (v.sort && v.sort.key) setRosterSort({ key: v.sort.key, dir: v.sort.dir || 1 });
                 if (v.filters && typeof v.filters.rosterFilter === 'string') setRosterFilter(v.filters.rosterFilter);
                 if (v.filters && typeof v.filters.rosterGroupMode === 'string') setRosterGroupMode(v.filters.rosterGroupMode);
                 if (v.filters && typeof v.filters.rowDensity === 'string') setRowDensity(v.filters.rowDensity);
+                if (['season', 'l3', 'l5'].includes(v.filters?.ppgWindow)) setPpgWindow(v.filters.ppgWindow);
               },
             });
   let _phoneHeroEl = null, _phonePillsEl = null, _phoneSheetEl = null, _reviewSheetEl = null;
@@ -1969,14 +1979,16 @@ function MyTeamTab({
         <button type="button" onClick={() => closePlayer(r.pid)} aria-label={'Close details for ' + getPlayerName(r.pid)}>×</button></header>}
       <div className="mc-player-actions">
         {standardLeague && window.wrComparePlayers && <button type="button" data-compare-player onClick={() => comparePlayer(r)}>Compare</button>}
-        {skinFeatures.showTrades !== false && <button type="button" onClick={() => { window._wrTradeBuilderTarget = { pid: r.pid, returnTab: 'myteam', ts: Date.now() }; setActiveTab?.('trades'); window.dispatchEvent(new CustomEvent('wr:open-trade-builder', { detail: window._wrTradeBuilderTarget })); }}>Build a trade</button>}
+        {skinFeatures.showTrades !== false && <button type="button" data-build-trade onClick={() => { if (standardLeague) rememberDetail(r, 'trade'); window._wrTradeBuilderTarget = { pid: r.pid, returnTab: 'myteam', ts: Date.now(), ...(standardLeague ? { rosterScope: returnScope } : {}) }; setActiveTab?.('trades'); window.dispatchEvent(new CustomEvent('wr:open-trade-builder', { detail: window._wrTradeBuilderTarget })); }}>Build a trade</button>}
         {(!standardLeague || (skinFeatures.showGameDay ?? resolvedLeagueSkin?.phase === 'in_season')) && <button type="button" onClick={() => setActiveTab?.('lineup')}>Set lineup</button>}
         <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('wr:mission-alex-open', { detail: { prompt: 'Help me decide what to do with ' + getPlayerName(r.pid) + ' on my roster.', pid: r.pid } }))}>Ask Alex</button>
         {standardLeague && skinFeatures.showTrades !== false && <button type="button" onClick={() => { window._wrTradeFinderTarget = { pid: r.pid, mode: 'my', ts: Date.now() }; setActiveTab?.('trades'); window.dispatchEvent(new CustomEvent('wr:open-trade-finder', { detail: { pid: r.pid } })); }}>Trade Finder</button>}
       </div>
-      {replaceCompare?.pid === String(r.pid) && <div className="wr-roster-compare-replace" role="group" aria-label="Replace a comparison player"><p>Your comparison has four players. Choose one to replace.</p>
-        {replaceCompare.ids.map(id => <button key={id} type="button" onClick={() => comparePlayer(r, id)}>{getPlayerName(id)}</button>)}
-        <button type="button" onClick={() => setReplaceCompare(null)}>Cancel</button>
+      {replaceCompare?.pid === String(r.pid) && <div className="wr-roster-compare-replace" role="group" aria-label="Replace a comparison player" onKeyDown={event => {
+        if (event.key === 'Escape') { event.stopPropagation(); cancelReplacement(r.pid); }
+      }}><p>Your comparison has four players. Choose one to replace.</p>
+        {replaceCompare.ids.map((id, index) => <button key={id} type="button" autoFocus={index === 0} onClick={() => comparePlayer(r, id)}>{getPlayerName(id)}</button>)}
+        <button type="button" onClick={() => cancelReplacement(r.pid)}>Cancel</button>
       </div>}
       {renderExpandBody(r, { phone: true })}
     </section>
@@ -2034,6 +2046,7 @@ function MyTeamTab({
       );
     });
     if (!groups.length) {
+      if (!allPlayers.length) return <p role="status" className="wr-roster-mobile-empty">Your roster has no players.</p>;
       return <div role="status" className="wr-roster-mobile-empty" style={{ padding: '14px', border: '1px dashed var(--ov-6, rgba(255,255,255,0.12))', borderRadius: 'var(--card-radius, 10px)', color: 'var(--silver)', fontSize: '0.78rem' }}>No players match{phoneSearch ? ` “${phoneSearch}”` : ' this view'}.
         <button type="button" onClick={() => { setPhoneSearch(''); setRosterFilter('All'); }} style={{ ...controlBtn(false), display: 'block', minHeight: '44px', marginTop: '8px' }}>Show all players</button>
       </div>;

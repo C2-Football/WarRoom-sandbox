@@ -675,10 +675,10 @@
     // ── FAAB Command (redraft add-ons batch) ─────────────────────────
     // Describe observed winning bids without claiming a price or win probability.
     function waiverBidEvidence(txns, league, roster, players, pos) {
-        const budget = Number(league?.settings?.waiver_budget);
-        const spentRaw = roster?.settings?.waiver_budget_used;
-        const spent = spentRaw == null ? null : Number(spentRaw);
-        const remaining = Number.isFinite(budget) && Number.isFinite(spent) && spent != null ? Math.max(0,budget-spent) : null;
+        const amount = raw => raw != null && String(raw).trim() !== '' && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Number(raw) : null;
+        const budget = amount(league?.settings?.waiver_budget ?? roster?.settings?.waiver_budget);
+        const spent = amount(roster?.settings?.waiver_budget_used);
+        const remaining = budget != null && spent != null ? Math.max(0, budget - spent) : null;
         const minRaw = league?.settings?.waiver_budget_min;
         const minBid = minRaw == null ? null : Number(minRaw);
         const seen = new Set(), bids = [];
@@ -1275,9 +1275,8 @@
             const curve = ageCurveFor(pos);
             return Math.max(0, curve.decline[1] - (age || 25));
         };
-        const budget = currentLeague?.settings?.waiver_budget || myRoster?.settings?.waiver_budget || 0;
-        const spent = myRoster?.settings?.waiver_budget_used || 0;
-        const remaining = Math.max(0, budget - spent);
+        const budget = Number(currentLeague?.settings?.waiver_budget ?? myRoster?.settings?.waiver_budget);
+        const remaining = waiverBidEvidence([], currentLeague, myRoster, playersData, '').remaining;
         const hasFAAB = budget > 0;
         function faabSuggest() {
             // Player scores do not translate into dollars. The bid panel uses
@@ -1328,20 +1327,18 @@
 
         const faabMarketRows = (currentLeague.rosters || []).map(r => {
             const user = (currentLeague.users || []).find(u => u.user_id === r.owner_id);
-            const rBudget = Number(currentLeague?.settings?.waiver_budget || 0);
-            const rSpent = Number(r.settings?.waiver_budget_used || 0);
-            const rRemaining = Math.max(0, rBudget - rSpent);
+            const rRemaining = waiverBidEvidence([], currentLeague, r, playersData, '').remaining;
             return {
                 roster: r,
                 rosterId: r.roster_id,
                 name: user?.display_name || user?.username || ('Team ' + r.roster_id),
                 remaining: rRemaining,
-                pct: rBudget > 0 ? Math.round((rRemaining / rBudget) * 100) : 0,
                 isMe: r.roster_id === myRoster?.roster_id,
             };
-        }).sort((a, b) => b.remaining - a.remaining);
-        const myFaabRank = faabMarketRows.findIndex(r => r.isMe) + 1;
-        const canOutbidRows = faabMarketRows.filter(r => !r.isMe && r.remaining > remaining).slice(0, 5);
+        }).sort((a, b) => (b.remaining ?? -1) - (a.remaining ?? -1));
+        const myFaabRank = remaining != null && faabMarketRows.every(r => r.remaining != null)
+            ? 1 + faabMarketRows.filter(r => r.remaining > remaining).length : null;
+        const canOutbidRows = remaining == null ? [] : faabMarketRows.filter(r => !r.isMe && r.remaining > remaining).slice(0, 5);
 
         const rosterGapRows = rosterRead.rows.map(row => {
             const candidate = recPool.filter(x => x.pos === row.pos).sort((a, b) => b.dhq - a.dhq)[0];
@@ -1489,7 +1486,7 @@
                         {gmFiltersOn && <p style={{ color: 'var(--silver)', fontSize: '.76rem' }}>Your strategy filters apply{gmHiddenCount ? ' · ' + gmHiddenCount + ' players hidden' : ''}. <button type="button" onClick={() => window.wrNavigateTab?.('alex')}>Edit strategy</button></p>}
                     </main>
                     <aside className="fa-hq-panel">
-                        <div className="fa-hq-panel-head"><span>Bid planning</span><em>{hasFAAB ? myRoster?.settings?.waiver_budget_used == null ? 'Remaining budget unavailable' : '$' + remaining + ' remaining' : 'League waiver rules apply'}</em></div>
+                        <div className="fa-hq-panel-head"><span>Bid planning</span><em>{hasFAAB ? remaining == null ? 'Remaining budget unavailable' : '$' + remaining + ' remaining' : 'League waiver rules apply'}</em></div>
                         {topAdds.length > 0 && <FaabCommandCard league={currentLeague} myRoster={myRoster} playersData={playersData} targets={topAdds.map(x => ({ pid: x.pid, name: x.name, pos: x.pos, dhq: x.dhq, valueRange: x.faab }))} />}
                         <button type="button" onClick={doGenerateWaiverTake} disabled={waiverTakeLoading}>{waiverTakeLoading ? 'Alex is thinking…' : visibleWaiverRecommendations.length ? 'Refresh Alex’s take' : 'Ask Alex about this plan'}</button>
                         {waiverTakeError && <p role="alert" style={{ color: 'var(--bad)', fontSize: '.8rem' }}>{waiverTakeError}</p>}
@@ -1501,7 +1498,7 @@
                         <details style={{ marginBottom: 12 }}><summary>Add/drop upgrades · {upgradePairs.length}</summary><div className="fa-hq-stack" style={{ marginTop: 8 }}>{upgradePairs.length ? upgradePairs.map(pair => <button key={pair.drop.pid + '-' + pair.add.pid} type="button" className="fa-hq-swap" onClick={() => planPlayer(pair.add.pid, pair.drop.pid, 'Review this add/drop upgrade before submitting a claim.')}><span className="fa-hq-swap-side is-drop"><b>Possible drop</b>{pair.drop.name}<em>{pair.drop.dhq.toLocaleString()}</em></span><span className="fa-hq-swap-side is-add"><b>Add</b>{playerName(pair.add.p)}<em>+{pair.gain.toLocaleString()} {pair.metric}</em></span></button>) : <p className="fa-hq-empty">No obvious add/drop upgrade found.</p>}</div></details>
                         <details style={{ marginBottom: 12 }}><summary>Fresh drop alerts · {recentDrops.length}</summary><div className="fa-hq-stack" style={{ marginTop: 8 }}>{recentDrops.length ? recentDrops.map(d => <button key={d.pid} type="button" className="fa-hq-mini-card" onClick={() => planPlayer(d.pid, null, 'Dropped in Week ' + d.week + '; review availability and fit.')}><PlayerAvatar pid={d.pid} p={playersData[d.pid]} size={28} /><span className="fa-hq-mini-body"><strong>{d.name}</strong><em>Dropped W{d.week} · {d.dhq.toLocaleString()} {valueShortLabel}</em></span></button>) : <p className="fa-hq-empty">No startable recent drops on the wire.</p>}</div></details>
                         <details style={{ marginBottom: 12 }}><summary>Your roster coverage · {rosterRead.coverage}/{rosterRead.total} starting slots</summary><div className="fa-roster-groups" style={{ marginTop: 8 }}>{rosterGapRows.map(row => <div key={row.pos} className="fa-roster-group"><div><strong style={{ color: posColors[row.pos] }}>{row.pos}</strong><span>{row.actual} owned · {row.required} dedicated slots</span><b>{!rosterRead.known ? 'Unknown' : row.fillsStarter ? 'Open slot' : 'Covered'}</b></div><p>{row.owned.map(p => p.name).join(' · ') || 'No players owned'}</p>{row.bestWire && <button type="button" onClick={() => planPlayer(row.bestWire.pid, null, 'Improve your ' + row.pos + ' room.')}>{playerName(row.bestWire.p)} · +{row.gain.toLocaleString()} {valueShortLabel} over your lowest-valued {row.pos} →</button>}</div>)}</div></details>
-                        {hasFAAB && <details><summary>Budget rivals · #{myFaabRank || '—'} in FAAB</summary><p style={{ color: 'var(--silver)', fontSize: '.8rem' }}>${remaining} of ${budget} left{canOutbidRows.length ? ' · ' + canOutbidRows.length + ' displayed teams can outbid you' : ''}</p><div className="fa-hq-chipline">{faabMarketRows.filter(r => !r.isMe).map(r => <span key={r.rosterId}>{r.name} ${r.remaining}</span>)}</div></details>}
+                        {hasFAAB && <details><summary>Budget rivals · #{myFaabRank || '—'} in FAAB</summary><p style={{ color: 'var(--silver)', fontSize: '.8rem' }}>{remaining != null ? '$' + remaining + ' of $' + budget + ' left' : 'Remaining budget unavailable'}{canOutbidRows.length ? ' · ' + canOutbidRows.length + ' displayed teams can outbid you' : ''}</p><div className="fa-hq-chipline">{faabMarketRows.filter(r => !r.isMe).map(r => <span key={r.rosterId}>{r.name} {r.remaining != null ? '$' + r.remaining : '—'}</span>)}</div></details>}
                     </aside>
                 </div>
             </section>;
@@ -1917,7 +1914,7 @@
             let _faHeroEl = null;
             if (_heroPro) {
                 const heroFaab = _heroPro.faab || null;
-                const faabBits = hasFAAB ? ' · $' + remaining + ' of $' + budget + ' left · #' + (myFaabRank || '—') + ' FAAB' : '';
+                const faabBits = hasFAAB && remaining != null ? ' · $' + remaining + ' of $' + budget + ' left · #' + (myFaabRank || '—') + ' FAAB' : '';
                 _faHeroEl = React.createElement(window.WR.HeroCard, {
                     kicker: 'Top add',
                     headline: playerName(_heroPro.p, _heroPro.pid).toUpperCase() + (heroFaab ? ' — BID $' + heroFaab.lo + '–' + heroFaab.hi : ''),
@@ -2200,7 +2197,7 @@
                     <div className="fa-market-search">
                         <input aria-label="Search available players" value={faSearch} onChange={e => setFaSearch(e.target.value)} placeholder="Search player, team, college..." />
                     </div>
-                    {hasFAAB && <div className="fa-market-budget" aria-label="Remaining FAAB budget"><span>FAAB remaining</span><strong>${remaining.toLocaleString()} <small>/ ${budget.toLocaleString()}</small></strong><p>Suggested bids use this balance</p></div>}
+                    {hasFAAB && <div className="fa-market-budget" aria-label="Remaining FAAB budget"><span>FAAB remaining</span><strong>{remaining == null ? 'Unavailable' : '$' + remaining.toLocaleString()} <small>/ ${budget.toLocaleString()}</small></strong></div>}
                 </div>
 
                 <div className="fa-market-toolbar wr-module-toolbar fa-market-positions">
@@ -2395,6 +2392,7 @@
                                 </button>;
                             })}
                         </div>
+                        {!sortedPlayers.length && <p role="status" className="fa-market-no-results">{availablePlayers.length ? 'No available players match these filters.' : 'No available players.'}</p>}
                         {/* Body */}
                         <div style={{ maxHeight: 'none', overflow: 'visible', minWidth: tableMinWidth + 'px' }}>
                             {sortedPlayers.map(({ pid, p, dhq, proj }) => {
