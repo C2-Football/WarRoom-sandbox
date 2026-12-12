@@ -48,7 +48,7 @@ const assertSaveBlocked = (tree, reason) => {
         assert(action.props.disabled, reason + ': ' + label + ' cannot save');
     }
 };
-function harness({ canManage = false, saved = null, deny = false, saveError = '', deferSaves = false, deferLoads = false, legacy = false, teamCount = 5 } = {}) {
+function harness({ canManage = false, saved = null, deny = false, saveError = '', deferSaves = false, deferLoads = false, legacy = false, teamCount = 5, getTeamName } = {}) {
     let slots = [], dependencies = [], pendingEffects = [], index = 0, dirty = true, tree;
     const calls = [], storage = new Map(), intervals = [];
     const config = { canManage, saved, deny, saveError, deferSaves, pendingSaves: [], deferLoads, pendingLoads: [], matchups: [], board: null, currentWeek: 9, subscriptions: [] };
@@ -76,7 +76,7 @@ function harness({ canManage = false, saved = null, deny = false, saveError = ''
     const liveScores = { currentWeek: () => config.currentWeek, useScores: options => { config.subscriptions.push({week:options.week,enabled:options.enabled}); return options.enabled ? config.board : null; } };
     const context = { React, console, document: { visibilityState: 'visible' }, setInterval: fn => intervals.push(fn), clearInterval() {}, localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) }, window: { ...bracketContext.window, App: { LeagueLiveScores: liveScores, OD: { getClient: () => client } }, location: { pathname: '/dist-preview/index.html' }, confirm: () => true, prompt: () => 'Verified league tiebreak evidence', fetchMatchups: async () => config.matchups } };
     vm.createContext(context); vm.runInContext(source, context);
-    const props = { league: { ...league, rosters: Array.from({ length: legacy ? 12 : teamCount }, (_, i) => ({ roster_id: i + 1 })) }, getOwnerName: id => 'Team ' + id, myRoster: { roster_id: 1 } };
+    const props = { league: { ...league, rosters: Array.from({ length: legacy ? 12 : teamCount }, (_, i) => ({ roster_id: i + 1 })) }, getOwnerName: id => 'Team ' + id, getTeamName, myRoster: { roster_id: 1 } };
     const render = () => { index = 0; dirty = false; tree = (legacy ? context.LegacyWoeppelCupPanel : context.window.WoeppelCupPanel)(props); pendingEffects.splice(0).forEach(effect => effect()); return tree; };
     async function flush() { for (let i = 0; i < 12; i++) { if (dirty) render(); await new Promise(resolve => setImmediate(resolve)); if (!dirty && !pendingEffects.length) return tree; } throw Error('React mock did not settle'); }
     async function click(label) { const target = button(tree, label); assert(target, 'Button exists: ' + label); assert(!target.props.disabled, 'Button enabled: ' + label); target.props.onClick(); return flush(); }
@@ -507,6 +507,14 @@ function harness({ canManage = false, saved = null, deny = false, saveError = ''
     doubleState.weeks[doubleState.knockoutStart + 2] = { final: true, scores: { '1': 120, '2': 100 } };
     const resetChampion = harness({ saved: structuredClone(doubleState) }); await resetChampion.flush();
     assert.match(text(yourCup(resetChampion)), /Champion/, 'A champion who previously lost is displayed correctly');
+
+    const namedChampion = harness({ canManage: true, saved: structuredClone(doubleState), getTeamName: id => id === 1 ? 'Aztek Racing Club' : null });
+    await namedChampion.flush();
+    assert.match(text(bracket(namedChampion.tree)), /Aztek Racing Club/, 'Bracket entrants use the league team identity when available');
+    assert.match(text(bracket(namedChampion.tree)), /Team 2/, 'Other teams can fall back to the owner label');
+    await namedChampion.click('Record in Hall of Fame');
+    const honour = writes(namedChampion).find(call => call.action === 'save-history');
+    assert.equal(honour.state.winner, 'Team 1', 'Archiving a team-named bracket retains the historic owner identity');
 
     const scoreApp = harness({ canManage: true, saved: structuredClone(saved) }); await scoreApp.flush();
     scoreApp.config.matchups = league.rosters.map((roster, i) => ({ roster_id: roster.roster_id, points: 100 + i, ...(i === 0 ? { custom_points: 0 } : i === 1 ? { custom_points: -2.25 } : {}) }));
