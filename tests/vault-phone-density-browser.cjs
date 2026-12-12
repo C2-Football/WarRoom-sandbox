@@ -216,12 +216,18 @@ async function save(page) { return page.evaluate(id => App.TimeLeagueStorage.dec
   const options=page.getByRole('button',{name:'Week options',exact:true});
   await hit(options,'Week options');await options.click();
   await page.locator('#vault-week-options').waitFor();
+  const closeOptions=page.getByRole('button',{name:'Close week options',exact:true});
+  await expect(closeOptions).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(options).toBeFocused();
+  await options.press('Enter');
+  await expect(closeOptions).toBeFocused();
   assert.equal(await page.locator('#vault-week-options .tl-stage-track li').count(),4);
   const lastStage=page.locator('#vault-week-options .tl-stage-track li').last();
   await lastStage.evaluate(node=>node.scrollIntoView({block:'nearest'}));
   assert(await lastStage.evaluate(node=>{const r=node.getBoundingClientRect(),p=node.closest('#vault-week-options').getBoundingClientRect();return r.top>=p.top&&r.bottom<=p.bottom;}),'Last week stage remains reachable within menu scroll');
   await page.screenshot({path:`${output}/${phase}-week-options-${width}.png`});
-  const closeOptions=page.getByRole('button',{name:'Close week options',exact:true});await hit(closeOptions,'Close week options');await closeOptions.click();
+  await hit(closeOptions,'Close week options');await closeOptions.click();await expect(options).toBeFocused();
   if(width===667) {
    assert(gamedayLayout.footer.height+gamedayLayout.dock.height<=120,'Short-landscape fixed actions leave room to read the lineup');
    await page.locator('.tl-root').evaluate(node=>node.style.setProperty('--sat','24px'));

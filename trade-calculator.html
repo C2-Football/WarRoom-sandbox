@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-dhq-surface="tools">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -28,7 +28,7 @@
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { font-family: 'Inter', sans-serif; background: var(--black); color: var(--white); min-height: 100vh; overflow-x: hidden; }
         ::-webkit-scrollbar { width: 4px; height: 4px; }
-        ::-webkit-scrollbar-track { background: rgba(212,175,55,0.05); }
+        ::-webkit-scrollbar-track { background: rgba(154,196,240,0.05); }
         ::-webkit-scrollbar-thumb { background: var(--gold); border-radius: 2px; }
 
         .page-header {
@@ -47,9 +47,9 @@
             padding: 0.32rem 0.65rem; border-radius: 4px; cursor: pointer;
             text-transform: uppercase; letter-spacing: 0.06em; flex-shrink: 0;
         }
-        .back-btn:hover { background: rgba(212,175,55,0.1); }
+        .back-btn:hover { background: rgba(154,196,240,0.1); }
         .league-select {
-            background: var(--charcoal); border: 1.5px solid rgba(212,175,55,0.4);
+            background: var(--charcoal); border: 1.5px solid rgba(154,196,240,0.4);
             color: var(--white); font-family: 'Inter', sans-serif; font-size: 0.76rem;
             padding: 0.32rem 0.55rem; border-radius: 4px; cursor: pointer; max-width: 220px;
         }
@@ -57,7 +57,7 @@
 
         .tab-bar {
             display: flex; background: var(--off-black);
-            border-bottom: 2px solid rgba(212,175,55,0.2); overflow-x: auto;
+            border-bottom: 2px solid rgba(154,196,240,0.2); overflow-x: auto;
         }
         .tab-btn {
             flex: 1; min-width: 100px; min-height: 44px; padding: 0.6rem 0.5rem; border: none; background: transparent;
@@ -66,7 +66,7 @@
             border-bottom: 2px solid transparent; margin-bottom: -2px; transition: all 0.2s; white-space: nowrap;
         }
         .tab-btn.active { color: var(--gold); border-bottom-color: var(--gold); }
-        .tab-btn:hover:not(.active) { color: rgba(212,175,55,0.7); }
+        .tab-btn:hover:not(.active) { color: rgba(154,196,240,0.7); }
 
         .tab-content { padding: 0.75rem; max-width: 1400px; margin: 0 auto; }
 
@@ -78,11 +78,11 @@
 
         /* Team Card */
         .team-card {
-            background: var(--off-black); border: 1px solid rgba(212,175,55,0.2);
+            background: var(--off-black); border: 1px solid rgba(154,196,240,0.2);
             border-radius: 8px; overflow: hidden; transition: border-color 0.2s;
         }
-        .team-card:hover { border-color: rgba(212,175,55,0.5); }
-        .team-card.my-team { border-color: var(--gold); box-shadow: 0 0 12px rgba(212,175,55,0.15); }
+        .team-card:hover { border-color: rgba(154,196,240,0.5); }
+        .team-card.my-team { border-color: var(--gold); box-shadow: 0 0 12px rgba(154,196,240,0.15); }
         .card-header {
             background: var(--charcoal); padding: 0.55rem 0.7rem;
             display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
@@ -131,7 +131,7 @@
         .chip-need { background: rgba(231,76,60,0.15); border: 1px solid rgba(231,76,60,0.4); color: var(--loss-red); }
         .chip-thin { background: rgba(240,165,0,0.15); border: 1px solid rgba(240,165,0,0.4); color: var(--amber); }
         .chip-window { background: rgba(93,173,226,0.12); border: 1px solid rgba(93,173,226,0.3); color: var(--blue); }
-        .chip-dna { background: rgba(212,175,55,0.12); border: 1px solid rgba(212,175,55,0.3); color: var(--gold); }
+        .chip-dna { background: rgba(154,196,240,0.12); border: 1px solid rgba(154,196,240,0.3); color: var(--gold); }
 
         .record-row { display: flex; align-items: center; justify-content: space-between; }
         .record-text { font-size: 0.65rem; color: var(--silver); opacity: 0.8; }
@@ -140,14 +140,14 @@
         /* Section header */
         .section-hdr {
             font-family: 'Inter', sans-serif; font-size: 0.9rem; color: var(--gold);
-            letter-spacing: 0.12em; border-bottom: 1px solid rgba(212,175,55,0.2);
+            letter-spacing: 0.12em; border-bottom: 1px solid rgba(154,196,240,0.2);
             padding-bottom: 0.3rem; margin-bottom: 0.6rem;
         }
 
         /* Filter bar */
         .filter-bar { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
         .filter-select {
-            background: var(--charcoal); border: 1px solid rgba(212,175,55,0.3);
+            background: var(--charcoal); border: 1px solid rgba(154,196,240,0.3);
             color: var(--white); font-family: 'Inter', sans-serif; font-size: 0.72rem;
             padding: 0.28rem 0.5rem; border-radius: 4px; cursor: pointer;
         }
@@ -156,10 +156,10 @@
         /* Trade finder */
         .tf-layout { display: grid; grid-template-columns: 1fr; gap: 1rem; }
         @media(min-width:768px){ .tf-layout { grid-template-columns: 280px 1fr; } }
-        .tf-my-panel { background: var(--off-black); border: 1px solid rgba(212,175,55,0.3); border-radius: 8px; padding: 0.75rem; }
+        .tf-my-panel { background: var(--off-black); border: 1px solid rgba(154,196,240,0.3); border-radius: 8px; padding: 0.75rem; }
         .partner-list { display: flex; flex-direction: column; gap: 0.6rem; }
         .partner-card {
-            background: var(--off-black); border: 1px solid rgba(212,175,55,0.15); border-radius: 8px;
+            background: var(--off-black); border: 1px solid rgba(154,196,240,0.15); border-radius: 8px;
             padding: 0.6rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem;
         }
         .partner-header { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
@@ -175,24 +175,24 @@
         @media(min-width:640px){ .dna-grid { grid-template-columns: 1fr 1fr; } }
         @media(min-width:1024px){ .dna-grid { grid-template-columns: repeat(3,1fr); } }
         .dna-card {
-            background: var(--off-black); border: 1px solid rgba(212,175,55,0.15);
+            background: var(--off-black); border: 1px solid rgba(154,196,240,0.15);
             border-radius: 8px; padding: 0.75rem; display: flex; flex-direction: column; gap: 0.5rem;
         }
-        .dna-card.dna-set { border-color: rgba(212,175,55,0.4); }
+        .dna-card.dna-set { border-color: rgba(154,196,240,0.4); }
         .dna-owner-row { display: flex; align-items: center; gap: 0.5rem; }
-        .dna-avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--charcoal); overflow: hidden; flex-shrink: 0; border: 1.5px solid rgba(212,175,55,0.3); }
+        .dna-avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--charcoal); overflow: hidden; flex-shrink: 0; border: 1.5px solid rgba(154,196,240,0.3); }
         .dna-avatar img { width: 100%; height: 100%; object-fit: cover; }
         .dna-select {
-            width: 100%; background: var(--charcoal); border: 1px solid rgba(212,175,55,0.3);
+            width: 100%; background: var(--charcoal); border: 1px solid rgba(154,196,240,0.3);
             color: var(--white); font-family: 'Inter', sans-serif; font-size: 0.72rem;
             padding: 0.28rem 0.45rem; border-radius: 4px; cursor: pointer;
         }
         .dna-select:focus { outline: none; border-color: var(--gold); }
-        .dna-profile { background: rgba(212,175,55,0.06); border: 1px solid rgba(212,175,55,0.12); border-radius: 6px; padding: 0.5rem 0.6rem; }
+        .dna-profile { background: rgba(154,196,240,0.06); border: 1px solid rgba(154,196,240,0.12); border-radius: 6px; padding: 0.5rem 0.6rem; }
         .dna-profile-title { font-size: 0.72rem; font-weight: 700; color: var(--gold); margin-bottom: 0.25rem; }
         .dna-profile-desc { font-size: 0.65rem; color: var(--silver); opacity: 0.85; line-height: 1.45; }
         .dna-taxes { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.15rem; }
-        .tax-chip { font-size: 0.55rem; padding: 0.1rem 0.35rem; border-radius: 3px; border: 1px solid rgba(212,175,55,0.3); color: var(--amber); background: rgba(240,165,0,0.08); }
+        .tax-chip { font-size: 0.55rem; padding: 0.1rem 0.35rem; border-radius: 3px; border: 1px solid rgba(154,196,240,0.3); color: var(--amber); background: rgba(240,165,0,0.08); }
 
         /* Loading / error */
         .center-screen { min-height: 70vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.75rem; }
@@ -200,14 +200,14 @@
         .load-sub { font-size: 0.75rem; color: var(--silver); opacity: 0.5; }
 
         /* Summary bar */
-        .summary-bar { display: flex; gap: 1rem; padding: 0.5rem 0.75rem; background: rgba(212,175,55,0.05); border: 1px solid rgba(212,175,55,0.1); border-radius: 6px; margin-bottom: 0.75rem; flex-wrap: wrap; }
+        .summary-bar { display: flex; gap: 1rem; padding: 0.5rem 0.75rem; background: rgba(154,196,240,0.05); border: 1px solid rgba(154,196,240,0.1); border-radius: 6px; margin-bottom: 0.75rem; flex-wrap: wrap; }
         .summary-stat { display: flex; flex-direction: column; align-items: center; }
         .summary-val { font-family: 'Inter', sans-serif; font-size: 1.1rem; color: var(--gold); }
         .summary-lbl { font-size: 0.55rem; color: var(--silver); opacity: 0.6; letter-spacing: 0.06em; text-transform: uppercase; }
 
         .my-team-badge { font-size: 0.55rem; background: var(--gold); color: var(--black); padding: 0.08rem 0.3rem; border-radius: 2px; font-weight: 700; letter-spacing: 0.04em; flex-shrink: 0; }
 
-        .divider { height: 1px; background: rgba(212,175,55,0.1); margin: 0.25rem 0; }
+        .divider { height: 1px; background: rgba(154,196,240,0.1); margin: 0.25rem 0; }
 
         .proj-target { font-size: 0.62rem; margin-top: 0.1rem; }
         .proj-above { color: var(--win-green); }
@@ -222,13 +222,29 @@
         .ta-layout { display: grid; grid-template-columns: 1fr; gap: 1rem; }
         @media(min-width:640px){ .ta-layout { grid-template-columns: 1fr 1fr; } }
 
-        .ta-side { background: var(--off-black); border: 1px solid rgba(212,175,55,0.2); border-radius: 8px; padding: 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; }
+        .ta-side { background: var(--off-black); border: 1px solid rgba(154,196,240,0.2); border-radius: 8px; padding: 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; }
         .ta-side.side-a { border-color: rgba(93,173,226,0.35); }
         .ta-side.side-b { border-color: rgba(231,76,60,0.35); }
 
         .ta-search-wrap { position: relative; }
+        .ta-roster-item, .ta-dropdown-item, .summary-stat.is-action {
+            appearance: none; font-family: inherit; color: inherit; background: transparent;
+            border: 0; text-align: left;
+        }
+        .ta-roster-item, .ta-dropdown-item { width: 100%; }
+        @media (max-width: 767px), (pointer: coarse) {
+            .ta-roster-item, .ta-dropdown-item { min-height: 44px; }
+        }
+        .summary-stat.is-action { justify-content: center; min-height: 44px; cursor: pointer; }
+        .ta-roster-item:focus-visible, .ta-dropdown-item:focus-visible, .summary-stat.is-action:focus-visible {
+            outline: 2px solid var(--gold); outline-offset: -2px;
+        }
+        .tc-elite-modal { border: 0; border-radius: var(--card-radius); padding: 0; color: var(--white); background: var(--off-black); width: min(420px, calc(100% - 2rem)); max-height: 80vh; }
+        .tc-elite-modal::backdrop { background: rgba(7,13,23,.72); }
+        .tc-elite-content { padding: 1rem; }
+        .tc-elite-content h2 { margin: 0; font: 680 1.15rem/1.3 var(--font-body, sans-serif); color: var(--white); }
         .ta-search {
-            width: 100%; background: var(--charcoal); border: 1px solid rgba(212,175,55,0.25);
+            width: 100%; background: var(--charcoal); border: 1px solid rgba(154,196,240,0.25);
             color: var(--white); font-family: 'Inter', sans-serif; font-size: 0.78rem;
             padding: 0.4rem 0.6rem; border-radius: 4px;
         }
@@ -236,7 +252,7 @@
         .ta-search::placeholder { color: rgba(255,255,255,0.25); }
         .ta-dropdown {
             position: absolute; top: 100%; left: 0; right: 0; z-index: 100;
-            background: var(--charcoal); border: 1px solid rgba(212,175,55,0.3);
+            background: var(--charcoal); border: 1px solid rgba(154,196,240,0.3);
             border-radius: 0 0 6px 6px; max-height: 200px; overflow-y: auto;
         }
         .ta-dropdown-item {
@@ -244,7 +260,7 @@
             font-size: 0.72rem; border-bottom: 1px solid rgba(255,255,255,0.05);
             transition: background 0.12s;
         }
-        .ta-dropdown-item:hover { background: rgba(212,175,55,0.1); }
+        .ta-dropdown-item:hover { background: rgba(154,196,240,0.1); }
         .ta-pos-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
         .ta-player-name { flex: 1; font-weight: 600; }
         .ta-player-meta { font-size: 0.6rem; color: var(--silver); opacity: 0.6; }
@@ -267,14 +283,14 @@
         .ta-total-label { font-size: 0.65rem; color: var(--silver); opacity: 0.7; text-transform: uppercase; letter-spacing: 0.06em; }
         .ta-total-val { font-family: 'Inter', sans-serif; font-size: 1.3rem; }
         .ta-add-btn {
-            background: transparent; border: 1px dashed rgba(212,175,55,0.3); color: rgba(212,175,55,0.5);
+            background: transparent; border: 1px dashed rgba(154,196,240,0.3); color: rgba(154,196,240,0.5);
             font-family: 'Inter', sans-serif; font-size: 0.7rem; padding: 0.3rem 0.6rem;
             border-radius: 4px; cursor: pointer; width: 100%; text-align: center; transition: all 0.15s;
         }
-        .ta-add-btn:hover { border-color: var(--gold); color: var(--gold); background: rgba(212,175,55,0.06); }
+        .ta-add-btn:hover { border-color: var(--gold); color: var(--gold); background: rgba(154,196,240,0.06); }
 
         .ta-verdict {
-            background: var(--off-black); border: 1px solid rgba(212,175,55,0.2); border-radius: 8px;
+            background: var(--off-black); border: 1px solid rgba(154,196,240,0.2); border-radius: 8px;
             padding: 0.75rem; display: flex; flex-direction: column; gap: 0.55rem; margin-top: 0.5rem;
         }
         .verdict-diff { font-family: 'Inter', sans-serif; font-size: 2rem; line-height: 1; }
@@ -285,14 +301,14 @@
         .dna-tax-label { color: var(--silver); opacity: 0.7; }
         .dna-tax-val { font-weight: 700; }
         .ta-owner-select {
-            background: var(--charcoal); border: 1px solid rgba(212,175,55,0.25);
+            background: var(--charcoal); border: 1px solid rgba(154,196,240,0.25);
             color: var(--white); font-family: 'Inter', sans-serif; font-size: 0.72rem;
             padding: 0.3rem 0.5rem; border-radius: 4px; cursor: pointer; width: 100%;
         }
         .ta-owner-select:focus { outline: none; border-color: var(--gold); }
         .ta-roster-filter {
             width: 100%; background: var(--charcoal);
-            border: 1px solid rgba(212,175,55,0.25); border-bottom: 1px solid rgba(255,255,255,0.07);
+            border: 1px solid rgba(154,196,240,0.25); border-bottom: 1px solid rgba(255,255,255,0.07);
             color: var(--white); font-family: 'Inter', sans-serif; font-size: 0.75rem;
             padding: 0.38rem 0.6rem; border-radius: 4px 4px 0 0;
         }
@@ -300,17 +316,17 @@
         .ta-roster-filter::placeholder { color: rgba(255,255,255,0.2); }
         .ta-roster-list {
             max-height: 210px; overflow-y: auto;
-            background: var(--charcoal); border: 1px solid rgba(212,175,55,0.2);
+            background: var(--charcoal); border: 1px solid rgba(154,196,240,0.2);
             border-top: none; border-radius: 0 0 5px 5px;
         }
         .ta-roster-item {
             padding: 0.35rem 0.6rem; cursor: pointer; display: flex; align-items: center; gap: 0.5rem;
             font-size: 0.72rem; border-bottom: 1px solid rgba(255,255,255,0.04); transition: background 0.1s;
         }
-        .ta-roster-item:hover:not(.added) { background: rgba(212,175,55,0.08); }
+        .ta-roster-item:hover:not(.added) { background: rgba(154,196,240,0.08); }
         .ta-roster-item.added { opacity: 0.3; cursor: default; pointer-events: none; }
         .ta-roster-empty { padding: 0.6rem; font-size: 0.65rem; color: var(--silver); opacity: 0.4; text-align: center; }
-        .ta-mode-toggle { font-size: 0.58rem; color: rgba(212,175,55,0.55); cursor: pointer; text-align: right; padding: 0.1rem 0; text-decoration: underline; }
+        .ta-mode-toggle { font-size: 0.58rem; color: rgba(154,196,240,0.55); cursor: pointer; text-align: right; padding: 0.1rem 0; text-decoration: underline; }
         .ta-mode-toggle:hover { color: var(--gold); }
 
         /* Posture badge */
@@ -322,12 +338,12 @@
         .tax-table-row:last-child { border-bottom: none; }
         .tax-table-row.bonus { background: rgba(46,204,113,0.05); }
         .tax-table-row.tax   { background: rgba(231,76,60,0.05); }
-        .tax-table-row.total { background: rgba(212,175,55,0.06); border-top: 1px solid rgba(212,175,55,0.2); font-weight: 700; }
+        .tax-table-row.total { background: rgba(154,196,240,0.06); border-top: 1px solid rgba(154,196,240,0.2); font-weight: 700; }
         .tax-name  { flex: 1; font-weight: 600; }
         .tax-desc  { font-size: 0.58rem; color: var(--silver); opacity: 0.55; flex: 2; }
         .tax-val   { font-weight: 700; font-size: 0.7rem; width: 54px; text-align: right; flex-shrink: 0; }
         .buyer-target-card {
-            background: rgba(212,175,55,0.055); border: 1px solid rgba(212,175,55,0.16);
+            background: rgba(154,196,240,0.055); border: 1px solid rgba(154,196,240,0.16);
             border-radius: 6px; padding: 0.55rem 0.65rem; display: flex; flex-direction: column; gap: 0.25rem;
         }
         .buyer-target-title { font-size: 0.62rem; color: var(--gold); font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; }
@@ -368,7 +384,7 @@
         .outcome-btn.neutral  { color:var(--blue); border-color:var(--blue); }
         .outcome-btn.neutral:hover { background:rgba(93,173,226,0.12); }
         .outcome-btn.gold     { color:var(--gold); border-color:var(--gold); }
-        .outcome-btn.gold:hover    { background:rgba(212,175,55,0.12); }
+        .outcome-btn.gold:hover    { background:rgba(154,196,240,0.12); }
         .outcome-btn.amber    { color:var(--amber); border-color:var(--amber); }
         .outcome-btn.amber:hover   { background:rgba(240,165,0,0.12); }
         .outcome-btn.purple   { color:#BB8FCE; border-color:#BB8FCE; }
@@ -384,13 +400,13 @@
         .source-badge { font-size:0.45rem; background:rgba(240,165,0,0.15); border:1px solid rgba(240,165,0,0.35); color:var(--amber); padding:0.05rem 0.25rem; border-radius:2px; margin-left:0.2rem; letter-spacing:0.05em; }
 
         /* ── Guide Tab ─────────────────────────────────────────────────────── */
-        .guide-hero { background:linear-gradient(135deg,rgba(212,175,55,0.08),rgba(212,175,55,0.02)); border:1px solid rgba(212,175,55,0.2); border-radius:10px; padding:1.25rem 1.5rem; margin-bottom:1.25rem; }
+        .guide-hero { background:linear-gradient(135deg,rgba(154,196,240,0.08),rgba(154,196,240,0.02)); border:1px solid rgba(154,196,240,0.2); border-radius:10px; padding:1.25rem 1.5rem; margin-bottom:1.25rem; }
         .guide-hero-title { font-family:'Inter',sans-serif; font-size:1.6rem; color:var(--gold); letter-spacing:0.12em; margin-bottom:0.3rem; }
         .guide-hero-sub { font-size:0.72rem; color:var(--silver); opacity:0.75; line-height:1.55; max-width:700px; }
         .guide-grid { display:grid; grid-template-columns:1fr; gap:0.9rem; }
         @media(min-width:640px){ .guide-grid { grid-template-columns:1fr 1fr; } }
         @media(min-width:1024px){ .guide-grid { grid-template-columns:1fr 1fr 1fr; } }
-        .guide-card { background:var(--off-black); border:1px solid rgba(212,175,55,0.15); border-radius:8px; padding:0.9rem 1rem; display:flex; flex-direction:column; gap:0.5rem; }
+        .guide-card { background:var(--off-black); border:1px solid rgba(154,196,240,0.15); border-radius:8px; padding:0.9rem 1rem; display:flex; flex-direction:column; gap:0.5rem; }
         .guide-card-title { font-family:'Inter',sans-serif; font-size:0.95rem; color:var(--gold); letter-spacing:0.1em; }
         .guide-step { display:flex; gap:0.6rem; align-items:flex-start; }
         .guide-step-num { font-family:'Inter',sans-serif; font-size:1.5rem; color:var(--gold); opacity:0.4; line-height:1; min-width:1.4rem; }
@@ -405,17 +421,17 @@
         .guide-dot-legend { display:flex; align-items:center; gap:0.4rem; margin-bottom:0.2rem; }
 
         /* ── Featured / Expanded Team Card ─────────────────────────────────── */
-        .featured-wrap { display:grid; grid-template-columns:1fr; gap:1rem; background:var(--off-black); border:2px solid var(--gold); border-radius:10px; padding:1rem; margin-bottom:1.25rem; box-shadow:0 0 24px rgba(212,175,55,0.1); }
+        .featured-wrap { display:grid; grid-template-columns:1fr; gap:1rem; background:var(--off-black); border:2px solid var(--gold); border-radius:10px; padding:1rem; margin-bottom:1.25rem; box-shadow:0 0 24px rgba(154,196,240,0.1); }
         @media(min-width:750px){ .featured-wrap { grid-template-columns:minmax(280px,340px) 1fr; } }
         .commentary-panel { display:flex; flex-direction:column; gap:0.6rem; }
-        .commentary-card { background:rgba(212,175,55,0.04); border:1px solid rgba(212,175,55,0.1); border-radius:6px; padding:0.65rem 0.8rem; }
+        .commentary-card { background:rgba(154,196,240,0.04); border:1px solid rgba(154,196,240,0.1); border-radius:6px; padding:0.65rem 0.8rem; }
         .commentary-card-title { font-size:0.62rem; font-weight:700; color:var(--gold); text-transform:uppercase; letter-spacing:0.07em; margin-bottom:0.3rem; }
         .commentary-card-text { font-size:0.7rem; color:var(--silver); line-height:1.55; }
-        .elite-tag { font-size:0.5rem; font-weight:700; background:rgba(212,175,55,0.18); border:1px solid rgba(212,175,55,0.45); color:var(--gold); padding:0.05rem 0.28rem; border-radius:3px; letter-spacing:0.05em; margin-left:0.3rem; vertical-align:middle; }
+        .elite-tag { font-size:0.5rem; font-weight:700; background:rgba(154,196,240,0.18); border:1px solid rgba(154,196,240,0.45); color:var(--gold); padding:0.05rem 0.28rem; border-radius:3px; letter-spacing:0.05em; margin-left:0.3rem; vertical-align:middle; }
         .identity-badge { display:inline-block; font-family:'Inter',sans-serif; font-size:0.8rem; letter-spacing:0.1em; padding:0.2rem 0.6rem; border-radius:4px; border:1px solid; }
 
         /* Team detail expanded panel (for non-my-team) */
-        .team-detail-panel { display:grid; grid-template-columns:1fr; gap:1rem; background:var(--off-black); border:1px solid rgba(212,175,55,0.35); border-radius:8px; padding:1rem; margin-bottom:1rem; }
+        .team-detail-panel { display:grid; grid-template-columns:1fr; gap:1rem; background:var(--off-black); border:1px solid rgba(154,196,240,0.35); border-radius:8px; padding:1rem; margin-bottom:1rem; }
         @media(min-width:750px){ .team-detail-panel { grid-template-columns:minmax(260px,310px) 1fr; } }
         .detail-close-row { display:flex; align-items:center; justify-content:space-between; margin-bottom:0.5rem; }
 
@@ -424,8 +440,8 @@
         .team-card .pos-label { font-size:0.65rem; }
         .team-card .pos-count { font-size:0.62rem; }
         .team-card .dot { width:9px; height:9px; }
-        .team-card-link { background:transparent; border:1px solid rgba(212,175,55,0.25); color:rgba(212,175,55,0.6); font-family:'Inter',sans-serif; font-size:0.62rem; font-weight:600; padding:0.22rem 0.55rem; border-radius:3px; cursor:pointer; text-transform:uppercase; letter-spacing:0.05em; transition:all 0.15s; width:100%; margin-top:0.1rem; }
-        .team-card-link:hover { border-color:var(--gold); color:var(--gold); background:rgba(212,175,55,0.06); }
+        .team-card-link { background:transparent; border:1px solid rgba(154,196,240,0.25); color:rgba(154,196,240,0.6); font-family:'Inter',sans-serif; font-size:0.62rem; font-weight:600; padding:0.22rem 0.55rem; border-radius:3px; cursor:pointer; text-transform:uppercase; letter-spacing:0.05em; transition:all 0.15s; width:100%; margin-top:0.1rem; }
+        .team-card-link:hover { border-color:var(--gold); color:var(--gold); background:rgba(154,196,240,0.06); }
 
         /* ── Trade Finder — Partner Tiers ───────────────────────────────────── */
         .partner-card.optimal { border-color:rgba(46,204,113,0.45); background:rgba(46,204,113,0.02); }
@@ -435,7 +451,7 @@
         /* ── Trade Analyzer — wider/larger ──────────────────────────────────── */
         .ta-layout-wide { display:grid; grid-template-columns:1fr; gap:1.25rem; }
         @media(min-width:640px){ .ta-layout-wide { grid-template-columns:1fr 1fr; } }
-        .ta-roster-list-tall { max-height:300px; overflow-y:auto; background:var(--charcoal); border:1px solid rgba(212,175,55,0.2); border-top:none; border-radius:0 0 5px 5px; }
+        .ta-roster-list-tall { max-height:300px; overflow-y:auto; background:var(--charcoal); border:1px solid rgba(154,196,240,0.2); border-top:none; border-radius:0 0 5px 5px; }
         .ta-pos-group-hdr { font-size:0.55rem; font-weight:700; color:var(--silver); opacity:0.5; padding:0.2rem 0.6rem; background:rgba(255,255,255,0.03); letter-spacing:0.06em; text-transform:uppercase; }
         .ta-analyzer-wrap { max-width:none; }
 
@@ -447,7 +463,7 @@
         @media(min-width:1024px){ .ta-3col { grid-template-columns:1fr 1fr 300px; gap:1.25rem; } }
 
         /* Scouting panel */
-        .scout-panel { background:var(--off-black); border:1px solid rgba(212,175,55,0.2); border-radius:8px; padding:0.75rem; overflow-y:auto; max-height:320px; display:flex; flex-direction:column; gap:0.45rem; grid-column:1 / -1; grid-row:2; }
+        .scout-panel { background:var(--off-black); border:1px solid rgba(154,196,240,0.2); border-radius:8px; padding:0.75rem; overflow-y:auto; max-height:320px; display:flex; flex-direction:column; gap:0.45rem; grid-column:1 / -1; grid-row:2; }
         @media(min-width:800px){ .scout-panel { max-height:400px; } }
         @media(min-width:1024px){ .scout-panel { grid-column:3; grid-row:1; max-height:660px; } }
 
@@ -476,8 +492,8 @@
             .ta-side > div:first-child span:first-child { font-size:0.78rem; }
         }
         .scout-team-card { background:var(--charcoal); border:1px solid rgba(255,255,255,0.07); border-radius:6px; padding:0.6rem 0.7rem; cursor:pointer; transition:border-color 0.15s, background 0.15s; display:flex; flex-direction:column; gap:0.3rem; }
-        .scout-team-card:hover { border-color:rgba(212,175,55,0.4); background:rgba(212,175,55,0.04); }
-        .scout-team-card.scout-selected { border-color:var(--gold); background:rgba(212,175,55,0.08); }
+        .scout-team-card:hover { border-color:rgba(154,196,240,0.4); background:rgba(154,196,240,0.04); }
+        .scout-team-card.scout-selected { border-color:var(--gold); background:rgba(154,196,240,0.08); }
         .scout-owner-row { display:flex; align-items:center; justify-content:space-between; gap:0.4rem; }
         .scout-owner-name { font-size:0.82rem; font-weight:700; color:var(--white); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
         .scout-chips { display:flex; flex-wrap:wrap; gap:0.2rem; margin-top:0.1rem; }
@@ -516,7 +532,7 @@
         .trade-player-chip { font-size:0.65rem; background:var(--charcoal); border-radius:3px; padding:0.22rem 0.45rem; margin-bottom:0.2rem; display:flex; align-items:center; gap:0.35rem; }
 
         /* ── Grudge Log explainer ─────────────────────────────────────────── */
-        .explainer-box { background:rgba(212,175,55,0.04); border:1px solid rgba(212,175,55,0.15); border-radius:6px; padding:0.75rem 0.9rem; margin-bottom:0.9rem; }
+        .explainer-box { background:rgba(154,196,240,0.04); border:1px solid rgba(154,196,240,0.15); border-radius:6px; padding:0.75rem 0.9rem; margin-bottom:0.9rem; }
         .explainer-title { font-size:0.72rem; font-weight:700; color:var(--gold); margin-bottom:0.35rem; }
         .explainer-text { font-size:0.65rem; color:var(--silver); opacity:0.78; line-height:1.55; }
         .explainer-row { display:flex; align-items:flex-start; gap:0.45rem; margin-bottom:0.3rem; }
@@ -525,20 +541,20 @@
         /* ── AI Scout Panel (hidden beta) ────────────────────────────────────── */
         .ai-scout-wrap { max-width:900px; margin:0 auto; }
         .ai-mode-bar { display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:1rem; }
-        .ai-mode-btn { padding:0.42rem 0.9rem; border:1.5px solid rgba(212,175,55,0.3); background:transparent; color:rgba(255,255,255,0.45); font-family:'Inter',sans-serif; font-size:0.7rem; font-weight:600; letter-spacing:0.08em; text-transform:uppercase; border-radius:4px; cursor:pointer; transition:all 0.2s; }
-        .ai-mode-btn.active { border-color:var(--gold); color:var(--gold); background:rgba(212,175,55,0.08); }
-        .ai-mode-btn:hover:not(.active) { border-color:rgba(212,175,55,0.5); color:rgba(212,175,55,0.7); }
+        .ai-mode-btn { padding:0.42rem 0.9rem; border:1.5px solid rgba(154,196,240,0.3); background:transparent; color:rgba(255,255,255,0.45); font-family:'Inter',sans-serif; font-size:0.7rem; font-weight:600; letter-spacing:0.08em; text-transform:uppercase; border-radius:4px; cursor:pointer; transition:all 0.2s; }
+        .ai-mode-btn.active { border-color:var(--gold); color:var(--gold); background:rgba(154,196,240,0.08); }
+        .ai-mode-btn:hover:not(.active) { border-color:rgba(154,196,240,0.5); color:rgba(154,196,240,0.7); }
         .ai-controls { display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap; margin-bottom:0.75rem; }
-        .ai-team-select { background:var(--charcoal); border:1.5px solid rgba(212,175,55,0.3); color:var(--white); font-family:'Inter',sans-serif; font-size:0.78rem; padding:0.42rem 0.65rem; border-radius:4px; cursor:pointer; }
+        .ai-team-select { background:var(--charcoal); border:1.5px solid rgba(154,196,240,0.3); color:var(--white); font-family:'Inter',sans-serif; font-size:0.78rem; padding:0.42rem 0.65rem; border-radius:4px; cursor:pointer; }
         .ai-team-select:focus { outline:none; border-color:var(--gold); }
-        .ai-chat-input { width:100%; background:var(--charcoal); border:1.5px solid rgba(212,175,55,0.3); color:var(--white); font-family:'Inter',sans-serif; font-size:0.78rem; padding:0.6rem 0.8rem; border-radius:4px; margin-bottom:0.75rem; resize:vertical; min-height:72px; }
+        .ai-chat-input { width:100%; background:var(--charcoal); border:1.5px solid rgba(154,196,240,0.3); color:var(--white); font-family:'Inter',sans-serif; font-size:0.78rem; padding:0.6rem 0.8rem; border-radius:4px; margin-bottom:0.75rem; resize:vertical; min-height:72px; }
         .ai-chat-input:focus { outline:none; border-color:var(--gold); }
-        .ai-analyze-btn { display:inline-flex; align-items:center; gap:0.45rem; padding:0.5rem 1.3rem; background:linear-gradient(135deg,rgba(212,175,55,0.15),rgba(212,175,55,0.07)); border:1.5px solid var(--gold); color:var(--gold); font-family:'Inter',sans-serif; font-size:0.78rem; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; border-radius:5px; cursor:pointer; transition:all 0.2s; }
-        .ai-analyze-btn:hover:not(:disabled) { background:rgba(212,175,55,0.2); box-shadow:0 0 10px rgba(212,175,55,0.18); }
+        .ai-analyze-btn { display:inline-flex; align-items:center; gap:0.45rem; padding:0.5rem 1.3rem; background:linear-gradient(135deg,rgba(154,196,240,0.15),rgba(154,196,240,0.07)); border:1.5px solid var(--gold); color:var(--gold); font-family:'Inter',sans-serif; font-size:0.78rem; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; border-radius:5px; cursor:pointer; transition:all 0.2s; }
+        .ai-analyze-btn:hover:not(:disabled) { background:rgba(154,196,240,0.2); box-shadow:0 0 10px rgba(154,196,240,0.18); }
         .ai-analyze-btn:disabled { opacity:0.38; cursor:not-allowed; }
-        .ai-spinner { display:inline-block; width:13px; height:13px; border:2px solid rgba(212,175,55,0.3); border-top-color:var(--gold); border-radius:50%; animation:ai-spin 0.75s linear infinite; }
+        .ai-spinner { display:inline-block; width:13px; height:13px; border:2px solid rgba(154,196,240,0.3); border-top-color:var(--gold); border-radius:50%; animation:ai-spin 0.75s linear infinite; }
         @keyframes ai-spin { to { transform:rotate(360deg); } }
-        .ai-output { background:var(--off-black); border:1px solid rgba(212,175,55,0.2); border-radius:8px; padding:1.1rem 1.25rem; margin-top:0.75rem; }
+        .ai-output { background:var(--off-black); border:1px solid rgba(154,196,240,0.2); border-radius:8px; padding:1.1rem 1.25rem; margin-top:0.75rem; }
         .ai-output-inner { font-size:0.78rem; color:var(--silver); line-height:1.72; }
         .ai-output-inner strong { color:var(--gold); font-weight:700; }
         .ai-placeholder { text-align:center; padding:2.5rem 1rem; color:var(--silver); opacity:0.35; }
@@ -548,10 +564,10 @@
         .ai-history-section { margin-top:1.5rem; border-top:1px solid rgba(255,255,255,0.06); padding-top:1rem; }
         .ai-history-label { font-size:0.6rem; font-weight:700; color:var(--silver); opacity:0.4; text-transform:uppercase; letter-spacing:0.1em; margin-bottom:0.6rem; }
         .ai-history-item { background:var(--charcoal); border:1px solid rgba(255,255,255,0.06); border-radius:5px; padding:0.6rem 0.75rem; margin-bottom:0.4rem; cursor:pointer; transition:border-color 0.15s; }
-        .ai-history-item:hover { border-color:rgba(212,175,55,0.3); }
+        .ai-history-item:hover { border-color:rgba(154,196,240,0.3); }
         .ai-history-meta { font-size:0.56rem; color:var(--silver); opacity:0.45; margin-bottom:0.22rem; text-transform:uppercase; letter-spacing:0.06em; }
         .ai-history-preview { font-size:0.7rem; color:var(--silver); opacity:0.7; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-        .ai-beta-tag { display:inline-block; font-size:0.5rem; font-weight:700; background:rgba(212,175,55,0.12); border:1px solid rgba(212,175,55,0.35); color:var(--gold); padding:0.08rem 0.32rem; border-radius:3px; letter-spacing:0.06em; text-transform:uppercase; vertical-align:middle; margin-left:0.4rem; }
+        .ai-beta-tag { display:inline-block; font-size:0.5rem; font-weight:700; background:rgba(154,196,240,0.12); border:1px solid rgba(154,196,240,0.35); color:var(--gold); padding:0.08rem 0.32rem; border-radius:3px; letter-spacing:0.06em; text-transform:uppercase; vertical-align:middle; margin-left:0.4rem; }
 
         /* ---- Touch hit-area targets (tablet / coarse pointer) ---- */
         @media (pointer: coarse) {
@@ -589,6 +605,7 @@
             .tab-content { padding-bottom: calc(0.75rem + var(--sab)); }
         }
     </style>
+<link rel="stylesheet" href="app-surfaces.css?v=20261212office1">
 </head>
 <body>
 <div id="root"></div>
@@ -632,6 +649,7 @@ WRShared.loadMany([
 <!-- Scout-free vs Pro gate: wrIsPro() + chrome + lock card; boots loadUserTier().
      Must come after the tier chain above (storage.js → tier.js) and also arms the
      OD.callAI free-type tripwire, which is inert when window.isScoutPro is absent. -->
+<script src="js/shared/standalone-player-dialog.js?v=20261212office1"></script>
 <script src="js/shared/pro-gate.js?v=20260909free1"></script>
     <script src="js/shared/ai-access.js?v=20260909free1"></script>
 <script src="js/shared/wr-ai-context.js?v=20260610a"></script>
@@ -641,6 +659,8 @@ WRShared.loadMany([
 <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.29.2/babel.min.js"></script>
 
 <script type="text/babel">
+    // Isolate page helpers from the shared Sleeper client loaded above.
+    (() => {
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
 
 // ─── DEV MODE ────────────────────────────────────────────────────────────────
@@ -1913,6 +1933,16 @@ function TradeCalculator() {
     // Audit — expanded detail panel
     const [selectedAuditTeam, setSelectedAuditTeam] = useState(null); // rosterId
     const [showEliteModal, setShowEliteModal] = useState(false);
+    const eliteDialog = useRef(null);
+    const eliteTrigger = useRef(null);
+    const closeElitePlayers = () => {
+        eliteDialog.current?.close();
+        setShowEliteModal(false);
+        eliteTrigger.current?.focus({ preventScroll:true });
+    };
+    useEffect(() => {
+        if (showEliteModal && eliteDialog.current && !eliteDialog.current.open) eliteDialog.current.showModal();
+    }, [showEliteModal]);
 
     // AI Scout (hidden beta)
     const [aiMode,          setAiMode]          = useState('league');   // league | team | partners | chat
@@ -2538,7 +2568,7 @@ function TradeCalculator() {
                     <div className="summary-stat"><span className="summary-val">{eliteCount}</span><span className="summary-lbl">Elite Teams</span></div>
                     <div className="summary-stat"><span className="summary-val" style={{ color:'var(--loss-red)' }}>{highPanic}</span><span className="summary-lbl">High Panic</span></div>
                     <div className="summary-stat"><span className="summary-val">{WEEKLY_TARGET}</span><span className="summary-lbl">Wk Target</span></div>
-                    <div className="summary-stat" style={{ cursor:'pointer' }} onClick={() => setShowEliteModal(true)}><span className="summary-val" style={{ color:'var(--gold)' }}>{elitePlayerSet.size}</span><span className="summary-lbl" style={{ color:'var(--gold)', opacity:0.8 }}>Elite Players</span></div>
+                    <button type="button" className="summary-stat is-action" ref={eliteTrigger} aria-haspopup="dialog" onClick={() => setShowEliteModal(true)}><span className="summary-val">{elitePlayerSet.size}</span><span className="summary-lbl">Elite players</span></button>
                 </div>
 
                 {/* ── Elite Players Modal ── */}
@@ -2565,11 +2595,13 @@ function TradeCalculator() {
                     const byPos = {};
                     for (const p of eliteList) { (byPos[p.pos] = byPos[p.pos]||[]).push(p); }
                     return (
-                        <div onClick={() => setShowEliteModal(false)} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.75)', zIndex:9999, display:'flex', alignItems:'center', justifyContent:'center', padding:'1rem' }}>
-                            <div onClick={e => e.stopPropagation()} style={{ background:'#13171e', border:'1px solid rgba(212,175,55,0.35)', borderRadius:8, padding:'1.2rem', maxWidth:420, width:'100%', maxHeight:'80vh', overflowY:'auto' }}>
+                        <dialog ref={eliteDialog} className="tc-elite-modal" aria-labelledby="tc-elite-title"
+                            onCancel={event => { event.preventDefault(); closeElitePlayers(); }}
+                            onClick={event => { if (event.target === event.currentTarget) closeElitePlayers(); }}>
+                            <div className="tc-elite-content">
                                 <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:'0.8rem' }}>
-                                    <div style={{ fontFamily:'Inter,sans-serif', fontSize:'1.2rem', color:'var(--gold)', letterSpacing:'0.08em' }}>★ ELITE PLAYERS ({eliteList.length})</div>
-                                    <button onClick={() => setShowEliteModal(false)} style={{ background:'none', border:'none', color:'var(--silver)', fontSize:'1.1rem', cursor:'pointer', opacity:0.6, lineHeight:1, minWidth:'44px', minHeight:'44px', display:'flex', alignItems:'center', justifyContent:'center' }}>✕</button>
+                                    <h2 id="tc-elite-title">Elite players ({eliteList.length})</h2>
+                                    <button type="button" aria-label="Close elite players" onClick={closeElitePlayers} style={{ background:'none', border:'none', color:'var(--silver)', fontSize:'1.1rem', cursor:'pointer', opacity:0.6, lineHeight:1, minWidth:'44px', minHeight:'44px', display:'flex', alignItems:'center', justifyContent:'center' }}>✕</button>
                                 </div>
                                 <div style={{ fontSize:'0.55rem', color:'var(--silver)', opacity:0.45, marginBottom:'0.8rem' }}>Top 5 at their position league-wide</div>
                                 {Object.entries(byPos).map(([pos, players]) => (
@@ -2584,7 +2616,7 @@ function TradeCalculator() {
                                     </div>
                                 ))}
                             </div>
-                        </div>
+                        </dialog>
                     );
                 })()}
 
@@ -3067,7 +3099,7 @@ function TradeCalculator() {
             const ownerPicks    = ownerId ? (picksByOwner[ownerId] || []) : [];
 
             // Group roster players by position for display
-            function RosterListGrouped({ players }) {
+            function renderRosterList(players) {
                 if (!players || players.length === 0) return <div className="ta-roster-empty">No players match</div>;
                 const grouped = {};
                 players.forEach(r => { if (!grouped[r.pos]) grouped[r.pos] = []; grouped[r.pos].push(r); });
@@ -3081,7 +3113,8 @@ function TradeCalculator() {
                                     {posPlayers.map(r => {
                                         const added = ids.includes(r.id);
                                         return (
-                                            <div key={r.id} className={`ta-roster-item${added?' added':''}`} onClick={() => !added && addPlayer(side, r.id)}>
+                                            <button type="button" key={r.id} className={`ta-roster-item${added?' added':''}`} disabled={added}
+                                                aria-label={`Add ${r.name} to side ${side}`} onClick={() => { addPlayer(side, r.id); document.getElementById('tc-asset-search-' + side)?.focus({ preventScroll:true }); }}>
                                                 <span className="ta-pos-dot" style={{ background: posColor(r.pos) }} />
                                                 <span style={{ flex:1, fontWeight:600, fontSize:'0.8rem', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{r.name}</span>
                                                 <span className="ta-player-meta" style={{ fontSize:'0.68rem' }}>{r.team}</span>
@@ -3090,7 +3123,7 @@ function TradeCalculator() {
                                                     {r.source === 'internal' && <span className="source-badge">{r.tier || 'INT'}</span>}
                                                     {elitePlayerSet.has(r.id) && <span style={{ marginLeft:'0.2rem', color:'var(--gold)' }}>★</span>}
                                                 </span>
-                                            </div>
+                                            </button>
                                         );
                                     })}
                                 </div>
@@ -3124,7 +3157,7 @@ function TradeCalculator() {
                         if (!p) return null;
                         return (
                             <div key={pid} className="ta-player-row">
-                                <button className="ta-remove" onClick={() => removePlayer(side, pid)}>✕</button>
+                                <button type="button" className="ta-remove" aria-label={`Remove ${p.full_name || [p.first_name,p.last_name].filter(Boolean).join(' ')} from side ${side}`} onClick={() => removePlayer(side, pid)}>✕</button>
                                 <span className="ta-pos-dot" style={{ background: posColor(normPos(p.position)) }} />
                                 <span className="ta-player-name" style={{ flex:1, fontSize:'0.82rem', fontWeight:600, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
                                     {p.first_name} {p.last_name}
@@ -3154,7 +3187,7 @@ function TradeCalculator() {
                         const isOwn = !via || (ownerId && (() => { const r = allRosters.find(x => x.owner_id === ownerId); return r && String(r.roster_id) === String(fromRid); })());
                         return (
                             <div key={pkId} className="ta-player-row">
-                                <button className="ta-remove" onClick={() => removePick(side, pkId)}>✕</button>
+                                <button type="button" className="ta-remove" aria-label={`Remove ${yr} ${pickLabel(rd)} pick from side ${side}`} onClick={() => removePick(side, pkId)}>✕</button>
                                 <span className="ta-pos-dot" style={{ background: pickColor }} />
                                 <span className="ta-player-name" style={{ flex:1, fontSize:'0.82rem', fontWeight:600 }}>
                                     {yr} {pickLabel(rd)}
@@ -3174,13 +3207,13 @@ function TradeCalculator() {
                     {ownerSelected && rosterPlayers !== null ? (
                         <div>
                             <input
-                                className="ta-roster-filter"
+                                id={'tc-asset-search-' + side} className="ta-roster-filter" aria-label={'Filter side ' + side + ' roster'}
                                 placeholder={`Filter ${rosterPlayers.length} players by position/name…`}
                                 value={srch}
                                 onChange={e => setSearchText(prev => ({ ...prev, [side]: e.target.value }))}
                             />
                             <div className="ta-roster-list-tall">
-                                <RosterListGrouped players={rosterPlayers} />
+                                {renderRosterList(rosterPlayers)}
                                 {ownerPicks.length > 0 && (
                                     <div style={{ marginTop:'0.5rem', borderTop:'1px solid rgba(212,175,55,0.2)', paddingTop:'0.4rem' }}>
                                         <div className="ta-pos-group-hdr" style={{ color:'var(--gold)' }}>DRAFT PICKS</div>
@@ -3193,14 +3226,15 @@ function TradeCalculator() {
                                             const r = allRosters.find(x => x.owner_id === ownerId);
                                             const isOwn = r && String(r.roster_id) === String(fromRosterId);
                                             return (
-                                                <div key={pkId} className={`ta-roster-item${added?' added':''}`} onClick={() => !added && addPick(side, pkId)}>
+                                                <button type="button" key={pkId} className={`ta-roster-item${added?' added':''}`} disabled={added}
+                                                    aria-label={`Add ${year} ${pickLabel(round)} pick${via ? ' from ' + via : ''} to side ${side}`} onClick={() => { addPick(side, pkId); document.getElementById('tc-asset-search-' + side)?.focus({ preventScroll:true }); }}>
                                                     <span className="ta-pos-dot" style={{ background: pickColor }} />
                                                     <span style={{ flex:1, fontWeight:600, fontSize:'0.8rem' }}>
                                                         {year} {pickLabel(round)}
                                                         {!isOwn && via && <span style={{ fontSize:'0.62rem', color:'var(--silver)', opacity:0.6, marginLeft:'0.3rem' }}>via {via}</span>}
                                                     </span>
                                                     <span className="ta-player-val" style={{ color: pickColor }}>{val.toLocaleString()}</span>
-                                                </div>
+                                                </button>
                                             );
                                         })}
                                     </div>
@@ -3208,24 +3242,31 @@ function TradeCalculator() {
                             </div>
                         </div>
                     ) : (
-                        <div className="ta-search-wrap">
+                        <div className="ta-search-wrap"
+                            onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setShowSearch(prev => ({ ...prev, [side]:false })); }}
+                            onKeyDown={event => {
+                                if (event.key !== 'Escape' || !show) return;
+                                event.preventDefault();
+                                event.currentTarget.querySelector('input')?.focus();
+                                setShowSearch(prev => ({ ...prev, [side]:false }));
+                            }}>
                             <input
-                                className="ta-search"
+                                id={'tc-asset-search-' + side} className="ta-search" aria-label={'Search players for side ' + side}
                                 placeholder="Search any player to add…"
                                 value={srch}
                                 onChange={e => { setSearchText(prev=>({...prev,[side]:e.target.value})); setShowSearch(prev=>({...prev,[side]:true})); }}
                                 onFocus={() => setShowSearch(prev => ({...prev,[side]:true}))}
-                                onBlur={() => setTimeout(() => setShowSearch(prev=>({...prev,[side]:false})), 200)}
                             />
                             {show && globalResults.length > 0 && (
                                 <div className="ta-dropdown">
                                     {globalResults.map(r => (
-                                        <div key={r.id} className="ta-dropdown-item" onMouseDown={() => addPlayer(side, r.id)}>
+                                        <button type="button" key={r.id} className="ta-dropdown-item" disabled={ids.includes(r.id)} aria-label={`Add ${r.name} to side ${side}`}
+                                            onClick={() => { document.getElementById('tc-asset-search-' + side)?.focus({ preventScroll:true }); addPlayer(side, r.id); }}>
                                             <span className="ta-pos-dot" style={{ background: posColor(r.pos) }} />
                                             <span className="ta-player-name">{r.name}</span>
                                             <span className="ta-player-meta">{r.pos} · {r.team}</span>
                                             <span className="ta-player-val">{r.value > 0 ? r.value.toLocaleString() : '—'}</span>
-                                        </div>
+                                        </button>
                                     ))}
                                 </div>
                             )}
@@ -3773,6 +3814,7 @@ function TradeCalculator() {
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(TradeCalculator));
+    })();
 </script>
 <footer style="text-align:center;padding:16px;font-size:12px;color:#666;border-top:1px solid #1a1a1a;margin-top:32px;">&copy; 2026 C2Football. All rights reserved.</footer>
 </body>

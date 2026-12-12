@@ -1158,7 +1158,7 @@ function MyLineupTab({
     }
 
     // Phone: hit-padding, not bigger glyphs (plan D7) — action buttons hit 44px.
-    const winBtn = active => ({ padding: isPhone ? '9px 12px' : '3px 8px', fontSize: fz('0.64rem'), fontWeight: 700, letterSpacing: '0.03em', cursor: 'pointer', borderRadius: 'var(--card-radius-xs, 5px)', border: `1px solid ${active ? GOLD : LINE}`, background: active ? 'rgba(212,175,55,0.14)' : 'transparent', color: active ? GOLD : SILVER });
+    const winBtn = active => ({ padding: isPhone ? '9px 12px' : '3px 8px', fontSize: fz('0.64rem'), fontWeight: 700, letterSpacing: '0.03em', cursor: 'pointer', borderRadius: 'var(--card-radius-xs, 5px)', border: `1px solid ${active ? GOLD : LINE}`, background: active ? 'var(--league-selection-fill, rgba(212,175,55,0.14))' : 'transparent', color: active ? GOLD : SILVER });
     const actBtn = { padding: isPhone ? '11px 16px' : '5px 12px', minHeight: isPhone ? '44px' : undefined, fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.04em', cursor: 'pointer', borderRadius: 'var(--card-radius-xs, 5px)', border: `1px solid ${LINE}`, background: 'transparent', color: SILVER };
 
     function wxTag(weather) {
@@ -1209,7 +1209,7 @@ function MyLineupTab({
                 style={{ textAlign: 'right', ...(pro && pts ? { cursor: 'pointer' } : {}) }}
                 title={pro && pts ? 'Why this number — tap for the projection ledger' : undefined}
                 onClick={pro && pts ? (e => { e.stopPropagation(); setExplainPid(pid); }) : undefined}>
-                <span style={{ color: TEXT, fontWeight: 700, fontVariantNumeric: 'tabular-nums', ...(pro && pts ? { borderBottom: '1px dotted rgba(212,175,55,0.5)' } : {}) }}>{pts ? (pts[objective] || 0).toFixed(1) : '—'}</span>
+                <span style={{ color: TEXT, fontWeight: 700, fontVariantNumeric: 'tabular-nums', ...(pro && pts ? { borderBottom: '1px dotted var(--league-selection-line, rgba(212,175,55,0.5))' } : {}) }}>{pts ? (pts[objective] || 0).toFixed(1) : '—'}</span>
                 {pro && pts ? <span style={{ display: 'block', color: SILVER, opacity: 0.6, fontSize: fz('0.56rem'), fontVariantNumeric: 'tabular-nums' }}>{pts.floor.toFixed(0)}–{pts.ceiling.toFixed(0)}</span> : null}
             </ProjectionCell>
             {pro ? <span style={{ textAlign: 'center' }}><span title={opp && opp.abbr ? ('vs ' + opp.abbr) : ('Matchup ' + grade)} style={{ fontWeight: 700, color: gradeColor(grade), fontSize: '0.78rem' }}>{grade}</span></span> : null}
@@ -1414,7 +1414,7 @@ function MyLineupTab({
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                             <input value={mflUser} onChange={e => setMflUser(e.target.value)} placeholder="MFL username" autoComplete="off" style={inputStyle} />
                             <input value={mflPass} onChange={e => setMflPass(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') doMflLogin(); }} placeholder="MFL password" type="password" autoComplete="off" style={inputStyle} />
-                            <button onClick={doMflLogin} disabled={mflAuthBusy} style={{ ...actBtn, color: GOLD, borderColor: 'var(--acc-line2, rgba(212,175,55,0.4))', background: 'rgba(212,175,55,0.10)', opacity: mflAuthBusy ? 0.6 : 1 }}>{mflAuthBusy ? 'Connecting…' : 'Connect'}</button>
+                            <button onClick={doMflLogin} disabled={mflAuthBusy} style={{ ...actBtn, color: GOLD, borderColor: 'var(--acc-line2, rgba(212,175,55,0.4))', background: 'var(--league-selection-fill, rgba(212,175,55,0.10))', opacity: mflAuthBusy ? 0.6 : 1 }}>{mflAuthBusy ? 'Connecting…' : 'Connect'}</button>
                         </div>
                         {mflAuthErr ? <div style={{ fontSize: '0.7rem', color: RED, marginTop: '6px' }}>{mflAuthErr}</div> : null}
                     </div>
@@ -1429,12 +1429,12 @@ function MyLineupTab({
                             {s === 'confirm' ? (
                                 <React.Fragment>
                                     <span style={{ fontSize: '0.7rem', color: AMBER }}>Overwrite Week {result.week} starters?</span>
-                                    <button onClick={pushToMfl} style={{ ...actBtn, color: GOLD, borderColor: 'var(--acc-line2, rgba(212,175,55,0.4))', background: 'rgba(212,175,55,0.12)' }}>Confirm</button>
+                                    <button onClick={pushToMfl} style={{ ...actBtn, color: GOLD, borderColor: 'var(--acc-line2, rgba(212,175,55,0.4))', background: 'var(--league-selection-fill, rgba(212,175,55,0.12))' }}>Confirm</button>
                                     <button onClick={() => setSubmit({ status: 'idle', msg: '' })} style={actBtn}>Cancel</button>
                                 </React.Fragment>
                             ) : (
                                 <button disabled={s === 'submitting'} onClick={() => setSubmit({ status: 'confirm', msg: '' })}
-                                    style={{ ...actBtn, opacity: s === 'submitting' ? 0.5 : 1, cursor: s === 'submitting' ? 'not-allowed' : 'pointer', color: GOLD, borderColor: 'var(--acc-line2, rgba(212,175,55,0.4))', background: 'rgba(212,175,55,0.10)' }}>
+                                    style={{ ...actBtn, opacity: s === 'submitting' ? 0.5 : 1, cursor: s === 'submitting' ? 'not-allowed' : 'pointer', color: GOLD, borderColor: 'var(--acc-line2, rgba(212,175,55,0.4))', background: 'var(--league-selection-fill, rgba(212,175,55,0.10))' }}>
                                     {s === 'submitting' ? 'Submitting…' : s === 'done' ? 'Re-submit' : 'Submit to MFL'}
                                 </button>
                             )}
@@ -1765,7 +1765,7 @@ function MyLineupTab({
                             {pro ? <span style={{ color: SILVER, fontSize: '0.76rem' }}> · yours {workingTotal.toFixed(1)}{missingPlanForm ? ' (partial)' : ''} · optimal {formComplete ? optimalTotal.toFixed(1) : '—'}</span> : null}
                         </div>
                         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                            {pro ? <button className="lineup-apply" disabled={!canOptimize} onClick={applyOptimal} style={{ ...actBtn, color: GOLD, borderColor: 'var(--acc-line2, rgba(212,175,55,0.4))', background: 'rgba(212,175,55,0.12)' }}>Apply Optimal</button> : null}
+                            {pro ? <button className="lineup-apply" disabled={!canOptimize} onClick={applyOptimal} style={{ ...actBtn, color: GOLD, borderColor: 'var(--acc-line2, rgba(212,175,55,0.4))', background: 'var(--league-selection-fill, rgba(212,175,55,0.12))' }}>Apply Optimal</button> : null}
                             <button onClick={() => { setWorkingAssign(currentAssign); setOpenSlot(null); }} style={actBtn}>Reset</button>
                         </div>
                         {renderMflPush()}
@@ -1917,7 +1917,7 @@ function MyLineupTab({
                             </React.Fragment>
                         ) : null}
                         <div style={{ display: 'flex', gap: '6px', marginTop: '10px', justifyContent: 'flex-end' }}>
-                            {pro ? <button className="lineup-apply" disabled={!canOptimize} onClick={applyOptimal} style={{ ...actBtn, color: GOLD, borderColor: 'var(--acc-line2, rgba(212,175,55,0.4))', background: 'rgba(212,175,55,0.12)' }}>Apply Optimal</button> : null}
+                            {pro ? <button className="lineup-apply" disabled={!canOptimize} onClick={applyOptimal} style={{ ...actBtn, color: GOLD, borderColor: 'var(--acc-line2, rgba(212,175,55,0.4))', background: 'var(--league-selection-fill, rgba(212,175,55,0.12))' }}>Apply Optimal</button> : null}
                             <button onClick={() => { setWorkingAssign(currentAssign); setOpenSlot(null); }} style={actBtn}>Reset</button>
                         </div>
                     </div>
@@ -1979,7 +1979,7 @@ function MyLineupTab({
                                         const isCur = String(pid) === String(epid);
                                         return (
                                             <div key={epid} onClick={event => { canChangePlayer(pid) && canChangePlayer(epid) && setWorkingAssign(w => ({ ...w, [sl.idx]: epid })); closeSlotChoice(event); }}
-                                                style={{ display: 'grid', gridTemplateColumns: GRID, gap: '8px', padding: isPhone ? '10px 14px' : '7px 14px', minHeight: isPhone ? '44px' : undefined, alignItems: 'center', cursor: 'pointer', background: isCur ? 'rgba(212,175,55,0.10)' : 'transparent', borderLeft: isCur ? `3px solid ${GOLD}` : '3px solid transparent' }}>
+                                                style={{ display: 'grid', gridTemplateColumns: GRID, gap: '8px', padding: isPhone ? '10px 14px' : '7px 14px', minHeight: isPhone ? '44px' : undefined, alignItems: 'center', cursor: 'pointer', background: isCur ? 'var(--league-selection-fill, rgba(212,175,55,0.10))' : 'transparent', borderLeft: isCur ? `3px solid ${GOLD}` : '3px solid transparent' }}>
                                                 <SlotAction type={standardLeague ? 'button' : undefined} className={standardLeague ? 'gd-slot-choice' : undefined}
                                                     aria-label={standardLeague ? 'Start ' + pmeta(epid).name + ' at ' + sl.slotName : undefined}
                                                     disabled={standardLeague ? !canChangePlayer(pid) || !canChangePlayer(epid) : undefined}

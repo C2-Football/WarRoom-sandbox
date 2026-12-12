@@ -34,7 +34,7 @@ function EmpireLensPlayer({ player, open, onToggle, onOpenLeague, mode, tab }) {
         </button>
         {open && <div className="empire-lens-player-detail" id={detailId}>
             {leagues.map(({ entry, candidates }) => <section className="empire-lens-league-detail" key={entry.key}>
-                <button type="button" className="empire-lens-drill" onClick={() => onOpenLeague(entry.league, tab)}>
+                <button type="button" className="empire-lens-drill" data-lens-league={JSON.stringify([pid, entry.key])} onClick={() => onOpenLeague(entry.league, tab)}>
                     <EmpireLensLeagueMark league={entry.league} />
                     <strong>{entry.league.name || 'League'}</strong>
                     <span aria-hidden="true">›</span>
@@ -70,6 +70,21 @@ function EmpireLensBoard({ leagues, players, playersLoaded, sleeperUserId, view,
     const [refresh, setRefresh] = React.useState(0);
     const [loading, setLoading] = React.useState(true);
     const [error, setError] = React.useState('');
+    const board = React.useRef(null);
+    const returnFocus = React.useRef(view.returnFocus);
+    React.useLayoutEffect(() => {
+        const key = returnFocus.current;
+        if (!key) return;
+        const trigger = Array.from(board.current?.querySelectorAll('[data-lens-league]') || []).find(button => button.dataset.lensLeague === key);
+        if (!trigger && loading) return;
+        returnFocus.current = null;
+        onView({ returnFocus: null });
+        if (!trigger || (document.activeElement !== document.body && document.activeElement !== document.documentElement)) return;
+        const disclosure = trigger.closest('details');
+        if (disclosure) disclosure.open = true;
+        trigger.focus({ preventScroll: true });
+        window.scrollTo({ top: scroll || 0, behavior: 'instant' });
+    }, [results, loading]);
     React.useLayoutEffect(() => {
         if (scroll > 0) window.scrollTo({ top: scroll, behavior: 'instant' });
     }, []);
@@ -168,7 +183,7 @@ function EmpireLensBoard({ leagues, players, playersLoaded, sleeperUserId, view,
                     : loading ? 'Checking leagues…'
                         : 'No recommendations in the selected leagues.';
     const changeLeague = (entry, enabled) => onView({ leagueScope: accountKey, leagueOverrides: { ...overrides, [entry.key]: enabled } });
-    return <section className="empire-lens-board" aria-labelledby="empire-lenses-title">
+    return <section ref={board} className="empire-lens-board" aria-labelledby="empire-lenses-title">
         <form id="empire-refresh-lenses" className="empire-lens-heading" onSubmit={event => { event.preventDefault(); setRefresh(value => value + 1); }}>
             <h1 id="empire-lenses-title">Lenses</h1>
             <button type="submit" className="empire-action">Refresh lenses</button>
@@ -211,7 +226,7 @@ function EmpireLensBoard({ leagues, players, playersLoaded, sleeperUserId, view,
         {unavailable.length > 0 && <details className="empire-lens-unavailable">
             <summary>{unavailable.length} {unavailable.length === 1 ? 'league' : 'leagues'} unavailable</summary>
             <ul>{unavailable.map(entry => <li key={entry.key}>
-                <button type="button" className="empire-lens-drill" onClick={() => onOpenLeague(entry.league, resultFor(entry).status === 'disabled' ? undefined : modes[mode].tab)}>
+                <button type="button" className="empire-lens-drill" data-lens-league={JSON.stringify(['unavailable', entry.key])} onClick={() => onOpenLeague(entry.league, resultFor(entry).status === 'disabled' ? undefined : modes[mode].tab)}>
                     <EmpireLensLeagueMark league={entry.league} /><strong>{entry.league.name || 'League'}</strong><span aria-hidden="true">›</span>
                 </button>
                 <small>{resultFor(entry).reason || 'Comparison unavailable'}</small>

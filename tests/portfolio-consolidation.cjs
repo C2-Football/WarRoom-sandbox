@@ -16,7 +16,7 @@ const React = {
     createElement(type, props, ...children) { return typeof type === 'function' ? type({ ...props, children }) : { type, props: props || {}, children }; },
     __namedUseState(name, init) { namedSlots.set(name, cursor); return React.useState(init); },
     useState(init) { const i = cursor++; if (!(i in slots)) slots[i] = typeof init === 'function' ? init() : init; return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }]; },
-    useMemo(fn) { return fn(); }, useCallback(fn) { return fn; }, useEffect() {}, useRef(value) { return { current: value }; },
+    useMemo(fn) { return fn(); }, useCallback(fn) { return fn; }, useEffect() {}, useLayoutEffect() {}, useRef(value) { return { current: value }; },
 };
 const store = new Map();
 const context = vm.createContext({ React, console, URLSearchParams, requestAnimationFrame: fn => fn(), location: { hostname: 'localhost', search: '' }, document: { querySelector: () => ({ scrollIntoView() {} }) }, localStorage: { getItem: key => store.get(key) || null, setItem: (key, value) => store.set(key, value) }, App: {}, S: {}, scrollTo() {} });
@@ -103,7 +103,7 @@ test('real Sleeper IDs survive select, back and direct-link restore without cros
     let account = 'owner-a';
     Object.assign(context, {
         OD: { getCurrentUserId: () => account, getSessionToken: () => 'fixture-session' }, sleeperUser: { user_id: 'sleeper-a' },
-        selectedLeague: null, activeTab: 'dashboard', defaultTab: 'lenses', proMode: false, showSettings: false, customDisplayName: '', leagueMates: [], allWireOverlay: null,
+        commishMode: false, setCommishMode() {}, openAccountSettings() {}, closeAccountSettings() {}, selectedLeague: null, activeTab: 'dashboard', defaultTab: 'lenses', proMode: false, showSettings: false, customDisplayName: '', leagueMates: [], allWireOverlay: null,
         isNavigatingRef: { current: false }, initialRouteAppliedRef: { current: false },
         linkedRouteRequestRef: { current: 0 }, linkedLeaguesRef: { current: new Map() },
         rememberEmpirePrices() {},

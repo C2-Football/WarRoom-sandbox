@@ -41,6 +41,7 @@ function fixture() {
         },
         useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
         useMemo: callback => callback(),
+        useRef: current => ({ current }),
         useEffect() {},
         useLayoutEffect() {},
     };

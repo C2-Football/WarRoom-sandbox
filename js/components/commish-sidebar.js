@@ -383,7 +383,7 @@
             <div style={{ background: SURF, border: `1px solid ${LINE}`, borderRadius: 'var(--card-radius, 10px)', overflow: 'hidden' }}>
                 <div style={{ background: SURF2, borderBottom: `1px solid ${LINE}`, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <span style={{ width: '3px', height: '16px', background: ACCENT, borderRadius: '2px' }} />
-                    <span style={{ font: '700 0.9375rem var(--font-title)', color: TEXT }}>{title}</span>
+                    <h2 className="co-section-title">{title}</h2>
                     {meta ? <span style={{ ...label, textTransform: 'none', letterSpacing: 0 }}>{meta}</span> : null}
                 </div>
                 <div style={{ padding: '16px' }}>{children}</div>

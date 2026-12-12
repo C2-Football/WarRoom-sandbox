@@ -1791,7 +1791,7 @@ function EmpireStyles() {
             .empire-workspace-nav button[aria-current="page"] { color: var(--gold); border-color: var(--acc-line2, #68572c); background: var(--acc-fill1, #19160e); }
             .empire-workspace-nav button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
             .empire-shell[data-workspace="overview"] > .empire-floor, .empire-shell[data-workspace="overview"] > .empire-workspace, .empire-shell[data-workspace="overview"] > .empire-viewbar, .empire-shell[data-workspace="overview"] > .empire-advanced-filters { display: none; }
-            .empire-shell[data-workspace="leagues"] > :not(.empire-main-grid):not(.empire-empty), .empire-shell[data-workspace="leagues"] .empire-main-grid > :not(:last-child) { display: none; }
+            .empire-shell[data-workspace="leagues"] > :not(.empire-main-grid):not(.empire-empty):not(.empire-page-heading), .empire-shell[data-workspace="leagues"] .empire-main-grid > :not(:last-child) { display: none; }
             .empire-shell[data-workspace="leagues"] .empire-main-grid, .empire-shell[data-workspace="assets"] .empire-main-grid { grid-template-columns: 1fr; }
             .empire-shell[data-workspace="assets"] > .empire-command-deck, .empire-shell[data-workspace="assets"] > .empire-rolodex, .empire-shell[data-workspace="assets"] .empire-main-grid > :not(:first-child) { display: none; }
             .empire-slice-grid[data-action-view="priority"], .empire-slice-grid[data-action-view="journal"] > .empire-workspace, .empire-slice-grid[data-action-view="journal"] .empire-journal-column > :not([data-testid="empire-decision-journal"]) { display: none; }
@@ -2096,15 +2096,19 @@ function useEmpireDecisionJournal(api) {
     return { tick, drafts, failure, edit, commit, retry, hasPending, discard };
 }
 
-function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId, onEnterLeague: enterLeague, onBack: leaveEmpire, onRefresh, refreshing, hasNonSleeperLeagues, portfolioCoverage, lensView, onLensView, lensCache, priceCache, openLenses, onWorkspaceChange, startInEmpire, onStartInEmpire }) {
+function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId, onEnterLeague: enterLeague, onBack: leaveEmpire, onRefresh, refreshing, hasNonSleeperLeagues, portfolioCoverage, lensView, onLensView, lensCache, priceCache, openLenses, officeView, onWorkspaceChange, startInEmpire, onStartInEmpire }) {
     const { useState, useMemo, useCallback, useEffect, useRef } = React;
     const emptyFilters = { league: '', status: '', position: '', agePhase: '', tier: '', exposure: '', assetType: '' };
-    const [filters, setFilters] = useState(emptyFilters);
-    const [sort, setSort] = useState('dhq');
-    const [detail, setDetail] = useState(null);
-    const [filtersOpen, setFiltersOpen] = useState(false);
-    const [workspace, setWorkspace] = useState(openLenses ? 'lenses' : 'overview');
-    const [actionView, setActionView] = useState('priority');
+    const resume = useRef(officeView?.current || null);
+    const [filters, setFilters] = useState(() => ({ ...emptyFilters, ...resume.current?.filters }));
+    const [sort, setSort] = useState(resume.current?.sort || 'dhq');
+    const [detail, setDetail] = useState(resume.current?.detail || null);
+    const [filtersOpen, setFiltersOpen] = useState(!!resume.current?.filtersOpen);
+    const [workspace, setWorkspace] = useState(resume.current?.workspace || (openLenses ? 'lenses' : 'overview'));
+    const [actionView, setActionView] = useState(resume.current?.actionView || 'priority');
+    React.useLayoutEffect(() => {
+        if (!resume.current && !openLenses) window.scrollTo({ top: 0, behavior: 'instant' });
+    }, []);
     const decisionApi = window.App?.EmpireDecisions || null;
     const decisionJournal = useEmpireDecisionJournal(decisionApi);
     const decisionTick = decisionJournal.tick;
@@ -2119,6 +2123,15 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
     };
     const onEnterLeague = (...args) => {
         if (decisionJournal.hasPending()) { setDetail({ type: 'moves' }); setActionView('journal'); return; }
+        if (officeView) {
+            // Store navigation only. All league records and journal edits retain their original owners.
+            const navigationDetail = value => value && Object.fromEntries(['type', 'leagueId', 'ownerId', 'pid', 'seedOwnerId', 'seedPid', 'groupBy', 'sortBy']
+                .filter(key => ['string', 'number'].includes(typeof value[key]))
+                .map(key => [key, value[key]]));
+            const origin = originRef.current && { ...originRef.current, selection: navigationDetail(originRef.current.selection) };
+            officeView.current = { workspace, detail: navigationDetail(detail), filters: { ...filters }, sort, filtersOpen, actionView, assetView, assetQuery, assetLimit,
+                origin, scroll: window.scrollY, trigger: document.activeElement?.getAttribute('data-empire-enter') || '' };
+        }
         enterLeague(...args);
     };
     // Arbitrage board default: owned rows only. The board is sorted
@@ -2378,9 +2391,19 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
     const activeFilters = Object.values(filters).filter(Boolean).length;
     const hasNoResults = !filtered.provinces.length && !filtered.assets.length && !filtered.picks.length;
     const [phone, setPhone] = useState(Boolean(window.matchMedia?.('(max-width: 767px)').matches));
-    const [assetView, setAssetView] = useState('allocation');
-    const [assetQuery, setAssetQuery] = useState('');
-    const [assetLimit, setAssetLimit] = useState(24);
+    const [assetView, setAssetView] = useState(resume.current?.assetView || (phone ? 'players' : 'allocation'));
+    const [assetQuery, setAssetQuery] = useState(resume.current?.assetQuery || '');
+    const [assetLimit, setAssetLimit] = useState(resume.current?.assetLimit || 24);
+    useEffect(() => {
+        const saved = resume.current;
+        if (!saved || !model.provinces.length) return;
+        const frame = window.requestAnimationFrame(() => {
+            if (saved.trigger) Array.from(document.querySelectorAll('[data-empire-enter]')).find(el => el.dataset.empireEnter === saved.trigger)?.focus({ preventScroll: true });
+            if (saved.workspace !== 'lenses') window.scrollTo({ top: saved.scroll || 0, behavior: 'instant' });
+            resume.current = null;
+        });
+        return () => window.cancelAnimationFrame(frame);
+    }, [model.provinces.length]);
     useEffect(() => {
         const media = window.matchMedia?.('(max-width: 767px)');
         if (!media) return undefined;
@@ -2388,7 +2411,12 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
         update(); media.addEventListener('change', update);
         return () => media.removeEventListener('change', update);
     }, []);
-    useEffect(() => { setAssetLimit(24); }, [assetQuery, filters]);
+    const previousAssetScope = useRef({ assetQuery, filters });
+    useEffect(() => {
+        const previous = previousAssetScope.current;
+        if (previous.assetQuery !== assetQuery || previous.filters !== filters) setAssetLimit(24);
+        previousAssetScope.current = { assetQuery, filters };
+    }, [assetQuery, filters]);
     const searchedAssets = filtered.assets.filter(a => !assetQuery.trim() || [a.name, a.leagueName, a.pos].join(' ').toLowerCase().includes(assetQuery.trim().toLowerCase()));
     const assetPageSize = phone ? assetLimit : Math.max(150, assetLimit);
     // Scheduled games have kickoff times rather than a fabricated score.
@@ -2421,10 +2449,17 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
         if (action.filter) { setWorkspace('assets'); setAssetView('players'); setDetail(null); setFilters(prev => ({ ...prev, ...action.filter })); }
     }, []);
 
+    const originRef = useRef(resume.current?.origin || null);
+    const showDetail = selection => {
+        originRef.current = { selection: detail, scroll: window.scrollY, key: document.activeElement?.dataset.empireOrigin || '' };
+        setDetail(selection);
+        window.scrollTo({ top: 0, behavior: 'instant' });
+    };
     const workspaceForDetail = ['moves', 'tradeDesk', 'owner'].includes(detail?.type) ? 'actions'
         : ['war', 'outlook', 'provinces', 'threat', 'league'].includes(detail?.type) ? 'leagues'
         : ['lab', 'scout', 'index', 'player', 'slice', 'quality'].includes(detail?.type) ? 'assets' : workspace;
     const openWorkspace = (key) => {
+        originRef.current = null;
         setWorkspace(key);
         onWorkspaceChange?.(key);
         clearFilters();
@@ -2434,8 +2469,18 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
         setDetail(key === 'actions' ? { type: 'moves' } : null);
         window.scrollTo({ top: 0, behavior: 'instant' });
     };
-    const backFromDetail = () => workspace === 'actions' ? openWorkspace('overview') : setDetail(null);
+    const backFromDetail = () => {
+        const origin = originRef.current;
+        if (!origin) { if (workspace === 'actions') openWorkspace('overview'); else setDetail(null); return; }
+        originRef.current = null;
+        setDetail(origin.selection);
+        window.requestAnimationFrame(() => {
+            if (origin.key) Array.from(document.querySelectorAll('[data-empire-origin]')).find(el => el.dataset.empireOrigin === origin.key)?.focus({ preventScroll: true });
+            window.scrollTo({ top: origin.scroll, behavior: 'instant' });
+        });
+    };
     const openWorkspaceView = (group, view) => {
+        originRef.current = null;
         setWorkspace(group);
         onWorkspaceChange?.(group);
         if (view.type === 'moves') setActionView(view.view || 'priority');
@@ -2552,8 +2597,8 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                 key={asset.pid + ':' + asset.leagueId}
                 type="button"
                 className="empire-asset-row"
-                data-testid="empire-asset-row"
-                onClick={() => setDetail({ type: 'player', pid: asset.pid })}
+                data-testid="empire-asset-row" data-empire-origin={'holding:' + asset.leagueId + ':' + asset.pid}
+                onClick={() => showDetail({ type: 'player', pid: asset.pid })}
             >
                 <EmpirePlayerIdentity player={asset} tone={posColors[asset.pos]}>
                     <strong>{asset.name}</strong>
@@ -2561,7 +2606,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                 </EmpirePlayerIdentity>
                 <div><span className="empire-pill" style={{ '--tone': posColors[asset.pos] || 'var(--k-d4af37, #d4af37)' }}>{asset.pos}</span></div>
                 <div>{asset.age || '-'}</div>
-                <div>{asset.value != null ? empireCompact(asset.value) + ' ' + asset.valueLabel : 'Value unavailable'}</div>
+                <div className="empire-holding-value"><b>{asset.value != null ? empireCompact(asset.value) : '—'}</b><small>{asset.value != null ? asset.valueLabel : 'Value unavailable'}</small></div>
                 <div><span className="empire-pill" style={{ '--tone': asset.agePhaseColor }}>{asset.agePhaseLabel}</span></div>
                 <div>{asset.exposureCount > 1 ? asset.exposureCount + 'x' : '-'}</div>
                 <div className="empire-truncate">{asset.leagueName}</div>
@@ -2569,10 +2614,19 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
         ));
     };
 
+    const missingDetail = label => <div className={rootClassName} data-testid="empire-root">
+        <EmpireStyles />
+        <header className="empire-header">{renderWorkspaceNav()}<div className="empire-topbar">
+            <button className="empire-back" type="button" aria-label="Back to Empire" onClick={backFromDetail}>‹</button>
+            <div className="empire-title"><strong>{label}</strong></div>
+        </div></header>
+        <main className="empire-detail"><p className="empire-empty" role="status">{refreshing ? 'Updating portfolio data…' : 'This selection is unavailable in your included leagues.'}</p></main>
+    </div>;
+
     const renderPlayerDetail = (pid) => {
         const exposure = model.exposure.find(item => item.pid === pid);
         const firstAsset = model.assets.find(asset => asset.pid === pid);
-        if (!exposure && !firstAsset) return null;
+        if (!exposure && !firstAsset) return missingDetail('Player portfolio');
         const item = exposure || firstAsset;
         const owned = model.assets.filter(asset => asset.pid === pid);
         return (
@@ -2624,7 +2678,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
 
     const renderLeagueDetail = (leagueId) => {
         const province = model.provinces.find(p => p.id === leagueId);
-        if (!province) return null;
+        if (!province) return missingDetail('League portfolio');
         const leagueAssets = model.assets.filter(asset => asset.leagueId === leagueId).sort((a, b) => b.dhq - a.dhq);
         const leaguePicks = model.picks.filter(pick => pick.leagueId === leagueId);
         return (
@@ -2635,7 +2689,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                     <div className="empire-topbar">
                         <button className="empire-back" type="button" aria-label="Back to Empire" onClick={backFromDetail}>{"<"}</button>
                         <div className="empire-title"><strong>League Portfolio</strong></div>
-                        <button className="empire-action" type="button" onClick={() => onEnterLeague(province.league)}>Open League</button>
+                        <button className="empire-action" type="button" data-empire-enter="league" onClick={() => onEnterLeague(province.league)}>Open League</button>
                     </div>
                 </div>
                 <main className="empire-detail">
@@ -2743,7 +2797,9 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                         <div className="empire-title"><strong>Actions</strong></div>
                     </div>
                 </div>
-                <main className="empire-detail">
+                <main className="empire-detail empire-actions-view">
+                    <div className="empire-page-heading"><h1>{actionView === 'journal' ? 'Decision journal' : actionView === 'opportunities' ? 'Trade opportunities' : 'Priority queue'}</h1>
+                        <p>{actionView === 'journal' ? decisionSummary.total + ' tracked decisions' : actionView === 'opportunities' ? moves.length + ' ranked moves' : actionQueue.length + ' portfolio priorities'}</p></div>
                     {actionView === 'priority' && <section className="empire-panel" data-testid="empire-full-priority-queue">
                         <div className="empire-stack">
                             {actionQueue.length ? actionQueue.map((action, i) => {
@@ -2894,7 +2950,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                         <button className="empire-back" type="button" aria-label="Back to Empire" onClick={backFromDetail}>{"<"}</button>
                         <div className="empire-title"><strong>Owner profile</strong><span>{theirA?.ownerName || theirA?.teamName || 'Owner'} · {league?.name || 'League'}</span></div>
                         {canOpenEmpireTradeDesk(model.provinces.find(p => String(p.id) === String(leagueId))) && <button className="empire-action" type="button" style={{ marginLeft: 'auto' }} onClick={() => setDetail({ type: 'tradeDesk', leagueId, seedOwnerId: ownerId })}>Propose Trade</button>}
-                        {league?.league ? <button className="empire-action" type="button" onClick={() => onEnterLeague(league.league || league)}>Open League</button> : null}
+                        {league?.league ? <button className="empire-action" type="button" data-empire-enter="owner-league" onClick={() => onEnterLeague(league.league || league)}>Open League</button> : null}
                     </div>
                 </div>
                 <main className="empire-detail">
@@ -3443,44 +3499,74 @@ const renderScoutDetail = () => {
   );
 };
 
-    const snapshot = workspace === 'overview' && <>
-        {onStartInEmpire && <label className="empire-start">
-            <input type="checkbox" checked={startInEmpire} onChange={event => onStartInEmpire(event.target.checked)} /> Start in Empire
-        </label>}
-        {!!allLeagues?.length && <details className="empire-summary" open={!phone}>
+    const snapshot = workspace === 'overview' && (!!allLeagues?.length || onStartInEmpire) && (
+        <details className="empire-summary empire-snapshot">
             <summary>Portfolio snapshot</summary>
-            <div className="empire-kpis" data-testid="empire-command-strip">{bridge.kpis.map(kpiTile)}</div>
-        </details>}
-    </>;
-
-    const leagueList = () => (
-        <div className="empire-panel">
-            <div className="empire-panel-head"><strong>Leagues</strong><em>{filtered.provinces.length} shown</em></div>
-            <div className="empire-stack">
-                {filtered.provinces.length ? filtered.provinces
-                    .slice()
-                    .sort((a, b) => b.totalDHQ - a.totalDHQ || (b.healthScore || 0) - (a.healthScore || 0))
-                    .map(province => (
-                        <button key={province.id} className="empire-league-card" style={{ '--tone': province.tierColor }} type="button" onClick={() => setDetail({ type: 'league', leagueId: province.id })}>
-                            <EmpireLeagueIdentity province={province}>
-                                <strong>{province.name}</strong>
-                                <span>{[province.preDraftEmpty ? 'Pre-draft' : province.tier, province.recordLabel, province.powerRank && 'Rank ' + province.powerRank + '/' + province.teams].filter(Boolean).join(' · ')}</span>
-                                {province.pickFeedPresent && <em>{province.pickCount} {province.currentDraftUnknown ? 'known picks' : province.pickFeedReady ? 'picks' : 'saved picks'} · {province.premiumPickCount} R1–2</em>}
-                            </EmpireLeagueIdentity>
-                            <div style={{ textAlign: 'right' }}>
-                                <b>{province.totalValue != null ? empireCompact(province.totalValue) + ' ' + province.valueLabel : (province.preDraftEmpty ? 'Pre-Draft' : 'Value unavailable')}</b>
-                                {!province.preDraftEmpty && province.healthScore != null ? (
-                                    <div className="empire-health-mini" title={'Roster health ' + province.healthScore}>
-                                        <div className="empire-health-track"><div className="empire-health-fill" style={{ width: province.healthScore + '%', background: empireHealthColor(province.healthScore) }} /></div>
-                                        <span className="empire-health-num" style={{ color: empireHealthColor(province.healthScore) }}>{province.healthScore}</span>
-                                    </div>
-                                ) : null}
-                            </div>
-                        </button>
-                    )) : <div className="empire-empty"><strong>No leagues</strong>Reset filters or check roster sync.</div>}
-            </div>
-        </div>
+            {!!allLeagues?.length && <div className="empire-kpis" data-testid="empire-command-strip">{bridge.kpis.map(kpiTile)}</div>}
+            {onStartInEmpire && <label className="empire-start">
+                <input type="checkbox" checked={startInEmpire} onChange={event => onStartInEmpire(event.target.checked)} /> Start in Empire
+            </label>}
+        </details>
     );
+
+    const leagueList = (overview = false) => {
+        const list = filtered.provinces.slice().sort((a, b) => b.wins - a.wins || a.losses - b.losses || a.name.localeCompare(b.name));
+        const visible = overview ? list.slice(0, 5) : list;
+        return <section className="empire-panel empire-league-ledger" aria-label="League comparison">
+            <div className="empire-panel-head empire-ledger-title"><h2><strong>Leagues</strong></h2>
+                {overview ? <button className="empire-text-action" type="button" onClick={() => openWorkspace('leagues')}>All leagues <span aria-hidden="true">→</span></button>
+                    : <span>{list.length} {list.length === 1 ? 'league' : 'leagues'}</span>}
+            </div>
+            {visible.length ? <div className="empire-ledger-table">
+                <div className="empire-ledger-columns" aria-hidden="true"><span>League / team</span><span>Official record</span><span>Draft picks</span><span>Portfolio value</span></div>
+                {visible.map(province => {
+                    const owner = province.league?.users?.find(item => String(item.user_id) === String(province.roster?.owner_id));
+                    const team = province.roster?.metadata?.team_name || owner?.metadata?.team_name;
+                    const format = ({ dynasty: 'Dynasty', keeper: 'Keeper', redraft: 'Redraft', chopped: 'Chopped', best_ball: 'Best ball', dfs: 'DFS' })[province.format] || 'Format unverified';
+                    return <button key={province.id} type="button" className="empire-league-card empire-ledger-row"
+                        style={{ '--tone': province.format === 'dynasty' ? 'var(--cx-accent)' : province.format === 'keeper' ? 'var(--purple)' : 'var(--good)' }}
+                        data-empire-origin={'league:' + province.id} onClick={() => showDetail({ type: 'league', leagueId: province.id })}>
+                        <EmpireLeagueIdentity province={province}><strong>{province.name}</strong><small>{[format, team].filter(Boolean).join(' · ')}</small></EmpireLeagueIdentity>
+                        <span className="empire-ledger-record"><b>{province.preDraftEmpty ? 'Pre-draft' : province.recordLabel + (!province.isChopped && Number(province.roster?.settings?.ties) ? '-' + province.roster.settings.ties : '')}</b>
+                            {province.isChopped && <small>Survival</small>}</span>
+                        <span className="empire-ledger-picks"><b>{province.pickFeedPresent ? province.pickCount : '—'}</b><small>{province.pickFeedPresent ? (province.currentDraftUnknown ? 'known picks' : province.pickFeedReady ? 'verified' : 'saved picks') : 'Unverified'}</small></span>
+                        <span className="empire-ledger-value"><b>{province.totalValue != null ? empireCompact(province.totalValue) : '—'}</b><small>{province.preDraftEmpty ? 'Pre-draft' : province.totalValue == null ? 'Value unavailable' : province.valueLabel}</small></span>
+                    </button>;
+                })}
+            </div> : <div className="empire-empty"><strong>No leagues</strong>Reset filters or check roster sync.</div>}
+        </section>;
+    };
+
+    const overviewLead = () => {
+        const record = bridge.kpis.find(kpi => kpi.key === 'record');
+        const recordLeagues = model.provinces.filter(p => !p.isChopped && !p.preDraftEmpty);
+        const seasons = [...new Set(model.provinces.map(p => p.league?.season).filter(Boolean))].sort();
+        const recordReady = recordLeagues.some(p => p.wins || p.losses || p.roster?.settings?.ties);
+        const ties = recordLeagues.reduce((sum, p) => sum + (Number(p.roster?.settings?.ties) || 0), 0);
+        const exposure = model.exposure[0];
+        return <section className="empire-portfolio-lead" aria-labelledby="empire-portfolio-title">
+            <div className="empire-portfolio-heading"><div>
+                <p>{[seasons.join(' / '), 'Empire'].filter(Boolean).join(' · ')}</p>
+                <h1 id="empire-portfolio-title">Portfolio overview</h1>
+            </div><div className="empire-portfolio-scope"><span>{model.provinces.length} {model.coverage.complete ? 'included' : 'loaded'} {model.provinces.length === 1 ? 'league' : 'leagues'}</span>
+                <button type="button" className="empire-text-action" onClick={() => openWorkspace('actions')}>Priorities <span aria-hidden="true">→</span></button>
+            </div></div>
+            <div className="empire-portfolio-metrics">
+                <button type="button" className="empire-record-stat" onClick={() => openWorkspace('leagues')}>
+                    <span>Combined record</span><strong>{recordReady ? record.value + (ties ? '–' + ties : '') : '—'}</strong>
+                    <small>{recordReady ? 'Across ' + recordLeagues.length + (recordLeagues.length === 1 ? ' league' : ' leagues') : 'Awaiting league results'}</small>
+                </button>
+                <button type="button" onClick={() => openWorkspaceView('assets', { assetView: 'exposure' })}>
+                    <span>Most rostered</span><strong>{exposure ? exposure.count + ' / ' + model.provinces.length : '—'}</strong>
+                    <small>{exposure?.name || 'No holdings yet'}</small>
+                </button>
+                <button type="button" onClick={() => { openWorkspace('assets'); setAssetView('players'); setFilters({ ...emptyFilters, assetType: 'picks' }); }}>
+                    <span>Draft picks</span><strong>{bridge.kpis.find(kpi => kpi.key === 'picks')?.value || '—'}</strong>
+                    <small>{model.pickCapital.complete ? model.pickCapital.premium + ' in rounds 1–2' : 'Verified holdings only'}</small>
+                </button>
+            </div>
+        </section>;
+    };
 
     if (detail?.type === 'lab') return <div className={rootClassName}>
         <EmpireStyles /><header className="empire-header">{renderWorkspaceNav()}<div className="empire-topbar"><button className="empire-back" aria-label="Back to Empire overview" type="button" onClick={() => openWorkspace('overview')}>{"<"}</button><div className="empire-title"><strong>Portfolio Lab</strong></div></div></header>
@@ -3540,24 +3626,18 @@ const renderScoutDetail = () => {
                     <div className="empire-user">{userName}</div>
                 </div>
 
-                {!phone && snapshot}
+
             </header>
 
             <main className="empire-shell" data-workspace={workspace} data-asset-view={assetView}>
                 {workspace === 'lenses' && lensView && <EmpireLensBoard leagues={enabledLeagues} players={playersData} playersLoaded={playersLoaded} sleeperUserId={sleeperUserId}
                     view={lensView} onView={onLensView} cache={lensCache} priceCache={priceCache} onOpenLeague={(league, tab) => {
-                        if (!decisionJournal.hasPending()) onLensView({ scroll: window.scrollY });
+                        if (!decisionJournal.hasPending()) onLensView({ scroll: window.scrollY, returnFocus: document.activeElement?.dataset.lensLeague || null });
                         onEnterLeague(league, tab, true);
                     }} />}
-                {phone && workspace === 'overview' && allLeagues?.length > 0 && <div className="empire-home-stats">
-                    {[
-                        ['Leagues', model.provinces.length, 'leagues'],
-                        ['Players', model.exposure.length, 'assets'],
-                        ['Priorities', actionQueue.length, 'actions'],
-                    ].map(([label, value, target]) => <button key={target} type="button" onClick={() => openWorkspace(target)}>
-                        <strong>{value}</strong><span>{label}</span>
-                    </button>)}
-                </div>}
+                {workspace === 'overview' && !!model.provinces.length && overviewLead()}
+                {workspace === 'leagues' && <div className="empire-page-heading"><h1>League comparison</h1><p>{model.provinces.length} {model.coverage.complete ? 'included leagues' : 'loaded leagues'} · Official records</p></div>}
+                {workspace === 'assets' && <div className="empire-page-heading"><h1>{assetView === 'players' ? 'Players & picks' : assetView === 'exposure' ? 'Player exposure' : 'Asset allocation'}</h1><p>{model.exposure.length} distinct players across {model.provinces.length} {model.coverage.complete ? 'leagues' : 'loaded leagues'}</p></div>}
                 {workspace !== 'lenses' && <>
                 <div className="empire-viewbar" aria-label="Empire portfolio views">
                     <span className="empire-filter-label">View</span>
@@ -3624,33 +3704,26 @@ const renderScoutDetail = () => {
                     </div>
                 ) : null}
                 {hasNoResults ? (
-                    <div className="empire-empty" data-testid="empire-empty-state">
+                    <><div className="empire-empty" data-testid="empire-empty-state">
                         <strong>{!allLeagues?.length ? 'No connected leagues' : activeFilters ? 'No portfolio results match this view' : 'Your portfolio data is not ready'}</strong>
                         <div style={{ marginTop: 12 }}><button className="empire-action" type="button" onClick={!allLeagues?.length ? onBack : activeFilters ? clearFilters : onRefresh}>{!allLeagues?.length ? 'Connect a league in the hub' : activeFilters ? 'Reset Filters' : refreshing ? 'Refreshing…' : 'Refresh leagues'}</button></div>
-                    </div>
+                    </div>{snapshot}</>
                 ) : (
                     <>
-                        <section className="empire-command-deck" data-testid="empire-bridge">
-                            {!phone && <div className="empire-panel empire-command-primary">
-                                <div className="empire-panel-head"><strong>Empire Brief</strong></div>
-
-                                <div className="empire-command-focus">{briefText}</div>
-                            </div>}
-                            <div className="empire-panel">
-                                <div className="empire-panel-head"><strong>Priorities</strong></div>
-                                <div className="empire-priority-list">
-                                    {actionQueue.length ? actionQueue.slice(0, 3).map((action, i) => (
-                                        <button key={i} type="button" className="empire-signal" style={{ '--tone': signalTone(action.severity) }} onClick={() => actionForQueue(action)}>
-                                            <div className="empire-signal-top"><strong>{action.title}</strong>{action.metric ? <b>{action.metric}</b> : null}</div>
-                                            <span>{action.detail}</span>
-                                        </button>
-                                    )) : <div className="empire-empty"><strong>No priorities flagged</strong></div>}
-                                </div>
-                                {actionQueue.length > 3 ? <div className="empire-section-footer"><button className="empire-action" type="button" onClick={() => { setActionView('priority'); setDetail({ type: 'moves' }); }}>View all {actionQueue.length} priorities →</button></div> : null}
-                            </div>
-                        </section>
-                        {phone && workspace === 'overview' && leagueList()}
-                        <EmpireSecondaryDetails active={phone && workspace === 'overview'}>
+                        {workspace === 'overview' && <div className="empire-home-spread" data-testid="empire-bridge">
+                            {leagueList(true)}
+                            <section className="empire-panel empire-edition-actions" aria-label="Portfolio priorities">
+                                <div className="empire-panel-head"><h2><strong>Priorities</strong></h2><button type="button" className="empire-text-action" onClick={() => openWorkspace('actions')}>View queue <span aria-hidden="true">→</span></button></div>
+                                {actionQueue.length ? <ol>{actionQueue.slice(0, 3).map((action, index) => <li key={action.kind + ':' + index}>
+                                    <button type="button" onClick={() => actionForQueue(action)}>
+                                        <strong>{action.title}</strong><span>{action.detail}</span><em>{action.cta} <span aria-hidden="true">›</span></em>
+                                    </button>
+                                </li>)}</ol> : <p className="empire-quiet-state">No priorities flagged for these leagues.</p>}
+                            </section>
+                        </div>}
+                        {workspace === 'overview' && snapshot}
+                        <EmpireSecondaryDetails active={workspace === 'overview'}>
+                        {workspace === 'overview' && <section className="empire-panel empire-command-primary"><div className="empire-panel-head"><strong>Empire Brief</strong></div><p className="empire-command-focus">{briefText}</p></section>}
                         {workspace !== 'assets' && <section className="empire-panel empire-lab-entry">
                             <strong>Portfolio Lab</strong>
                             <button className="empire-action" type="button" onClick={() => setDetail({ type: 'lab' })}>Model a value drop →</button>
@@ -3765,7 +3838,7 @@ const renderScoutDetail = () => {
                             </div>
 
                             {phone && workspace === 'lenses' && <button className="empire-action" type="submit" form="empire-refresh-lenses">Refresh lenses</button>}
-                    {!(phone && workspace === 'overview') && leagueList()}
+                    {workspace === 'leagues' && leagueList()}
                         </section>}
                         </EmpireSecondaryDetails>
 
@@ -3834,7 +3907,6 @@ const renderScoutDetail = () => {
                     </>
                 )}
                 </>}
-                {phone && workspace === 'overview' && snapshot}
                 {workspace === 'overview' && scoreItems.length ? (
                     <section className="empire-scores" aria-label="NFL scores">
                         {scoreItems.map((score, i) => <span key={i}>{score}</span>)}

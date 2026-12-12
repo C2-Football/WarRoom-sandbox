@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-dhq-surface="account">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -62,7 +62,7 @@
       backdrop-filter: blur(8px);
       /* top padding absorbs the status-bar inset in installed-PWA mode */
       padding: calc(1rem + var(--sat)) 1.5rem 1rem;
-      border-bottom: 1px solid rgba(212,175,55,0.15);
+      border-bottom: 1px solid rgba(154,196,240,0.15);
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -76,7 +76,7 @@
     .logo-area img {
       width: 28px;
       height: 28px;
-      filter: drop-shadow(0 0 5px rgba(212,175,55,0.4));
+      filter: drop-shadow(0 0 5px rgba(154,196,240,0.4));
     }
     .logo-area span {
       font-family: 'Inter', sans-serif;
@@ -93,11 +93,11 @@
       width: 9px;
       height: 9px;
       border-radius: 50%;
-      background: rgba(212,175,55,0.18);
+      background: rgba(154,196,240,0.18);
       transition: all 0.3s;
     }
-    .step-dot.active { background: var(--gold); transform: scale(1.4); box-shadow: 0 0 8px rgba(212,175,55,0.5); }
-    .step-dot.done   { background: rgba(212,175,55,0.45); }
+    .step-dot.active { background: var(--gold); transform: scale(1.4); box-shadow: 0 0 8px rgba(154,196,240,0.5); }
+    .step-dot.done   { background: rgba(154,196,240,0.45); }
     .step-label {
       font-size: 0.7rem;
       color: var(--muted);
@@ -155,7 +155,7 @@
 
     .plan-card {
       background: linear-gradient(135deg, var(--off-black) 0%, var(--charcoal) 100%);
-      border: 2px solid rgba(212,175,55,0.18);
+      border: 2px solid rgba(154,196,240,0.18);
       border-radius: 14px;
       padding: 1.5rem 1.25rem;
       cursor: pointer;
@@ -172,10 +172,10 @@
       opacity: 0;
       transition: opacity 0.25s;
     }
-    .plan-card:hover { border-color: rgba(212,175,55,0.42); transform: translateY(-2px); }
+    .plan-card:hover { border-color: rgba(154,196,240,0.42); transform: translateY(-2px); }
     .plan-card.selected {
       border-color: var(--gold);
-      box-shadow: 0 0 0 1px var(--gold), 0 8px 32px rgba(212,175,55,0.18);
+      box-shadow: 0 0 0 1px var(--gold), 0 8px 32px rgba(154,196,240,0.18);
     }
     .plan-card.selected::before { opacity: 1; }
 
@@ -231,7 +231,7 @@
     /* ── Payment step ─────────────────────────────────────── */
     .payment-box {
       background: linear-gradient(135deg, var(--off-black), var(--charcoal));
-      border: 2px solid rgba(212,175,55,0.3);
+      border: 2px solid rgba(154,196,240,0.3);
       border-radius: 16px;
       padding: 2.25rem 2rem;
       text-align: center;
@@ -274,7 +274,7 @@
     /* ── Token step ───────────────────────────────────────── */
     .token-card {
       background: linear-gradient(135deg, var(--off-black), var(--charcoal));
-      border: 2px solid rgba(212,175,55,0.3);
+      border: 2px solid rgba(154,196,240,0.3);
       border-radius: 14px;
       padding: 1.75rem;
       margin-bottom: 1.25rem;
@@ -309,7 +309,7 @@
       width: 100%;
       padding: 0.8rem 1rem;
       background: var(--black);
-      border: 2px solid rgba(212,175,55,0.18);
+      border: 2px solid rgba(154,196,240,0.18);
       border-radius: 8px;
       color: var(--white);
       font-family: 'Inter', sans-serif;
@@ -319,7 +319,7 @@
     .form-input:focus {
       outline: none;
       border-color: var(--gold);
-      box-shadow: 0 0 0 3px rgba(212,175,55,0.1);
+      box-shadow: 0 0 0 3px rgba(154,196,240,0.1);
     }
     .form-input::placeholder { color: rgba(255,255,255,0.2); }
     .token-hint {
@@ -355,7 +355,7 @@
 
     .platform-card {
       background: linear-gradient(135deg, var(--off-black), var(--charcoal));
-      border: 2px solid rgba(212,175,55,0.12);
+      border: 2px solid rgba(154,196,240,0.12);
       border-radius: 12px;
       padding: 1rem 0.75rem;
       cursor: pointer;
@@ -364,10 +364,10 @@
       position: relative;
       user-select: none;
     }
-    .platform-card:hover:not(.locked) { border-color: rgba(212,175,55,0.35); transform: translateY(-1px); }
+    .platform-card:hover:not(.locked) { border-color: rgba(154,196,240,0.35); transform: translateY(-1px); }
     .platform-card.selected {
       border-color: var(--gold);
-      background: linear-gradient(135deg, rgba(212,175,55,0.07), rgba(212,175,55,0.03));
+      background: linear-gradient(135deg, rgba(154,196,240,0.07), rgba(154,196,240,0.03));
     }
     .platform-card.locked { opacity: 0.55; cursor: not-allowed; }
 
@@ -378,7 +378,7 @@
       width: 18px;
       height: 18px;
       border-radius: 50%;
-      border: 1.5px solid rgba(212,175,55,0.25);
+      border: 1.5px solid rgba(154,196,240,0.25);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -412,7 +412,7 @@
     @media (max-width: 480px) { .summary-grid { grid-template-columns: 1fr; } }
     .summary-card {
       background: linear-gradient(135deg, var(--off-black), var(--charcoal));
-      border: 1px solid rgba(212,175,55,0.18);
+      border: 1px solid rgba(154,196,240,0.18);
       border-radius: 12px;
       padding: 1.1rem 1.25rem;
     }
@@ -446,9 +446,9 @@
       letter-spacing: 0.1em;
       cursor: pointer;
       transition: box-shadow 0.25s, transform 0.2s, opacity 0.2s;
-      box-shadow: 0 4px 14px rgba(212,175,55,0.3);
+      box-shadow: 0 4px 14px rgba(154,196,240,0.3);
     }
-    .cta-btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 6px 22px rgba(212,175,55,0.5); }
+    .cta-btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 6px 22px rgba(154,196,240,0.5); }
     .cta-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 
     .skip-link {
@@ -475,7 +475,7 @@
     .alert.show { display: block; }
     .alert-error   { background: rgba(192,57,43,0.2);  border: 1px solid #C0392B; color: #E74C3C; }
     .alert-success { background: rgba(39,174,96,0.12); border: 1px solid var(--green);  color: var(--green); }
-    .alert-info    { background: rgba(212,175,55,0.08); border: 1px solid rgba(212,175,55,0.3); color: var(--gold); }
+    .alert-info    { background: rgba(154,196,240,0.08); border: 1px solid rgba(154,196,240,0.3); color: var(--gold); }
 
     .divider {
       width: 50px;
@@ -492,6 +492,7 @@
       .cta-btn { min-height: 44px; }
     }
   </style>
+<link rel="stylesheet" href="app-surfaces.css?v=20261212office1">
 </head>
 
 <body>

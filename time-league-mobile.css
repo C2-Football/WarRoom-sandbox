@@ -440,8 +440,8 @@
   .tl-root.tl-play .tl-roster-layout :is(.tl-starting-lineup,.tl-reserve-lineup) > .tl-lineup-row { min-height:45px; }
   .tl-root.tl-play .tl-roster-layout .tl-lineup-row > .tl-lineup-slot { font-size:11px; }
   .tl-root.tl-play .tl-roster-layout .tl-lineup-player { min-height:44px; }
-  .tl-root.tl-play .tl-roster-layout .tl-lineup-player .name { font-size:14px!important; line-height:1.13; }
-  .tl-root.tl-play .tl-roster-layout .tl-lineup-player .meta { font-size:11px!important; line-height:1.15!important; }
+  .tl-root.tl-play .tl-roster-layout .tl-lineup-player .name { font-size:15px!important; line-height:1.2; }
+  .tl-root.tl-play .tl-roster-layout .tl-lineup-player .meta { font-size:13px!important; line-height:1.2!important; }
   .tl-root.tl-play .tl-roster-layout .tl-lineup-player .tl-pos-badge { font-size:9px!important; }
   .tl-root.tl-play .tl-roster-layout :is(.tl-roster-clue-count,.tl-lineup-pts small) { display:none; }
   .tl-root.tl-play .tl-roster-layout .tl-roster-week-rating { color:var(--tl-accent,var(--gold)); white-space:nowrap; }
@@ -524,6 +524,6 @@
   .tl-root.tl-play .tl-week-action-more { grid-column:3; }
   .tl-root.tl-play .tl-week-action-menu {
     position:absolute; right:0; bottom:calc(100% + 12px); box-sizing:border-box;
-    max-height:calc(100dvh - var(--tl-mobile-nav-space) - 150px - var(--tl-mobile-top-inset));
+    max-height:var(--tl-week-menu-height, calc(100dvh - var(--tl-mobile-nav-space) - 150px - var(--tl-mobile-top-inset)));
   }
 }

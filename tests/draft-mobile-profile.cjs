@@ -40,7 +40,9 @@ assert.equal(card.type, Sheet, 'Normal phone player cards retain their sheet');
 assert(text(card).includes('Generic status summary'), 'Normal player-card overview retains its existing details');
 phone = false;
 card = root.PlayerCard({ ...props, embedded: false });
-assert.equal(card.props.style.position, 'fixed', 'Desktop player cards retain their modal');
+assert.equal(card.type, 'dialog', 'Desktop profiles use a native modal');
+assert.equal(card.props['aria-label'], 'Bijan Robinson player profile');
+assert.equal(nodes(card).find(n => n.type === 'button' && text(n) === 'Overview').props['aria-pressed'], true);
 
 const draftSource = fs.readFileSync('js/draft-room.js', 'utf8');
 const dossierStart = draftSource.indexOf('                        const phDossier =');

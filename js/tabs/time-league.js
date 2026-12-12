@@ -40,6 +40,14 @@
         home: '⌂', draft: '▤', gameday: '▶', roster: '♙', waivers: '+', stats: '▥', trades: '⇄',
         achievements: '♛', messages: '✉', career: '★', community: '◎', standings: '≡', activity: '◷', desk: '▦',
     };
+    function vaultNavigationGroups(tabs) {
+        return [
+            ['This season', ['home', 'gameday', 'desk', 'roster']],
+            ['Market', ['waivers', 'trades']],
+            ['League records', ['stats', 'draft', 'activity']],
+            ['Clubhouse', ['messages', 'career', 'community']],
+        ].map(([label, ids]) => [label, ids.filter(id => tabs.includes(id))]).filter(([, ids]) => ids.length);
+    }
     const gateWorkspace = (league, previousStage) => previousStage === 'postgame' && league.weekStage !== 'postgame' ? 'home' : league.weekStage === 'claims'
         ? league.settings.waiversEnabled ? 'waivers' : league.settings.tradesEnabled ? 'trades' : 'roster'
         : ({ lineup: 'roster', ready: 'gameday', postgame: 'gameday' })[league.weekStage] || 'home';
@@ -947,7 +955,7 @@
         return h(React.Fragment, null,
             h('dialog', { ref: dialogRef, className: 'tl-mobile-more', id: 'vault-more-navigation', 'aria-label': 'More Vault views', onCancel: event => { event.preventDefault(); close(); }, onClose: close },
                 h('div', { className: 'tl-card-title' }, 'More ways to play', h('button', { className: 'tl-btn icon', 'aria-label': 'Close more navigation', autoFocus: true, onClick: close }, '×')),
-                h('div', null, extra.map(tab => h('button', { key: tab, onClick: () => choose(tab), 'aria-current': activeTab === tab ? 'page' : undefined }, h('span', { 'aria-hidden': 'true' }, TAB_ICONS[tab]), tab === 'desk' ? 'The Desk' : labels[tab], tab === 'messages' && unread > 0 ? h('em', { className: 'tl-mail-badge' }, unread) : null)),
+                h('div', { className: 'tl-more-groups' }, vaultNavigationGroups(extra).map(([label, items]) => h('section', { key: label, 'aria-label': label }, h('h2', null, label), items.map(tab => h('button', { key: tab, onClick: () => choose(tab), 'aria-current': activeTab === tab ? 'page' : undefined }, h('span', { 'aria-hidden': 'true' }, TAB_ICONS[tab]), tab === 'desk' ? 'The Desk' : labels[tab], tab === 'messages' && unread > 0 ? h('em', { className: 'tl-mail-badge' }, unread) : null)))),
                     onReportBug && h('button', { type: 'button', onClick: () => { close(); onReportBug(); } }, h('span', { 'aria-hidden': true }, '⚑'), 'Report a bug'))),
             h('nav', { ref: navRef, className: `tl-mobile-nav${inSeason ? ' is-season' : ''}`, 'aria-label': 'Vault game navigation' },
                 primary.map(tab => h('button', { key: tab, className: activeTab === tab ? 'active' : '', 'aria-current': activeTab === tab ? 'page' : undefined, onClick: () => onNavigate(tab) },
@@ -1828,16 +1836,18 @@
                     h('div', { className: 'tl-sidenav-lockup' },
                         h('span', { className: 'tl-sidenav-crest' }, 'V'),
                         h('span', null, h('strong', null, 'THE VAULT'), h('small', null, 'Fantasy through time')))),
-                tabs.map((item) => h('button', {
+                vaultNavigationGroups(tabs).flatMap(([label, items]) => [
+                    h('span', { key: label, className: 'tl-nav-section' }, label),
+                    ...items.map(item => h('button', {
                     key: item, type: 'button', className: `tl-tabbtn${item === activeTab ? ' active' : ''}`, 'aria-current': item === activeTab ? 'page' : undefined, onClick: () => navigateTab(item),
                 }, h('span', { className: 'tl-tab-icon', 'aria-hidden': 'true' }, TAB_ICONS[item]),
-                h('span', null, item === 'draft' && league.phase !== 'draft' ? 'DRAFT RECAP' : TAB_LABELS[item]), item === 'messages' && unreadMail.length > 0 ? h('em', { className: 'tl-mail-badge', 'aria-label': `${unreadMail.length} unread messages` }, unreadMail.length) : null))),
+                h('span', null, item === 'draft' && league.phase !== 'draft' ? 'DRAFT RECAP' : TAB_LABELS[item]), item === 'messages' && unreadMail.length > 0 ? h('em', { className: 'tl-mail-badge', 'aria-label': `${unreadMail.length} unread messages` }, unreadMail.length) : null))])),
             h(MobileGameNav, { tabs, activeTab, onNavigate: navigateTab, unread: unreadMail.length, onReportBug: reportBug }),
             h('div', { className: 'tl-main' }, h('div', { className: 'tl-main-inner' },
                 h('header', { className: `tl-league-bar${onlineMeta ? ' has-invite' : ''}` },
                     h('div', { className: 'tl-league-heading' },
                         h('span', { className: 'tl-league-name' }, league.name),
-                        h('strong', null, activeTab === 'draft' && league.phase !== 'draft' ? 'Draft recap' : TAB_LABELS[activeTab])),
+                        h('strong', { role: 'heading', 'aria-level': 1 }, activeTab === 'draft' && league.phase !== 'draft' ? 'Draft recap' : TAB_LABELS[activeTab])),
                     league.phase !== 'draft' && h(LeagueEraSummary, { league }),
                     h('div', { className: 'tl-league-context' },
                         !(activeTab === 'draft' && league.phase === 'draft') && h('span', { className: `tl-pill ${phaseTone}` }, watching ? `${playback.replay ? 'REPLAY' : playback.playing ? 'PLAYING' : 'PAUSED'} · WEEK ${playback.week}` : league.phase === 'draft' ? 'DRAFT' : league.phase === 'complete' ? 'COMPLETE' : `${league.weekStage === 'postgame' ? 'FINAL · ' : ''}WEEK ${Math.min(league.weekStage === 'postgame' ? league.currentWeek - 1 : league.currentWeek, Engine.seasonEndWeek(league))}`),

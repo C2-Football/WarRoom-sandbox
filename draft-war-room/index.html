@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 
-<html lang="en">
+<html lang="en" data-dhq-surface="research">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -12,7 +12,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="../js/shared/shared-loader.js?v=20260918forecast1"></script>
   <script>WRShared.load('rookie-data.js');</script>
-  <script src="./csv-loader.js"></script>
+  <script src="./csv-loader.js?v=20261212office1"></script>
   <!-- Supabase JS v2 (CDN) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <!-- Supabase project credentials — edit before deploying -->
@@ -29,11 +29,11 @@
       theme: {
         extend: {
           colors: {
-            gold: '#D4AF37',
-            'dark-gold': '#B8941E',
-            black: '#0A0A0A',
-            'off-black': '#1A1A1A',
-            charcoal: '#2A2A2A',
+            gold: '#bdd8f8',
+            'dark-gold': '#86afe0',
+            black: '#101a28',
+            'off-black': '#152333',
+            charcoal: '#1d3044',
             silver: '#C0C0C0',
             'win-green': '#2ECC71',
             'loss-red': '#E74C3C',
@@ -52,15 +52,15 @@
       padding: 0;
       overflow: hidden;
       font-family: 'Inter', sans-serif;
-      background: #0A0A0A;
+      background: #101a28;
     }
     .scroll-container {
       scrollbar-width: thin;
-      scrollbar-color: #D4AF37 #1A1A1A;
+      scrollbar-color: #bdd8f8 #152333;
     }
     .scroll-container::-webkit-scrollbar { width: 6px; }
-    .scroll-container::-webkit-scrollbar-track { background: #1A1A1A; border-radius: 3px; }
-    .scroll-container::-webkit-scrollbar-thumb { background: #D4AF37; border-radius: 3px; }
+    .scroll-container::-webkit-scrollbar-track { background: #152333; border-radius: 3px; }
+    .scroll-container::-webkit-scrollbar-thumb { background: #bdd8f8; border-radius: 3px; }
 
     /* Mobile optimizations for phones only */
     @media (max-width: 768px) {
@@ -115,18 +115,18 @@
     right: 8px;
     width: 28px;
     height: 28px;
-    background: rgba(212, 175, 55, 0.9);
+    background: rgba(154,196,240, 0.9);
     border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #0A0A0A;
+    color: #101a28;
     font-size: 16px;
     font-weight: bold;
     cursor: pointer;
     z-index: 10;
     transition: all 0.3s ease;
-    border: 2px solid #D4AF37;
+    border: 2px solid #bdd8f8;
     box-shadow: 0 2px 8px rgba(0,0,0,0.2);
 }
 
@@ -143,6 +143,7 @@
 @keyframes ai-spin { to { transform: rotate(360deg); } }
 
   </style>
+<link rel="stylesheet" href="../app-surfaces.css?v=20261212office1">
 </head>
 <body>
   <div id="root"></div>
@@ -653,10 +654,10 @@
         if (!text) return '';
         const esc = text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
         return esc
-          .replace(/\*\*([^*\n]+)\*\*/g, '<strong style="color:#D4AF37;font-weight:700">$1</strong>')
-          .replace(/^### (.+)$/gm, '<div style="font-family:Rajdhani, sans-serif;font-size:0.88rem;color:#D4AF37;margin:0.75rem 0 0.2rem;letter-spacing:0.08em">$1</div>')
-          .replace(/^## (.+)$/gm,  '<div style="font-family:Rajdhani, sans-serif;font-size:0.95rem;color:#D4AF37;margin:0.9rem 0 0.25rem;letter-spacing:0.1em">$1</div>')
-          .replace(/^# (.+)$/gm,   '<div style="font-family:Rajdhani, sans-serif;font-size:1.05rem;color:#D4AF37;margin:1rem 0 0.3rem;letter-spacing:0.12em">$1</div>')
+          .replace(/\*\*([^*\n]+)\*\*/g, '<strong style="color:#bdd8f8;font-weight:700">$1</strong>')
+          .replace(/^### (.+)$/gm, '<div style="font-family:Rajdhani, sans-serif;font-size:0.88rem;color:#bdd8f8;margin:0.75rem 0 0.2rem;letter-spacing:0.08em">$1</div>')
+          .replace(/^## (.+)$/gm,  '<div style="font-family:Rajdhani, sans-serif;font-size:0.95rem;color:#bdd8f8;margin:0.9rem 0 0.25rem;letter-spacing:0.1em">$1</div>')
+          .replace(/^# (.+)$/gm,   '<div style="font-family:Rajdhani, sans-serif;font-size:1.05rem;color:#bdd8f8;margin:1rem 0 0.3rem;letter-spacing:0.12em">$1</div>')
           .replace(/\n\n/g, '<div style="margin:0.25rem 0"></div>');
       }
 
@@ -1033,7 +1034,7 @@
                     ↺ Reset
                   </button>
                   {mockIsPlaying && mockCurrentPick < mockResults.length && (
-                    <span style={{display:'inline-block',width:'10px',height:'10px',border:'2px solid rgba(212,175,55,0.3)',borderTopColor:'#D4AF37',borderRadius:'50%',animation:'ai-spin 0.75s linear infinite'}} />
+                    <span style={{display:'inline-block',width:'10px',height:'10px',border:'2px solid rgba(212,175,55,0.3)',borderTopColor:'#bdd8f8',borderRadius:'50%',animation:'ai-spin 0.75s linear infinite'}} />
                   )}
                   {mockCurrentPick >= mockResults.length && (
                     <span className="text-gold text-[9px] opacity-60 font-oswald tracking-widest">COMPLETE</span>
@@ -1456,7 +1457,7 @@
                             className="w-full px-4 py-2 border border-gold text-gold bg-gold/10 hover:bg-gold/20 disabled:opacity-40 disabled:cursor-not-allowed rounded text-xs font-bold font-oswald tracking-widest uppercase flex items-center justify-center gap-2">
                             {mockLoading ? (
                               <>
-                                <span style={{display:'inline-block',width:'10px',height:'10px',border:'2px solid rgba(212,175,55,0.3)',borderTopColor:'#D4AF37',borderRadius:'50%',animation:'ai-spin 0.75s linear infinite'}} />
+                                <span style={{display:'inline-block',width:'10px',height:'10px',border:'2px solid rgba(212,175,55,0.3)',borderTopColor:'#bdd8f8',borderRadius:'50%',animation:'ai-spin 0.75s linear infinite'}} />
                                 Simulating Draft...
                               </>
                             ) : '⚡ Run AI Mock Draft'}
@@ -1491,7 +1492,7 @@
                   >
                     {aiLoading ? (
                       <>
-                        <span style={{display:'inline-block',width:'10px',height:'10px',border:'2px solid rgba(212,175,55,0.3)',borderTopColor:'#D4AF37',borderRadius:'50%',animation:'ai-spin 0.75s linear infinite'}}/>
+                        <span style={{display:'inline-block',width:'10px',height:'10px',border:'2px solid rgba(212,175,55,0.3)',borderTopColor:'#bdd8f8',borderRadius:'50%',animation:'ai-spin 0.75s linear infinite'}}/>
                         Analyzing...
                       </>
                     ) : '✦ Run Analysis'}
@@ -1679,6 +1680,6 @@
 
     ReactDOM.render(<DraftBoard />, document.getElementById('root'));
   </script>
-<footer style="text-align:center;padding:16px;font-size:12px;color:#666;border-top:1px solid #1a1a1a;margin-top:32px;">&copy; 2026 C2Football. All rights reserved.</footer>
+<footer style="text-align:center;padding:16px;font-size:12px;color:#666;border-top:1px solid #152333;margin-top:32px;">&copy; 2026 C2Football. All rights reserved.</footer>
 </body>
 </html>

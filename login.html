@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-dhq-surface="account">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -39,7 +39,7 @@
       color: var(--white);
       background:
         radial-gradient(circle at 75% 18%, rgba(53, 91, 148, .16), transparent 28rem),
-        radial-gradient(circle at 18% 88%, rgba(212, 175, 55, .11), transparent 32rem),
+        radial-gradient(circle at 18% 88%, rgba(154,196,240, .11), transparent 32rem),
         var(--black);
       font-family: 'Inter', sans-serif;
       -webkit-font-smoothing: antialiased;
@@ -81,7 +81,7 @@
       overflow: hidden;
       width: 100%;
       padding: 34px;
-      border: 1px solid rgba(212, 175, 55, .45);
+      border: 1px solid rgba(154,196,240, .45);
       border-radius: 14px;
       background: linear-gradient(145deg, rgba(27,27,34,.97), rgba(10,10,14,.98));
       box-shadow: 0 28px 90px rgba(0,0,0,.55), inset 0 1px rgba(255,255,255,.035);
@@ -93,7 +93,7 @@
       inset: 55% -35% -35% 20%;
       z-index: 0;
       pointer-events: none;
-      background: radial-gradient(circle, rgba(212,175,55,.1), transparent 68%);
+      background: radial-gradient(circle, rgba(154,196,240,.1), transparent 68%);
     }
     .login-container > * { position: relative; z-index: 1; }
 
@@ -101,9 +101,9 @@
     .logo-section img {
       width: 78px;
       height: 78px;
-      border: 1px solid rgba(212,175,55,.35);
+      border: 1px solid rgba(154,196,240,.35);
       border-radius: 14px;
-      filter: drop-shadow(0 0 16px rgba(212,175,55,.25));
+      filter: drop-shadow(0 0 16px rgba(154,196,240,.25));
     }
 
     .login-title-row { display: flex; align-items: center; justify-content: center; gap: 10px; }
@@ -121,8 +121,8 @@
       letter-spacing: .08em;
       text-transform: uppercase;
       color: var(--gold-bright);
-      background: rgba(212, 175, 55, .12);
-      border: 1px solid rgba(212, 175, 55, .4);
+      background: rgba(154,196,240, .12);
+      border: 1px solid rgba(154,196,240, .4);
       border-radius: 999px;
     }
     .login-subtitle { margin: 8px 0 24px; color: var(--silver); font-size: 14px; text-align: center; }
@@ -170,14 +170,14 @@
       letter-spacing: .1em;
       text-transform: uppercase;
     }
-    .auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: rgba(212,175,55,.22); }
+    .auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: rgba(154,196,240,.22); }
 
     .auth-tabs {
       display: grid;
       grid-template-columns: 1fr 1fr;
       margin-bottom: 20px;
       overflow: hidden;
-      border: 1px solid rgba(212,175,55,.25);
+      border: 1px solid rgba(154,196,240,.25);
       border-radius: 7px;
       background: var(--black);
     }
@@ -208,7 +208,7 @@
       width: 100%;
       min-height: 47px;
       padding: 0 13px;
-      border: 1px solid rgba(212,175,55,.28);
+      border: 1px solid rgba(154,196,240,.28);
       border-radius: 7px;
       outline: none;
       color: var(--white);
@@ -216,7 +216,7 @@
       font-size: 16px;
       transition: border-color .18s ease, box-shadow .18s ease;
     }
-    .form-input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212,175,55,.1); }
+    .form-input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(154,196,240,.1); }
     .form-input::placeholder { color: #55535B; }
 
     .login-btn {
@@ -230,7 +230,7 @@
       font: 700 13px/1 'JetBrains Mono', monospace;
       letter-spacing: .06em;
       text-transform: uppercase;
-      box-shadow: 0 8px 26px rgba(212,175,55,.15);
+      box-shadow: 0 8px 26px rgba(154,196,240,.15);
       transition: transform .18s ease, filter .18s ease;
     }
     .login-btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
@@ -259,6 +259,7 @@
       *, *::before, *::after { transition-duration: .01ms !important; }
     }
   </style>
+<link rel="stylesheet" href="app-surfaces.css?v=20261212office1">
 </head>
 <body>
   <main class="auth-shell">

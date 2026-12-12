@@ -1,6 +1,6 @@
  <!DOCTYPE html>
 
-<html lang="en">
+<html lang="en" data-dhq-surface="research">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -15,7 +15,7 @@
 
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: #020617;
+            background: var(--dhq-bg);
             min-height: 100vh;
             padding: 20px;
             color: #f1f5f9;
@@ -24,27 +24,27 @@
         .container {
             max-width: 1200px;
             margin: 0 auto;
-            background: #0f172a;
+            background: var(--dhq-surface);
             border-radius: 16px;
             box-shadow: 0 20px 60px rgba(0,0,0,0.5);
             overflow: hidden;
-            border: 1px solid #334155;
+            border: 1px solid var(--dhq-line);
         }
 
         .header {
-            background: #1e293b;
+            background: var(--dhq-raised);
             padding: 30px;
             color: white;
-            border-bottom: 2px solid #eab308;
+            border-bottom: 2px solid var(--dhq-accent);
         }
 
         .back-button {
             display: inline-block;
             padding: 10px 20px;
-            background: #334155;
-            border: 2px solid #eab308;
+            background: var(--dhq-line);
+            border: 2px solid var(--dhq-accent);
             border-radius: 8px;
-            color: #eab308;
+            color: var(--dhq-accent);
             text-decoration: none;
             font-weight: 600;
             margin-bottom: 20px;
@@ -52,8 +52,8 @@
         }
 
         .back-button:hover {
-            background: #eab308;
-            color: #0f172a;
+            background: var(--dhq-accent);
+            color: var(--dhq-surface);
             transform: translateX(-5px);
         }
 
@@ -68,8 +68,8 @@
         height: 200px;
         border-radius: 12px;
         object-fit: cover;
-        border: 4px solid #eab308;
-        background: #334155;
+        border: 4px solid var(--dhq-accent);
+        background: var(--dhq-line);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -89,17 +89,17 @@
     }
 
     .meta-item {
-        background: #334155;
+        background: var(--dhq-line);
         padding: 8px 16px;
         border-radius: 20px;
         font-size: 14px;
         font-weight: 600;
-        color: #eab308;
+        color: var(--dhq-accent);
     }
 
     .content {
         padding: 30px;
-        background: #0f172a;
+        background: var(--dhq-surface);
     }
 
     .section {
@@ -108,10 +108,10 @@
 
     .section-title {
         font-size: 24px;
-        color: #eab308;
+        color: var(--dhq-accent);
         margin-bottom: 20px;
         padding-bottom: 10px;
-        border-bottom: 3px solid #eab308;
+        border-bottom: 3px solid var(--dhq-accent);
         display: inline-block;
     }
 
@@ -119,10 +119,10 @@
         font-size: 16px;
         line-height: 1.8;
         color: #cbd5e1;
-        background: #1e293b;
+        background: var(--dhq-raised);
         padding: 20px;
         border-radius: 8px;
-        border-left: 4px solid #eab308;
+        border-left: 4px solid var(--dhq-accent);
     }
 
     .video-container {
@@ -149,12 +149,12 @@
         box-shadow: 0 2px 15px rgba(0,0,0,0.3);
         border-radius: 8px;
         overflow: hidden;
-        background: #1e293b;
+        background: var(--dhq-raised);
     }
 
     .rankings-table th {
-        background: #334155;
-        color: #eab308;
+        background: var(--dhq-line);
+        color: var(--dhq-accent);
         padding: 15px;
         text-align: left;
         font-weight: 600;
@@ -162,18 +162,18 @@
 
     .rankings-table td {
         padding: 15px;
-        border-bottom: 1px solid #334155;
+        border-bottom: 1px solid var(--dhq-line);
         color: #cbd5e1;
     }
 
     .rankings-table tr:hover {
-        background: #334155;
+        background: var(--dhq-line);
     }
 
     .rank-badge {
         display: inline-block;
-        background: #eab308;
-        color: #0f172a;
+        background: var(--dhq-accent);
+        color: var(--dhq-surface);
         padding: 4px 12px;
         border-radius: 12px;
         font-weight: 600;
@@ -191,7 +191,7 @@
         text-align: center;
         padding: 60px;
         font-size: 18px;
-        color: #eab308;
+        color: var(--dhq-accent);
     }
 
     .player-stats {
@@ -202,8 +202,8 @@
     }
 
     .stat-card {
-        background: #1e293b;
-        border: 2px solid #334155;
+        background: var(--dhq-raised);
+        border: 2px solid var(--dhq-line);
         color: white;
         padding: 20px;
         border-radius: 12px;
@@ -221,10 +221,11 @@
     .stat-value {
         font-size: 24px;
         font-weight: 700;
-        color: #eab308;
+        color: var(--dhq-accent);
     }
 </style>
 
+<link rel="stylesheet" href="../app-surfaces.css?v=20261212office1">
 </head>
 <body>
     <div class="container">
@@ -302,7 +303,7 @@
 
 <script src="../js/shared/shared-loader.js?v=20260918forecast1"></script>
 <script>WRShared.load('rookie-data.js');</script>
-<script src="csv-loader.js"></script>
+<script src="csv-loader.js?v=20261212office1"></script>
 <script>
     // Get player name from URL parameter
     const urlParams = new URLSearchParams(window.location.search);
@@ -342,8 +343,15 @@
 
             // Player photo
             const photoEl = document.getElementById('playerPhoto');
-            const fallbackUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(player.name)}&background=ca8a04&color=1e293b&size=128&bold=true`;
-            photoEl.innerHTML = `<img src="${player.photoUrl}" alt="${player.name}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 12px;" onerror="this.onerror=null;this.src='${fallbackUrl}'">`;
+            const initials = player.name.split(/\s+/).map(word => word[0]).slice(0, 2).join('');
+            photoEl.textContent = initials;
+            if (player.photoUrl) {
+                const photo = document.createElement('img');
+                photo.alt = '';
+                photo.src = player.photoUrl;
+                photo.addEventListener('error', () => { photoEl.textContent = initials; }, {once:true});
+                photoEl.replaceChildren(photo);
+            }
 
             // Player summary
             if (player.summary && player.summary.trim()) {
@@ -385,9 +393,9 @@
 
         // Add consensus average row at the bottom
         const avgRow = `
-            <tr style="border-top: 2px solid #eab308;">
-                <td style="font-weight:700; color:#eab308;">Consensus Average</td>
-                <td><span class="rank-badge" style="background:#1e293b; color:#eab308; border: 2px solid #eab308;">#${player.consensusRank}</span></td>
+            <tr style="border-top: 2px solid var(--dhq-line);">
+                <td style="font-weight:700; color:var(--dhq-accent);">Consensus Average</td>
+                <td><span class="rank-badge" style="background:var(--dhq-raised); color:var(--dhq-accent); border: 2px solid var(--dhq-line);">#${player.consensusRank}</span></td>
             </tr>
         `;
 

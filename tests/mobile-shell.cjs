@@ -115,6 +115,7 @@ for (const isInstalledApp of [false, true]) for (const proMode of [false, true])
         selectedLeague, rememberEmpirePrices: league => actions.push(['prices', league]),
         cancelLinkedLeagueRoute: () => actions.push('cancel'), setSelectedLeague: league => actions.push(['league', league]),
         setActiveTab: tab => actions.push(['tab', tab]), setProMode: value => actions.push(['pro', value]),
+        commishMode: false, setCommishMode: value => actions.push(['commissioner', value]),
         isNavigatingRef: { current: false }, routeUrl: () => '/', history: { pushState: state => routes.push(state.view) },
     });
     const leaveLeague = vm.runInContext('(' + appSource.slice(backStart, backEnd + 1) + ')', navigationContext);
@@ -122,6 +123,7 @@ for (const isInstalledApp of [false, true]) for (const proMode of [false, true])
     assert.deepEqual(routes, ['hub'], 'Explicit league switching opens the selector even from Empire mode');
     assert.deepEqual(actions[0], ['prices', selectedLeague], 'Leaving a league retains its verified Empire pricing');
     assert(actions.some(action => Array.isArray(action) && action[0] === 'pro' && action[1] === false));
+    assert(actions.some(action => Array.isArray(action) && action[0] === 'commissioner' && action[1] === false));
     assert(actions.some(action => Array.isArray(action) && action[0] === 'tab' && action[1] === defaultTab));
     actions.length = 0; routes.length = 0; allowed = false;
     leaveLeague({ leagueSelector: true });

@@ -4,7 +4,7 @@ const { spawn } = require('node:child_process');
 const { chromium } = require('@playwright/test');
 const { installReadOnlyRoutes } = require('./helpers/browser-readonly.cjs');
 const { createLeagueSkinFixture } = require('./helpers/league-skin-fixture.cjs');
-const root = path.resolve(__dirname, '..'), evidence = path.join(root, 'reports/public-readiness/evidence');
+const root = path.resolve(__dirname, '..'), evidence = path.resolve(process.env.COMMISH_PROPOSAL_OUTPUT || path.join(root, 'reports/public-readiness/evidence'));
 const KEY = 'commish_rulelab_proposals', BACKUP = KEY + '_recovery_v1';
 const raw = '{"damaged":"exact original bytes",';
 const port = () => new Promise((resolve, reject) => { const server = net.createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const chosen = server.address().port; server.close(() => resolve(chosen)); }); });
@@ -45,8 +45,8 @@ const port = () => new Promise((resolve, reject) => { const server = net.createS
             await page.waitForFunction(() => window.App?.AccountStorage?.key && !document.querySelector('.commish-hero')?.disabled);
             await page.evaluate(({ KEY, raw }) => localStorage.setItem(window.App.AccountStorage.key(KEY), raw), { KEY, raw });
             const openLab = async () => {
-                await page.locator('.hub-experience-card.commish-hero').click();
-                await page.getByText('Needs you now', { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 60000 });
+                if (new URL(page.url()).hash !== '#commissioner') await page.locator('.hub-experience-card.commish-hero').click();
+                await page.getByRole('heading', { name: 'Operations desk', exact: true }).waitFor({ timeout: 60000 });
                 const workspaces = page.getByRole('button', { name: /Workspaces/ });
                 if (await workspaces.isVisible()) await workspaces.click();
                 await page.getByRole('navigation', { name: 'Commissioner workspaces', exact: true }).getByRole('button', { name: /^Rules/ }).click({ timeout: 60000 });

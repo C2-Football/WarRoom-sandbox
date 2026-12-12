@@ -156,7 +156,7 @@ async function loadCommishActivity(lid, options) {
     }
 }
 
-function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLeague }) {
+function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLeague, officeView }) {
     // ── The token ladder ─────────────────────────────────────────────
     // The office used to read as translucent for a reason that had nothing to
     // do with opacity: --panel, --ov-4, --text, --acc-fill2 and --k-* are all
@@ -220,8 +220,11 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
     // Coefficient, which is an empty table all offseason, which is a large part
     // of why it read as broken. Hubs are reached FROM the command view and
     // always have one fixed way back.
-    const [tab, setTab] = React.useState('command'); // command | network | people | ops | programmes | rulelab | genesis | governance | schedule
-    const [scopeLeagueId, setScopeLeagueId] = React.useState(null);
+    const sessionOwner = window.App?.AccountStorage?.owner?.() || null;
+    const navigation = officeView?.current;
+    const previousView = navigation?.userId === myUserId && navigation?.owner === sessionOwner ? navigation : null;
+    const [tab, setTab] = React.useState(previousView?.tab || 'command');
+    const [scopeLeagueId, setScopeLeagueId] = React.useState(previousView?.scopeLeagueId || null);
     const [copyFeedback, setCopyFeedback] = React.useState(null);
     const copyRequest = React.useRef(0);
     const copyScope = React.useRef(null);
@@ -230,14 +233,14 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
     // Rule Lab league scope: a league id, or '__all' for the omnibus. null =
     // "not chosen yet" and resolves to the first league — the owner amends ONE
     // constitution at a time, so single-league is the default posture.
-    const [rlLeagueId, setRlLeagueId] = React.useState(null);
+    const [rlLeagueId, setRlLeagueId] = React.useState(previousView?.rlLeagueId || null);
 
     // ── Schedule Builder state ──────────────────────────────────────
     // Always scopes to ONE league (a schedule is inherently per-league — no
     // omnibus, unlike Rule Lab). schedules[leagueId] = { config, schedule,
     // actualsStatus, teams } — loaded lazily on first view of a league and
     // persisted through App.WrStorage so a built plan survives a reload.
-    const [scheduleLeagueId, setScheduleLeagueId] = React.useState(null);
+    const [scheduleLeagueId, setScheduleLeagueId] = React.useState(previousView?.scheduleLeagueId || null);
     const schedulePlans = useCommishSchedulePlans(localSave);
     const { schedules } = schedulePlans;
     const scheduleActiveId = React.useMemo(() => {
@@ -257,7 +260,7 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
     // Command opens on the work that needs intervention now. Soon/backlog
     // remain one tap away, but they no longer turn the front door into a
     // multi-thousand-pixel audit log before the commissioner has acted today.
-    const [queueFilter, setQueueFilter] = React.useState({ tier: 'NOW', leagueId: null, domain: null });
+    const [queueFilter, setQueueFilter] = React.useState(previousView?.queueFilter || { tier: 'NOW', leagueId: null, domain: null });
     const openHub = React.useCallback((hub, opts) => {
         if (ignoreBusy.current || !localSave.canLeave()) return;
         // Accept BOTH shapes: openHub(hub, {leagueId}) and the older
@@ -426,7 +429,7 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
     // requested season loads that hop's lineups with that year's users and
     // rosters for naming — scored under THIS year's rules as the baseline
     // being amended.
-    const [rlSeason, setRlSeason] = React.useState(null);   // null = auto-pick
+    const [rlSeason, setRlSeason] = React.useState(previousView?.rlSeason || null);   // null = auto-pick
     const rlChains = React.useRef(null);                    // { [lid]: { [season]: leagueIdForThatSeason } }
     const RL_CHAIN_HOPS = 3;
     const rlRun = React.useRef({ key: null });
@@ -1143,10 +1146,8 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
     // disagree with each other.
     const vp = (window.WR && window.WR.useViewport) ? window.WR.useViewport() : null;
     const isPhone = !!(vp && vp.isPhone);
-    // Portrait iPad keeps the 208px sidebar, which leaves the grid's eight
-    // domain columns ~36px each — the headers break into vertical letter
-    // soup. Anything narrower than desktop gets the grid's fixed-width,
-    // horizontally scrolling layout, not just phones.
+    const compactNavigation = isPhone || (vp?.width || window.innerWidth) < 1000;
+    // The cross-league matrix keeps readable columns inside its own scroll region.
     const narrowGrid = !!(vp ? !vp.isDesktop : isPhone);
     // Declared HERE, above every memo that reads them. Babel compiles const to
     // a hoisted var, so a dep referenced above its declaration is silently
@@ -1212,7 +1213,8 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
     const handleEnterLeague = (leagueId) => {
         if (!localSave.canLeave()) return false;
         const full = leagueById.get(String(leagueId));
-        if (!full || !onEnterLeague) return false;
+        if (!full || !onEnterLeague || ignoreBusy.current) return false;
+        if (officeView) officeView.current = { userId: myUserId, owner: sessionOwner, tab, scopeLeagueId, queueFilter, scheduleLeagueId, rlLeagueId, rlSeason, returnLeagueId: String(leagueId) };
         onEnterLeague(full);
         return true;
     };
@@ -1312,17 +1314,15 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
 
     const commandKpis = React.useMemo(() => {
         if (state.status !== 'ready') return null;
-        const readiness = (genesis || []).map(g => ({ leagueId: g.leagueId, tag: tagFor(g.leagueName), pct: g.pct }));
-        const avg = readiness.length ? Math.round(readiness.reduce((s, r) => s + r.pct, 0) / readiness.length) : 0;
-        const upcoming = (state.calendar.events || []).filter(e => e.ts && e.ts >= Date.now()).sort((a, b) => a.ts - b.ts).slice(0, 4);
+        const sharedManagers = Object.values(state.graph.people || {}).map(person =>
+            (person.leagueIds || []).filter(lid => managedIdSet.has(String(lid))).length);
+        const upcoming = (state.calendar.events || []).filter(e => managedIdSet.has(String(e.leagueId)) && e.ts && e.ts >= Date.now()).sort((a, b) => a.ts - b.ts).slice(0, 4);
         const dated = upcoming[0];
         return {
             leagues: managedLeagues.length,
-            humans: Object.keys(state.graph.people || {}).length,
-            crossover: (state.graph.overlap || []).length,
-            needsYou: (queue && queue.counts) || { now: 0, soon: 0, backlog: 0 },
-            openSeats: (state.seats || []).length,
-            readiness, readinessAvg: avg,
+            humans: sharedManagers.filter(count => count > 0).length,
+            crossover: sharedManagers.filter(count => count > 1).length,
+            openSeats: (state.seats || []).filter(seat => managedIdSet.has(String(seat.leagueId))).length,
             nextDate: dated ? {
                 label: new Date(dated.ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }).toUpperCase(),
                 sub: dated.leagueName + ' ' + dated.type + ' · in ' + Math.max(0, Math.round((dated.ts - Date.now()) / 86400000)) + 'd',
@@ -1336,7 +1336,7 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
                 leagueName: e.leagueName, type: e.type,
             })),
         };
-    }, [state.status, queue, genesis]);
+    }, [state, managedLeagues, managedIdSet]);
 
     const commandGrid = React.useMemo(() => {
         if (state.status !== 'ready') return null;
@@ -1631,6 +1631,9 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
         hubs: g.hubs.map(([hub, name]) => ({ hub, name, dormant: g.name === 'Reports' && !scoredYet })),
     }));
     const activeWorkspace = sidebarGroups.find(g => g.hubs.some(h => h.hub === tab));
+    const selectedDesk = activeWorkspace?.hubs.find(h => h.hub === tab)?.name || (tab === 'settings' ? 'Settings' : 'Overview');
+    const commandScope = tab === 'command' ? queueFilter.leagueId : tab === 'schedule' ? scheduleActiveId : tab === 'rulelab' ? rlLeagueId : scopeLeagueId;
+    const scopeName = (state.mine || []).find(l => String(l.league_id || l.id) === String(commandScope))?.name;
     const hubCounts = React.useMemo(() => {
         const out = {};
         ((queue && queue.items) || []).forEach(it => {
@@ -1656,7 +1659,7 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
         // own safe-area-inset-top — without it, the header row sits under the iOS
         // status bar/notch on phone and its buttons become untappable.
         <div className="co-office" onClickCapture={event => { const control = event.target.closest?.('button, a, input, textarea'); if (control) copyOpener.current = control; }} style={{ ...CO_TOKENS, position: 'relative', zIndex: 1, background: 'var(--co-page)', isolation: 'isolate', minHeight: '100vh', paddingTop: 'var(--sat, env(safe-area-inset-top, 0px))' }}>
-        {isPhone && navOpen && window.WrCommishSidebar ? (
+        {compactNavigation && navOpen && window.WrCommishSidebar ? (
             <window.WrCommishSidebar
                 groups={sidebarGroups} active={tab} counts={hubCounts}
                 onSelect={openHub} onOpenSettings={() => openHub('settings')}
@@ -1737,29 +1740,34 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
         `}</style>
         <div className="co-office-frame">
             <header className="co-office-header">
-                <div>
-                    <div className="co-office-eyebrow">League management <span style={{ marginLeft: 6, opacity: .75 }}>· Beta</span></div>
-                    <div className="co-office-heading"><h1 className="co-office-title">Commissioner's Office</h1></div>
-                    {state.status === 'ready' ? <div className="co-office-meta">{state.mine.length} league{state.mine.length === 1 ? '' : 's'} · {Object.keys(state.graph?.people || {}).length} managers · {(state.graph?.overlap || []).length} in multiple leagues</div> : null}
+                <div className="co-office-heading">
+                    <span className="co-office-wordmark" aria-hidden="true">CO</span>
+                    <div><div className="co-office-eyebrow">Dynasty HQ</div><h1 className="co-office-title">Commissioner's Office</h1></div>
                 </div>
+                {state.status === 'ready' && <div className="co-office-context">
+                    <span className={'co-office-role' + (sessionOwner ? '' : ' is-public')}>{sessionOwner ? 'Commissioner' : 'View only'}</span>
+                    <span>{scopeName || (state.mine.length === 1 ? state.mine[0].name : managedLeagues.length + ' managed leagues')}</span>
+                </div>}
                 <button type="button" className="co-office-back" onClick={onBack}>‹ Hub</button>
             </header>
+            <div className="co-office-notices">
             <CommishIgnoreSyncStatus sync={ignoreSync} intent={ignoreIntent}
                 onRefresh={() => C?.IgnoreSync?.refresh?.()}
                 onRetry={() => ignoreIntent ? changeAccountIgnore(ignoreIntent.item, ignoreIntent.state) : false} />
             <CommishSessionNotice />
             {localSave.failure && <div role="alert" data-testid="commish-save-error" style={{ padding: 14, marginBottom: 16, background: 'var(--co-fill-bad)', border: `1px solid ${LINE}`, fontSize: '16px', lineHeight: 1.5 }}><strong>Change not saved</strong><div>{localSave.failure.message} Your inputs remain here. Retry the action, or discard the unsaved inputs before leaving.</div><div className="co-recovery-actions">{localSave.failure.retry && <button type="button" onClick={localSave.failure.retry}>{localSave.failure.retryLabel || 'Retry save'}</button>}<button type="button" onClick={localSave.discard}>Discard unsaved inputs</button></div></div>}
             {state.status === 'ready' && state.mine.some(l => state.activityByLeague?.[String(l.league_id || l.id)]?.status !== 'fresh') ? (
-                <div data-testid="commish-activity-warning" role="status" style={{ padding: 14, marginBottom: 16, background: 'var(--co-fill-warn)', border: `1px solid ${LINE}`, borderRadius: 12, fontSize: '16px', lineHeight: 1.5 }}>
+                <div className="co-activity-notice" data-testid="commish-activity-warning" role="status" style={{ padding: 14, marginBottom: 16, background: 'var(--co-fill-warn)', border: `1px solid ${LINE}`, borderRadius: 12, fontSize: '16px', lineHeight: 1.5 }}>
                     <strong>Activity data is incomplete</strong>
                     <div>Manager inactivity checks are paused for {state.mine.filter(l => state.activityByLeague?.[String(l.league_id || l.id)]?.status !== 'fresh').map(l => l.name).join(', ')}. Roster checks remain available.</div>
                     <button type="button" onClick={onRetryActivity} style={{ marginTop: 8, minHeight: 44 }}>Retry activity</button>
                 </div>
             ) : null}
+            </div>
             {state.status === 'ready' ? (
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '20px' }}>
-                    {!isPhone && window.WrCommishSidebar ? (
-                        <div style={{ position: 'sticky', top: '16px', flex: 'none' }}>
+                <div className="co-office-layout">
+                    {!compactNavigation && window.WrCommishSidebar ? (
+                        <div className="co-office-rail">
                             <window.WrCommishSidebar
                                 groups={sidebarGroups} active={tab} counts={hubCounts}
                                 onSelect={openHub} onOpenSettings={() => openHub('settings')}
@@ -1769,7 +1777,7 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
                         </div>
                     ) : null}
                     <div style={{ flex: 1, minWidth: 0 }}>
-                        {isPhone ? (
+                        {compactNavigation ? (
                             <button className="co-workspace-trigger" aria-haspopup="dialog" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>
                                 <span>Workspaces</span><span style={{ color: MUTED, fontWeight: 400 }}>{activeWorkspace?.name || (tab === 'settings' ? 'Settings' : 'Overview')} <span aria-hidden="true">⌄</span></span>
                             </button>
@@ -1814,11 +1822,12 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
 
     return shell(
         <React.Fragment>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="co-desk-content" data-desk={tab} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {tab !== 'command' && <div className="co-desk-breadcrumb"><button type="button" onClick={() => openHub('command')}>Overview</button><span aria-hidden="true">/</span><span>{selectedDesk}</span></div>}
                 {tab === 'command' ? (window.WrCommishCommandPanel ? (
                     <window.WrCommishCommandPanel
                         queue={queue} kpis={commandKpis} grid={commandGrid} desks={commandDesks}
-                        onOpenHub={openHub} onFilter={setQueueFilter} filter={queueFilter} phone={isPhone} narrowGrid={narrowGrid}
+                        onOpenHub={openHub} returnLeagueId={previousView?.returnLeagueId} onFilter={setQueueFilter} filter={queueFilter} phone={isPhone} narrowGrid={narrowGrid}
                         onSelectItem={onQueueItem} onEnterLeague={handleEnterLeague}
                     />
                 ) : missing('Command')) : null}
@@ -1966,7 +1975,12 @@ function CommishIgnoreSyncStatus({ sync, intent, onRefresh, onRetry }) {
             : sync?.phase === 'ready' ? 'Ignored tasks synced to your account. Your signed-in devices refresh these choices when you return to the app.'
                 : sync?.error || 'Checking ignored tasks on your account…';
     const button = { minHeight: '44px', padding: '8px 12px', borderRadius: 'var(--card-radius-sm)', border: '1px solid var(--co-line)', color: 'var(--co-accent)', background: 'transparent', cursor: 'pointer' };
-    return <div data-testid="commish-ignore-sync" data-phase={sync?.phase || 'unavailable'} role={failed ? 'alert' : 'status'} style={{ marginBottom: 16, padding: '12px 14px', border: '1px solid var(--co-line)', borderRadius: 'var(--card-radius-sm)', color: 'var(--white)', fontSize: 14, lineHeight: 1.5, overflowWrap: 'anywhere' }}>
+    if (sync?.phase === 'ready' && !busy && !failed && !sync.cacheError) {
+        return <details className="co-sync-ready" data-testid="commish-ignore-sync" data-phase="ready">
+            <summary>Ignored tasks synced</summary><p>{message}</p>
+        </details>;
+    }
+    return <div className="co-sync-notice" data-testid="commish-ignore-sync" data-phase={sync?.phase || 'unavailable'} role={failed ? 'alert' : 'status'} style={{ marginBottom: 16, padding: '12px 14px', border: '1px solid var(--co-line)', borderRadius: 'var(--card-radius-sm)', color: 'var(--white)', fontSize: 14, lineHeight: 1.5, overflowWrap: 'anywhere' }}>
         <div>{message}</div>
         {sync?.cacheError && <div>{sync.cacheError}{sync.phase === 'ready' && !sync.pending ? ' Your confirmed account choice is saved online.' : ''}</div>}
         {failed && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
@@ -2004,7 +2018,7 @@ function CommishCopyFeedback({ feedback, onClose }) {
 
 function CommishSessionNotice() {
     if (window.App?.AccountStorage?.owner?.()) return null;
-    return <div data-testid="commish-session-warning" role="status" style={{ padding: 14, marginBottom: 16, background: 'var(--co-fill-warn)', border: '1px solid var(--co-line)', borderRadius: 12, fontSize: '16px', lineHeight: 1.5 }}>
+    return <div className="co-access-notice" data-testid="commish-session-warning" role="status" style={{ padding: 14, marginBottom: 16, background: 'var(--co-fill-warn)', border: '1px solid var(--co-line)', borderRadius: 12, fontSize: '16px', lineHeight: 1.5 }}>
         <strong>View-only Sleeper connection</strong>
         <div>Your Sleeper leagues are connected, but no active Dynasty HQ sign-in is available. Sign in to save tasks, schedules, dues and private plans.</div>
         <a href={/\/dist-preview\//.test(window.location?.pathname || '') ? '../login.html' : 'login.html'} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, marginTop: 8 }}>Sign in to save plans</a>

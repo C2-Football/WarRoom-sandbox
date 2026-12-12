@@ -93,7 +93,7 @@ assert(sizes.length && (!requestedSizes || sizes.length === requestedSizes.lengt
         touchChecks.push({ control: label, ...hit });
       };
       const openOffice = async () => {
-        await page.locator('.hub-experience-card.commish-hero').click({ timeout: 60000 });
+        if (new URL(page.url()).hash !== '#commissioner') await page.locator('.hub-experience-card.commish-hero').click({ timeout: 60000 });
         await page.getByRole('group', { name: 'Filter by priority', exact: true }).waitFor({ timeout: 60000 });
       };
       const workspace = async name => {

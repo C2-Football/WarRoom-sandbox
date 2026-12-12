@@ -795,7 +795,7 @@ function CompareTab({
         if (profile) profilesById.set(profile.rosterId, profile);
       });
       const profiles = [...profilesById.values()];
-      if (profiles.length < 2) return <section className="tcmp-showcase tcmp-empty"><span className="tcmp-kicker">DYNASTY HQ / TEAM COMPARE</span><h2>Build your rivalry.</h2><p>Select another team to compare rosters, starters, and position strengths.</p></section>;
+      if (profiles.length < 2) return <section className="tcmp-showcase tcmp-empty">{!standardLeague && <span className="tcmp-kicker">DYNASTY HQ / TEAM COMPARE</span>}<h2>{standardLeague ? 'Team comparison' : 'Build your rivalry.'}</h2><p>Select another team to compare rosters, starters, and position strengths.</p></section>;
       const assetsAvailable = profiles.every(p => p.assetsComplete);
       const metric = teamRankMetric === 'totalAssets' && !assetsAvailable ? 'total' : teamRankMetric;
       const metricLabel = metric === 'starterTotal' ? 'Submitted starter value' : metric === 'totalAssets' ? 'Roster + draft value' : 'Roster value';
@@ -851,7 +851,7 @@ function CompareTab({
       };
       const cardStat = (label, value, note) => <div><dt>{label}</dt><dd>{value}</dd>{note ? <small>{note}</small> : null}</div>;
       return <section className="tcmp-showcase" aria-label={duel ? 'Team head-to-head comparison' : fieldLabel + ' team comparison'}>
-                <header className="tcmp-heading"><div><span className="tcmp-kicker">DYNASTY HQ / TEAM COMPARE · {fieldLabel}</span><h2>{duel ? 'Who owns the edge?' : 'See the whole field.'}</h2><p>{fieldSub}</p></div><span className="tcmp-basis">{valueShortLabel} values · {leagueSeason}</span></header>
+                <header className="tcmp-heading"><div>{!standardLeague && <span className="tcmp-kicker">DYNASTY HQ / TEAM COMPARE · {fieldLabel}</span>}<h2>{standardLeague ? fieldLabel : duel ? 'Who owns the edge?' : 'See the whole field.'}</h2>{(!standardLeague || compareScope === 'group' || compareScope === 'division') && <p>{fieldSub}</p>}</div><span className="tcmp-basis">{valueShortLabel} values · {leagueSeason}</span></header>
                 {!intelReady && ['dynasty', 'keeper'].includes(resolvedLeagueSkin?.type) ? <p role="status">Player values are loading for this league. Records and reported scoring remain available.</p> : null}
                 <div className="tcmp-toolbar"><label>Compare by <select aria-label="Rank teams by" value={metric} onChange={event => setTeamRankMetric(event.target.value)}><option value="total">Roster value</option><option value="starterTotal">Submitted starter value</option>{assetsAvailable ? <option value="totalAssets">Roster + draft value</option> : null}</select></label><span>{profiles.length} teams · {metricLabel}</span></div>
                 <div className="tcmp-deck" data-count={displayProfiles.length}>

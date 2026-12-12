@@ -195,12 +195,12 @@
         // border/radius/scroll/safe-area chrome, so the content shell goes flat
         // and full-width. Desktop/tablet keep the centered 720px dialog untouched.
         const shellStyle = isModule
-            ? { background: 'linear-gradient(135deg, var(--off-black) 0%, var(--charcoal) 100%)', border: '1px solid var(--acc-line1, rgba(212,175,55,0.24))', borderRadius: 'var(--card-radius, 10px)', padding: '1.1rem', width: '100%', boxSizing: 'border-box', boxShadow: '0 12px 28px rgba(0,0,0,0.22)' }
+            ? { background: 'var(--dhq-surface, var(--off-black))', border: '1px solid var(--acc-line1, rgba(212,175,55,0.24))', borderRadius: 'var(--card-radius, 10px)', padding: '1.1rem', width: '100%', boxSizing: 'border-box', boxShadow: '0 12px 28px rgba(0,0,0,0.22)' }
             : phoneSheet
                 // Bottom pad clears --wr-bottom-inset so the Logout/Close
                 // stack stays tappable above the home indicator + dock zone.
                 ? { background: 'transparent', padding: '0.25rem 1rem calc(1rem + var(--wr-bottom-inset, 0px))', width: '100%', boxSizing: 'border-box' }
-                : { background: 'linear-gradient(135deg, var(--off-black) 0%, var(--charcoal) 100%)', border: '3px solid var(--gold)', borderRadius: 'var(--card-radius-lg, 14px)', padding: '1.5rem', maxWidth: 'min(720px, calc(100vw - 48px))', width: '100%', boxShadow: '0 8px 32px rgba(0,0,0,0.8)', maxHeight: '90vh', overflowY: 'auto' };
+                : { background: 'var(--dhq-surface, var(--off-black))', border: '1px solid var(--dhq-line)', borderRadius: 'var(--card-radius-lg, 14px)', padding: '1.5rem', maxWidth: 'min(720px, calc(100vw - 48px))', width: '100%', boxShadow: '0 8px 32px rgba(0,0,0,0.8)', maxHeight: '90vh', overflowY: 'auto' };
 
         if (isModule) {
             const moduleSectionStyle = { ...sectionStyle, marginBottom: '0.7rem', background: 'var(--ov-2, rgba(255,255,255,0.025))' };
@@ -347,7 +347,7 @@
             return (
                 <div className="wr-settings-modal wr-account-modal" style={phoneSheet
                     ? { background: 'transparent', width: '100%', boxSizing: 'border-box', paddingBottom: 'calc(0.5rem + var(--wr-bottom-inset, 0px))' }
-                    : { background: 'linear-gradient(135deg, var(--off-black) 0%, var(--charcoal) 100%)', border: '1px solid var(--gold)', borderRadius: 'var(--card-radius-lg, 14px)', maxWidth: 'min(440px, calc(100vw - 40px))', width: '100%', boxShadow: '0 16px 48px rgba(0,0,0,0.7)', maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+                    : { background: 'var(--dhq-surface, var(--off-black))', border: '1px solid var(--gold)', borderRadius: 'var(--card-radius-lg, 14px)', maxWidth: 'min(440px, calc(100vw - 40px))', width: '100%', boxShadow: '0 16px 48px rgba(0,0,0,0.7)', maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '18px 18px 14px', borderBottom: '1px solid var(--acc-line1, rgba(212,175,55,0.18))' }}>
                         <div style={{ width: '44px', height: '44px', borderRadius: '50%', border: '1.5px solid var(--gold)', background: 'var(--black)', color: 'var(--gold)', fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{ini}</div>
                         <div style={{ flex: 1, minWidth: 0 }}>
@@ -495,7 +495,7 @@
                                                 letterSpacing: '0.06em',
                                             }}>{t.name || themeId}</div>
                                             <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.6, marginTop: '4px' }}>
-                                                {themeId === 'default' ? 'Dark mode · gold accent' : themeId === 'light' ? 'Light mode · clean & bright' : 'Custom theme'}
+                                                {themeId === 'default' ? 'Dark mode · blue accent' : themeId === 'light' ? 'Light mode · clean & bright' : 'Custom theme'}
                                             </div>
                                             {isActive && (
                                                 <div style={{
@@ -580,25 +580,36 @@
         );
     }
 
-    function SettingsModal(props) {
-        // Phone (≤767): the centered dialog becomes a WR.Sheet bottom sheet —
-        // keyboard lift, body-scroll lock, safe-area bottom padding, and
-        // drag/scrim dismiss come from the primitive (plan D4 "sheet policy").
-        // showClose=false + no title: both content variants carry their own
-        // headers and close controls (accountOnly header ×, full modal SETTINGS
-        // h2 + bottom Close), so the sheet contributes only the grab strip.
-        // Sheet renders the `desktop` element unchanged at ≥768, so tablet and
-        // desktop are untouched; the availability check is page-constant (no
-        // conditional-hook hazard).
-        const overlay = (
-            <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' }} onClick={props.onClose}>
-                <SettingsContent {...props} mode="modal" />
-            </div>
-        );
-        const Sheet = window.WR && window.WR.Sheet;
-        if (!Sheet) return overlay;
+    function SettingsDesktopDialog(props) {
+        const dialogRef = React.useRef(null);
+        React.useEffect(() => {
+            const dialog = dialogRef.current;
+            const opener = document.activeElement;
+            dialog.showModal();
+            return () => {
+                dialog.close();
+                if (opener?.isConnected) opener.focus({preventScroll:true});
+            };
+        }, []);
         return (
-            <Sheet open={true} onClose={props.onClose} showClose={false} height="92dvh" desktop={overlay}>
+            <dialog className="dhq-settings-dialog" ref={dialogRef} aria-label={props.accountOnly ? 'Account settings' : 'Settings'}
+                onCancel={event => { event.preventDefault(); props.onClose(); }}
+                onClick={event => {
+                    if (event.target !== event.currentTarget) return;
+                    const box = event.currentTarget.getBoundingClientRect();
+                    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) props.onClose();
+                }}>
+                <SettingsContent {...props} mode="modal" />
+            </dialog>
+        );
+    }
+
+    function SettingsModal(props) {
+        const desktop = <SettingsDesktopDialog {...props} />;
+        const Sheet = window.WR && window.WR.Sheet;
+        if (!Sheet) return desktop;
+        return (
+            <Sheet open={true} onClose={props.onClose} ariaLabel={props.accountOnly ? 'Account settings' : 'Settings'} showClose={false} height="92dvh" desktop={desktop}>
                 <SettingsContent {...props} mode="modal" phoneSheet={true} />
             </Sheet>
         );

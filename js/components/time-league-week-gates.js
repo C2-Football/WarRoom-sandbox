@@ -14,6 +14,35 @@
         const [reopeningPlanning, setReopeningPlanning] = React.useState(false);
         const [recoveryNotice, setRecoveryNotice] = React.useState('');
         const planningInFlight = React.useRef(false);
+        const optionsButton = React.useRef(null);
+        const optionsPanel = React.useRef(null);
+        const closeOptions = () => {
+            setShowSettings(false);
+            optionsButton.current?.focus({ preventScroll: true });
+        };
+        React.useEffect(() => {
+            const panel = optionsPanel.current;
+            const button = optionsButton.current;
+            if (!showSettings || !panel || !button) return;
+            const bar = button.closest('.tl-root')?.querySelector('.tl-league-bar');
+            const measure = () => {
+                const menuBottom = button.getBoundingClientRect().top - 12;
+                const headerBottom = Math.max(0, bar?.getBoundingClientRect().bottom || 0);
+                panel.style.setProperty('--tl-week-menu-height', Math.max(0, menuBottom - headerBottom - 8) + 'px');
+            };
+            measure();
+            panel.querySelector('button')?.focus({ preventScroll: true });
+            const observer = window.ResizeObserver && new window.ResizeObserver(measure);
+            if (bar) observer?.observe(bar);
+            observer?.observe(button.closest('footer'));
+            window.addEventListener('resize', measure);
+            window.addEventListener('scroll', measure, { capture: true, passive: true });
+            return () => {
+                observer?.disconnect();
+                window.removeEventListener('resize', measure);
+                window.removeEventListener('scroll', measure, true);
+            };
+        }, [showSettings]);
         if (!['season', 'complete'].includes(league.phase)) return null;
         const baseStage = STAGES.find(row => row.id === league.weekStage) || STAGES[2];
         const stage = baseStage.id === 'claims' && !league.settings.waiversEnabled
@@ -149,9 +178,10 @@
                     h('strong', null, title), status && h('span', null, status)),
                 h('div', { className: 'tl-week-action-buttons' }, secondary, primary),
                 !authRequired && !live && !complete && h('div', { className: 'tl-week-action-more' },
-                    h('button', { type: 'button', className: 'tl-btn icon', 'aria-label': 'Week options', 'aria-expanded': showSettings, 'aria-controls': 'vault-week-options', onClick: () => setShowSettings(value => !value) }, '•••'),
-                    showSettings && h('div', { className: 'tl-week-action-menu', id: 'vault-week-options' },
-                        h('div', { className: 'tl-card-title' }, 'This week', h('button', { type: 'button', className: 'tl-btn icon', 'aria-label': 'Close week options', onClick: () => setShowSettings(false) }, '×')),
+                    h('button', { type: 'button', className: 'tl-btn icon', ref: optionsButton, 'aria-label': 'Week options', 'aria-expanded': showSettings, 'aria-controls': 'vault-week-options', onClick: () => setShowSettings(value => !value) }, '•••'),
+                    showSettings && h('div', { className: 'tl-week-action-menu', ref: optionsPanel, id: 'vault-week-options', role: 'region', 'aria-label': 'Week options',
+                        onKeyDown: event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeOptions(); } } },
+                        h('div', { className: 'tl-card-title' }, 'This week', h('button', { type: 'button', className: 'tl-btn icon', 'aria-label': 'Close week options', onClick: closeOptions }, '×')),
                         h('ol', { className: 'tl-stage-track' }, STAGES.map((row, i) => h('li', { key: row.id, 'aria-current': row.id === stage.id ? 'step' : undefined, className: row.id === stage.id ? 'active' : '' }, h('span', null, i + 1), row.id === 'claims' && !league.settings.waiversEnabled ? league.settings.tradesEnabled ? 'Trade planning' : 'Planning window' : row.title))),
                         host && stage.id === 'ready' && !hasBlockers && h('button', { className: 'tl-btn', disabled: busy, onClick: reopenLineups }, 'Reopen lineups'),
                         host && mode !== 'commissioner' && h('button', { className: 'tl-btn', disabled: disabled || hasBlockers, onClick: () => { setShowSettings(false); if (needsScreen) onNavigate(stage.tab); else onAction({ type: stage.action }); } }, `Commissioner override · ${stage.button}`),

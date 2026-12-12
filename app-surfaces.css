@@ -1,0 +1,194 @@
+/* Shared by the app shell, body-mounted overlays and standalone entry points. */
+:root[data-dhq-surface] {
+  --dhq-bg: #101a28;
+  --dhq-surface: #152333;
+  --dhq-raised: #1d3044;
+  --dhq-line: #35485c;
+  --dhq-accent: #bdd8f8;
+  --dhq-ink: #f1f5fd;
+  --dhq-muted: #bac8d8;
+  --dhq-dim: #96a9bd;
+  --dhq-ui: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --gold: var(--dhq-accent);
+  --dark-gold: #86afe0;
+  --page-bg: var(--dhq-bg);
+  --black: var(--dhq-surface);
+  --off-black: var(--dhq-raised);
+  --charcoal: #293d51;
+  --white: var(--dhq-ink);
+  --silver: var(--dhq-muted);
+  --acc-fill1: rgba(154,196,240,.05);
+  --acc-fill2: rgba(154,196,240,.09);
+  --acc-fill3: rgba(154,196,240,.16);
+  --acc-line1: var(--dhq-line);
+  --acc-line2: #4f6780;
+  --acc-line3: #7898b9;
+  --k-d4af37: var(--dhq-accent);
+  --k-b8941e: #86afe0;
+  --k-0a0b0d: var(--dhq-surface);
+  --k-1a1a1a: var(--dhq-raised);
+  --k-d0d0d0: var(--dhq-muted);
+  --border-subtle: var(--dhq-line);
+}
+:where(:root[data-dhq-surface]) :focus-visible {
+  outline: 2px solid #8fcaff;
+  outline-offset: 2px;
+}
+.dhq-player-dialog {
+  color-scheme: dark;
+  box-sizing: border-box;
+  width: min(44rem, calc(100% - 2rem));
+  max-width: none;
+  max-height: calc(100dvh - 3rem);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  background: var(--dhq-surface);
+  color: var(--dhq-ink);
+  border: 1px solid var(--dhq-line);
+  border-radius: var(--card-radius-lg, 14px);
+  box-shadow: 0 18px 60px rgba(3,10,19,.45);
+  font-family: var(--dhq-ui);
+}
+.dhq-player-dialog::backdrop { background: rgba(6,14,24,.72); }
+#wr-player-card-root { --wr-z-sheet: 450; }
+#wr-player-card-root .wr-sheet { color: var(--dhq-ink); }
+.wr-player-card-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: clamp(10px, 2vw, 18px);
+  padding: clamp(14px, 2vw, 24px);
+  background: linear-gradient(110deg, #273e55, var(--dhq-surface) 90%);
+  color: var(--dhq-ink);
+  border-bottom: 1px solid var(--dhq-line);
+}
+.dhq-player-portrait {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: clamp(44px, 9vw, 66px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  background: var(--dhq-raised);
+  border: 1px solid #526b83;
+  border-radius: var(--card-radius-lg, 14px);
+  color: var(--dhq-accent);
+  font: 700 1.1rem var(--dhq-ui);
+}
+.dhq-player-portrait img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.wr-player-card-hero .dhq-player-name {
+  margin: 0;
+  font: 700 clamp(1.25rem,3.2vw,1.85rem)/1.15 var(--dhq-ui);
+  color: var(--dhq-ink);
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+  text-transform: none;
+}
+.dhq-player-tabs { display: flex; flex-wrap: wrap; gap: 3px; padding: 6px clamp(8px,2vw,18px); border-block: 1px solid var(--dhq-line); }
+.dhq-player-tabs button {
+  min-block-size: 44px;
+  flex: 1 1 auto;
+  padding: 4px 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--card-radius-sm, 8px);
+  color: var(--dhq-muted);
+  font: 600 .875rem/1.15 var(--dhq-ui);
+  cursor: pointer;
+}
+.dhq-player-tabs button:hover { background: var(--dhq-raised); }
+.dhq-player-tabs button[aria-pressed="true"] { background: #30475f; border-color: #53708c; color: var(--dhq-ink); }
+.dhq-player-panel { min-width: 0; overflow-x: auto; color: var(--dhq-ink); }
+.dhq-player-panel :is(td,th), .dhq-player-actions { font-variant-numeric: tabular-nums; }
+.dhq-player-actions button { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.wr-settings-module-screen, .wr-settings-modal, .wr-account-modal, .wr-settings-module {
+  --surf-solid: var(--dhq-surface);
+  --k-141414: var(--dhq-surface);
+  --k-1a1a1a: var(--dhq-raised);
+  font-family: var(--dhq-ui);
+}
+:root[data-dhq-surface]:not([data-dhq-surface="app"]) {
+  color-scheme: dark;
+  --bg: var(--dhq-bg); --bg-0: var(--dhq-bg); --bg-1: var(--dhq-surface); --bg-2: var(--dhq-raised); --bg-inset: #102030;
+  --black: var(--dhq-bg); --panel: var(--dhq-surface); --panel2: var(--dhq-raised); --panel-solid: var(--dhq-surface);
+  --text: var(--dhq-ink); --text-1: var(--dhq-ink); --text-2: var(--dhq-muted); --text-3: var(--dhq-dim);
+  --muted: var(--dhq-muted); --quiet: var(--dhq-dim); --line: var(--dhq-line); --line-soft: #2b3c4e;
+  --border: var(--dhq-line); --border-strong: #536c86; --border-faint: #29394a;
+  --forge: var(--dhq-accent); --forge-bright: #d9eaff; --forge-dim: #7898b9; --forge-tint: var(--acc-fill3);
+  --gold-bright: #d9eaff; --gold-hot: #d9eaff; --light-gold: #d9eaff;
+  --sans: var(--dhq-ui); --font-display: var(--dhq-ui); --font-body: var(--dhq-ui);
+  background: var(--dhq-bg);
+  color: var(--dhq-ink);
+}
+[data-dhq-surface="account"] body, [data-dhq-surface="research"] body, [data-dhq-surface="tools"] body {
+  font-family: var(--dhq-ui);
+}
+[data-dhq-surface="account"] :is(input:not([type="checkbox"]):not([type="radio"]),select,button),
+[data-dhq-surface="research"] :is(select,button) { min-height: 44px; }
+[data-dhq-surface="ai-settings"] main { width: min(100%, 680px); }
+[data-dhq-surface="ai-settings"] :is(select,input,button) { min-height: 44px; }
+[data-dhq-surface="research"] :is(h1,h2,h3), [data-dhq-surface="tools"] :is(h1,h2,h3) { font-family: var(--dhq-ui); letter-spacing: -.015em; }
+@media (max-width: 430px) {
+  .dhq-player-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .dhq-player-tabs button { padding-inline: 2px; }
+}
+.dhq-player-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 0; }
+.dhq-player-metrics > div { min-width: 0; padding: 12px; background: var(--dhq-raised); border: 1px solid var(--dhq-line); border-radius: var(--card-radius-sm,8px); }
+.dhq-player-metrics dt { color: var(--dhq-muted); font: 500 .875rem/1.35 var(--dhq-ui); }
+.dhq-player-metrics dd { margin: 4px 0 0; color: var(--dhq-ink); font: 700 1.3125rem/1.25 var(--dhq-ui); font-variant-numeric: tabular-nums; }
+
+[data-dhq-surface="research"] .player-photo img { width: 100%; height: 100%; object-fit: cover; }
+[data-dhq-surface="account"] .login-container {
+  background: var(--dhq-surface); border-color: var(--dhq-line);
+  box-shadow: 0 16px 48px rgba(6,14,24,.28);
+}
+[data-dhq-surface="account"] .login-container::after { content: none; }
+[data-dhq-surface="account"] :is(.auth-or,.auth-tab,.form-label,.back-link,.login-title,.step-heading,.cta-btn) {
+  font-family: var(--dhq-ui); letter-spacing: normal; text-transform: none;
+}
+[data-dhq-surface="account"] .form-label { font-size: .875rem; font-weight: 600; }
+[data-dhq-surface="account"] .back-link { align-items: center; min-height: 44px; font-size: .875rem; }
+[data-dhq-surface="account"] :is(.form-input,.auth-tabs) { background: var(--dhq-bg); border-color: var(--dhq-line); }
+[data-dhq-surface="commercial"] :is(.hero h1,.aha-cta__t,.topbar button,.topbar a,.btn,.ftier-price,h2,h3) { font-family: var(--dhq-ui); }
+[data-dhq-surface="commercial"] .topbar { background: #152333f0; }
+[data-dhq-surface="tools"] :is(.card-header,.panel-header,.page-header,.paneTitle,.tableTitle,.activityTitle) {
+  background: var(--dhq-surface); border-color: var(--dhq-line); color: var(--dhq-ink); font-family: var(--dhq-ui);
+}
+[data-dhq-surface="tools"] :is(.panel-header .ph-title,.tab-btn,.paneTitle,.tableTitle,.activityTitle) {
+  font-family: var(--dhq-ui); text-transform: none; letter-spacing: normal;
+}
+[data-dhq-surface="tools"] :is(.panel,.teamsPane,.tablePane,.card) { border-color: var(--dhq-line); }
+[data-dhq-surface="tools"] :is(.tableTitle,.paneTitle,.activityTitle) { font-size: 1rem; }
+[data-dhq-surface="tools"] .tableScroll { overscroll-behavior-x: contain; }
+@media (max-width: 767px) {
+  [data-dhq-surface="tools"] .topbar:has(#usernameInput) { position: static; }
+  [data-dhq-surface="tools"] .controls:has(#usernameInput) { display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px 8px !important; overflow: visible !important; }
+  [data-dhq-surface="tools"] .controls:has(#usernameInput) label { display: grid; min-width: 0; font: 500 .8125rem/1.4 var(--dhq-ui); }
+  [data-dhq-surface="tools"] .controls:has(#usernameInput) :is(input,select,button) { box-sizing: border-box; width: 100% !important; min-width: 0 !important; min-height: 44px; }
+  [data-dhq-surface="tools"] .controls #usernameInput, [data-dhq-surface="tools"] .controls label:has(#leagueSelect) { grid-column: 1 / -1; }
+  [data-dhq-surface="tools"] .layout:has(.teamsPane) { grid-template-columns: minmax(0,1fr) !important; height: auto; min-height: 0; }
+  [data-dhq-surface="tools"] .layout :is(.teamsPane,.tablePane) { grid-column: 1 / -1; min-height: 0; height: auto; }
+  [data-dhq-surface="tools"] .layout .tableScroll { max-height: 65vh; }
+}
+/* The standalone tools load their profile from the shared data client. */
+#fw-player-modal { background: rgba(6,14,24,.72) !important; }
+#fw-player-modal > div { background: var(--dhq-surface) !important; border-color: var(--dhq-line) !important; color: var(--dhq-ink); }
+#fw-player-modal #fwpm-banner { background: linear-gradient(110deg,#273e55,var(--dhq-surface) 90%) !important; }
+#fwpm-banner > div:first-child { background: none !important; }
+#fwpm-banner button { width: 44px !important; height: 44px !important; border-color: var(--dhq-line) !important; background: var(--dhq-surface) !important; color: var(--dhq-ink) !important; }
+#fw-player-modal :is(.fwpm-card-box,#fwpm-stats,#fwpm-career) { background: var(--dhq-raised) !important; border-color: var(--dhq-line) !important; }
+#fw-player-modal :is(#fwpm-val,#fwpm-initials,.fwpm-section-title) { color: var(--dhq-accent) !important; }
+#fw-player-modal :is(.fwpm-btn,.fwpm-btn-gold) { display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; color: var(--dhq-accent); border-color: var(--dhq-line); background: var(--dhq-raised); }
+#fw-player-modal .fwpm-btn-gold { color: var(--dhq-bg); background: var(--dhq-accent); }
+#fw-player-modal .fwpm-stat-val { font-family: var(--dhq-ui); font-variant-numeric: tabular-nums; }
+.dhq-settings-dialog {
+  box-sizing: border-box; width: min(45rem,calc(100% - 2rem)); max-height: calc(100dvh - 2rem);
+  margin: auto; padding: 0; border: 0; border-radius: var(--card-radius-lg,14px);
+  color: var(--dhq-ink); background: var(--dhq-surface); overflow: auto; overscroll-behavior: contain;
+}
+.dhq-settings-dialog::backdrop { background: rgba(6,14,24,.72); }
+.dhq-settings-dialog .wr-settings-modal { max-width: 100% !important; }
+.dhq-settings-dialog .wr-account-modal button[aria-label="Close"] { min-width: 44px; min-height: 44px; }

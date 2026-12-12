@@ -1,0 +1,119 @@
+/* League research, planning, transaction and competition detail surfaces. The
+   semantic scoring and franchise color tokens are supplied by their owners. */
+.wr-standard-league .wr-content-frame[data-view] {
+    --black: var(--sl-panel);
+    --off-black: var(--sl-page);
+    --panel: var(--sl-panel);
+    --surf-solid: var(--sl-panel);
+    --white: var(--sl-ink);
+    --silver: var(--sl-muted);
+    --text: var(--sl-ink);
+    --text-primary: var(--sl-ink);
+    --text-secondary: var(--sl-muted);
+    --text-muted: #9eafc3;
+    --gold: var(--sl-accent);
+    --gold-light: #d9e8ff;
+    --acc-fill1: rgba(143, 183, 235, .08);
+    --acc-fill2: rgba(143, 183, 235, .14);
+    --acc-fill3: rgba(143, 183, 235, .20);
+    --acc-line1: var(--sl-line);
+    --acc-line2: #42566f;
+    --acc-line3: #6682a5;
+    --acc-line4: #abc2dd;
+    --gx-edge: var(--sl-line);
+    --cx-ink: var(--sl-ink);
+    --cx-muted: var(--sl-muted);
+    --cx-accent: var(--sl-accent);
+    --font-title: var(--font-body);
+    --font-display: var(--font-body);
+    --charcoal: var(--sl-raised);
+    --league-selection-fill: var(--acc-fill2);
+    --league-selection-line: #6682a5;
+}
+.wr-standard-league .wr-content-frame :is(.wr-module-strip, .tc-finder-panel, .mc-trade-board, .mc-waiver-coverage,
+    .mc-waiver-claims, .fa-acquisition-plan, .mc-claim-editor, .analytics-panel, .analytics-lab-card, .dhs-sheet-content,
+    .dhs-ai-report, .mc-wire-destination, .la-disclosure, .draft-hq-action-card) {
+    background: var(--sl-panel);
+    border-color: var(--sl-line);
+    border-radius: var(--card-radius);
+    color: var(--sl-ink);
+}
+.wr-standard-league .wr-content-frame :is(.mc-claim-row, .mc-waiver-pick, .analytics-readout, .analytics-kpi,
+    .dhs-detail-stat, .tc-season-metric, .tc-dhq-asset-browser, .draft-hq-scout-card) {
+    background: var(--sl-raised);
+    border-color: var(--sl-line);
+    border-radius: var(--card-radius-sm);
+}
+.wr-standard-league .wr-content-frame :is(.analytics-panel-head, .tc-finder-intro, .mc-waiver-coverage,
+    .mc-waiver-claims, .fa-acquisition-plan, .mc-trade-finder-heading, .mc-wire-destination) :is(h2,h3) {
+    color: var(--sl-ink);
+    font-family: var(--font-body);
+    letter-spacing: -.025em;
+}
+.wr-standard-league .wr-content-frame :is(.wr-kpi-strip, .analytics-kpi, .la-fields dd, .dhs-player-score,
+    .dhs-detail-stat, .tc-season-metric, .mc-waiver-gain, .tc-dhq-asset-table, .mc-claim-priority) {
+    font-variant-numeric: tabular-nums;
+}
+.wr-standard-league .wr-content-frame :is(.fa-market-options, .mc-claim-manage, .analytics-readout, .la-disclosure,
+    .dhs-methodology, .tc-season-lineup-details) > summary {
+    color: var(--sl-accent);
+    font-family: var(--font-body);
+}
+.wr-standard-league .wr-content-frame :is(.wr-strategy-editor, .gm-office-shell, .dhq-stats, .analytics-shell) {
+    --k-1a1a1a: var(--sl-raised);
+    --k-111111: var(--sl-page);
+    --k-0a0a0a: var(--sl-page);
+}
+.wr-standard-league .wr-content-frame :is(.cmp-showcase, .tcmp-showcase) {
+    --cmp-gold: var(--sl-accent);
+    --tcmp-gold: var(--sl-accent);
+    --gold: var(--sl-accent);
+    --cmp-line: var(--sl-line);
+    --tcmp-rule: var(--sl-line);
+    --cmp-white: var(--sl-ink);
+    --tcmp-white: var(--sl-ink);
+    --cmp-muted: var(--sl-muted);
+    --tcmp-muted: var(--sl-muted);
+    background: var(--sl-panel);
+    border-color: var(--sl-line);
+    border-radius: var(--card-radius);
+    box-shadow: none;
+}
+.wr-standard-league .wr-content-frame :is(.cmp-stat-picker, .cmp-breakdown, .tcmp-panel, .tcmp-details,
+    .tcmp-ranking, .tcmp-toolbar) {
+    background: var(--sl-raised);
+    border-color: var(--sl-line);
+    border-radius: var(--card-radius-sm);
+}
+.wr-standard-league .tc-trade-root .tc-center-build:hover { background: var(--acc-fill2); }
+@media (hover: hover) {
+    .wr-standard-league .wr-content-frame :is(.la-report-row, .mc-coverage-row, .analytics-fold) > summary:hover {
+        background: var(--acc-fill1);
+    }
+}
+.wr-standard-league .wr-content-frame :is(.draft-hq-panel, .draft-setup-panel:not(.is-start),
+    .mc-owner-approach, .mc-owner-behavior, .tc-ta-verdict, .lls-card) {
+    background: var(--sl-panel);
+    border-color: var(--sl-line);
+    border-radius: var(--card-radius);
+}
+.wr-standard-league .wr-content-frame :is(.tc-ta-owner-select, .tc-rail-dna-link,
+    .lls-controls button, .lls-controls select, .lls-controls summary) {
+    border-color: var(--sl-line);
+    background: var(--sl-raised);
+}
+.wr-standard-league .wr-content-frame :is(.draft-setup-choice, .draft-setup-speed, .lct-mode-toggle)
+    button:is(.is-active, [aria-pressed=true]),
+.wr-standard-league .wr-content-frame .lct-live-panel .lct-table .lct-own > td {
+    background: var(--acc-fill2);
+    border-color: var(--league-selection-line);
+}
+.wr-standard-league .analytics-shell :is(.analytics-panel-head, .analytics-readout summary) {
+    border-color: var(--sl-line);
+}
+.wr-standard-league .analytics-shell :is(.analytics-panel-head, .analytics-readout summary) > span {
+    color: var(--sl-accent); font: 650 .97rem/1.35 var(--font-body); text-transform: none; letter-spacing: -.015em;
+}
+.wr-standard-league .analytics-shell :is(.analytics-kpi, .analytics-embed-summary > div, .analytics-head-meta) :is(span, em) {
+    opacity: 1; color: var(--sl-muted); font-size: .77rem; line-height: 1.4;
+}

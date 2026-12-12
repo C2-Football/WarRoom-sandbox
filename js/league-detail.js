@@ -454,10 +454,10 @@
     }
 
     // League Detail Component
-    function LeagueDetail({ lensLeagues = [], lensPortfolioCoverage, league, onBack, onOpenAllWire, sleeperUserId, onOpenSettings, settingsProps = {}, activeTab: propActiveTab, routeContext, onTabChange, returningToEmpire }) {
+    function LeagueDetail({ standardLeague = true, lensLeagues = [], lensPortfolioCoverage, league, onBack, onOpenAllWire, sleeperUserId, onOpenSettings, settingsProps = {}, activeTab: propActiveTab, routeContext, onTabChange, returningToEmpire, returningToCommissioner }) {
         const [loading, setLoading] = useState(true);
         const [error, setError] = useState(null);
-        const standardLeague = !returningToEmpire;
+        const officeReturnLabel = returningToEmpire ? 'Empire' : returningToCommissioner ? 'Commissioner' : null;
         const rosterReturnRef = React.useRef(null);
         const [playersData, setPlayersData] = useState({});
         const [myRoster, setMyRoster] = useState(null);
@@ -2909,12 +2909,12 @@
             profileTeam = teamForRoster(profileEntry.rosterId);
         }
         const showLeagueOverview = isCurrentYear && leagueSkin?.phase === 'in_season';
-        const weeklyOverview = showLeagueOverview && (standardLeague || alexPhone) ? (
+        const weeklyOverview = showLeagueOverview && (standardLeague || alexPhone) ? finishedPlayersTarget => (
             <div className="mc-overview"><LeagueCentralTabLazy currentLeague={currentLeague} leagueSkin={leagueSkin}
                 myRoster={myRoster} playersData={playersData} statsData={statsData} priorData={stats2025Data}
                 standings={standings} transactions={transactions} sleeperUserId={sleeperUserId}
                 getOwnerName={standardLeague ? id => standings.find(team => String(team.rosterId) === String(id))?.teamName || getOwnerName(id) : getOwnerName}
-                getPlayerName={getPlayerName} timeAgo={timeAgo} setActiveTab={setActiveTab} onOpenTeam={openLeagueTeam} overview={true} sportsOverview={standardLeague} /></div>
+                getPlayerName={getPlayerName} timeAgo={timeAgo} setActiveTab={setActiveTab} onOpenTeam={openLeagueTeam} overview={true} sportsOverview={standardLeague} finishedPlayersTarget={finishedPlayersTarget} /></div>
         ) : null;
         const competitionYear = Number(currentLeague?.season) || currentSeason;
         const differentCompetitionYear = standardLeague && timeYear !== competitionYear;
@@ -3072,7 +3072,7 @@
                       })()}
                     </button>
 
-                    {returningToEmpire && <button type="button" className="wr-empire-return wr-empire-return-sidebar" onClick={() => onBack()} aria-label="Back to Empire"><span aria-hidden="true">‹</span>{!sidebarCollapsed && ' Empire'}</button>}
+                    {officeReturnLabel && <button type="button" className="wr-empire-return wr-empire-return-sidebar" onClick={() => onBack()} aria-label={'Back to ' + officeReturnLabel}><span aria-hidden="true">‹</span>{!sidebarCollapsed && ' ' + officeReturnLabel}</button>}
                     <button
                         className="wr-sidebar-toggle"
                         onClick={() => setSidebarCollapsed(prev => !prev)}
@@ -3282,7 +3282,7 @@
                         return (
                             <React.Fragment>
                                 <div className="wr-phone-lhdr" style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, paddingLeft: '2px' }}>
-                                    {returningToEmpire && <button type="button" className="wr-empire-return" onClick={() => onBack()} aria-label="Back to Empire"><span aria-hidden="true">‹</span></button>}
+                                    {officeReturnLabel && <button type="button" className="wr-empire-return" onClick={() => onBack()} aria-label={'Back to ' + officeReturnLabel}><span aria-hidden="true">‹</span></button>}
                                     {!wideLeagueHeader && <button type="button" className="mc-menu-trigger" aria-label="Open all views" aria-haspopup="dialog" onClick={() => window.dispatchEvent(new CustomEvent('wr:phone-menu'))}>
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
                                     </button>}
@@ -3843,7 +3843,7 @@
                     standardLeague,
                     key: String(currentLeague?.league_id || currentLeague?.id) + ':' + currentLeague?.season,
                     currentLeague, myRoster, playersData, getOwnerName, getPlayerName, setActiveTab,
-                }) : viewTab === 'central' ? renderCompetition() : viewTab === 'wire' ? <section className="mc-wire-destination"><h2>The Wire</h2><p>Your league’s stories, records, rivalries and weekly editions.</p><button type="button" className="gd-primary" onClick={() => window.dispatchEvent(new CustomEvent('wr:wire-open'))}>Open The Wire</button></section> : viewTab === 'lenses' ? dashboardEl(selectedWidgets) : standardLeague ? dashboardEl(overviewWidgets, true, weeklyOverview) : weeklyOverview || dashboardEl(overviewWidgets, true)}
+                }) : viewTab === 'central' ? renderCompetition() : viewTab === 'wire' ? <section className="mc-wire-destination"><h2>The Wire</h2><p>Your league’s stories, records, rivalries and weekly editions.</p><button type="button" className="gd-primary" onClick={() => window.dispatchEvent(new CustomEvent('wr:wire-open'))}>Open The Wire</button></section> : viewTab === 'lenses' ? dashboardEl(selectedWidgets) : standardLeague ? dashboardEl(overviewWidgets, true, weeklyOverview) : weeklyOverview?.() || dashboardEl(overviewWidgets, true)}
                 </div>
                 </div>{/* end marginLeft wrapper */}
 

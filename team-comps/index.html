@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-dhq-surface="tools">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -16,13 +16,14 @@
   <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512.png">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0A0A0A">
+<link rel="stylesheet" href="../app-surfaces.css?v=20261212office1">
 </head>
 <body>
 
   <!-- TOP BAR -->
   <div class="topbar">
     <div class="controls">
-      <input id="usernameInput" placeholder="Enter Sleeper username" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
+      <input id="usernameInput" aria-label="Sleeper username" placeholder="Enter Sleeper username" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
       <label>League Season: <select id="seasonInput"></select></label>
       <label>Stats Season: <select id="statsSeasonInput"></select></label>
       <label>League: <select id="leagueSelect"></select></label>
@@ -30,7 +31,7 @@
       <button id="reloadBtn">Reload</button>
       <button id="draftBoardBtn">Draft War Room</button>
    </div>
-    <div id="status" class="status"></div>
+    <div id="status" class="status" role="status">Loading team comparison…</div>
   </div>
 
   <!-- MAIN -->
@@ -91,8 +92,8 @@
 
 <script src="./script.js?v=7"
         defer
-        onload="window.__jsLoaded=true; document.getElementById('status').textContent='JS loaded ✅';"
-        onerror="document.getElementById('status').textContent='JS failed to load ❌ (script.js not found / blocked / cached)';">
+        onload="window.__jsLoaded=true;"
+        onerror="document.getElementById('status').textContent='Team comparison could not load. Refresh to try again.';">
 </script>
 <footer style="text-align:center;padding:16px;font-size:12px;color:#666;border-top:1px solid #1a1a1a;margin-top:32px;">&copy; 2026 C2Football. All rights reserved.</footer>
 </body>

@@ -1,0 +1,48 @@
+/* Historical game workspaces retain the colors, art and type of each game. */
+.tl-root.tl-play .tl-nav-section { display: none; }
+.tl-root.tl-play :is(.tl-command-metrics,.tl-stats-table,.tl-stats-mobile,.tl-stage-track,.tl-week-action-status,.tl-lineup-row,.tl-update-results,.tl-draft-dock,.tl-waiver-summary,.tl-live-score) {
+    font-variant-numeric: tabular-nums;
+}
+.tl-root.tl-play .tl-league-menu[open] > summary { outline: 2px solid #c5b07e; outline-offset: 2px; }
+.tl-root.tl-play .tl-mobile-more .tl-more-groups { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
+.tl-root.tl-play .tl-mobile-more .tl-more-groups section { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; min-width: 0; }
+.tl-root.tl-play .tl-mobile-more .tl-more-groups h2 { grid-column: 1/-1; font: 650 13px/1.4 var(--font-body); color: #cec5aa; margin: 0 0 2px; }
+.tl-root.tl-play .tl-mobile-more .tl-more-groups button { min-height: 44px; display: flex; flex-direction: row; justify-content: flex-start; padding: 6px 9px; gap: 6px; text-align: left; font-size: 14px!important; }
+.tl-root.tl-play .tl-mobile-more .tl-more-groups button[aria-current=page] { color: #f5e9c5; border-color: #c4af7b; background: #354631; }
+.tl-root.tl-play .tl-mobile-more .tl-more-groups button span { font-size: 16px; }
+.tl-root.tl-play .tl-stats-empty { text-align: center; padding: 12px; }
+.tl-root.tl-play .tl-stats-empty .tl-empty { margin: 0 0 8px; }
+.tl-root.tl-play .tl-stats-table th[aria-sort=ascending],
+.tl-root.tl-play .tl-stats-table th[aria-sort=descending] { box-shadow: inset 0 -2px #c5b07e; }
+.tl-root.tl-play :is(.tl-command-result,.tl-profile-roster-row,.tl-stats-mobile-row) { border-color: #394738; }
+.tl-root.tl-play .tl-command-team[aria-pressed=true] { text-decoration: underline; text-underline-offset: 4px; }
+.tl-root.tl-play .tl-action-dialog-head h2 { line-height: 1.18; overflow-wrap: anywhere; }
+@media(min-width: 1024px) {
+    .tl-root.tl-play .tl-sidenav { overflow-y: auto; overscroll-behavior: contain; padding-top: 17px; }
+    .tl-root.tl-play .tl-sidenav-brand { padding-bottom: 13px; margin-bottom: 0; }
+    .tl-root.tl-play .tl-sidenav .tl-nav-section { display: block; color: #bbb9a7; padding: 13px 10px 4px; font: 600 11px/1.35 var(--font-body); letter-spacing: .055em; text-transform: uppercase; }
+    .tl-root.tl-play .tl-sidenav .tl-tabbtn { min-height: 34px; padding: 6px 10px; margin: 1px 0; font-size: 13px; }
+    .tl-root.tl-play .tl-sidenav .tl-tabbtn[aria-current=page] { box-shadow: inset 3px 0 #c5b07e; font-weight: 700; }
+}
+.duat-game .duat-weekly-explore { width: 100%; max-width: 100%; margin: 0 0 12px; }
+.duat-game .duat-weekly-explore > summary { width: fit-content; min-height: 40px; align-content: center; color: #e5d3b0; font-size: 14px; font-weight: 600; padding: 7px 9px; border-radius: 7px; }
+.duat-game .duat-weekly-explore > summary span { margin-inline-start: 7px; color: #c3cdc6; font-size: 12px; font-weight: 400; }
+.duat-game .duat-weekly-explore .duat-realm-groups { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; padding: 12px; margin: 0; }
+.duat-game .duat-realm-groups section { min-width: 0; }
+.duat-game .duat-realm-groups h2 { margin: 0 0 4px; color: #e4c27c; font: 650 13px/1.4 var(--font-body); }
+.duat-game .duat-realm-groups button { display: block; width: 100%; min-height: 40px; text-align: left; border-radius: 7px; font-size: 14px; line-height: 1.25; overflow-wrap: anywhere; }
+.duat-game :is(.duat-home-standings,.duat-weekly-table,.duat-home-hunt-facts,.duat-campaign-facts,.duat-week-record,.duat-draft-command-bar,.duat-favor-availability,.duat-draft-years,.duat-home-week,.duat-weekly-rank,.duat-weekly-points,.duat-weekly-record) { font-variant-numeric: tabular-nums; }
+.duat-game :is(.duat-tabs,.duat-library-tabs,.duat-heptad-nav,.duat-season-navigation,.duat-identity-tabs,.duat-favor-tiers) button:is([aria-current=page],[aria-pressed=true],.selected) { color: #f2dcab; border-color: #b69a64; box-shadow: inset 0 -2px #d7bb7b; }
+.duat-game .duat-home-week[aria-current=step] { border-color: #dab979; }
+.duat-game :is(.duat-library-tabs,.duat-heptad-nav,.duat-identity-tabs) button { min-height: 40px; }
+.duat-game .duat-week-record { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin: 12px 0; padding: 12px 14px; border: 1px solid #39524f; border-radius: 12px; background: #122627; }
+.duat-game .duat-week-record dt { color: #c1d0ca; font-size: 12px; line-height: 1.35; }
+.duat-game .duat-week-record dd { margin: 4px 0 0; font-size: 20px; line-height: 1.2; color: #f1dfb9; font-weight: 650; }
+.duat-game .duat-week-record dd small { font-size: 13px; color: #c1d0ca; font-weight: 400; }
+.duat-game .duat-phone-home-heading p { margin: 5px 0 0; color: #c0cdc6; font-size: 14px; line-height: 1.4; }
+.duat-game .duat-phone-home-heading h1 { overflow-wrap: anywhere; }
+@media(max-width:767px) {
+    .duat-game .duat-phone-home-heading { margin-bottom: 14px; }
+    .duat-game .duat-phone-realm-art { height: 54px; background-position: center 44%; background-size: cover; }
+    .duat-game :is(.duat-library-tabs,.duat-heptad-nav,.duat-identity-tabs) button { min-height: 44px; }
+}

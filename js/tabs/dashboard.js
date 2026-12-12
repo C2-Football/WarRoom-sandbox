@@ -385,6 +385,7 @@ function LeagueOverviewHome(props) {
     const opponent = match?.teams.length === 2 && match.matchupId != null && leagueSkin?.type !== 'chopped'
         ? match.teams.find(row => String(row.roster_id) !== String(teamId)) : null;
     const [insightsOpen, setInsightsOpen] = React.useState(false);
+    const [finishedPlayersTarget, setFinishedPlayersTarget] = React.useState(null);
 
     const draftPhase = phase === 'pre_draft' || phase === 'drafting';
     const draft = activeDraft && (!activeDraft.league_id || String(activeDraft.league_id) === leagueId) ? activeDraft : null;
@@ -435,6 +436,7 @@ function LeagueOverviewHome(props) {
                 <div className="league-sports-kicker"><strong>{headline || 'Your team'}</strong>{(opponent || myScore) && <span>{scoreNote}</span>}</div>
                 {teamRow(teamId, myScore, true)}
                 {opponent && teamRow(opponent.roster_id, opponent, false)}
+                {weeklyView && !noManagedTeam && <div className="league-sports-finished" ref={setFinishedPlayersTarget} />}
                 <div className="league-sports-fixture-foot">
                     <span>{hasStart ? new Date(start).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
                         : phase === 'pre_draft' ? 'Draft preparation' : phase === 'drafting' ? 'Draft in progress'
@@ -443,7 +445,7 @@ function LeagueOverviewHome(props) {
                     <button type="button" onClick={() => setActiveTab(primaryTab, gameDay && opponent ? { view: 'matchup' } : undefined)}>{primaryLabel} <span aria-hidden="true">→</span></button>
                 </div>
             </section>
-            {weeklyView}
+            {typeof weeklyView === 'function' ? weeklyView(finishedPlayersTarget) : weeklyView}
             <section className="league-sports-activity" aria-label="Around the league">
                 <div className="league-sports-section-title"><h2>Around the league</h2><button type="button" onClick={() => setActiveTab('wire')}>The Wire <span aria-hidden="true">→</span></button></div>
                 {records.length > 0 && <table className="league-sports-records" aria-label="Season records">

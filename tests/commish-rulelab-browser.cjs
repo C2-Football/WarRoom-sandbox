@@ -109,8 +109,11 @@ const half = 'qa-replay-half', full = 'qa-replay-full';
         await page.getByTestId('rulelab-quick-editor').waitFor({ timeout: 60000 });
       };
       const open = async () => {
-        await page.locator('.hub-experience-card.commish-hero').waitFor({ timeout: 60000 });
-        await activate(page.locator('.hub-experience-card.commish-hero'));
+        if (new URL(page.url()).hash !== '#commissioner') {
+          const office = page.locator('.hub-experience-card.commish-hero');
+          await office.waitFor({ timeout: 60000 });
+          await activate(office);
+        }
         await page.getByRole('group', { name: 'Filter by priority', exact: true }).waitFor({ timeout: 60000 });
         // Passive observer only: every result is returned by the original
         // engine with unmodified real Office arguments and scoring pipeline.

@@ -412,7 +412,7 @@
 
     const openSheets = [];
     let sheetPreviousOverflow = '';
-    function Sheet({ open, onClose, title, children, height, showClose, desktop }) {
+    function Sheet({ open, onClose, title, ariaLabel, children, height, showClose, desktop }) {
         // Hook-order safety: viewport.js is a plain script loaded before the
         // babel chain, so this branch is fixed for the page's lifetime.
         const useVp = window.WR && window.WR.useViewport;
@@ -530,7 +530,7 @@
                 className: 'wr-sheet',
                 role: 'dialog',
                 'aria-modal': 'true',
-                'aria-label': typeof title === 'string' ? title : 'Details',
+                'aria-label': ariaLabel || (typeof title === 'string' ? title : 'Details'),
                 tabIndex: -1,
                 style: {
                     position: 'absolute', left: 0, right: 0, bottom: lift + 'px',

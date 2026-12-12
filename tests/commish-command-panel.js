@@ -381,5 +381,23 @@ test('1024px landscape matrix scrolls while desktop task and desk layouts remain
   }
 });
 
+test('a clear urgent queue leads directly to the next priority without discarding league scope', () => {
+  const filterCalls = [];
+  const tree = render({ filter: { tier: 'NOW' }, queue: { items: [{ id: 'next', tier: 'SOON', leagueIds: ['L1'] }], counts: { now: 0, soon: 1, backlog: 0 } }, onFilter: f => filterCalls.push(f) });
+  const review = findAll(tree, n => n.type === 'button' && n.props.className === 'co-clear-inbox')[0];
+  review.props.onClick();
+  assert.deepStrictEqual(filterCalls, [{ tier: 'SOON', leagueId: null, domain: null }]);
+});
+
+test('large portfolios select one named league and preserve the priority filter', () => {
+  const calls = [];
+  const leagues = Array.from({ length: 7 }, (_, i) => ({ leagueId: 'L' + i, name: 'League ' + i }));
+  const tree = render({ filter: { tier: 'NOW' }, grid: { ...grid, leagues }, onFilter: f => calls.push(f) });
+  const select = findAll(tree, n => n.type === 'select')[0];
+  assert.equal(findAll(select, n => n.type === 'option').length, 8);
+  select.props.onChange({ target: { value: 'L4' } });
+  assert.deepStrictEqual(calls, [{ tier: 'NOW', leagueId: 'L4', domain: null }]);
+});
+
 console.log((failed ? 'FAIL' : 'PASS') + ': ' + passed + ' passed, ' + failed + ' failed');
 if (failed) { failures.forEach(f => console.error('  ' + f.name + ': ' + (f.e && f.e.stack || f.e))); process.exit(1); }

@@ -234,14 +234,16 @@ async function loadPlayersFromCSV() {
 
     // Get player photo URL (priority: custom > ESPN > UI Avatars)
     function getPhotoUrl(playerName, enrichment) {
-      if (enrichment && enrichment.photo_url) {
+      const numericPhoto = /^\d+$/.test(enrichment?.photo_url || '');
+      if (enrichment?.photo_url && !numericPhoto) {
         return enrichment.photo_url;
       }
-      if (enrichment && enrichment.espn_id) {
-        return `https://a.espncdn.com/i/headshots/college-football/players/full/${enrichment.espn_id}.png`;
+      const espnId = enrichment?.espn_id || (numericPhoto && enrichment.photo_url);
+      if (espnId) {
+        return `https://a.espncdn.com/i/headshots/college-football/players/full/${espnId}.png`;
       }
       const name = encodeURIComponent(playerName);
-      return `https://ui-avatars.com/api/?name=${name}&background=ca8a04&color=1e293b&size=128&bold=true`;
+      return `https://ui-avatars.com/api/?name=${name}&background=263f59&color=dcecff&size=128&bold=true`;
     }
 
     // Calculate rank change (positive = moved up, negative = moved down)

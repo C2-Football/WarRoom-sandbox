@@ -531,6 +531,21 @@
     // Main Dashboard
     function OwnerDashboard() {
         const [showSettings, setShowSettings] = useState(false);
+        const settingsOpener = React.useRef(null);
+        function openAccountSettings(event) {
+            settingsOpener.current = event?.currentTarget || document.activeElement;
+            setShowSettings(true);
+        }
+        function closeAccountSettings() {
+            const opener = settingsOpener.current;
+            const origin = opener?.dataset?.settingsOrigin;
+            setShowSettings(false);
+            requestAnimationFrame(() => {
+                const target = opener?.isConnected ? opener
+                    : origin ? document.querySelector('[data-settings-origin="' + origin + '"]') : null;
+                target?.focus({preventScroll:true});
+            });
+        }
         const [loading, setLoading] = useState(true);
         const [error, setError] = useState(null);
         const [sleeperUser, setSleeperUser] = useState(null);
@@ -544,7 +559,9 @@
         const linkedLeaguesRef = React.useRef(new Map());
         const linkedRouteRequestRef = React.useRef(0);
         const [allWireOpen, setAllWireOpen] = useState(false);
-        const [proMode, setProMode] = useState(false); // Empire Dashboard mode
+        const empireOfficeView = React.useRef(null);
+        const commissionerOfficeView = React.useRef(null);
+        const [proMode, setProMode] = useState(() => canEnterEmpire() && officeAtLocation() === 'pro');
         const [empireLensView, setEmpireLensView] = useState({ mode: 'waivers', basis: 'projected', scroll: 0 });
         const [empireOpenLenses, setEmpireOpenLenses] = useState(false);
         const [empireStartup, setEmpireStartup] = useState({ key: '', enabled: false });
@@ -582,7 +599,10 @@
         const [mflPendingResult, setMflPendingResult] = useState(null);
         const visibleEspnLeagues = PLATFORM_SANDBOX_ACCESS ? espnLeagues : [];
         const visibleMflLeagues = MFL_SANDBOX_ACCESS ? mflLeagues : [];
-        const empireLeagues = React.useMemo(() => [...sleeperLeagues, ...visibleEspnLeagues, ...visibleMflLeagues], [sleeperLeagues, espnLeagues, mflLeagues]);
+        // Pick feeds, valuations and assessments complete after the league list is
+        // loaded. Publish their revisions to the memoized portfolio as they arrive.
+        const [empireRevision, setEmpireAssessReady] = useState(0);
+        const empireLeagues = React.useMemo(() => [...sleeperLeagues, ...visibleEspnLeagues, ...visibleMflLeagues], [sleeperLeagues, espnLeagues, mflLeagues, empireRevision]);
         useEffect(() => {
             const connected = [...sleeperLeagues, ...visibleEspnLeagues, ...visibleMflLeagues];
             window.App.PortfolioContext.player = pid => buildPortfolioPlayerContext(connected, sleeperUser?.user_id, pid, sleeperCoverage.status === 'idle' ? null : sleeperCoverage);
@@ -659,6 +679,14 @@
             const qs = query.toString();
             return window.location.pathname + (qs ? '?' + qs : '') + (hash || '');
         }
+        function officeAtLocation() {
+            const query = new URLSearchParams(window.location.search);
+            if (['league', 'leagueId', 'vault', 'duat', 'tl_invite'].some(key => query.has(key))) return null;
+            if (window.location.hash === '#empire') return 'pro';
+            if (window.location.hash === '#commissioner') return 'commissioner';
+            return null;
+        }
+
         function parseHash(hash) {
             const params = new URLSearchParams((hash || '').replace('#', ''));
             const query = new URLSearchParams(window.location.search || '');
@@ -682,6 +710,7 @@
         function restoreLinkedLeague(league, route, providerUserId = sleeperUser?.user_id) {
             if (!accountSessionCurrent()) return;
             isNavigatingRef.current = true;
+            if (route.fromCommissioner) setCommishMode(true);
             if (route.fromEmpire && canEnterEmpire()) {
                 setProMode(true);
                 setEmpireOpenLenses(route.empireLenses === true);
@@ -695,7 +724,7 @@
             AppStorage.set(APP_WR_KEYS.LAST_LEAGUE_ID, league.id);
             AppStorage.set(APP_WR_KEYS.LAST_LEAGUE_NAME, league.name);
             rememberHubLastVisit(league, providerUserId);
-            history.replaceState({ view: 'league', leagueId: league.id, tab, ...(route.context && { context: route.context }), ...(route.fromEmpire && { fromEmpire: true, empireLenses: route.empireLenses }) }, '', routeUrl(buildHash(league.id, tab)));
+            history.replaceState({ view: 'league', leagueId: league.id, tab, ...(route.context && { context: route.context }), ...(route.fromCommissioner && { fromCommissioner: true }), ...(route.fromEmpire && { fromEmpire: true, empireLenses: route.empireLenses }) }, '', routeUrl(buildHash(league.id, tab)));
             setTimeout(() => { isNavigatingRef.current = false; }, 0);
         }
         async function resolveLinkedLeagueRoute(route) {
@@ -901,7 +930,8 @@
                 isNavigatingRef.current = true;
                 const state = e.state;
                 const hashRoute = parseHash(window.location.hash);
-                const nextState = state || (hashRoute.leagueId ? { view: 'league', leagueId: hashRoute.leagueId, tab: hashRoute.tab } : null);
+                const nextState = state || (hashRoute.leagueId ? { view: 'league', leagueId: hashRoute.leagueId, tab: hashRoute.tab } : { view: officeAtLocation() || 'hub' });
+                setCommishMode(COMMISH_ENABLED && (nextState.view === 'commissioner' || nextState.fromCommissioner === true));
                 setProMode(canEnterEmpire() && (nextState?.view === 'pro' || nextState?.fromEmpire === true));
                 if (nextState?.view === 'pro' || nextState?.fromEmpire) setEmpireOpenLenses(nextState.empireLenses === true);
                 if (nextState && nextState.view === 'league' && nextState.leagueId) {
@@ -921,7 +951,7 @@
                 const route = parseHash(window.location.hash);
                 const state = route.leagueId
                     ? { view: 'league', leagueId: route.leagueId, tab: route.tab }
-                    : { view: 'hub' };
+                    : { view: officeAtLocation() || 'hub' };
                 history.replaceState(state, '');
             }
             return () => window.removeEventListener('popstate', onPopState);
@@ -935,8 +965,11 @@
                 return;
             }
             const saved = history.state;
-            if (saved?.view === 'league' && String(saved.leagueId) === String(route.leagueId) && saved.tab === route.tab) {
-                route.context = saved.context;
+            if (saved?.view === 'league' && String(saved.leagueId) === String(route.leagueId)) {
+                if (saved.tab === route.tab) route.context = saved.context;
+                route.fromCommissioner = saved.fromCommissioner;
+                route.fromEmpire = saved.fromEmpire;
+                route.empireLenses = saved.empireLenses;
             }
             const allLeagues = [...sleeperLeagues, ...visibleEspnLeagues, ...visibleMflLeagues];
             const league = allLeagues.find(l => String(l.id) === String(route.leagueId));
@@ -950,7 +983,7 @@
             initialRouteAppliedRef.current = true;
             linkedRouteRequestRef.current++;
             setLeagueRouteStatus({ status: 'idle' });
-            restoreLinkedLeague(league, { ...route, fromEmpire: history.state?.fromEmpire, empireLenses: history.state?.empireLenses });
+            restoreLinkedLeague(league, route);
         }, [loading, sleeperLeagues, sleeperCoverage, espnLeagues, mflLeagues, sleeperUser?.user_id]);
 
         useEffect(() => {
@@ -966,7 +999,7 @@
             if (state?.view === 'pro' || enabled) {
                 setProMode(true);
                 setEmpireOpenLenses(state?.view === 'pro' ? state.empireLenses === true : true);
-                history.replaceState({ view: 'pro', empireLenses: state?.view === 'pro' ? state.empireLenses === true : true }, '', routeUrl(''));
+                history.replaceState({ view: 'pro', empireLenses: state?.view === 'pro' ? state.empireLenses === true : true }, '', routeUrl('#empire'));
             }
         }, [empireStartKey]);
 
@@ -980,15 +1013,16 @@
             if (!accountSessionCurrent() || !canEnterEmpire()) return;
             cancelLinkedLeagueRoute(true);
             checkedEmpireStartup.current = true;
+            empireOfficeView.current = null;
             setEmpireOpenLenses(false);
             setProMode(true);
-            history.pushState({ view: 'pro', empireLenses: false }, '', routeUrl(''));
+            history.pushState({ view: 'pro', empireLenses: false }, '', routeUrl('#empire'));
         }
 
         function changeEmpireWorkspace(workspace) {
             const empireLenses = workspace === 'lenses';
             setEmpireOpenLenses(empireLenses);
-            if (history.state?.view === 'pro') history.replaceState({ view: 'pro', empireLenses }, '', routeUrl(''));
+            if (history.state?.view === 'pro') history.replaceState({ view: 'pro', empireLenses }, '', routeUrl('#empire'));
         }
 
         // Show Empire Dashboard (Pro mode)
@@ -1013,35 +1047,52 @@
         // Discovery is passive: fetch each Sleeper league's users once and
         // count is_owner. The card only appears for actual commissioners —
         // everyone else never sees the surface exists.
-        const [commishMode, setCommishMode] = useState(false);
-        const [commishCount, setCommishCount] = useState(0);
+        const [commishMode, setCommishMode] = useState(() => COMMISH_ENABLED && officeAtLocation() === 'commissioner');
+        const [commishCount, setCommishCount] = useState(null);
         const [commishModuleState, setCommishModuleState] = useState(
             typeof window.CommissionerOffice === 'function' ? 'ready' : 'idle'
         );
         useEffect(() => {
-            if (!COMMISH_ENABLED || !sleeperUser?.user_id || !sleeperLeagues.length || !accountSessionCurrent()) return;
-            if (!window.App?.Commish?.discoverCommissioned) return;
+            if (!COMMISH_ENABLED || !sleeperUser?.user_id || !sleeperLeagues.length || !accountSessionCurrent() || !window.App?.Commish?.discoverCommissioned) {
+                setCommishCount(0);
+                return;
+            }
+            const discover = () => window.App.Commish.discoverCommissioned({ leagues: sleeperLeagues, myUserId: String(sleeperUser.user_id) }).length;
+            setCommishCount(discover() || null);
             let alive = true;
             (async () => {
                 try {
                     await window.App.Commish.hydrateCommissioned(sleeperLeagues);
                     if (!alive || !accountSessionCurrent()) return;
-                    const mine = window.App.Commish.discoverCommissioned({ leagues: sleeperLeagues, myUserId: String(sleeperUser.user_id) });
-                    if (alive) setCommishCount(mine.length);
-                } catch (e) { /* card stays hidden — discovery is best-effort */ }
+                    setCommishCount(discover());
+                } catch (e) {
+                    if (alive && accountSessionCurrent()) setCommishCount(0);
+                }
             })();
             return () => { alive = false; };
-        }, [sleeperLeagues.length, sleeperUser?.user_id]);
+        }, [sleeperLeagues, sleeperUser?.user_id]);
         const openCommishOffice = () => {
+            if (!COMMISH_ENABLED || !accountSessionCurrent() || !(commishCount > 0)) return;
             cancelLinkedLeagueRoute(true);
+            commissionerOfficeView.current = null;
             setCommishMode(true);
-            if (typeof window.CommissionerOffice === 'function') { setCommishModuleState('ready'); return; }
+            history.pushState({ view: 'commissioner' }, '', routeUrl('#commissioner'));
+        };
+        const leaveCommishOffice = () => {
+            if (window.App.NavigationGuard?.canNavigate() === false) return;
+            setCommishMode(false);
+            history.pushState({ view: 'hub' }, '', routeUrl(''));
+        };
+        useEffect(() => {
+            if (!commishMode || !(commishCount > 0) || typeof window.CommissionerOffice === 'function') return;
             if (!window.wrLoadModuleGroup) { setCommishModuleState('error'); return; }
+            let active = true;
             setCommishModuleState('loading');
             window.wrLoadModuleGroup('commish')
-                .then(() => setCommishModuleState(typeof window.CommissionerOffice === 'function' ? 'ready' : 'error'))
-                .catch(() => setCommishModuleState('error'));
-        };
+                .then(() => { if (active) setCommishModuleState(typeof window.CommissionerOffice === 'function' ? 'ready' : 'error'); })
+                .catch(() => { if (active) setCommishModuleState('error'); });
+            return () => { active = false; };
+        }, [commishMode, commishCount]);
 
         // ── Time League ─────────────────────────────────────────────
         // Not tied to a real Sleeper/ESPN/MFL league, so unlike Commish there's
@@ -1149,8 +1200,6 @@
             openTimeLeague();
         }, [pendingInvite, timeLeagueMode]);
 
-        // Bumped after background roster assessment so the Rolodex re-renders.
-        const [, setEmpireAssessReady] = useState(0);
         const empirePickSnapshotsRef = React.useRef(new Map());
 
         // Cross-league window.S population + traded-picks fetch — extracted from
@@ -1187,7 +1236,7 @@
             }));
             if (!accountSessionCurrent()) return;
             window.S.tradedPicks = allTradedPicks;
-            setEmpireAssessReady(Date.now());
+            setEmpireAssessReady(revision => revision + 1);
         }
 
         // Per-league health/tier assessment + Owner DNA — same extraction, same
@@ -1230,7 +1279,7 @@
                     l.empireDna = window.App.buildEmpireDna ? window.App.buildEmpireDna(saved, txns, l.rosters || [], sleeperUser?.user_id) : saved;
                 } catch (e) { l.empireDna = l.empireDna || {}; }
             }
-            setEmpireAssessReady(Date.now());
+            setEmpireAssessReady(revision => revision + 1);
         }
 
         // Manual "Refresh Leagues" from Empire Command — re-pulls every Sleeper
@@ -1261,7 +1310,7 @@
 
         // Load player database + DHQ engine when Pro mode activates
         useEffect(() => {
-            if (!proMode || empirePlayersLoaded || !accountSessionCurrent()) return;
+            if (!proMode || loading || empirePlayersLoaded || !accountSessionCurrent()) return;
             (async () => {
                 try {
                     // The deferred empire group owns buildEmpireDna & co. — make sure it
@@ -1302,14 +1351,14 @@
                     // re-render the Empire once they land (don't block the UI on the ~15s first load).
                     setEmpirePlayersLoaded(true);
                     if (typeof window.App?.loadLeagueIntel === 'function' && !window.App.LI_LOADED) {
-                        if (window.DhqEvents?.once) window.DhqEvents.once('li:loaded', () => { if (accountSessionCurrent()) setEmpireAssessReady(Date.now()); });
+                        if (window.DhqEvents?.once) window.DhqEvents.once('li:loaded', () => { if (accountSessionCurrent()) setEmpireAssessReady(revision => revision + 1); });
                         window.App.loadLeagueIntel().catch(() => {});
                     }
                     // Then assess every roster in the background.
                     assessEmpirePortfolio(allLeaguesList, players).catch(e => console.warn('[Empire] Assessment error:', e));
                 } catch (e) { console.warn('[Empire] Data load error:', e); if (accountSessionCurrent()) setEmpirePlayersLoaded(true); }
             })();
-        }, [proMode, empirePlayersLoaded]);
+        }, [proMode, loading, empirePlayersLoaded]);
 
         // Honor the mode switch if a saved navigation state opens a disabled surface.
         // (Render-phase reset is safe here: all hooks above have already run, and
@@ -1356,6 +1405,7 @@
                         lensCache={empireLensCache}
                         priceCache={empirePriceCache}
                         onLensView={updateEmpireLensView}
+                        officeView={empireOfficeView}
                         openLenses={empireOpenLenses}
                         onWorkspaceChange={changeEmpireWorkspace}
                         startInEmpire={empireStartup.key === empireStartKey && empireStartup.enabled}
@@ -1380,6 +1430,14 @@
             return null;
         }
         if (commishMode && !selectedLeague) {
+            if (!(commishCount > 0)) {
+                const checking = loading || commishCount === null;
+                return <main className="hub-empty" aria-live="polite">
+                    <h1>Commissioner’s Office</h1>
+                    <p>{checking ? 'Checking commissioner access…' : 'A connected league with commissioner access is required.'}</p>
+                    <button type="button" className="hub-add-button" onClick={leaveCommishOffice}>Back to hub</button>
+                </main>;
+            }
             const _Office = typeof window.CommissionerOffice === 'function' ? window.CommissionerOffice : null;
             if (!_Office) {
                 return (
@@ -1387,7 +1445,7 @@
                         {commishModuleState === 'error' ? "The Commissioner's Office failed to load." : "Opening the Commissioner's Office…"}
                         <div>
                             <button
-                                onClick={() => { if (commishModuleState === 'error') { window.location.reload(); return; } setCommishMode(false); }}
+                                onClick={() => { if (commishModuleState === 'error') { window.location.reload(); return; } leaveCommishOffice(); }}
                                 style={{ marginTop: '16px', padding: '8px 16px', background: 'var(--gold)', color: 'var(--black)', border: 'none', borderRadius: 'var(--card-radius-sm, 8px)', cursor: 'pointer', fontWeight: 600 }}
                             >{commishModuleState === 'error' ? 'Reload' : 'Back to Hub'}</button>
                         </div>
@@ -1399,7 +1457,8 @@
                     <_Office
                         leagues={sleeperLeagues}
                         myUserId={String(sleeperUser?.user_id || '')}
-                        onBack={() => setCommishMode(false)}
+                        officeView={commissionerOfficeView}
+                        onBack={leaveCommishOffice}
                         onEnterLeague={(league) => handleSelectLeague(league)}
                     />
                 </ErrorBoundary>
@@ -1456,6 +1515,7 @@
                         lensLeagues={[...sleeperLeagues, ...visibleEspnLeagues, ...visibleMflLeagues]}
                         lensPortfolioCoverage={sleeperCoverage}
                         returningToEmpire={proMode}
+                        returningToCommissioner={commishMode}
                         onOpenAllWire={() => setAllWireOpen(true)}
                         onBack={(navigation) => {
                             if (window.App.NavigationGuard?.canNavigate() === false) return;
@@ -1464,10 +1524,12 @@
                             cancelLinkedLeagueRoute();
                             setSelectedLeague(null);
                             setActiveTab(defaultTab);
-                            if (leagueSelector) setProMode(false);
+                            if (leagueSelector) { setProMode(false); setCommishMode(false); }
                             // Return to Empire Dashboard if Pro mode was active, otherwise hub
                             if (!isNavigatingRef.current) {
-                                history.pushState(proMode && !leagueSelector ? { view: 'pro', empireLenses: empireOpenLenses } : { view: 'hub' }, '', routeUrl(''));
+                                if (proMode && !leagueSelector) history.pushState({ view: 'pro', empireLenses: empireOpenLenses }, '', routeUrl('#empire'));
+                                else if (commishMode && !leagueSelector) history.pushState({ view: 'commissioner' }, '', routeUrl('#commissioner'));
+                                else history.pushState({ view: 'hub' }, '', routeUrl(''));
                             }
                         }}
                         activeTab={activeTab}
@@ -1483,12 +1545,12 @@
                             },
                             leagueMates,
                         }}
-                        onOpenSettings={() => setShowSettings(true)}
+                        onOpenSettings={openAccountSettings}
                     />
                 </ErrorBoundary>
                 {showSettings && (
                     <SettingsModal
-                        onClose={() => setShowSettings(false)}
+                        onClose={closeAccountSettings}
                         initDisplayName={customDisplayName}
                         onDisplayNameSave={(name) => {
                             if (!accountSessionCurrent()) return;
@@ -1698,7 +1760,7 @@
                             </button>
                         </section>}
                     </div>
-                    <footer className="hub-footer"><span>Dynasty HQ</span><button type="button" onClick={() => { cancelLinkedLeagueRoute(true); setShowSettings(true); }}>Account & settings</button><a href={distPrefix + ((typeof window.wrIsPro === 'function' && !window.wrIsPro()) ? 'upgrade.html' : 'onboarding.html?manage=true')}>Plans & billing</a><a href={distPrefix + 'ai-settings.html'}>AI settings</a></footer>
+                    <footer className="hub-footer"><span>Dynasty HQ</span><button type="button" data-settings-origin="footer" onClick={event => { cancelLinkedLeagueRoute(true); openAccountSettings(event); }}>Account & settings</button><a href={distPrefix + ((typeof window.wrIsPro === 'function' && !window.wrIsPro()) ? 'upgrade.html' : 'onboarding.html?manage=true')}>Plans & billing</a><a href={distPrefix + 'ai-settings.html'}>AI settings</a></footer>
                 </main>
             );
         }
@@ -1715,7 +1777,7 @@
             AppStorage.set(APP_WR_KEYS.LAST_LEAGUE_NAME, league.name);
             rememberHubLastVisit(league, sleeperUser?.user_id);
             if (!isNavigatingRef.current) {
-                history.pushState({ view: 'league', leagueId: league.id, tab, ...(empireReturn && { fromEmpire: true, ...empireReturn }) }, '', routeUrl(buildHash(league.id, tab)));
+                history.pushState({ view: 'league', leagueId: league.id, tab, ...(commishMode && { fromCommissioner: true }), ...(empireReturn && { fromEmpire: true, ...empireReturn }) }, '', routeUrl(buildHash(league.id, tab)));
             }
         }
 
@@ -1724,7 +1786,7 @@
             setActiveTab(tab);
             setLeagueRouteContext(context || null);
             if (!isNavigatingRef.current && selectedLeague) {
-                history.pushState({ view: 'league', leagueId: selectedLeague.id, tab, ...(context && { context }), ...(proMode && { fromEmpire: true, empireLenses: empireOpenLenses }) }, '', routeUrl(buildHash(selectedLeague.id, tab)));
+                history.pushState({ view: 'league', leagueId: selectedLeague.id, tab, ...(context && { context }), ...(commishMode && { fromCommissioner: true }), ...(proMode && { fromEmpire: true, empireLenses: empireOpenLenses }) }, '', routeUrl(buildHash(selectedLeague.id, tab)));
             }
         }
 
@@ -1864,7 +1926,7 @@
                     </a>
                     <div className="hub-account-controls">
                         <a href={distPrefix + ((typeof window.wrIsPro === 'function' && !window.wrIsPro()) ? 'upgrade.html' : 'onboarding.html?manage=true')}>Plans & billing</a><a href={distPrefix + 'ai-settings.html'}>AI settings</a>
-                        <button type="button" aria-label="Account & settings" onClick={() => { cancelLinkedLeagueRoute(true); setShowSettings(true); }}><span className="hub-account-avatar" aria-hidden="true">{initialsFor(String(displayName))}</span><span className="hub-account-label">Account & settings</span></button>
+                        <button type="button" data-settings-origin="header" aria-label="Account & settings" onClick={event => { cancelLinkedLeagueRoute(true); openAccountSettings(event); }}><span className="hub-account-avatar" aria-hidden="true">{initialsFor(String(displayName))}</span><span className="hub-account-label">Account & settings</span></button>
                     </div>
                 </header>
 
@@ -2007,7 +2069,7 @@
                 {showSettings && (
                     <SettingsModal
                         accountOnly={true}
-                        onClose={() => setShowSettings(false)}
+                        onClose={closeAccountSettings}
                         initDisplayName={customDisplayName}
                         onDisplayNameSave={(name) => {
                             if (!accountSessionCurrent()) return;

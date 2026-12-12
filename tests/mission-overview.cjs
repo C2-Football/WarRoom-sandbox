@@ -9,7 +9,7 @@ function fixture() {
     const React = { createElement: (type, props, ...children) => ({type, props: props || {}, children}),
         useState(initial) {const i=cursor++; if (!(i in hooks)) hooks[i]=initial; return [hooks[i],value=>hooks[i]=typeof value==='function'?value(hooks[i]):value];}, useEffect(fn){effects.push(fn);} };
     const window = { App: { LeagueLiveScores:{currentWeek:()=>week}, NFLByes:{weekForPlayer:p=>p.testBye}, NflContext:{} }, S:{nflState:{season:2026}}, dispatchEvent:event=>events.push(event) };
-    const context = vm.createContext({window,React,console,document:{visibilityState:'visible',addEventListener(){},removeEventListener(){}}, setInterval:()=>1,clearInterval(){}, CustomEvent:class {constructor(type,options){this.type=type;this.detail=options.detail;}}});
+    const context = vm.createContext({window,React,ReactDOM:{createPortal:(child,target)=>({type:'portal',props:{target},children:[child]})},console,document:{visibilityState:'visible',addEventListener(){},removeEventListener(){}}, setInterval:()=>1,clearInterval(){}, CustomEvent:class {constructor(type,options){this.type=type;this.detail=options.detail;}}});
     vm.runInContext(Babel.transform(source,{presets:['react']}).code,context);
     const league = {league_id:'l1',season:2026,roster_positions:['QB','WR','FLEX','BN','IR']};
     const players = {a:{full_name:'Healthy Starter',position:'QB',team:'KC'}, b:{full_name:'Bye Receiver',position:'WR',team:'BUF',testBye:6}, c:{full_name:'Listed Out',position:'RB',team:'NYJ',injury_status:'Out'}};
@@ -198,6 +198,18 @@ test('Alex flags finished-game deviations and streaks for the manager’s curren
     button(tree, 'Ask Alex').props.onClick();
     assert.match(h.events[0].detail.prompt, /"finishedPlayerForm":.*"pid":"hot"/);
     assert.doesNotMatch(h.events[0].detail.prompt, /"pid":"(?:opponent|dropped)"/);
+    // In the sports overview the final scores belong to the matchup card.
+    const target = {};
+    h.props.finishedPlayersTarget = target;
+    const integrated = h.render();
+    const portals = walk(integrated).filter(n => n.type === 'portal');
+    assert.equal(portals.length, 1);
+    assert.equal(portals[0].props.target, target);
+    assert.match(text(portals[0]), /Cold RunnerBench0.0/);
+    assert.doesNotMatch(text(portals[0]), /Still Playing|Did Not Play|Former Player/);
+    assert.equal(walk(integrated).filter(n => n.props?.className === 'mc-overview-form').length, 1);
+    assert.match(text(integrated), /remaining starters|kickoff|Game Day/i);
+    delete h.props.finishedPlayersTarget;
     const roster = h.props.myRoster;
     h.props.myRoster = null;
     assert.doesNotMatch(text(h.render()), /standouts|Opponent Standout/, 'No roster means no personal insights');

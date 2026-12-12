@@ -78,8 +78,12 @@ test('phone Home has one current-action card and simple realm rows without dupli
     assert.equal(all.filter(node=>node.props.className==='duat-phone-focus').length,1);
     assert.equal(all.filter(node=>node.props.className==='duat-phone-realm-row').length,3);
     assert.equal(all.filter(node=>node.type==='details'||node.type==='table').length,0);
-    assert.match(text(tree),/Historical Replay · Week 5Your kingdom awaits\./);
-    assert(!text(tree).includes('The current ruler'));assert(!text(tree).includes('Faction 15'));assert(!text(tree).includes('Season calendar'));
+    assert.match(text(tree),/Historical Replay · Week 5The untouched dynasty/);
+    assert(text(tree).includes(model.standings.find(row=>row.isMine).name+' · Dynasty 2'));
+    assert(text(tree).includes('Points through Week '+model.standingsThroughWeek));
+    const playoff = harness(fixture({complete:true}),true).render();
+    assert(text(playoff).includes('Points through Week 15'));assert(!text(playoff).includes('Points through Week 17'));
+    assert(!text(tree).includes('The current ruler'));assert(!text(tree).includes('Season calendar'));
     button(tree,'Continue games').props.onClick();
     const rows=all.filter(node=>node.props.className==='duat-phone-realm-row');rows[0].props.onClick();rows[1].props.onClick();rows[2].props.onClick();
     assert.deepEqual(h.calls,['resume','resume','rituals','library']);delete model.allowExplore;assert.equal(JSON.stringify(model),before);

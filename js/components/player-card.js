@@ -213,7 +213,10 @@
         const type = window.App?.LeagueSkin?.build?.({league})?.type;
         return h('section', {'aria-label':'Fantasy decision stats',style:{padding:'14px 20px'}},
             type === 'dynasty' ? h('p',null,'DHQ dynasty value: ',fmt(dhq,0)) : null,
-            h('dl',{style:{display:'grid',gridTemplateColumns:'repeat(2, minmax(0, 1fr))',gap:'10px',margin:0}},cells.map(cell=>h('div',{key:cell.label,title:cell.help,style:{padding:'12px',background:'var(--ov-3, #202026)',borderRadius:'var(--card-radius-sm, 8px)'}},h('dt',{style:{fontSize:'14px',color:'var(--silver)'}},cell.label),h('dd',{style:{margin:'5px 0 0',fontSize:'21px',fontWeight:700,color:'var(--text-primary)'}},cell.value)))),
+            h('dl', { className: 'dhq-player-metrics' }, cells.map(cell =>
+                h('div', { key: cell.label, title: cell.help },
+                    h('dt', null, cell.label), h('dd', null, cell.value))
+            )),
             h('p',{style:{fontSize:'14px',color:'var(--silver)'}},'Avg PPG: ' + season + ' actuals · ROS pts: remaining-season projection. Season value is a rating, not points.'));
     }
 
@@ -334,6 +337,7 @@
         const [tab, setTab] = useState(initialTab || 'overview');
         const [tagMenu, setTagMenu] = useState(false);
         const closeRef = useRef(null);
+        const dialogRef = useRef(null);
         // Phone tier (<768): the card renders as a WR.Sheet bottom sheet
         // instead of the centered 640px modal (plan D4). Hook comes from
         // js/shared/viewport.js (plain script, always ahead of this babel
@@ -376,13 +380,18 @@
             _fromProspect: true,
         } : null);
 
-        // ESC closes
+        const hasPlayer = Boolean(p);
         useEffect(() => {
-            if (embedded) return;
-            const onKey = (e) => { if (e.key === 'Escape') onClose && onClose(); };
-            document.addEventListener('keydown', onKey);
-            return () => document.removeEventListener('keydown', onKey);
-        }, [onClose, embedded]);
+            const dialog = dialogRef.current;
+            if (!dialog || embedded || isPhone || !hasPlayer) return;
+            const opener = document.activeElement;
+            dialog.showModal();
+            closeRef.current?.focus({ preventScroll: true });
+            return () => {
+                dialog.close();
+                if (opener?.isConnected) opener.focus({ preventScroll: true });
+            };
+        }, [embedded, isPhone, hasPlayer]);
 
         const { rows: historyRows, loading: historyLoading } = useTeamHistory(pid, p);
 
@@ -402,7 +411,7 @@
 
         // ── Scouting tab data — loaded lazily, only when that tab is open ──
         const [gameLog, setGameLog] = useState(null);           // null = loading, [] = none
-        const [scoutTick, setScoutTick] = useState(0);          // bumps when SOS / weather finish loading
+        const [, setScoutTick] = useState(0);          // bumps when SOS / weather finish loading
 
         // ── Value History tab data — loaded lazily, only when that tab is open ──
         const currentLeague = window.S?.leagues?.find(l => String(l.league_id || l.id) === String(window.S?.currentLeagueId)) || {};
@@ -421,15 +430,15 @@
                 .catch(e => { if (alive) {setHistoryError(e.message);setValueHistory([]);} });
             return () => { alive = false; };
         }, [tab, pid, currentLeague?.league_id, historyFormat]);
+        const scoutingSeason = window.S?.nflState?.season || window.S?.season || new Date().getFullYear();
+        const scoutingScoring = scoringSettings || currentLeague.scoring_settings;
         useEffect(() => {
             if (tab !== 'scouting' || !pid) return;
             let alive = true;
             const A = window.App || {};
-            const S = window.S || {};
-            const season = (S.nflState && S.nflState.season) || S.season || (new Date().getFullYear());
-            const scoring = scoringSettings
-                || ((S.leagues && S.leagues.find(l => l.league_id === S.currentLeagueId)) || {}).scoring_settings
-                || ((S.leagues && S.leagues[0]) || {}).scoring_settings || {};
+            const season = scoutingSeason;
+            const scoring = scoutingScoring || {};
+            setGameLog(null);
             // Warm the matchup engines so opponent + weather fill in when ready.
             if (A.SOS && A.SOS.initialize && !A.SOS.ready) A.SOS.initialize(season, playersData, () => { if (alive) setScoutTick(t => t + 1); });
             if (A.NflContext && A.NflContext.loadCurrent) A.NflContext.loadCurrent(season).then(() => { if (alive) setScoutTick(t => t + 1); }).catch(() => {});
@@ -438,7 +447,7 @@
                 A.GameLog.buildPlayerLog(pid, season, { playersData, scoring }).then(r => { if (alive) setGameLog(r || []); }).catch(() => { if (alive) setGameLog([]); });
             } else if (alive) setGameLog([]);
             return () => { alive = false; };
-        }, [tab, pid, scoutTick]);
+        }, [tab, pid, scoutingSeason, scoutingScoring, playersData]);
 
         if (!p) return null;
 
@@ -862,32 +871,24 @@
         }
 
         // ── Render ────────────────────────────────────────────────
-        const backdrop = {
-            position: 'fixed', inset: 0, background: 'var(--surf-solid, rgba(5,6,9,0.72))',
-            zIndex: 400, display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: '24px', animation: 'wrFadeIn 0.15s ease'
-        };
-        const modal = {
-            width: '100%', maxWidth: '640px', maxHeight: '90vh', overflowY: 'auto',
-            background: 'var(--k-0a0b0d, #0a0b0d)', border: '1px solid var(--acc-line2, rgba(212,175,55,0.3))',
-            borderRadius: 'var(--card-radius-lg, 14px)', boxShadow: '0 24px 80px rgba(0,0,0,0.8)',
-            animation: 'wrFadeIn 0.2s ease'
-        };
-
+        const sections = [
+            ['overview', 'Overview'], ['season-stats', 'Season Stats'], ['stats', 'Career Stats'],
+            ['scouting', 'Scouting'], ['value-history', 'Value']
+        ];
         // Card content is tier-agnostic; only the shell differs (sheet vs modal).
         const cardBody = React.createElement(React.Fragment, null,
                 // Hero
-                React.createElement('div', { className: 'wr-player-card-hero', style: { padding: '18px 20px', background: 'linear-gradient(135deg, var(--acc-fill2, rgba(212,175,55,0.10)), transparent 60%)', borderBottom: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', display: 'flex', gap: '14px', alignItems: 'center' } },
-                    React.createElement('div', { className: 'wr-ring wr-ring-' + nPos, style: { width: '60px', height: '60px', borderRadius: 'var(--card-radius-lg, 14px)', overflow: 'hidden', background: 'var(--acc-fill2, rgba(212,175,55,0.1))', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 } },
-                        React.createElement('img', {
+                React.createElement('div', { className: 'wr-player-card-hero' },
+                    React.createElement('div', { className: 'dhq-player-portrait wr-ring wr-ring-' + nPos, 'aria-hidden': true },
+                        React.createElement('span', null, [p.first_name?.[0], p.last_name?.[0]].filter(Boolean).join('') || nPos),
+                        !p._synthetic && React.createElement('img', {
                             src: 'https://sleepercdn.com/content/nfl/players/' + pid + '.jpg',
-                            style: { width: '60px', height: '60px', objectFit: 'cover' },
-                            onError: function (e) { e.target.style.display = 'none'; }
+                            alt: '', onError: e => { e.currentTarget.hidden = true; }
                         })
                     ),
                     React.createElement('div', { style: { flex: 1, minWidth: 0 } },
                         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '9px', flexWrap: 'wrap' } },
-                            React.createElement('span', { style: { fontFamily: 'Rajdhani, sans-serif', fontSize: 'var(--text-hero, 2rem)', color: 'var(--text-primary)', letterSpacing: '0.02em' } }, name),
+                            React.createElement('h2', { className: 'dhq-player-name' }, name),
                             trendBadge && React.createElement('span', {
                                 title: 'Year-over-year PPG change: ' + (trendBadge.pct > 0 ? '+' : '') + trendBadge.pct + '%',
                                 style: {
@@ -903,9 +904,14 @@
                         )
                     ),
                     !embedded && React.createElement('button', {
-                        ref: closeRef, onClick: onClose,
+                        ref: closeRef, onClick: onClose, 'aria-label': 'Close player profile',
                         style: { background: 'none', border: '1px solid var(--ov-6, rgba(255,255,255,0.12))', borderRadius: 'var(--card-radius-sm, 8px)', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 'var(--text-body, 1rem)', padding: '4px 10px', minWidth: '44px', minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center' }
                     }, '✕')
+                ),
+                React.createElement('nav', { className: 'dhq-player-tabs', 'aria-label': 'Player profile sections' },
+                    sections.map(([key, label]) => React.createElement('button', {
+                        key, type: 'button', 'aria-pressed': tab === key, onClick: () => setTab(key)
+                    }, label))
                 ),
                 // Private scouting note from the Draft Big Board (if any)
                 !window.WR?.PlayerNotebook && scoutNote && React.createElement('div', {
@@ -916,49 +922,19 @@
                 ),
                 portfolio?.coveredLeagues > 1 && React.createElement('p', { style: { margin: '10px 20px', fontSize: '.78rem', color: 'var(--silver)' }, title: (portfolio.leagues || []).map(l => l.name).join(' · ') }, 'Owned in ' + portfolio.count + ' of ' + portfolio.coveredLeagues + ' synced leagues'),
                 !inlineDraft && window.WR?.PlayerNotebook?.NotebookEditor && React.createElement('div', { style: { margin: '10px 20px' } }, React.createElement(window.WR.PlayerNotebook.NotebookEditor, { pid, leagueId: S.currentLeagueId, leagueName: currentLeague.name || 'This league', compact: true })),
-                // Tabs. Phone (D4 polish): the shared .wr-seg segmented sub-nav
-                // (P2, index.html ≤767 block) with .is-on active anatomy —
-                // three items distribute evenly (flex:1), no momentum scroll
-                // needed. Desktop keeps the underline tab strip untouched.
-                isPhone
-                    ? React.createElement('div', { className: 'wr-seg', style: { margin: '12px 20px 0', flexWrap: 'wrap' } },
-                        ['overview', 'season-stats', 'stats', 'scouting', 'value-history'].map(t =>
-                            React.createElement('button', {
-                                key: t,
-                                className: tab === t ? 'is-on' : undefined,
-                                onClick: () => setTab(t),
-                                style: { minHeight: '44px' }
-                            }, t === 'overview' ? 'Overview' : t === 'season-stats' ? 'Season Stats' : t === 'stats' ? 'Career Stats' : t === 'scouting' ? 'Scouting' : 'Value')
-                        )
-                    )
-                    : React.createElement('div', {
-                        style: { display: 'flex', flexWrap: 'wrap', gap: '2px', padding: '0 20px', borderBottom: '1px solid var(--ov-4, rgba(255,255,255,0.06))' }
-                    },
-                        ['overview', 'season-stats', 'stats', 'scouting', 'value-history'].map(t =>
-                            React.createElement('button', {
-                                key: t,
-                                onClick: () => setTab(t),
-                                style: {
-                                    padding: '10px 14px', minHeight: '44px', background: 'transparent',
-                                    border: 'none', borderBottom: tab === t ? '2px solid var(--gold)' : '2px solid transparent',
-                                    color: tab === t ? 'var(--gold)' : 'var(--silver)',
-                                    fontFamily: 'var(--font-body)', fontSize: 'var(--text-body, 1rem)', textTransform: 'uppercase', letterSpacing: '0.06em', cursor: 'pointer'
-                                }
-                            }, t === 'overview' ? 'Overview' : t === 'season-stats' ? 'Season Stats' : t === 'stats' ? 'Career Stats' : t === 'scouting' ? 'Scouting' : 'Value')
-                        )
-                    ),
                 // Tab body
-                tab === 'overview' ? OverviewTab() : tab === 'season-stats' ? React.createElement(PlayerSeasonStats, { key: pid + '|' + (currentLeague.league_id || ''), pid, player: p, league: currentLeague, scoring: sc }) : tab === 'stats' ? StatsTab() : tab === 'scouting' ? ScoutingTab() : ValueHistoryTab(),
+                React.createElement('section', { className: 'dhq-player-panel', 'aria-label': sections.find(([key]) => key === tab)?.[1] || 'Overview' },
+                    tab === 'overview' ? OverviewTab() : tab === 'season-stats' ? React.createElement(PlayerSeasonStats, { key: pid + '|' + (currentLeague.league_id || ''), pid, player: p, league: currentLeague, scoring: sc }) : tab === 'stats' ? StatsTab() : tab === 'scouting' ? ScoutingTab() : ValueHistoryTab()),
                 // Actions — Compare, Trade Finder, Tag As (no News button).
                 // Phone (D4 polish): the 4 buttons ride a 2-up grid of 44px
                 // targets (never a sideways pan); desktop keeps the flex row.
-                React.createElement('div', { style: { padding: '14px 20px', display: 'flex', gap: '8px', borderTop: '1px solid var(--ov-4, rgba(255,255,255,0.06))', position: 'relative', ...(isPhone ? { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)' } : null) } },
+                React.createElement('div', { className: 'dhq-player-actions', style: { padding: '14px 20px', display: 'flex', flexWrap: 'wrap', gap: '8px', borderTop: '1px solid var(--ov-4, rgba(255,255,255,0.06))', position: 'relative', ...(isPhone ? { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)' } : null) } },
                     React.createElement('button', { onClick: goCompare, style: btnStyle() }, 'Compare'),
                     React.createElement('button', { onClick: cardAction.kind === 'trade' ? goTradeBuilder : goPrimaryAction, style: btnStyle('primary') }, cardAction.kind === 'trade' ? 'Build a trade' : cardAction.label),
                     cardAction.kind === 'trade' && React.createElement('button', { onClick: goTradeFinder, style: btnStyle() }, 'Find offers'),
                     isOnMyTeam && React.createElement('button', { onClick: () => { onClose && onClose(); window.wrNavigateTab?.('lineup'); }, style: btnStyle() }, 'Set lineup'),
                     React.createElement('button', { onClick: () => { onClose && onClose(); window.dispatchEvent(new CustomEvent('wr:mission-alex-open', { detail: { pid, prompt: 'Help me decide what to do with ' + (p.full_name || [p.first_name, p.last_name].filter(Boolean).join(' ')) + '.' } })); }, style: btnStyle() }, 'Ask Alex'),
-                    isOnMyTeam && React.createElement('button', { onClick: () => setTagMenu(!tagMenu), style: btnStyle() }, 'Tag As ▾'),
+                    isOnMyTeam && React.createElement('button', { onClick: () => setTagMenu(!tagMenu), 'aria-expanded': tagMenu, style: btnStyle() }, 'Tag As ▾'),
                     isOnMyTeam && tagMenu ? React.createElement('div', {
                         // Phone: full-width above the grid so the 4 tag rows are
                         // easy 44px targets; desktop anchors right, unchanged.
@@ -979,22 +955,26 @@
             return React.createElement('section', { className: 'wr-player-card-embedded', 'aria-label': name + ' player profile' }, cardBody);
         }
 
-        // Phone (<768): full-width bottom sheet via the shared WR.Sheet
-        // primitive (plan D4). showClose:false — the hero already carries the
-        // card's own 44px ✕; the sheet adds grab-strip drag-down + scrim tap.
-        // Tablet/desktop: the centered 640px modal below, unchanged.
-        if (isPhone && window.WR && window.WR.Sheet) {
-            return React.createElement(window.WR.Sheet, { open: true, onClose: onClose, showClose: false }, cardBody);
+        if (isPhone && window.WR?.Sheet) {
+            return React.createElement(window.WR.Sheet, {
+                open: true, onClose, showClose: false, ariaLabel: name + ' player profile'
+            }, cardBody);
         }
-        return React.createElement('div', { style: backdrop, onClick: (e) => { if (e.target === e.currentTarget) onClose && onClose(); } },
-            React.createElement('div', { style: modal, onClick: (e) => e.stopPropagation() }, cardBody)
-        );
+        return React.createElement('dialog', {
+            ref: dialogRef, className: 'dhq-player-dialog', 'aria-label': name + ' player profile',
+            onCancel: event => { event.preventDefault(); onClose?.(); },
+            onClick: event => {
+                if (event.target !== event.currentTarget) return;
+                const rect = event.currentTarget.getBoundingClientRect();
+                if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose?.();
+            }
+        }, cardBody);
     }
 
     function btnStyle(variant, extra) {
         const base = {
             padding: '9px 14px', minHeight: '44px', border: '1px solid var(--acc-line2, rgba(212,175,55,0.3))',
-            borderRadius: 'var(--card-radius-sm, 8px)', fontFamily: 'Rajdhani, sans-serif', fontSize: 'var(--text-body, 1rem)',
+            borderRadius: 'var(--card-radius-sm, 8px)', fontFamily: 'var(--font-body)', fontSize: 'var(--text-body, 1rem)',
             letterSpacing: '0.03em', cursor: 'pointer'
         };
         if (variant === 'primary') return { ...base, background: 'var(--k-d4af37, #d4af37)', color: 'var(--k-0a0a0a, #0a0a0a)', border: '1px solid var(--k-d4af37, #d4af37)', ...(extra || {}) };
@@ -1033,6 +1013,7 @@
         // league happened to sync first.
         const sc = state.options.scoringSettings;
         return React.createElement(PlayerCard, {
+            key: state.pid,
             pid: state.pid,
             playersData,
             statsData,

@@ -242,7 +242,7 @@ function fixture() {
       };
       const openOffice = async ({ allowSyncError = false } = {}) => {
         const card = page.locator('.hub-experience-card.commish-hero');
-        await card.waitFor({ timeout: 60000 }); await activate(card);
+        if (new URL(page.url()).hash !== '#commissioner') { await card.waitFor({ timeout: 60000 }); await activate(card); }
         await page.getByRole('group', { name: 'Filter by priority', exact: true }).waitFor({ timeout: 60000 });
         await page.waitForFunction(() => Array.isArray(window.__qaRawTaskQueue?.items));
         await page.waitForFunction(allowError => {
@@ -405,7 +405,7 @@ function fixture() {
           await locator.tap();
         };
         const peerOpen = async () => {
-          await peerActivate(peer.locator('.hub-experience-card.commish-hero'));
+          if (new URL(peer.url()).hash !== '#commissioner') await peerActivate(peer.locator('.hub-experience-card.commish-hero'));
           await peer.getByRole('group', { name: 'Filter by priority', exact: true }).waitFor();
           await peer.waitForFunction(() => document.querySelector('[data-testid="commish-ignore-sync"]')?.getAttribute('data-phase') === 'ready');
         };

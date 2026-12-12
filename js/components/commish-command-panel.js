@@ -1,41 +1,14 @@
 // ══════════════════════════════════════════════════════════════════
 // js/components/commish-command-panel.js — window.WrCommishCommandPanel
 //
-// COMMAND — the Commissioner's Office landing view. Five bands, top to
-// bottom, in the order a commissioner actually thinks:
-//   1. THE READ    — one sentence + four numbers. What kind of day is it?
-//   2. NEEDS YOU   — the hero. Every open item across every league you
-//                    commission, ranked by severity. This is the product.
-//   3. THE GRID    — league × domain. Where the trouble is concentrated.
-//   4. THE DESKS   — the twelve rooms, each with its worst number.
-//   5. footer      — how the office found your leagues, and what it won't do.
-//
-// Pure render layer, same contract as every other commish-* panel: numbers
-// arrive via props (App.Commish triage/KPI/grid/desk builders), the only
-// side effects are the two callbacks. No fetching, no engine calls — the
-// container owns load order, this file owns how it reads.
-//
-//   <WrCommishCommandPanel queue={buildQueue(...)} kpis={...} grid={...}
-//                          desks={[...]} filter={filter}
-//                          onOpenHub={fn} onFilter={fn} phone={bool}
-//                          narrowGrid={bool} />
-//   narrowGrid  fixed-width, horizontally scrolling grid + 2-up desk cards.
-//               Defaults to `phone`; the office passes !isDesktop so portrait
-//               iPad gets it too (208px sidebar + 8 fluid columns is unreadable).
-//
-// TOKENS — the office ladder (CO_* customs defined on the office shell).
-// The older season-odds/network idiom reached for --panel / --ov-4 / --text /
-// --k-*, every one of which is UNDEFINED in this app; this file uses the CO_*
-// ladder with literal fallbacks and never emits rgba(), opacity, gradients,
-// shadows or backdrop-filter. Every tint below is a pre-blended solid hex.
-//
-// TYPE — six roles + a lede, and a number never shares size OR weight with
-// its own label (two size steps and 100 weight apart, minimum). That rule is
-// the whole reason the office reads as an instrument instead of a table dump.
-// ══════════════════════════════════════════════════════════════════
-function WrCommishCommandPanel({ queue, kpis, grid, desks, onOpenHub, onFilter, filter, phone, narrowGrid, onSelectItem, onEnterLeague }) {
+// The operations desk presents the open task queue, managed-league health,
+// the league-by-domain matrix and links to individual workspaces. The office
+// owns data loading, permissions and mutations. This component receives the
+// prepared evidence plus callbacks for routing and task selection.
+// Narrow layouts use horizontally scrollable matrix columns and task cards.
+
+function WrCommishCommandPanel({ queue, kpis, grid, desks, onOpenHub, onFilter, filter, phone, narrowGrid, onSelectItem, onEnterLeague, returnLeagueId }) {
     // ── The ladder ───────────────────────────────────────────────────
-    const PAGE = 'var(--co-page, #08080B)';
     const SURF = 'var(--co-surface, #121217)';
     const SURF2 = 'var(--co-surface-2, #1B1B22)';
     const SURF3 = 'var(--co-surface-3, #17171D)';
@@ -82,8 +55,6 @@ function WrCommishCommandPanel({ queue, kpis, grid, desks, onOpenHub, onFilter, 
     const items = Array.isArray(q.items) ? q.items : [];
     const counts = q.counts || { now: 0, soon: 0, backlog: 0 };
     const K = kpis || {};
-    const needs = K.needsYou || { now: 0, soon: 0, backlog: 0 };
-    const needsTotal = (needs.now || 0) + (needs.soon || 0) + (needs.backlog || 0);
     const G = grid || {};
     const gLeagues = Array.isArray(G.leagues) ? G.leagues : [];
     const gDomains = Array.isArray(G.domains) ? G.domains : [];
@@ -94,7 +65,6 @@ function WrCommishCommandPanel({ queue, kpis, grid, desks, onOpenHub, onFilter, 
     const [hovRow, setHovRow] = React.useState(null);
     const [hovCol, setHovCol] = React.useState(null);
     const [hovDesk, setHovDesk] = React.useState(null);
-    const [hovTile, setHovTile] = React.useState(null);
     const [hovAct, setHovAct] = React.useState(null);
     const gridRef = React.useRef(null);
 
@@ -143,131 +113,42 @@ function WrCommishCommandPanel({ queue, kpis, grid, desks, onOpenHub, onFilter, 
     // DOM node each time; with hover state driving those re-renders, the node
     // under the cursor is destroyed mid-hover and the enter/leave pair can
     // thrash. Returning elements directly keeps the host node stable.
-    const renderTile = ({ label, value, unit, valueColor, valueRole, sub, accent, onClick, id, extra }) => (
-        <button type="button" key={id} onClick={onClick} onMouseEnter={() => setHovTile(id)} onMouseLeave={() => setHovTile(null)}
-            style={{
-                ...bare, display: 'block', width: '100%', boxSizing: 'border-box', alignContent: 'start',
-                background: hovTile === id ? SURF3 : SURF2,
-                border: '1px solid ' + LINE,
-                borderRadius: 'var(--card-radius-sm, 8px)', padding: '16px',
-                minHeight: phone ? '96px' : undefined,
-            }}>
-            <div style={{ ...T.label, marginBottom: '12px' }}>{label}</div>
-            <div style={{ display: 'flex', alignItems: 'baseline', minWidth: 0 }}>
-                <span style={{ ...(valueRole || T.display), color: valueColor || WHITE, ...ell, minWidth: 0 }}>{value}</span>
-                {unit ? <span style={{ font: '600 0.9rem/1 ' + MONO, color: MUTED, marginLeft: '3px', flex: '0 0 auto' }}>{unit}</span> : null}
+    const nextDate = K.nextDate;
+    const readinessKnown = gLeagues.filter(league => Number.isFinite(league.pct));
+    const readinessAverage = readinessKnown.length ? Math.round(readinessKnown.reduce((sum, league) => sum + league.pct, 0) / readinessKnown.length) : null;
+    const upcoming = Array.isArray(K.upcoming) ? K.upcoming : [];
+    const showMatrix = () => {
+        const grid = gridRef.current;
+        if (!grid) return;
+        const disclosure = grid.closest('details');
+        if (disclosure) disclosure.open = true;
+        grid.focus();
+        grid.scrollIntoView({ block: 'start' });
+    };
+    const health = (
+        <section className="co-health-panel" aria-label="League health">
+            <header className="co-panel-heading"><h2>League health</h2><button type="button" onClick={showMatrix}>Compare leagues <span aria-hidden="true">↗</span></button></header>
+            <div className="co-health-counts">
+                <div><strong>{K.leagues ?? '—'}</strong><span>Managed leagues</span></div>
+                <div><strong>{K.humans ?? '—'}</strong><span>Managers</span></div>
+                <button type="button" onClick={() => openHub('people', null)}><strong>{K.openSeats ?? '—'}</strong><span>Open seats ↗</span></button>
             </div>
-            {extra ? <div style={{ marginTop: '8px' }}>{extra}</div> : null}
-            {sub ? <div style={{
-                ...T.body, fontSize: 'var(--co-readable-small, 0.75rem)', color: MUTED, maxWidth: 'none', marginTop: '8px',
-                display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden',
-            }}>{sub}</div> : null}
-        </button>
-    );
-
-    const readiness = Array.isArray(K.readiness) ? K.readiness.slice(0, 4) : [];
-    const nd = K.nextDate || null;
-    // A long label ("SEP 4 · DRAFT") at 2.25rem overflows a 180px tile; drop it
-    // one step rather than ellipsing a date into nonsense.
-    const ndLong = nd && String(nd.label || '').length > 9;
-    // Zero open items printed in red is a lie — an empty desk is a good day.
-    const needsColor = (needs.now || 0) > 0 ? BAD : GOOD;
-    // Every Band-1 tile now carries a small visual under its number, same
-    // idiom as the readiness bars below (a thin fill bar / per-league strip)
-    // — never a fabricated trend, always a proportion of a real total the
-    // KPI already computed one line up.
-    const crossoverPct = K.humans ? Math.round((100 * (K.crossover || 0)) / K.humans) : 0;
-    const upcoming = Array.isArray(K.upcoming) ? K.upcoming.slice(0, 3) : [];
-    const seatLeagues = gLeagues.filter(l => l.openSeats != null);
-    const maxSeats = Math.max(1, ...seatLeagues.map(l => l.openSeats || 0));
-
-    const band1 = (
-        <div style={{ background: SURF, border: '1px solid ' + LINE, borderRadius: 'var(--card-radius, 10px)', overflow: 'hidden' }}>
-            <div style={{ ...T.lede, padding: '16px 16px 12px' }}>
-                {q.diagnosis || 'No open league issues.'}
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: phone ? 'repeat(2, 1fr)' : narrowGrid ? 'repeat(3, minmax(0, 1fr))' : 'repeat(5, minmax(0, 1fr))', gap: '12px', padding: '0 16px 16px' }}>
-                {renderTile({
-                    id: 't1', label: 'Your leagues', accent: ACCENT,
-                    value: K.leagues != null ? K.leagues : '—',
-                    sub: (K.humans != null ? K.humans : '—') + ' managers',
-                    onClick: () => gridRef.current && gridRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-                    extra: K.humans ? (
-                        <div>
-                            <div style={{ height: '6px', background: SURF, borderRadius: 'var(--card-radius-xs, 5px)', overflow: 'hidden' }}>
-                                <i style={{ display: 'block', height: '100%', width: crossoverPct + '%', background: ACCENT }} />
-                            </div>
-                            <div style={{ ...T.chip, color: MUTED, marginTop: '4px' }}>{crossoverPct}% in multiple leagues</div>
-                        </div>
-                    ) : null,
-                })}
-                {renderTile({
-                    id: 't2', label: 'Needs you now', accent: needsColor,
-                    value: needs.now || 0, valueColor: needsColor,
-                    sub: (needs.soon || 0) + ' this week · ' + (needs.backlog || 0) + ' backlog · ' + needsTotal + ' total',
-                    onClick: () => emit({ tier: 'NOW' }),
-                    extra: needsTotal ? (
-                        <div style={{ height: '6px', background: SURF, borderRadius: 'var(--card-radius-xs, 5px)', overflow: 'hidden', display: 'flex' }}>
-                            {needs.now ? <i style={{ display: 'block', height: '100%', width: Math.round((100 * needs.now) / needsTotal) + '%', background: BAD }} /> : null}
-                            {needs.soon ? <i style={{ display: 'block', height: '100%', width: Math.round((100 * needs.soon) / needsTotal) + '%', background: WARN }} /> : null}
-                            {needs.backlog ? <i style={{ display: 'block', height: '100%', width: Math.round((100 * needs.backlog) / needsTotal) + '%', background: MUTED }} /> : null}
-                        </div>
-                    ) : null,
-                })}
-                {renderTile({
-                    id: 't3', label: 'Opening day', accent: WARN,
-                    value: K.readinessAvg != null ? K.readinessAvg : '—',
-                    unit: K.readinessAvg != null ? '%' : null,
-                    onClick: () => openHub('genesis', null),
-                    extra: readiness.length ? (
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(' + readiness.length + ', 1fr)', gap: '2px' }}>
-                            {readiness.map((r, i) => (
-                                <div key={r.leagueId || i}>
-                                    <div style={{ height: '6px', background: SURF, borderRadius: 'var(--card-radius-xs, 5px)', overflow: 'hidden' }}>
-                                        <i style={{ display: 'block', height: '100%', width: Math.max(0, Math.min(100, Number(r.pct) || 0)) + '%', background: ACCENT }} />
-                                    </div>
-                                    <div style={{ ...T.chip, color: MUTED, marginTop: '4px' }}>{String(r.tag || '').slice(0, 3)}</div>
-                                </div>
-                            ))}
-                        </div>
-                    ) : null,
-                })}
-                {renderTile({
-                    id: 't4', label: 'Next date', accent: ACCENT,
-                    value: nd ? nd.label : 'Not set',
-                    valueRole: nd ? (ndLong ? T.metric : T.display) : T.metric,
-                    valueColor: nd ? WHITE : WARN,
-                    sub: nd ? nd.sub : 'No upcoming date scheduled.',
-                    onClick: () => openHub('ops', null),
-                    extra: upcoming.length ? (
-                        <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
-                            {upcoming.map((u, i) => (
-                                <span key={i} title={u.leagueName + ' ' + u.type} style={{ ...T.chip, color: MUTED, border: '1px solid ' + LINE, borderRadius: 'var(--card-radius-xs, 5px)', padding: '2px 6px' }}>{u.label}</span>
-                            ))}
-                        </div>
-                    ) : null,
-                })}
-                {renderTile({
-                    id: 't5', label: 'Open seats', accent: (K.openSeats || 0) > 0 ? BAD : GOOD,
-                    value: K.openSeats != null ? K.openSeats : '—',
-                    valueColor: (K.openSeats || 0) > 0 ? BAD : GOOD,
-                    sub: (K.openSeats || 0) > 0 ? 'Vacant roster' + (K.openSeats === 1 ? '' : 's') + ' across your leagues.' : 'Every roster has an owner.',
-                    onClick: () => openHub('people', null),
-                    extra: seatLeagues.length ? (
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(' + seatLeagues.length + ', 1fr)', gap: '2px' }}>
-                            {seatLeagues.map((l, i) => (
-                                <div key={l.leagueId || i}>
-                                    <div style={{ height: '6px', background: SURF, borderRadius: 'var(--card-radius-xs, 5px)', overflow: 'hidden' }}>
-                                        <i style={{ display: 'block', height: '100%', width: Math.round((100 * (l.openSeats || 0)) / maxSeats) + '%', background: (l.openSeats || 0) > 0 ? BAD : GOOD }} />
-                                    </div>
-                                    <div style={{ ...T.chip, color: MUTED, marginTop: '4px' }}>{l.tag}</div>
-                                </div>
-                            ))}
-                        </div>
-                    ) : null,
-                })}
-            </div>
-        </div>
+            {Number.isFinite(K.crossover) && K.crossover > 0 ? <p className="co-health-overlap">{K.crossover} manager{K.crossover === 1 ? '' : 's'} in multiple leagues</p> : null}
+            <div className="co-health-sections"><section>
+            <div className="co-readiness-head"><h3>Season readiness{readinessAverage != null && <small> · {readinessAverage}% avg.</small>}</h3><button type="button" onClick={() => openHub('genesis', null)}>Setup ↗</button></div>
+            {gLeagues.length ? <ul className="co-readiness-list">{gLeagues.map(league => <li key={league.leagueId}>
+                <button type="button" onClick={() => openHub('genesis', league.leagueId)} aria-label={'Season setup for ' + league.name}>
+                    <span>{league.name}</span><strong>{Number.isFinite(league.pct) ? league.pct + '%' : '—'}</strong>
+                    {Number.isFinite(league.pct) && <progress aria-label={league.name + ' readiness'} max="100" value={league.pct} />}
+                </button>
+            </li>)}</ul> : <p className="co-health-overlap">No leagues selected for this overview.</p>}
+            {gLeagues.length > 0 && !readinessKnown.length ? <p className="co-health-overlap">Readiness data is unavailable.</p> : null}
+            </section><section>
+            <div className="co-readiness-head"><h3>Next date</h3><button type="button" onClick={() => openHub('ops', null)}>Calendar ↗</button></div>
+            {nextDate ? <div className="co-next-date"><strong>{nextDate.label}</strong><span>{nextDate.sub}</span></div> : <p className="co-no-date">No upcoming date scheduled.</p>}
+            {upcoming.length > 0 && <ul className="co-upcoming">{upcoming.map((event, index) => <li key={index}><strong>{event.label}</strong><span>{event.leagueName} · {event.type}</span></li>)}</ul>}
+            </section></div>
+        </section>
     );
 
     // ══ BAND 2 — NEEDS YOU ════════════════════════════════════════════
@@ -382,6 +263,7 @@ function WrCommishCommandPanel({ queue, kpis, grid, desks, onOpenHub, onFilter, 
                             {whereChips(it)}
                         </div>
                         <button type="button" aria-label={'Review ' + it.headline} title={it.headline || ''} onClick={reviewTask} style={{ ...bare, ...T.subject, width: '100%', minWidth: 0, minHeight: '44px', boxSizing: 'border-box', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'break-word' }}>{it.headline}</button>
+                        {it.detail ? <p className="co-task-evidence">{it.detail}</p> : null}
                         {(it.tier === 'NOW' || it.tier === 'SOON') ? renderAction(it, true) : null}
                     </div>
                 </div>
@@ -417,30 +299,32 @@ function WrCommishCommandPanel({ queue, kpis, grid, desks, onOpenHub, onFilter, 
     const filtered = !!(f.tier || f.leagueId || f.domain);
 
     const band2 = (
-        <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
-                    <span style={T.title}>{f.tier === 'NOW' ? 'Needs you now' : f.tier === 'SOON' ? 'Coming this week' : f.tier === 'BACKLOG' ? 'Backlog' : 'All open work'}</span>
-                    <span style={T.label}>· {visible.length} item{visible.length === 1 ? '' : 's'} · highest priority first</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <section className="co-task-inbox" aria-labelledby="co-inbox-title">
+            <header className="co-inbox-heading"><div>
+                <h2 id="co-inbox-title">Operations desk</h2>
+                <p>{q.diagnosis || (items.length ? 'Open tasks across your managed leagues.' : 'No open league issues.')}</p>
+            </div><span className="co-inbox-count">{items.length} open</span></header>
+            <div className="co-inbox-filters">
                     <div className="co-priority-filters" role="group" aria-label="Filter by priority">
                         <span className="co-filter-label">Priority</span>
                         {TIERS.map(t => renderPill(t))}
                         {renderAllPriorities()}
                     </div>
                     <div className="co-league-filters" role="group" aria-label="Filter by league">
+                        {gLeagues.length > 3 ? <label className="co-league-select">League<select value={f.leagueId || ''} onChange={event => emit({ leagueId: event.target.value || null })}>
+                            <option value="">All managed leagues</option>{gLeagues.map(l => <option key={l.leagueId} value={l.leagueId}>{l.name || l.tag}</option>)}
+                        </select></label> : <React.Fragment>
                         <span className="co-filter-label">League</span>
                         {renderLeagueChip({ id: '__all', tag: 'All', active: !f.leagueId, onClick: () => emit({ leagueId: null }) })}
                         {gLeagues.map(l => renderLeagueChip({
-                            id: l.leagueId, tag: l.tag,
+                            id: l.leagueId, tag: l.name || l.tag,
                             active: String(f.leagueId || '') === String(l.leagueId),
                             onClick: () => emit({ leagueId: String(f.leagueId || '') === String(l.leagueId) ? null : l.leagueId }),
                         }))}
+                        </React.Fragment>}
                     </div>
-                </div>
             </div>
-            <div style={{ background: SURF, border: '1px solid ' + LINE, borderRadius: 'var(--card-radius, 10px)', overflow: 'hidden', minHeight: f.tier ? undefined : '420px' }}>
+            <div style={{ background: SURF, border: '1px solid ' + LINE, borderRadius: 'var(--card-radius, 10px)', overflow: 'hidden', minHeight: '0' }}>
                 {groups.length ? groups.map(g => (
                     <React.Fragment key={g.tier}>
                         <div style={{ height: '28px', display: 'flex', alignItems: 'center', padding: '0 14px', background: WELL, borderBottom: '1px solid ' + LINE, ...T.label }}>
@@ -452,8 +336,10 @@ function WrCommishCommandPanel({ queue, kpis, grid, desks, onOpenHub, onFilter, 
                     <div style={{ height: '120px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '0 16px', textAlign: 'center' }}>
                         {filtered && items.length ? (
                             <React.Fragment>
-                                <div style={{ ...T.metric, color: WHITE }}>No matching tasks</div>
-                                <div style={{ ...T.body, textAlign: 'center' }}>Nothing in this slice. Clear the filter to see all {items.length} open item{items.length === 1 ? '' : 's'}.</div>
+                                <div style={{ ...T.metric, color: WHITE }}>{f.tier === 'NOW' && !f.leagueId && !f.domain ? 'No urgent tasks' : 'No matching tasks'}</div>
+                                {!f.leagueId && !f.domain && f.tier === 'NOW' && counts.soon > 0
+                                    ? <button type="button" className="co-clear-inbox" onClick={() => emit({ tier: 'SOON' })}>Review {counts.soon} upcoming {counts.soon === 1 ? 'task' : 'tasks'} →</button>
+                                    : <button type="button" className="co-clear-inbox" onClick={clearFilter}>Show all {items.length} open {items.length === 1 ? 'task' : 'tasks'} →</button>}
                             </React.Fragment>
                         ) : (
                             <React.Fragment>
@@ -464,7 +350,7 @@ function WrCommishCommandPanel({ queue, kpis, grid, desks, onOpenHub, onFilter, 
                     </div>
                 )}
             </div>
-        </div>
+        </section>
     );
 
     // ══ BAND 3 — THE GRID ═════════════════════════════════════════════
@@ -507,9 +393,9 @@ function WrCommishCommandPanel({ queue, kpis, grid, desks, onOpenHub, onFilter, 
     };
 
     const band3 = (
-        <div ref={gridRef}>
+        <section className="co-league-matrix" ref={gridRef} tabIndex={-1}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
-                <span style={T.title}>Across your leagues</span>
+                <h2>Across your leagues</h2>
                 <span style={T.label}>Select a count to filter tasks, or a heading to open its workspace.</span>
             </div>
             {matrixNarrow ? <div data-testid="commish-league-grid-scroll-hint" style={{ ...T.label, marginBottom: '8px' }}>Scroll sideways for all {gDomains.length} workspaces. League names stay in view.</div> : null}
@@ -543,7 +429,7 @@ function WrCommishCommandPanel({ queue, kpis, grid, desks, onOpenHub, onFilter, 
                                         </span>
                                     ) : null}
                                     {typeof onEnterLeague === 'function' ? (
-                                        <button type="button" title={'Open ' + (l.name || 'league')}
+                                        <button type="button" autoFocus={String(returnLeagueId) === String(l.leagueId)} aria-label={'Open ' + (l.name || 'league')} title={'Open ' + (l.name || 'league')}
                                             onClick={(e) => { e.stopPropagation(); onEnterLeague(l.leagueId); }}
                                             style={{ ...bare, flex: '0 0 auto', marginLeft: 'auto', color: MUTED, cursor: 'pointer', padding: '2px 4px' }}>↗</button>
                                     ) : null}
@@ -575,7 +461,7 @@ function WrCommishCommandPanel({ queue, kpis, grid, desks, onOpenHub, onFilter, 
                     ))}
                 </div>
             </div>
-        </div>
+        </section>
     );
 
     // ══ BAND 4 — THE DESKS ════════════════════════════════════════════
@@ -652,8 +538,9 @@ function WrCommishCommandPanel({ queue, kpis, grid, desks, onOpenHub, onFilter, 
     );
 
     return (
-        <div className="co-command" style={{ display: 'flex', flexDirection: 'column', gap: '24px', maxWidth: '1240px', width: '100%', background: PAGE }}>
-            {phone ? <>{band2}<details className="co-disclosure"><summary>League health & key dates</summary>{band1}</details><details className="co-disclosure"><summary>All leagues & desks</summary>{band3}</details></> : <>{band1}{band2}{band3}</>}
+        <div className="co-command">
+            <div className="co-operations-layout">{band2}{phone ? <details className="co-disclosure co-mobile-health"><summary>League health &amp; key dates</summary>{health}</details> : health}</div>
+            {phone ? <details className="co-disclosure" open={returnLeagueId ? true : undefined}><summary>All leagues &amp; desks</summary>{band3}</details> : band3}
             {band4}
             {band5}
         </div>

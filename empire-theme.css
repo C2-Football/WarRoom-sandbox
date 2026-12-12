@@ -256,3 +256,141 @@
     .empire-root .empire-detail-metrics { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 5px; }
     .empire-root .empire-metric strong { white-space: normal; overflow-wrap: anywhere; }
 }
+
+/* Empire's portfolio overview keeps the league identity and the comparison basis
+   together. Rows use the same order when the narrow layout drops a column. */
+.empire-root .empire-portfolio-lead {
+    color: #f4f7ff;
+    background: linear-gradient(112deg, #2e4568, #1b304e 68%, #1a3344);
+    border: 1px solid #597195;
+    border-radius: var(--card-radius-lg);
+    box-shadow: inset 0 1px #ffffff18;
+    padding: clamp(18px, 2.4vw, 32px);
+    margin-bottom: 16px;
+}
+.empire-portfolio-heading { display: flex; align-items: end; justify-content: space-between; gap: 10px; }
+.empire-portfolio-heading p { color: #b7cdee; font: 700 .76rem/1.3 var(--font-body); letter-spacing: .07em; margin: 0 0 7px; }
+.empire-portfolio-heading h1, .empire-root .empire-page-heading h1 {
+    color: var(--cx-ink); font: 730 clamp(1.65rem, 3.4vw, 2.8rem)/1.06 var(--font-body);
+    letter-spacing: -.045em; margin: 0;
+}
+.empire-portfolio-heading > span { color: #c2d0e4; font-size: .86rem; }
+.empire-portfolio-metrics { display: grid; grid-template-columns: 1.15fr 1fr 1fr; margin-top: 22px; }
+.empire-root .empire-portfolio-metrics > button {
+    display: grid; justify-items: start; align-content: start; gap: 4px; min-width: 0; min-height: 44px;
+    padding: 0 14px; border: 0; border-inline-start: 1px solid #627690; background: transparent; color: #f5f8fd;
+    font: inherit; text-align: start; cursor: pointer;
+}
+.empire-root .empire-portfolio-metrics > button:first-child { padding-inline-start: 0; border-inline-start: 0; }
+.empire-portfolio-metrics button > span { font: 650 .83rem/1.35 var(--font-body); color: #dce6f6; }
+.empire-portfolio-metrics button > strong { font: 700 clamp(1.75rem, 3vw, 2.65rem)/1.06 var(--font-body); letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
+.empire-portfolio-metrics .empire-record-stat > strong { color: #c7ecdf; }
+.empire-portfolio-metrics button > small { color: #bdcde1; font: 450 .81rem/1.4 var(--font-body); }
+.empire-portfolio-metrics button:hover > span, .empire-text-action:hover { text-decoration: underline; text-underline-offset: 3px; }
+.empire-home-spread { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(265px, .85fr); gap: 16px; align-items: start; margin-bottom: 16px; }
+.empire-root .empire-league-ledger, .empire-root .empire-edition-actions { background: var(--empire-panel); border: 1px solid var(--gx-edge); border-radius: var(--card-radius-lg); padding: 0; min-width: 0; }
+.empire-root .empire-home-spread .empire-panel-head, .empire-root .empire-ledger-title { align-items: center; padding: 11px 16px; margin: 0; min-height: 55px; border-bottom: 1px solid var(--ov-6); }
+.empire-root .empire-panel-head h2 { margin: 0; font: 700 1.08rem/1.22 var(--font-body); letter-spacing: -.025em; color: var(--cx-ink); }
+.empire-root .empire-panel-head h2 strong { color: inherit; font: inherit; }
+.empire-root .empire-text-action { min-height: 44px; padding: 4px 0 4px 8px; background: none; border: 0; color: var(--cx-accent); font: 650 .84rem var(--font-body); cursor: pointer; }
+.empire-root .empire-ledger-row, .empire-root .empire-ledger-columns {
+    display: grid; grid-template-columns: minmax(130px, 1.75fr) minmax(68px,.7fr) minmax(65px,.65fr) minmax(85px,.85fr);
+    align-items: center; gap: 12px; width: 100%; box-sizing: border-box; text-align: end; padding: 10px 16px;
+}
+.empire-ledger-columns > :first-child, .empire-ledger-row > :first-child { text-align: start; }
+.empire-root .empire-ledger-columns { color: var(--cx-muted); background: var(--empire-inset); font: 600 .75rem/1.4 var(--font-body); }
+.empire-root .empire-ledger-row { min-height: 67px; background: transparent; border: 0; border-radius: 0; border-bottom: 1px solid var(--ov-6); color: var(--cx-ink); cursor: pointer; }
+.empire-root .empire-ledger-row:last-child { border-bottom: 0; border-radius: 0 0 var(--card-radius-lg) var(--card-radius-lg); }
+.empire-root .empire-ledger-row:hover { background: var(--ov-3); }
+.empire-root .empire-ledger-row span:is(.empire-ledger-value,.empire-ledger-picks,.empire-ledger-record) { display: grid; gap: 3px; color: var(--cx-ink); min-width: 0; }
+.empire-root .empire-ledger-row b { font: 660 .96rem/1.25 var(--font-body); color: inherit; font-variant-numeric: tabular-nums; }
+.empire-root .empire-ledger-row small { font: 450 .77rem/1.35 var(--font-body); color: var(--cx-muted); white-space: normal; }
+.empire-root .empire-ledger-row .empire-identity-copy { gap: 4px; }
+.empire-root .empire-ledger-row .empire-identity strong { font: 670 .97rem/1.3 var(--font-body); color: var(--cx-ink); }
+.empire-root .empire-ledger-row .empire-mark { border-radius: var(--card-radius-sm); }
+.empire-root .empire-edition-actions ol { list-style: none; margin: 0; padding: 0 16px; }
+.empire-edition-actions li + li { border-top: 1px solid var(--ov-6); }
+.empire-root .empire-edition-actions li > button { width: 100%; display: grid; gap: 4px; text-align: start; background: transparent; border: 0; padding: 12px 0; cursor: pointer; color: var(--cx-ink); font: inherit; }
+.empire-edition-actions button > strong { font: 670 .97rem/1.35 var(--font-body); letter-spacing: -.012em; }
+.empire-edition-actions button > span, .empire-root .empire-quiet-state { font: 450 .84rem/1.45 var(--font-body); color: var(--cx-muted); }
+.empire-edition-actions .empire-action-context { font-size: .75rem; font-weight: 660; color: #c4d3e6; }
+.empire-edition-actions button > em { font: 650 .79rem/1.4 var(--font-body); color: #f2d49c; }
+.empire-edition-actions li > button:hover > strong { text-decoration: underline; }
+.empire-quiet-state { padding: 8px 16px; }
+.empire-root .empire-snapshot, .empire-root .empire-secondary-details { margin: 0 0 12px; border: 1px solid var(--gx-edge); background: var(--empire-panel); border-radius: var(--card-radius); }
+.empire-root :is(.empire-secondary-details, .empire-snapshot) > summary { text-align: start; cursor: pointer; color: var(--cx-ink); font: 650 .95rem/1.4 var(--font-body); padding: 12px 16px; min-height: 44px; }
+.empire-root .empire-snapshot .empire-kpi em { white-space: normal; overflow: visible; }
+.empire-root .empire-secondary-details[open] > :not(summary) { margin: 0 12px 12px; }
+.empire-root :is(.empire-edition-actions button, .empire-ledger-row, .empire-portfolio-metrics button):focus-visible { outline: 3px solid var(--cx-accent); outline-offset: -3px; }
+.empire-root .empire-detail, .empire-root .empire-shell { max-width: 1560px; margin-inline: auto; }
+@media (min-width: 768px) {
+    .empire-root .empire-header { display: grid; grid-template-columns: minmax(235px, 1fr) auto; align-items: center; padding: 4px clamp(14px, 2vw, 32px); }
+    .empire-root.is-local-preview .empire-header { padding-top: calc(4px + var(--wr-dev-banner-height, 0px)); }
+    .empire-root .empire-workspace-nav { display: contents; }
+    .empire-root .empire-header .empire-topbar { grid-row: 1; grid-column: 1; padding: 0 12px 0 0; min-height: 52px; gap: 8px; border: 0; background: transparent; }
+    .empire-root .empire-header .empire-user { display: none; }
+    .empire-root .empire-header .empire-workspace-primary { grid-column: 2; grid-row: 1; display: flex; flex-wrap: nowrap; padding: 2px; }
+    .empire-root .empire-workspace-primary button { flex: 1 1 auto; padding: 6px 12px; white-space: nowrap; }
+    .empire-root .empire-header .empire-workspace-secondary { grid-column: 1/-1; grid-row: 2; display: flex; gap: 4px; margin: 2px 0 0; }
+    .empire-root .empire-header .empire-workspace-nav > :not(nav) { grid-column: 1/-1; margin: 0; }
+    .empire-root .empire-header :is(.empire-sync,.empire-method) summary { min-height: 30px; padding-block: 4px; }
+    .empire-root .empire-shell[data-workspace="overview"], .empire-root .empire-shell[data-workspace="leagues"] { padding: 20px clamp(16px, 2.4vw, 36px); }
+}
+@media (min-width: 1140px) {
+    .empire-root .empire-portfolio-lead { display: grid; grid-template-columns: minmax(280px,1fr) minmax(480px,1.7fr); align-items: center; gap: 24px; }
+    .empire-portfolio-heading { display: grid; align-content: start; gap: 8px; }
+    .empire-portfolio-metrics { margin-top: 0; }
+}
+@media (min-width: 768px) and (max-width: 1040px) {
+    .empire-root .empire-home-spread { grid-template-columns: 1fr; }
+    .empire-root .empire-edition-actions ol { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 0; }
+    .empire-root .empire-edition-actions li + li { border-top: 0; border-inline-start: 1px solid var(--ov-6); }
+    .empire-root .empire-edition-actions li > button { padding: 12px; }
+    .empire-root .empire-header .empire-topbar .empire-live { display: none; }
+    .empire-root .empire-workspace-primary button { padding-inline: 8px; }
+}
+@media (max-width: 767px) {
+    .empire-root .empire-portfolio-lead { padding: 15px; margin-bottom: 10px; }
+    .empire-portfolio-heading { align-items: start; }
+    .empire-portfolio-heading > span { max-width: 66px; text-align: end; font-size: .77rem; }
+    .empire-portfolio-heading h1 { font-size: clamp(1.52rem, 6.4vw, 1.9rem); }
+    .empire-portfolio-metrics { margin-top: 16px; grid-template-columns: 1fr 1fr 1fr; }
+    .empire-root .empire-portfolio-metrics > button { padding-inline: 8px; }
+    .empire-portfolio-metrics button > span, .empire-portfolio-metrics button > small { font-size: .76rem; }
+    .empire-root .empire-home-spread { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 10px; }
+    .empire-root .empire-edition-actions ol { padding: 0 12px; }
+    .empire-root .empire-ledger-row, .empire-root .empire-ledger-columns { grid-template-columns: minmax(0, 1fr) minmax(64px, .32fr); gap: 8px; padding-inline: 12px; }
+    .empire-root .empire-ledger-row span:is(.empire-ledger-value,.empire-ledger-picks), .empire-ledger-columns > :nth-child(n+3) { display: none; }
+    .empire-root .empire-league-ledger .empire-panel-head, .empire-root .empire-edition-actions .empire-panel-head { padding: 4px 12px; min-height: 46px; }
+    .empire-root .empire-ledger-row .empire-identity strong { font-size: .92rem; }
+    .empire-root .empire-ledger-row .empire-mark { width: 32px; height: 34px; flex-basis: 32px; }
+    .empire-root .empire-ledger-row { min-height: 55px; }
+    .empire-root .empire-snapshot .empire-kpis { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); overflow: visible; }
+}
+
+.empire-root .empire-page-heading { margin: 0 0 14px; padding: 0; }
+.empire-root .empire-page-heading h1 { font-size: clamp(1.65rem, 3vw, 2.4rem); }
+.empire-page-heading p { margin: 6px 0 0; color: var(--cx-muted); font-size: .86rem; line-height: 1.45; }
+.empire-root .empire-asset-row .empire-holding-value { display: grid; gap: 2px; align-content: center; font-variant-numeric: tabular-nums; }
+.empire-root .empire-holding-value b { color: var(--cx-ink); font: 700 .98rem/1.25 var(--font-body); }
+.empire-root .empire-holding-value small { color: var(--cx-muted); font: 450 .77rem/1.3 var(--font-body); }
+.empire-root .empire-header .empire-workspace-primary button { min-width: 0; }
+.empire-root .empire-header .empire-topbar > .empire-title { flex: 0 1 auto; min-width: 0; }
+.empire-root .empire-header .empire-topbar .empire-action { white-space: nowrap; }
+.empire-root .empire-detail .empire-metric, .empire-root .empire-detail .empire-quality { border-color: var(--ov-6); background: var(--empire-inset); }
+.empire-root .empire-actions-view .empire-stack { gap: 0; }
+.empire-root .empire-actions-view .empire-move-card { border: 0; border-inline-start: 3px solid var(--tone,var(--warn)); border-radius: 0; background: transparent; box-shadow: none; padding: 12px 14px; }
+.empire-root .empire-actions-view .empire-move-card + .empire-move-card { border-top: 1px solid var(--ov-6); }
+@media (max-width:767px) {
+    .empire-root .empire-asset-row { grid-template-columns: minmax(0,1fr) minmax(79px, auto)!important; }
+    .empire-root .empire-page-heading { margin: 4px 0 12px; }
+    .empire-root .empire-edition-actions li > button { padding-block: 10px; }
+}
+.empire-root .empire-portfolio-heading .empire-portfolio-scope {
+    display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end;
+    gap: 4px 14px; color: var(--cx-muted); font: 550 .84rem/1.35 var(--font-body);
+}
+@media (max-width: 767px) {
+    .empire-root .empire-portfolio-heading .empire-portfolio-scope { display: grid; justify-items: end; gap: 0; }
+    .empire-root .empire-portfolio-scope .empire-text-action { padding: 0 2px; min-height: 44px; }
+}
