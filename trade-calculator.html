@@ -3261,6 +3261,7 @@ function TradeCalculator() {
                                 <div className="ta-dropdown">
                                     {globalResults.map(r => (
                                         <button type="button" key={r.id} className="ta-dropdown-item" disabled={ids.includes(r.id)} aria-label={`Add ${r.name} to side ${side}`}
+                                            onMouseDown={event => event.preventDefault()}
                                             onClick={() => { document.getElementById('tc-asset-search-' + side)?.focus({ preventScroll:true }); addPlayer(side, r.id); }}>
                                             <span className="ta-pos-dot" style={{ background: posColor(r.pos) }} />
                                             <span className="ta-player-name">{r.name}</span>
