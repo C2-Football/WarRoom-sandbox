@@ -7,11 +7,12 @@ const net = require('net');
 const path = require('path');
 const { spawn } = require('child_process');
 const { installReadOnlyRoutes } = require('./helpers/browser-readonly.cjs');
+const { createLeagueSkinFixture } = require('./helpers/league-skin-fixture.cjs');
 const { verifyLiveRedraftRail } = require('./helpers/live-redraft-rail.cjs');
 
 const ROOT = path.join(__dirname, '..');
-const LEAGUE_ID = process.env.WARROOM_QA_LEAGUE || '1312100327931019264';
-const USER = process.env.WARROOM_QA_USER || 'bigloco';
+const LEAGUE_ID = process.env.WARROOM_QA_LEAGUE || 'qa-completed-dynasty';
+const USER = process.env.WARROOM_QA_USER || 'qa_draft_owner';
 const BASE_PATH = process.env.WARROOM_QA_PATH || '/dist-preview/';
 const CHROME = process.env.PLAYWRIGHT_CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const PORT_START = Number(process.env.WARROOM_DRAFT_QA_PORT || 3510);
@@ -22,6 +23,25 @@ try {
 } catch (_err) {
   console.log('FAIL draft browser QA - @playwright/test is not installed. Run npm install first.');
   process.exit(1);
+}
+
+function completedDynastyFixture() {
+  const provider = createLeagueSkinFixture({ redraftId: 'qa-draft-redraft', dynastyId: LEAGUE_ID, user: USER });
+  const draftId = 'qa-draft-' + LEAGUE_ID;
+  const picks = Array.from({ length: 18 }, (_, i) => {
+    const round = Math.floor(i / 6) + 1;
+    const slot = round % 2 ? i % 6 + 1 : 6 - i % 6;
+    return { draft_id: draftId, pick_no: i + 1, round, draft_slot: slot, roster_id: slot, player_id: 'qa-player-' + i };
+  });
+  return url => {
+    const value = provider(url);
+    if (value === undefined) return value;
+    if (url.pathname.endsWith('/draft/' + draftId + '/picks')) return picks;
+    const completed = row => row?.draft_id === draftId ? { ...row, status: 'complete' } : row;
+    if (url.pathname.endsWith('/league/' + LEAGUE_ID + '/drafts')) return value.map(completed);
+    if (url.pathname.endsWith('/draft/' + draftId)) return completed(value);
+    return value;
+  };
 }
 
 function hasChrome() {
@@ -131,6 +151,11 @@ async function main() {
     process.exitCode = 1; return;
   }
 
+  const publicUser = process.env.WARROOM_QA_USER, publicLeague = process.env.WARROOM_QA_LEAGUE;
+  if (Boolean(publicUser) !== Boolean(publicLeague)) throw new Error('Read-only public draft verification requires both WARROOM_QA_USER and WARROOM_QA_LEAGUE for that user’s league.');
+  const routes = publicLeague ? { cachePublicReads: true } : { fixture: completedDynastyFixture() };
+  console.log(publicLeague ? 'Draft QA: read-only public provider data for the configured league.' : 'Draft QA: synthetic completed dynasty and pre-draft redraft fixtures.');
+
   let port;
   try {
     port = await findOpenPort(PORT_START);
@@ -163,7 +188,7 @@ async function main() {
       localStorage.removeItem(`wr_draft_cc_current_mock_${leagueId}`);
       localStorage.removeItem(`wr_draft_cc_current_live_${leagueId}`);
     }, { leagueId: LEAGUE_ID, user: USER });
-    await installReadOnlyRoutes(context);
+    await installReadOnlyRoutes(context, routes);
 
     const desktop = await context.newPage();
     desktop.on('pageerror', err => failures.push(`desktop page error: ${err.message}`));
@@ -245,7 +270,7 @@ async function main() {
     if (!(await rounds.innerText()).includes('1 ROUND')) failures.push('mock-draft-center@1365: selected round count not retained');
     process.stdout.write('.');
 
-    await clickTopDraftView(desktop, 'Follow Live Draft');
+    await clickTopDraftView(desktop, draftIsComplete ? 'Draft results' : 'Follow Live Draft');
     await desktop.waitForFunction(() => /DraftCast|DRAFTCAST|LIVE SYNC SOURCE/.test(document.body.innerText), null, { timeout: 25000 });
     const liveSnap = await assertNoOverflow(desktop, 'live-draft@1365', failures);
     if (!/DraftCast|DRAFTCAST|LIVE SYNC SOURCE/.test(liveSnap.text)) {
@@ -270,7 +295,7 @@ async function main() {
 
     for (const width of [320, 390]) {
       const mobileContext = await browser.newContext();
-      await installReadOnlyRoutes(mobileContext);
+      await installReadOnlyRoutes(mobileContext, routes);
       await mobileContext.addInitScript(user => {
         localStorage.setItem('dynastyhq_username', user);
         localStorage.setItem('wr_tutorial_done_v1', '1');
@@ -281,12 +306,8 @@ async function main() {
       await mobile.goto(`${baseUrl}${BASE_PATH}?dev=true&user=${USER}#league=${LEAGUE_ID}&tab=draft`, {
         waitUntil: 'domcontentloaded', timeout: 45000,
       });
-      // Phone navigation is the current Draft view select; desktop buttons do
-      // not mount on phones. Use the same user-facing navigation state setter.
-      const view = mobile.locator('.la-view-select select');
-      await mobile.waitForFunction(() => window.App?.LI_LOADED === true, null, { timeout: 45000 });
-      await view.waitFor({ state: 'visible', timeout: 45000 });
-      await view.selectOption('mock');
+      await mobile.getByRole('button', { name: 'Open all views', exact: true }).click();
+      await mobile.getByRole('dialog').getByRole('button', { name: 'Mock draft', exact: true }).click();
       await mobile.locator('.draft-setup-start').waitFor({ state: 'visible', timeout: 25000 });
       const mobileSnap = await assertNoOverflow(mobile, `mock-draft-center@${width}`, failures);
       ['DRAFT SETUP', 'START MOCK DRAFT'].forEach(text => {

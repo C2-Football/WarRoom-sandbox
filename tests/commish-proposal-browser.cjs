@@ -50,14 +50,13 @@ const port = () => new Promise((resolve, reject) => { const server = net.createS
                 const workspaces = page.getByRole('button', { name: /Workspaces/ });
                 if (await workspaces.isVisible()) await workspaces.click();
                 await page.getByRole('navigation', { name: 'Commissioner workspaces', exact: true }).getByRole('button', { name: /^Rules/ }).click({ timeout: 60000 });
-                const summary = page.locator('summary').filter({ hasText: /^Saved Proposals/ });
-                if (await summary.count()) await summary.click();
+                await page.locator('summary').filter({ hasText: 'Manage saved proposals' }).click();
             };
             await openLab();
             console.log('CHECK ' + viewport.width + ' actual Rule Lab opened');
             const recover = page.getByRole('button', { name: 'Preserve a copy & start a new list', exact: true });
             await recover.waitFor();
-            const name = page.getByPlaceholder("Name this proposal — 'TE premium 2027'");
+            const name = page.getByRole('textbox', { name: 'Proposal name', exact: true });
             await name.fill('Keep my proposal name');
             await page.evaluate(() => window.__rejectProposals = true);
             await recover.click();
@@ -80,7 +79,7 @@ const port = () => new Promise((resolve, reject) => { const server = net.createS
             // The actual preset button supplies meaningful rules for a new proposal.
             const presets = page.getByRole('button', { name: /Full PPR/ });
             await presets.first().click();
-            const save = page.getByRole('button', { name: 'Save', exact: true });
+            const save = page.getByRole('button', { name: 'Save draft', exact: true });
             await page.evaluate(() => window.__rejectProposals = true);
             await save.click();
             assert.equal(await name.inputValue(), 'Keep my proposal name');

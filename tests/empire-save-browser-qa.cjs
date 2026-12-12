@@ -43,16 +43,21 @@ await page.getByRole('button',{name:'Back to Empire',exact:true}).click();
 await page.getByRole('button',{name:'Back to hub',exact:true}).click();
 assert.equal(await note.inputValue(),'Keep this note through a failed save');
 const protectedUrl=page.url();
-await page.evaluate(()=>history.back());
-await page.waitForFunction(()=>history.state?.view==='hub');
+const protectedState=await page.evaluate(()=>history.state);
+await page.evaluate(()=>{
+    window.addEventListener('popstate',()=>{ window.__observedGuardedBack=true; },{once:true});
+    history.back();
+});
+await page.waitForFunction(()=>window.__observedGuardedBack===true, null, {timeout:15000});
 assert.equal(page.url(),protectedUrl);
+assert.deepEqual(await page.evaluate(()=>history.state),protectedState);
 assert.equal(await note.inputValue(),'Keep this note through a failed save');
 await page.evaluate(()=>{window.__saveFail=false;});
 await page.getByRole('button',{name:'Retry saving decision',exact:true}).click();
 await page.getByTestId('empire-decision-save-error').waitFor({state:'hidden'});
 assert.equal(await page.evaluate(()=>window.App.EmpireDecisions.list()[0].note),'Keep this note through a failed save');
 await page.reload({waitUntil:'domcontentloaded'});
-await page.locator('.hub-experience-card.empire-hero').click({timeout:60000});
+await page.getByRole('button',{name:'Actions',exact:true}).waitFor({timeout:60000});
 await page.getByRole('button',{name:'Actions',exact:true}).click();await page.getByRole('button',{name:'Decision journal',exact:true}).click();
 assert.equal(await page.getByRole('textbox',{name:'Decision note for Readiness save recovery',exact:true}).inputValue(),'Keep this note through a failed save');
 

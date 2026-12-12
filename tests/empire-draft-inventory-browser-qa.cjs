@@ -24,17 +24,24 @@ let mode = 'failed';
         await context.route('**/v1/league/*/drafts', route => mode === 'failed' ? route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }) : route.fallback());
         await context.addInitScript(() => localStorage.setItem('od_auth_v1', JSON.stringify({ sleeperUsername: 'draft-fixture' })));
         const page = await context.newPage();
+        page.setDefaultTimeout(20000);
         await page.goto(base, { waitUntil: 'domcontentloaded' });
         await page.locator('.hub-experience-card.empire-hero').click({ timeout: 60000 });
         await page.getByTestId('empire-pick-coverage').waitFor({ timeout: 60000 });
         await page.getByRole('button', { name: 'Assets', exact: true }).click();
         await page.getByRole('button', { name: 'Players & picks', exact: true }).click();
         await page.getByRole('button', { name: 'Picks', exact: true }).click();
+        const coverage = page.getByTestId('empire-pick-coverage');
+        async function showCoverage() {
+            await coverage.waitFor();
+            if (!await coverage.evaluate(element => element.open)) await coverage.locator('summary').click();
+        }
         const years = () => page.locator('.empire-quality-grid .empire-league-card').allTextContents();
         const waitYearCount = count => page.waitForFunction(count => [...document.querySelectorAll('.empire-quality-grid .empire-league-card')].map(node => node.innerText).reduce((n, text) => n + Number(text.match(/(\d+) picks/)?.[1] || 0), 0) === count, count);
         await waitYearCount(8);
         assert(!(await years()).some(text => text.includes('2026')));
-        assert.match(await page.getByTestId('empire-pick-coverage').innerText(), /Current-year draft progress is unverified for 2/);
+        await showCoverage();
+        assert.match(await coverage.innerText(), /Current-year draft progress is unverified for 2/);
         console.log('PASS initial failed progress shows verified future rights only with current-year unknown');
         mode = 'ready'; await page.getByRole('button', { name: 'Retry pick sync', exact: true }).click();
         await page.getByTestId('empire-pick-coverage').waitFor({ state: 'hidden', timeout: 60000 }); await waitYearCount(16);
@@ -44,7 +51,7 @@ let mode = 'failed';
         mode = 'drafting'; await refresh(); await waitYearCount(11);
         assert((await years()).some(text => text.includes('2026') && text.includes('3 picks')));
         console.log('PASS consumed dynasty slot and completed redraft rights disappear from current draft capital');
-        mode = 'failed'; await refresh(); await page.getByRole('button', { name: 'Retry pick sync', exact: true }).waitFor({ timeout: 60000 });
+        mode = 'failed'; await refresh(); await showCoverage(); await page.getByRole('button', { name: 'Retry pick sync', exact: true }).waitFor({ timeout: 60000 });
         assert.match(await page.getByTestId('empire-pick-coverage').innerText(), /2 use saved ownership/); await waitYearCount(11);
         assert.equal(await page.getByText('Synced ✓', { exact: true }).count(), 0);
         for (const [width, height] of [[320, 720], [390, 844], [844, 390]]) {

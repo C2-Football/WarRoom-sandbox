@@ -31,7 +31,7 @@ const base = (process.env.READINESS_PREVIEW_ORIGIN || 'http://127.0.0.1:3503') +
   await page.locator('.hub-experience-card.empire-hero').click();
   const notice = page.getByTestId('empire-value-basis'); await notice.getByText('Seasonal values unavailable', { exact: true }).waitFor({ timeout: 60000 });
   await notice.locator('summary').click();
-  assert.match(await notice.innerText(), /Holdings remain visible and unpriced/);
+  assert.equal(await notice.getByRole('button', { name: 'Retry seasonal values' }).isVisible(), true);
   assert.deepEqual(await page.evaluate(() => window.__seasonRequested), ['2026']);
   await page.getByRole('button', { name: 'Assets', exact: true }).click(); await page.getByRole('button', { name: 'Players & picks', exact: true }).click();
   assert.match(await page.locator('.empire-workspace').last().innerText(), /Value unavailable/);
@@ -39,12 +39,15 @@ const base = (process.env.READINESS_PREVIEW_ORIGIN || 'http://127.0.0.1:3503') +
   console.log('PASS missing current projections ignore historical bridge and retain visible unpriced seasonal holdings');
   await page.evaluate(() => { window.__seasonFixtureReady = true; });
   await page.getByRole('button', { name: 'Retry seasonal values', exact: true }).click();
-  await page.waitForFunction(() => document.querySelector('[data-testid="empire-value-basis"]')?.textContent.includes('Current-season evidence: 2026.'));
+  await page.waitForFunction(() => document.querySelector('[data-testid="empire-value-basis"]')?.textContent.includes('Season 2026.'));
   assert.equal(await notice.getAttribute('open'), null, 'successful retry restores compact notice');
   await page.waitForFunction(() => [...document.querySelectorAll('.empire-asset-row')].some(row => /Season value/.test(row.innerText)));
   assert.equal(await page.getByText('Post-window value needs pruning', { exact: true }).count(), 0);
   await page.locator('.empire-asset-row').first().click();
-  assert.match(await page.locator('.empire-detail').innerText(), /Needs assessment unavailable/);
+  const ownership = page.locator('.empire-detail .empire-league-card').first();
+  assert.match(await ownership.innerText(), /Seasonal QA/);
+  assert.match(await ownership.innerText(), /Season value/);
+  assert.doesNotMatch(await ownership.innerText(), /Needs |None flagged/);
   await page.locator('.empire-league-card').first().click();
   assert.match(await page.locator('.empire-detail').innerText(), /Assessment unavailable/);
   assert.doesNotMatch(await page.locator('.empire-detail').innerText(), /None flagged/);
@@ -52,7 +55,10 @@ const base = (process.env.READINESS_PREVIEW_ORIGIN || 'http://127.0.0.1:3503') +
   console.log('PASS retry restores actual engine season values without age pruning; unimplemented seasonal assessments stay explicitly unavailable');
   await page.getByRole('button', { name: 'Portfolio Lab', exact: true }).click();
   assert.match(await page.getByTestId('empire-portfolio-lab').innerText(), /Season value/);
-  assert.match(await page.getByTestId('empire-portfolio-lab').innerText(), /hypothetical value change/);
+  const scenarioMetrics = page.getByTestId('empire-portfolio-lab').locator('.empire-detail-metrics');
+  const beforeDrop = await scenarioMetrics.innerText();
+  await page.getByRole('slider', {name:'Value drop',exact:true}).press('End');
+  assert.notEqual(await scenarioMetrics.innerText(), beforeDrop, 'the simulated drop updates the seasonal exposure');
   assert.match(await page.locator('.empire-lab-table tbody').innerText(), /Season value/);
   console.log('PASS rendered scenario uses seasonal values with hypothetical and keeper limits');
   for (const [width, height] of [[320, 720], [390, 844], [844, 390]]) {

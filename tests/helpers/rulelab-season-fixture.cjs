@@ -53,21 +53,27 @@ function createRuleLabSeasonFixture() {
     matchup_id: Math.floor(((i + 2 * (week % 5)) % 10) / 2) + 1,
     points: 999, starters_points: [333, 333, 333],
   }));
-  // Independently sum the four offensive terms present in these stat lines.
-  // This does not invoke or duplicate the real Rule Lab/Luck algorithms.
+  // Count each starter's points in hundredths, retaining quarter-point rules.
+  // Only season points for the standings are displayed to the nearest tenth.
+  // Half-PPR team 1 totals 222.30 (QB) + 76.50 (WR) + 135.50 (TE) = 434.30.
   const expectedPoints = (leagueId, proposal = {}) => {
     const league = leagues.find(row => row.league_id === leagueId);
     const scoring = { ...league.scoring_settings, ...proposal };
-    const score = (line, position) => Math.round((
+    const scoreHundredths = (line, position) => Math.round((
       (line.pass_yd || 0) * scoring.pass_yd + (line.pass_td || 0) * scoring.pass_td
       + (line.pass_int || 0) * scoring.pass_int + (line.pass_sack || 0) * scoring.pass_sack
       + (line.rec || 0) * scoring.rec + (line.rec_yd || 0) * scoring.rec_yd
       + (line.rec_td || 0) * scoring.rec_td
       + (position === 'TE' ? (line.rec || 0) * (scoring.bonus_rec_te || 0) : 0)
-    ) * 10) / 10;
+    ) * 100);
     const regularWeeks = Object.entries(stats).filter(([week]) => Number(week) < league.settings.playoff_week_start).map(([, rows]) => rows);
-    return Object.fromEntries(users.map((_, i) => [String(i + 1), regularWeeks.reduce((sum, week) =>
-      sum + ['QB', 'WR', 'TE'].reduce((subtotal, pos) => subtotal + score(week['qa-replay-' + i + '-' + pos], pos), 0), 0)]));
+    return Object.fromEntries(users.map((_, i) => {
+      let hundredths = 0;
+      for (const week of regularWeeks) {
+        for (const pos of ['QB', 'WR', 'TE']) hundredths += scoreHundredths(week['qa-replay-' + i + '-' + pos], pos);
+      }
+      return [String(i + 1), Math.round(hundredths / 10) / 10];
+    }));
   };
   const reads = [];
   const fixture = url => {

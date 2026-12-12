@@ -38,11 +38,12 @@ async function verifyLiveRedraftRail(browser, baseUrl, basePath = '/dist-preview
       }
     }
     await page.setViewportSize({ width: 320, height: 740 });
-    const room = page.locator('.la-view-select').filter({ hasText: 'Live room' }).locator('select');
+    const room = page.getByRole('navigation', { name: 'Live draft views' });
+    const roomTab = name => room.getByRole('button', { name, exact: true });
     await room.waitFor({ state: 'visible' });
-    await room.selectOption('teams');
+    await roomTab('Teams').click();
     await page.getByText('QA Team 1', { exact: true }).first().waitFor({ state: 'visible' });
-    await room.selectOption('board');
+    await roomTab('Board').click();
     // The board can briefly mount its desktop rows while the shared viewport
     // subscription settles. Wait for the actual phone renderer, then prove a
     // tap can reach it (including scrolling clear of fixed navigation).
@@ -56,9 +57,9 @@ async function verifyLiveRedraftRail(browser, baseUrl, basePath = '/dist-preview
       const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
       return hit === button || button.contains(hit);
     }), 'live redraft@320 draft action must receive the tap, clear of fixed navigation');
-    await room.selectOption('feed');
+    await roomTab('Feed').click();
     await page.getByRole('button', { name: /You're up.*open the Big Board/ }).click();
-    assert.equal(await room.inputValue(), 'board', 'phone current action must open the board');
+    assert.equal(await roomTab('Board').getAttribute('aria-pressed'), 'true', 'phone current action must open the board');
     return 3;
   } finally { await context.close(); }
 }

@@ -7,18 +7,19 @@ const net = require('net');
 const path = require('path');
 const { spawn } = require('child_process');
 const { installReadOnlyRoutes } = require('./helpers/browser-readonly.cjs');
+const { createLeagueSkinFixture } = require('./helpers/league-skin-fixture.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const LEAGUE_ID = process.env.WARROOM_QA_LEAGUE || '1312100327931019264';
 const USER = process.env.WARROOM_QA_USER || 'bigloco';
 const BASE_PATH = process.env.WARROOM_QA_PATH || '/dist-preview/';
 // Phone floor (320/390/430), iPad mini portrait (744 — PHONE tier by ruling),
-// iPad portrait (768 9.7", 810 10.2", 820 Air, 834 Pro 11", 1024 Pro 12.9"),
+// Exact 767px phone boundary, iPad portrait (768 9.7", 810 10.2", 820 Air, 834 Pro 11", 1024 Pro 12.9"),
 // iPad landscape (1180 + short-height variants), desktop (1365). Heights
 // matter for the sidebar-scroll (F1) and tier-contract checks.
 const SIZES = [
   { width: 320, height: 740 }, { width: 390, height: 900 }, { width: 430, height: 900 },
-  { width: 744, height: 1133 }, { width: 768, height: 900 },
+  { width: 744, height: 1133 }, { width: 767, height: 900 }, { width: 768, height: 900 },
   { width: 810, height: 1080 }, { width: 820, height: 900 },
   { width: 834, height: 900 }, { width: 1024, height: 768 },
   { width: 1180, height: 820 }, { width: 1365, height: 900 },
@@ -33,6 +34,47 @@ try {
 } catch (_err) {
   console.log('FAIL browser QA - @playwright/test is not installed. Run npm install first.');
   process.exit(1);
+}
+
+// Explicit account or league overrides use public read-only data. The default
+// matrix uses one in-season snapshot with actual scores, owned and free players.
+const liveData = process.env.WARROOM_LAYOUT_QA_LIVE === '1' || !!process.env.WARROOM_QA_USER || !!process.env.WARROOM_QA_LEAGUE;
+function layoutFixture() {
+  const base = createLeagueSkinFixture({ dynastyId: LEAGUE_ID, redraftId: 'layout-redraft', user: USER });
+  const statistics = Object.fromEntries(Array.from({ length: 90 }, (_, i) => [
+    'qa-player-' + i, { gp: 1, rush_yd: 20 + i, rec: 3, rec_yd: 14 + i, idp_tkl: 4 },
+  ]));
+  const inSeason = league => ({ ...league, status: 'in_season', settings: { ...league.settings, leg: 14 } });
+  return url => {
+    if (!/^api\.sleeper\.(?:app|com)$/.test(url.hostname)) return undefined;
+    const value = base(url);
+    const pathname = url.pathname;
+    if (pathname.endsWith('/state/nfl')) return { ...value, season_type: 'regular', week: 14, display_week: 14 };
+    if (/\/user\/[^/]+\/leagues\//.test(pathname)) return value.map(inSeason);
+    if (value && /\/league\/[^/]+$/.test(pathname)) return inSeason(value);
+    if (/\/(?:stats|projections)\//.test(pathname)) return statistics;
+    if (Array.isArray(value) && pathname.endsWith('/drafts')) return value.map(draft => ({ ...draft, status: 'complete' }));
+    if (value?.draft_id && pathname.includes('/draft/')) return { ...value, status: 'complete' };
+    if (pathname.includes('/matchups/')) return Array.from({ length: 6 }, (_, i) => ({
+      roster_id: i + 1, matchup_id: Math.floor(i / 2) + 1, points: 90 + i * 4,
+      starters: Array.from({ length: 9 }, (_, slot) => 'qa-player-' + (i * 9 + slot)),
+    }));
+    return value === undefined ? [] : value;
+  };
+}
+
+async function installData(context) {
+  await installReadOnlyRoutes(context, { fixture: liveData ? undefined : layoutFixture(), cachePublicReads: liveData });
+  if (liveData) return;
+  await context.route('**/*', route => {
+    const request = route.request(), url = new URL(request.url());
+    if (request.method() === 'GET' && ['xhr', 'fetch'].includes(request.resourceType())
+      && !['127.0.0.1', 'localhost', 'api.sleeper.app', 'api.sleeper.com'].includes(url.hostname)
+      && !/\.(?:js|css)$/.test(url.pathname)) {
+      return route.fulfill({ status: 503, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{"error":"External data disabled in layout fixture"}' });
+    }
+    return route.fallback();
+  });
 }
 
 function hasChrome() {
@@ -104,9 +146,16 @@ async function layoutSnapshot(page) {
         if (scroller) {
           const original = scroller.scrollLeft;
           const bounds = scroller.getBoundingClientRect();
-          scroller.scrollLeft += rect.left - bounds.left - (bounds.width - rect.width) / 2;
-          const reached = el.getBoundingClientRect();
-          const reachable = reached.left >= Math.max(0, bounds.left) - 2 && reached.right <= Math.min(innerWidth, bounds.right) + 2;
+          function canExpose(part) {
+            const before = part.getBoundingClientRect();
+            scroller.scrollLeft += before.left - bounds.left - (bounds.width - before.width) / 2;
+            const reached = part.getBoundingClientRect();
+            return reached.left >= Math.max(0, bounds.left) - 2 && reached.right <= Math.min(innerWidth, bounds.right) + 2;
+          }
+          // A Market row activates one player but spans the entire stat table.
+          // Require every displayed cell to fit inside the scroller individually.
+          const parts = el.matches('.fa-market-table .fa-mkt-row[role="button"]') ? Array.from(el.children).filter(cell => cell.getBoundingClientRect().width) : [el];
+          const reachable = parts.length > 0 && parts.every(canExpose);
           scroller.scrollLeft = original;
           if (reachable) return;
         }
@@ -125,6 +174,10 @@ async function layoutSnapshot(page) {
       rootTextLength: root ? root.innerText.trim().length : 0,
       clipped,
       title: document.title,
+      phoneHeader: !!document.querySelector('.mc-v8-topbar .wr-phone-lhdr')?.getBoundingClientRect().height,
+      phoneDock: !!document.querySelector('.wr-phone-dock')?.getBoundingClientRect().height,
+      tabletHeader: !!document.querySelector('.sl-topbar .mc-league-switch')?.getBoundingClientRect().height,
+      drawerButton: !!document.querySelector('.wr-hamburger')?.getBoundingClientRect().height,
     };
   });
 }
@@ -152,7 +205,8 @@ async function main() {
 
   try {
     const context = await browser.newContext();
-    await installReadOnlyRoutes(context, { cachePublicReads: true });
+    await installData(context);
+    console.log('Browser layout data: ' + (liveData ? 'public read-only league' : 'local in-season fixture'));
     await context.addInitScript(user => {
       localStorage.setItem('dynastyhq_username', user);
       localStorage.setItem('wr_tutorial_done_v1', '1');
@@ -166,11 +220,27 @@ async function main() {
       await page.setViewportSize({ width, height });
       for (const tab of TABS) {
         const url = `http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}#league=${LEAGUE_ID}&tab=${tab}`;
-        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 12000 });
-        await page.locator('.wr-league-header-row, .wr-phone-lhdr').first().waitFor({ state: 'visible', timeout: 30000 });
+        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+        await page.locator('.wr-main-content > header.header:visible').waitFor({ timeout: 30000 });
+        const expected = tab === 'analytics' ? 'team-outlook' : tab;
+        await page.waitForFunction(({ tab, expected, id, liveData }) => {
+          const view = document.querySelector('.wr-content-frame')?.dataset.view;
+          const route = new URLSearchParams(location.hash.slice(1));
+          return String(window.S?.currentLeagueId) === id && route.get('tab') === tab
+            && (view === expected || (liveData && view && document.querySelector('.wr-content-frame > [role="status"]')?.textContent.includes('unavailable')));
+        }, { tab, expected, id: LEAGUE_ID, liveData }, { timeout: 30000 }).catch(async error => {
+          const state = await page.evaluate(() => ({ url: location.href, league: window.S?.currentLeagueId, view: document.querySelector('.wr-content-frame')?.dataset.view }));
+          throw new Error(tab + '@' + width + ': route did not render: ' + JSON.stringify(state), { cause: error });
+        });
         await page.waitForFunction(() => window.App?.LI_LOADED === true, null, { timeout: 60000 });
         await page.waitForTimeout(300);
         const snap = await layoutSnapshot(page);
+        if (width === 767 && (!snap.phoneHeader || !snap.phoneDock || snap.tabletHeader || snap.drawerButton)) {
+          failures.push(tab + '@767: expected the visible phone header and dock');
+        }
+        if (width === 768 && (!snap.tabletHeader || !snap.drawerButton || snap.phoneHeader || snap.phoneDock)) {
+          failures.push(tab + '@768: expected the visible tablet title and drawer button');
+        }
         if (snap.rootTextLength < 20) {
           failures.push(`${tab}@${width}: root content did not render`);
         }
@@ -195,7 +265,7 @@ async function main() {
       localStorage.setItem('wr_tutorial_done_v1', '1');
       localStorage.setItem('dynastyhq_username', u);
     }, USER);
-    await page.goto(`http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}#league=${LEAGUE_ID}&tab=dashboard`, { waitUntil: 'domcontentloaded', timeout: 12000 });
+    await page.goto(`http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}#league=${LEAGUE_ID}&tab=dashboard`, { waitUntil: 'domcontentloaded', timeout: 45000 });
     // One-row phone header (owner ruling 2026-07-09): at ≤767 the hamburger is
     // REMOVED (dock covers nav; Refresh lives in Menu > League options) and the
     // compact .wr-phone-lhdr row renders instead. The drawer + hamburger remain
@@ -217,18 +287,30 @@ async function main() {
       await page.locator('.hub-franchise-picker').waitFor({ state: 'visible', timeout: 15000 });
       await page.locator('.hub-league-card').first().waitFor({ state: 'visible', timeout: 15000 });
       if (await page.locator('.wr-sheet').count()) failures.push('dashboard-shell@390: league title must open selector without a status sheet');
-      await page.goto(`http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}#league=${LEAGUE_ID}&tab=dashboard`, { waitUntil: 'domcontentloaded', timeout: 12000 });
+      await page.goto(`http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}#league=${LEAGUE_ID}&tab=dashboard`, { waitUntil: 'domcontentloaded', timeout: 45000 });
       await page.getByRole('button', { name: 'Open all views', exact: true }).click({ timeout: 15000 });
       await page.locator('#wr-phone-more-menu').getByRole('button', { name: 'League options', exact: true }).click({ timeout: 15000 });
       const sheet = await page.locator('.wr-sheet').count();
       if (sheet !== 1) failures.push('dashboard-shell@390: league options sheet did not open from menu');
-      const closeBtn = page.locator('.wr-sheet [aria-label="Close"]');
-      if (await closeBtn.count()) await closeBtn.click({ timeout: 4000 }).catch(() => {});
-      await page.waitForTimeout(150);
+      const dialog = page.getByRole('dialog', { name: 'League options' });
+      await dialog.waitFor();
+      const backdropCoversViewport = await dialog.evaluate(el => {
+        const rect = el.closest('.wr-sheet-backdrop')?.getBoundingClientRect();
+        return rect && Math.abs(rect.top) <= 1 && Math.abs(rect.left) <= 1
+          && Math.abs(rect.bottom - innerHeight) <= 1 && Math.abs(rect.right - innerWidth) <= 1;
+      });
+      if (!backdropCoversViewport) failures.push('dashboard-shell@390: league options backdrop does not cover the viewport');
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click({ timeout: 5000 });
+      await dialog.waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: 'Open all views', exact: true }).click();
+      await page.locator('#wr-phone-more-menu').getByRole('button', { name: 'League options', exact: true }).click();
+      await dialog.waitFor();
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
     }
 
     const shellSnap = await page.evaluate(() => {
-      const names = ['.wr-hamburger', '.wr-league-header-row', '.wr-time-bar', '.wr-time-mode'];
+      const names = ['.wr-hamburger', '.wr-phone-lhdr', '.wr-league-header-row', '.wr-time-bar', '.wr-time-mode'];
       const rectFor = selector => {
         const el = document.querySelector(selector);
         if (!el) return null;
@@ -259,6 +341,9 @@ async function main() {
       failures.push(`dashboard-shell@390: dev banner overlaps hamburger ${JSON.stringify({ banner: shellSnap.banner, hamburger: hamburgerRect })}`);
     }
 
+    const dashboardDisclosure = page.locator('.league-sports-insights > summary');
+    if (await dashboardDisclosure.isVisible()) await dashboardDisclosure.click();
+    await page.locator('.wr-dashboard-grid > .wr-widget').first().waitFor({ timeout: 20000 });
     const widgetSnap = await page.evaluate(() => {
       const widgets = [...document.querySelectorAll('.wr-dashboard-grid > .wr-widget')];
       return widgets.map(widget => {
@@ -290,7 +375,7 @@ async function main() {
       await mini.addInitScript(u => {
         try { localStorage.setItem('wr_tutorial_done_v1', '1'); localStorage.setItem('dynastyhq_username', u); } catch (e) {}
       }, USER);
-      await mini.goto(`http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}#league=${LEAGUE_ID}&tab=dashboard`, { waitUntil: 'domcontentloaded', timeout: 12000 });
+      await mini.goto(`http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}#league=${LEAGUE_ID}&tab=dashboard`, { waitUntil: 'domcontentloaded', timeout: 45000 });
       await mini.locator('.wr-phone-lhdr').waitFor({ state: 'attached', timeout: 15000 }).catch(() => {});
       if (await mini.locator('.wr-hamburger').count() !== 0) failures.push('ipad-mini@744: hamburger should not render (phone tier by ruling)');
       if (await mini.locator('.wr-phone-lhdr').count() !== 1) failures.push('ipad-mini@744: one-row phone header not found');
@@ -304,12 +389,12 @@ async function main() {
       await tab810.addInitScript(u => {
         try { localStorage.setItem('wr_tutorial_done_v1', '1'); localStorage.setItem('dynastyhq_username', u); } catch (e) {}
       }, USER);
-      await tab810.goto(`http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}#league=${LEAGUE_ID}&tab=dashboard`, { waitUntil: 'domcontentloaded', timeout: 12000 });
+      await tab810.goto(`http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}#league=${LEAGUE_ID}&tab=dashboard`, { waitUntil: 'domcontentloaded', timeout: 45000 });
       await tab810.locator('.wr-hamburger').waitFor({ state: 'attached', timeout: 15000 }).catch(() => {});
       const drawerSnap = await tab810.evaluate(() => {
         const ham = document.querySelector('.wr-hamburger');
-        const row = document.querySelector('.wr-league-header-row');
-        const title = document.querySelector('.wr-league-header-row .header-title') || row;
+        const row = document.querySelector('.wr-main-content > .sl-topbar');
+        const title = row?.querySelector('.mc-league-switch');
         return {
           ham: !!ham, dock: !!document.querySelector('.wr-phone-dock'),
           hamRect: ham ? ham.getBoundingClientRect().toJSON() : null,
@@ -317,6 +402,7 @@ async function main() {
           rowPadLeft: row ? parseFloat(getComputedStyle(row).paddingLeft) : -1,
         };
       });
+      if (!drawerSnap.titleRect?.width || !drawerSnap.titleRect?.height) failures.push('ipad-tablet@810: visible league title not found in the standard header');
       if (!drawerSnap.ham) failures.push('ipad-tablet@810: hamburger missing (drawer-tier contract)');
       if (drawerSnap.dock) failures.push('ipad-tablet@810: phone dock must not render at tablet tier');
       if (drawerSnap.rowPadLeft < 44) failures.push(`ipad-tablet@810: header row padding-left ${drawerSnap.rowPadLeft} < 44 (title clearance)`);
@@ -325,6 +411,22 @@ async function main() {
         && drawerSnap.titleRect.top < drawerSnap.hamRect.bottom
         && drawerSnap.titleRect.bottom > drawerSnap.hamRect.top) {
         failures.push(`ipad-tablet@810: league title intersects hamburger ${JSON.stringify({ ham: drawerSnap.hamRect, title: drawerSnap.titleRect })}`);
+      }
+      const drawerButton = tab810.getByRole('button', { name: 'Open league navigation', exact: true });
+      await drawerButton.click();
+      const drawer = tab810.locator('#wr-league-sidebar.open');
+      await drawer.getByRole('button', { name: 'Roster', exact: true }).click();
+      await tab810.locator('.wr-content-frame[data-view="myteam"] [data-league-roster]').waitFor();
+      if (await drawer.count() || await drawerButton.getAttribute('aria-expanded') !== 'false' || !tab810.url().endsWith('&tab=myteam')) {
+        failures.push('ipad-tablet@810: choosing Roster must close the drawer and update the league route');
+      }
+      if (!liveData) {
+        await tab810.goto(`http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}#league=${LEAGUE_ID}&tab=fa`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+        const firstPlayer = tab810.locator('.fa-market-table .fa-mkt-row').first();
+        const name = await firstPlayer.locator('.fa-market-name [title]').getAttribute('title');
+        await firstPlayer.focus();
+        await tab810.keyboard.press('Enter');
+        await tab810.locator('#wr-player-card-root .wr-player-card-hero').getByText(name, { exact: true }).waitFor();
       }
       await tab810.close();
       checked++;
@@ -338,29 +440,33 @@ async function main() {
     // the token and asserts the plumbing moved the chrome by exactly 47px.
     {
       const coarseCtx = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 1180, height: 820 } });
-      await installReadOnlyRoutes(coarseCtx);
+      await installData(coarseCtx);
       const cp = await coarseCtx.newPage();
       await cp.addInitScript(u => {
         try { localStorage.setItem('wr_tutorial_done_v1', '1'); localStorage.setItem('dynastyhq_username', u); } catch (e) {}
       }, USER);
-      await cp.goto(`http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}#league=${LEAGUE_ID}&tab=trades`, { waitUntil: 'domcontentloaded', timeout: 12000 });
+      await cp.goto(`http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}#league=${LEAGUE_ID}&tab=trades`, { waitUntil: 'domcontentloaded', timeout: 45000 });
       await cp.waitForFunction(() => window.App?.LI_LOADED === true, null, { timeout: 60000 });
       const coarseSnap = await cp.evaluate(() => {
         const out = {
           coarse: matchMedia('(hover: none) and (pointer: coarse)').matches,
           sidebarOverflow: (() => { const sb = document.querySelector('.wr-sidebar'); return sb ? getComputedStyle(sb).overflowY : 'missing'; })(),
         };
-        const hdr = document.querySelector('header.header');
-        const padBefore = hdr ? parseFloat(getComputedStyle(hdr).paddingTop) : -1;
+        const hdr = document.querySelector('.wr-main-content > .sl-topbar');
+        const title = hdr?.querySelector('.mc-league-switch');
+        if (!hdr?.getBoundingClientRect().height || !title?.getBoundingClientRect().height) return out;
+        const padBefore = parseFloat(getComputedStyle(hdr).paddingTop);
+        const titleBefore = title.getBoundingClientRect().top;
         document.documentElement.style.setProperty('--sat', '47px');
-        const padAfter = hdr ? parseFloat(getComputedStyle(hdr).paddingTop) : -1;
-        out.satDelta = Math.round(padAfter - padBefore);
+        out.satDelta = Math.round(parseFloat(getComputedStyle(hdr).paddingTop) - padBefore);
+        out.titleDelta = Math.round(title.getBoundingClientRect().top - titleBefore);
         document.documentElement.style.removeProperty('--sat');
         return out;
       });
       if (!coarseSnap.coarse) failures.push('coarse@1180: (hover:none)+(pointer:coarse) did not match under touch emulation');
       if (coarseSnap.sidebarOverflow !== 'auto') failures.push(`coarse@1180: .wr-sidebar overflow-y=${coarseSnap.sidebarOverflow}, expected auto (F1)`);
       if (coarseSnap.satDelta !== 47) failures.push(`coarse@1180: header --sat plumbing moved ${coarseSnap.satDelta}px, expected 47`);
+      if (coarseSnap.titleDelta !== 47) failures.push(`coarse@1180: visible league title moved ${coarseSnap.titleDelta}px, expected 47`);
       // The current + Build control is 32px tall; verify the required 44px
       // touch target, including its invisible extension, after opening the board.
       await cp.locator('.tc-finder-browse > summary').click();
@@ -395,7 +501,7 @@ async function main() {
     await empirePage.addInitScript(u => {
       try { localStorage.setItem('dynastyhq_username', u); localStorage.setItem('wr_tutorial_done_v1', '1'); } catch (e) {}
     }, USER);
-    await empirePage.goto(`http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}`, { waitUntil: 'domcontentloaded', timeout: 12000 });
+    await empirePage.goto(`http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
     // The selector renders only after the user's leagues finish loading (network).
     const launch = empirePage.locator('.hub-experience-card.empire-hero').filter({ hasText: 'Open Empire' });
     await launch.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
@@ -457,8 +563,8 @@ async function main() {
       const panels = await empirePage.evaluate(() =>
         [...document.querySelectorAll('.empire-panel-head strong')].map(s => (s.textContent || '').trim())
       ).catch(() => []);
-      const wantPanels = ['Empire Brief', 'Priority Queue', 'Risks And Opportunities', 'League Stack'];
-      const missingPanels = wantPanels.filter(w => !panels.some(p => p.includes(w)));
+      const wantPanels = ['Empire Brief', 'Priorities', 'Risks And Opportunities', 'Leagues'];
+      const missingPanels = wantPanels.filter(w => !panels.includes(w));
       if (missingPanels.length) failures.push(`command-bridge: panels missing ${JSON.stringify(missingPanels)} (got ${JSON.stringify(panels)})`);
 
       // The consolidated Empire exposes asset rows through Assets > Players & picks.
@@ -507,7 +613,7 @@ async function main() {
     process.exit(1);
   }
 
-  console.log(`\nPASS browser QA${process.env.WARROOM_QA_WIDTHS ? ' (filtered widths)' : ''} - ${checked} checks`);
+  console.log(`\nPASS browser QA${process.env.WARROOM_QA_WIDTHS ? ' (filtered widths)' : ''} - ${checked} checks (${checked - 5} route/viewport combinations and 5 shell contracts)`);
 }
 
 main().catch(err => {

@@ -40,10 +40,16 @@ const pass = message => { checks.push(message); console.log('PASS ' + message); 
         });
         const page = await context.newPage();
         const opened = (id, season) => page.waitForFunction(({ id, season }) => window.S?.currentLeagueId === id && String(window.S?.season) === season && !!document.querySelector('[aria-label="Player statistics"]'), { id, season }, { timeout: 60000 });
+        for (const key of ['league', 'leagueId']) {
+            await page.goto(base + '&' + key + '=' + oldId + '&tab=stats', { waitUntil: 'domcontentloaded' });
+            await opened(oldId, '2025');
+            assert.equal(new URL(page.url()).hash, '#league=' + oldId + '&tab=stats');
+        }
+        pass('cold query-string links preserve the requested season and tab through hydration');
         await page.goto(oldLink, { waitUntil: 'domcontentloaded' }); await opened(oldId, '2025');
         assert.match(await page.locator('body').innerText(), /Historical 2025/);
         await page.reload({ waitUntil: 'domcontentloaded' }); await opened(oldId, '2025'); pass('historical bookmark and reload preserve 2025 identity and Stats');
-        await page.getByRole('button', { name: 'SWITCH', exact: true }).click();
+        await page.getByRole('button', { name: 'Switch league', exact: true }).click();
         await page.locator('.hub-league-card').first().waitFor();
         assert.equal(await page.locator('.hub-league-card').count(), 1);
         assert.match(await page.locator('.hub-league-card').innerText(), /Current 2026/);

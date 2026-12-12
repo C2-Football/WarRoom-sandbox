@@ -206,12 +206,18 @@ async function verifyStudioContrast(page, failures) {
     }, { scope, selectors });
     const textColors = await colors(['.wr-studio-mast h2', '.wr-studio-race h3', '.wr-studio-race-summary strong', '.wr-studio-race-context', '.wr-studio-race-table caption']);
     for (const sample of textColors) pushIf(failures, sample.missing || sample.ratio < 4.5, `Studio phone contrast: ${sample.selector} ${JSON.stringify(sample)}`);
-    await studio.getByRole('button', { name: 'Explore QA Alpha’s finish', exact: true }).click();
+    const teamButton = studio.getByRole('button', { name: 'Explore QA Alpha’s finish', exact: true });
+    await teamButton.click();
     await studio.getByRole('combobox', { name: 'Race scenario team', exact: true }).waitFor({ state: 'visible' });
     const [selectColor] = await colors(['.wr-wire-studio select']);
     pushIf(failures, selectColor.missing || selectColor.ratio < 4.5 || selectColor.backgroundLuminance < .7, `Studio phone select must retain a legible light surface: ${JSON.stringify(selectColor)}`);
+    // Opening a scenario moves focus to its panel on the next animation frame.
+    // Use the real keyboard return path before sampling the team's focus ring.
+    await studio.locator('.wr-studio-scenario:focus').waitFor();
     await page.keyboard.press('Tab');
-    await studio.getByRole('button', { name: 'Explore QA Alpha’s finish', exact: true }).focus();
+    await studio.getByRole('button', { name: 'Close details', exact: true }).and(page.locator(':focus-visible')).waitFor();
+    await page.keyboard.press('Enter');
+    await teamButton.and(page.locator(':focus')).waitFor();
     const [focusColor] = await colors(['.wr-studio-race-team']);
     pushIf(failures, focusColor.missing || !focusColor.focusVisible || focusColor.outlineWidth < 2 || focusColor.outlineRatio < 3, `Studio phone focus ring: ${JSON.stringify(focusColor)}`);
     const outside = await page.evaluate(scope => {

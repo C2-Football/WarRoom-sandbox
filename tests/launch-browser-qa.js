@@ -6,6 +6,7 @@ const fs = require('fs');
 const net = require('net');
 const path = require('path');
 const { spawn } = require('child_process');
+const { createLeagueSkinFixture } = require('./helpers/league-skin-fixture.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const CHROME = process.env.PLAYWRIGHT_CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -324,7 +325,7 @@ async function testOnboardingFreeFlow(context, baseUrl, failures) {
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.locator('#sleeperUsernameInput').fill('bigloco');
   await page.locator('#sleeperBtn').click();
-  await page.waitForURL('**/index.html', { timeout: 5000 });
+  await page.waitForURL('**/index.html', { waitUntil: 'commit', timeout: 15000 });
   const profile = await page.evaluate(() => JSON.parse(localStorage.getItem('od_profile_v1') || '{}'));
   const auth = await page.evaluate(() => JSON.parse(localStorage.getItem('od_auth_v1') || '{}'));
   expect(profile.onboardingComplete === true, 'onboarding did not mark profile complete');
@@ -362,6 +363,10 @@ async function testAdminAnalytics(context, baseUrl, failures) {
   const page = await newPage(context, failures);
   await page.setViewportSize({ width: 1365, height: 900 });
   await page.goto(`${baseUrl}/admin.html`, { waitUntil: 'domcontentloaded', timeout: 12000 });
+  await page.locator('#secret-input').fill(QA_TOKEN);
+  await page.locator('#login-btn').click();
+  await page.getByText('Invalid admin secret.', { exact: true }).waitFor();
+  expect(!await page.getByText('Launch Analytics', { exact: true }).isVisible(), 'ordinary members cannot open admin analytics');
   await page.locator('#secret-input').fill(ADMIN_TOKEN);
   await page.locator('#login-btn').click();
   await page.getByText('Launch Analytics', { exact: true }).waitFor({ state: 'visible', timeout: 5000 });
@@ -372,36 +377,50 @@ async function testAdminAnalytics(context, baseUrl, failures) {
 }
 
 async function testSubscriptionGating(context, baseUrl, failures) {
-  const page = await newPage(context, failures);
-  await page.addInitScript(() => {
-    localStorage.setItem('od_profile_v1', JSON.stringify({ tier: 'free', onboardingComplete: true }));
-    localStorage.setItem('fw_session_v1', JSON.stringify({ token: 'qa-session-token', user: { email: 'qa@example.com' } }));
+  const user = 'launch-fixture', leagueId = 'qa-launch-dynasty';
+  // This flow uses the real account reader. The launch-form stub omits its league identity API.
+  await context.route('**/reconai-shared/supabase-client.js*', route => route.continue());
+  const provider = createLeagueSkinFixture({ redraftId: 'qa-launch-redraft', dynastyId: leagueId, user });
+  await context.route(/^https:\/\/api\.sleeper\.(?:app|com)\//, route => {
+    const data = provider(new URL(route.request().url()));
+    return data === undefined ? route.fallback() : route.fulfill(jsonResponse(data));
   });
-  await page.goto(`${baseUrl}/dist-preview/?dev=true&user=bigloco#league=1312100327931019264&tab=dashboard`, { waitUntil: 'domcontentloaded', timeout: 12000 });
-  await page.waitForFunction(() => typeof window.canAccess === 'function', null, { timeout: 12000 });
-  const access = await page.evaluate(() => ({
-    freeAnalytics: (() => {
-      window.getTier = () => 'free';
-      localStorage.setItem('od_profile_v1', JSON.stringify({ tier: 'free', onboardingComplete: true }));
-      return window.canAccess('analytics-full');
-    })(),
-    freeWarRoom: (() => {
-      window.getTier = () => 'free';
-      return window.canAccess('war-room-core');
-    })(),
-    afterUpgrade: (() => {
-      window.getTier = () => 'paid';
-      window.App = window.App || {};
-      window.App._productTier = 'warroom';
-      localStorage.setItem('od_profile_v1', JSON.stringify({ tier: 'warroom', onboardingComplete: true }));
-      return window.canAccess('analytics-full');
-    })(),
-  }));
-  expect(access.freeAnalytics === true, 'accepted free-access policy exposes analytics without checkout');
-  expect(access.freeWarRoom === true, 'accepted free-access policy exposes War Room without checkout');
-  expect(await page.evaluate(() => window.isCommissioner()) === false, 'a product capability or client plan must not grant commissioner authority');
-  expect(access.afterUpgrade === true, 'warroom profile should access analytics-full');
-  await page.close();
+  for (const tier of ['free', 'warroom']) {
+    const page = await newPage(context, failures);
+    await page.addInitScript(({ tier, user, token }) => {
+      localStorage.setItem('dynastyhq_username', user);
+      localStorage.setItem('od_auth_v1', JSON.stringify({ sleeperUsername: user }));
+      localStorage.setItem('od_profile_v1', JSON.stringify({ tier, onboardingComplete: true }));
+      localStorage.setItem('fw_session_v1', JSON.stringify({ token, user: { id: 'isolated-qa-account', email: 'qa@example.com' } }));
+      localStorage.setItem('wr_tutorial_done_v1', '1');
+    }, { tier, user, token: QA_TOKEN });
+    const response = await page.goto(baseUrl + '/dist-preview/?dev=true&user=' + user + '#league=' + leagueId + '&tab=stats', { waitUntil: 'domcontentloaded', timeout: 45000 });
+    expect(response?.ok(), 'compiled launch preview returned HTTP ' + response?.status() + ' for ' + tier);
+    await page.getByRole('region', { name: 'Player statistics' }).waitFor({ timeout: 45000 });
+    const access = await page.evaluate(() => ({
+      analytics: window.canAccess('analytics-full'),
+      warRoom: window.canAccess('war-room-core'),
+      commissioner: window.isCommissioner(),
+    }));
+    expect(access.analytics && access.warRoom, tier + ' members can use analytics and War Room');
+    expect(access.commissioner === false, tier + ' membership must not confer commissioner authority');
+    if (tier === 'free') {
+      const freePolicy = await page.evaluate(() => {
+        const originalTier = window.getTier, originalProduct = window.App._productTier;
+        try {
+          window.getTier = () => 'free';
+          delete window.App._productTier;
+          return window.getTier() === 'free' && window.App._productTier === undefined
+            && window.canAccess('analytics-full') && window.canAccess('war-room-core');
+        } finally {
+          window.getTier = originalTier;
+          if (originalProduct !== undefined) window.App._productTier = originalProduct;
+        }
+      });
+      expect(freePolicy, 'explicit free membership without a paid product must retain analytics and War Room');
+    }
+    await page.close();
+  }
 }
 
 async function main() {

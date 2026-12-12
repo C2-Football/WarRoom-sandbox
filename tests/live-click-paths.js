@@ -7,6 +7,7 @@ const net = require('net');
 const path = require('path');
 const { spawn } = require('child_process');
 const { installReadOnlyRoutes } = require('./helpers/browser-readonly.cjs');
+const { createLeagueSkinFixture } = require('./helpers/league-skin-fixture.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const LEAGUE_ID = process.env.WARROOM_QA_LEAGUE || '1312100327931019264';
@@ -71,6 +72,36 @@ const SEEDED_REPORTS = [
   },
 ];
 
+// Exercise every widget with a known trade, free agents and populated rosters.
+// Explicitly configured live accounts retain the public read-only path.
+function clickPathFixture() {
+  const base = createLeagueSkinFixture({ dynastyId: LEAGUE_ID, redraftId: 'qa-click-redraft', user: USER });
+  const season = '2026';
+  const tradeTime = Date.now() - 86400000;
+  const scoreLines = Object.fromEntries(Array.from({ length: 90 }, (_, i) => ['qa-player-' + i, {
+    gp: 1, pass_yd: i % 9 === 0 ? 220 + i : 0, rush_yd: i % 9 === 1 ? 65 + i : 0,
+    rec: i % 9 === 2 ? 5 : 1, rec_yd: 10 + i, idp_tkl: i % 9 >= 6 ? 4 : 0,
+  }]));
+  const updateLeague = league => ({ ...league, status: 'in_season', settings: { ...league.settings, leg: 14 } });
+  return url => {
+    const data = base(url);
+    if (data == null) return data;
+    const pathname = url.pathname;
+    if (pathname.endsWith('/state/nfl')) return { ...data, season, season_type: 'regular', week: 14, display_week: 14 };
+    if (/\/user\/[^/]+\/leagues\//.test(pathname)) return data.map(updateLeague);
+    if (/\/league\/[^/]+$/.test(pathname)) return updateLeague(data);
+    if (pathname.endsWith('/players/nfl')) return Object.fromEntries(Object.entries(data).map(([id, player], i) => [id, {
+      ...player, years_exp: i % 4, age: 21 + i % 9, depth_chart_order: 1,
+    }]));
+    if (/\/(stats|projections)\//.test(pathname)) return scoreLines;
+    if (pathname.endsWith('/transactions/14')) return [{
+      transaction_id: 'qa-click-trade', type: 'trade', status: 'complete', leg: 14, created: tradeTime,
+      roster_ids: [1, 2], adds: { 'qa-player-0': 1, 'qa-player-9': 2 }, drops: { 'qa-player-0': 2, 'qa-player-9': 1 }, draft_picks: [],
+    }];
+    return data;
+  };
+}
+
 function hasChrome() {
   return fs.existsSync(CHROME);
 }
@@ -123,7 +154,7 @@ async function runCase(name, failures, fn) {
 }
 
 async function newQaPage(context, baseUrl, failures, options = {}) {
-  const tab = options.tab || 'dashboard';
+  const tab = options.tab || 'lenses';
   const viewport = options.viewport || VIEWPORTS.desktop;
   const page = await context.newPage();
   page.on('pageerror', err => failures.push(`page error: ${err.message}`));
@@ -144,8 +175,12 @@ async function newQaPage(context, baseUrl, failures, options = {}) {
     }
   }
   if (lastGotoError) throw lastGotoError;
-  await page.waitForFunction(() => window.App?.LI_LOADED === true, null, { timeout: 60000 });
-  if (tab === 'dashboard') {
+  try {
+    await page.waitForFunction(() => window.App?.LI_LOADED === true, null, { timeout: 60000 });
+  } catch (error) {
+    throw new Error(`League intelligence did not load on ${tab}: ${(await page.locator('body').innerText()).slice(0, 600)} (${error.message})`);
+  }
+  if (tab === 'lenses') {
     await page.waitForSelector('[data-widget-id="qa-intel"]', { timeout: 45000 });
   }
   await page.waitForTimeout(350);
@@ -368,7 +403,9 @@ async function main() {
         { id: 'qa_hof_1', scope: 'league', name: 'QA League Legend', category: 'Validation', year: 2026, note: 'Seeded by live click QA.' },
       ]));
     }, { leagueId: LEAGUE_ID, layout: LIVE_WIDGET_LAYOUT, reports: SEEDED_REPORTS, user: USER });
-    await installReadOnlyRoutes(context, { cachePublicReads: true });
+    const useLive = process.env.WARROOM_CLICK_QA_LIVE === '1' || !!process.env.WARROOM_QA_USER || !!process.env.WARROOM_QA_LEAGUE;
+    await installReadOnlyRoutes(context, { cachePublicReads: true, fixture: useLive ? undefined : clickPathFixture() });
+    console.log('Click-path data: ' + (useLive ? 'public read-only league' : 'local league fixture'));
 
     const navCases = [
       ['roster widget navigates to My Roster', 'qa-roster-sm', 'myteam'],
@@ -405,16 +442,16 @@ async function main() {
       });
     }
 
-    await run('intel brief action routes out of dashboard', async () => {
+    await run('intel brief action opens a player or leaves Saved views', async () => {
       const page = await newQaPage(context, baseUrl, failures);
       const clicked = await clickWidgetTarget(page, 'qa-intel', 'button');
       if (!clicked) throw new Error('intel brief has no action button');
       await page.waitForFunction(() => {
         const tab = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('tab') || 'dashboard';
         const root = document.getElementById('wr-player-card-root');
-        return tab !== 'dashboard' || (!!root && root.innerText.trim().length > 20);
+        return tab !== 'lenses' || (!!root && root.innerText.trim().length > 20);
       }, null, { timeout: 8000 });
-      if (hashTabFromUrl(page.url()) === 'dashboard') await assertPlayerCardOpen(page);
+      if (hashTabFromUrl(page.url()) === 'lenses') await assertPlayerCardOpen(page);
       await page.close();
     });
 
@@ -449,28 +486,22 @@ async function main() {
     for (const [name, viewport] of Object.entries(VIEWPORTS)) {
       await run(`dashboard widget click works at ${name} breakpoint`, async () => {
         const page = await newQaPage(context, baseUrl, failures, { viewport });
-        await assertSurfaceReady(page, `dashboard ${name}`, ['Home', 'My Team']);
-        if (viewport.width < 768) {
-          // Phone keeps the meaningful cards behind details and removes the
-          // former small KPI strip; exercise its actual expanded widget.
-          const disclosure = page.locator('details').filter({ has: page.locator('[data-widget-id="qa-market-xxl"]') });
-          await disclosure.locator('summary').click();
-          await page.locator('[data-widget-id="qa-market-xxl"] button[title="Open Trade Center"]').click();
-        } else await clickWidget(page, 'qa-market-sm');
+        await assertSurfaceReady(page, `Saved views ${name}`, ['Home', 'Saved views']);
+        await clickWidget(page, 'qa-market-sm');
         await waitForTab(page, 'trades');
         await page.close();
       });
     }
 
     const tabSurfaces = [
-      ['myteam', 'My Roster', ['My Team', 'Roster Board']],
-      ['analytics', 'Analytics', ['ANALYTICS', 'ROSTER']],
-      ['trades', 'Trade Center', ['Trade Center', 'Find trades', 'Build a trade']],
+      ['myteam', 'My Roster', ['Roster', 'Full table']],
+      ['analytics', 'Analytics', ['Team outlook', 'Roster & winning benchmarks']],
+      ['trades', 'Trade Center', ['Trade Finder', 'Trade Builder', 'Owners']],
       ['draft', 'Draft', ['Draft room', 'Big Board', 'Mock Draft Center']],
-      ['fa', 'Free Agency', ['Waivers', 'Overview', 'Market Explorer']],
+      ['fa', 'Free Agency', ['Waivers', 'Claims', 'Available players']],
       ['alex', 'GM Office', ['Decision Insights', 'Alex Preferences']],
       ['trophies', 'Trophy Room', ['Championship Timeline', 'All-Time Standings']],
-      ['compare', 'Compare', ['Compare', 'Teams', 'Select team to compare']],
+      ['compare', 'Compare', ['Compare', 'Teams', 'Players']],
       ['calendar', 'Calendar', ['LEAGUE CALENDAR', 'Add Event']],
     ];
 
@@ -487,14 +518,14 @@ async function main() {
       await page.getByTitle('Open roster player detail', { exact: true }).first().click();
       await waitForText(page, 'Signals');
       await waitForText(page, 'Age Curve');
-      await page.getByTitle('Tap to set your own call', { exact: true }).waitFor({ state: 'visible' });
+      await page.locator('.wr-roster-mobile-detail').getByRole('button', { name: 'Compare', exact: true }).waitFor({ state: 'visible' });
       await assertSurfaceReady(page, 'My Roster expanded row', ['Signals', 'Age Curve']);
       await page.close();
     });
 
     await run('Free Agency recommendation opens player card', async () => {
       const page = await newQaPage(context, baseUrl, failures, { tab: 'fa' });
-      await page.getByTitle('Plan this waiver', { exact: true }).first().click();
+      await page.getByRole('button', { name: 'Plan add', exact: true }).first().click();
       await page.locator('.fa-acquisition-plan').waitFor({ state: 'visible' });
       await waitForText(page, 'Planning only. Submit any claim and roster change on your league platform.');
       await page.getByRole('button', { name: 'Player details & notebook', exact: true }).click();
@@ -522,11 +553,11 @@ async function main() {
       await partner.selectOption({ index: 1 });
       const chosen = await partner.inputValue();
       if (!chosen) throw new Error('trade partner choice was not retained');
-      await page.getByRole('button', { name: 'Managers', exact: true }).click();
+      await page.getByRole('button', { name: 'Owners', exact: true }).click();
       await waitForText(page, 'Owners · sorted by power');
       await page.locator('.tc-center-build').click();
       await page.locator('#tc-active-builder').waitFor({ state: 'visible' });
-      await assertSurfaceReady(page, 'Trade Center clicked state', ['YOU SEND', 'YOU GET', 'Close builder']);
+      await assertSurfaceReady(page, 'Trade Center clicked state', ['YOU SEND', 'YOU GET', 'Back to Trade Finder']);
       await page.close();
     });
 
@@ -548,7 +579,7 @@ async function main() {
       await page.getByRole('button', { name: 'Players', exact: true }).click();
       if (await page.getByRole('button', { name: 'Clear all', exact: true }).count()) await page.getByRole('button', { name: 'Clear all', exact: true }).click();
       const search = page.getByRole('textbox', { name: 'Search players to compare', exact: true });
-      for (const surname of ['Chase', 'Jefferson']) {
+      for (const surname of (useLive ? ['Chase', 'Jefferson'] : ['QA Player 0', 'QA Player 9'])) {
         await search.fill(surname);
         await search.locator('..').getByRole('button').first().click();
       }
@@ -615,8 +646,8 @@ async function main() {
       await tabs.getByRole('button', { name: 'Patterns', exact: true }).click();
       await waitForText(page, 'Patterns');
       await tabs.getByRole('button', { name: 'Alex Preferences', exact: true }).click();
-      await waitForText(page, 'How Alex talks to you');
-      await assertSurfaceReady(page, 'GM Office clicked state', ['How Alex talks to you']);
+      await page.getByRole('group', { name: 'Alex topics across all leagues' }).waitFor({ state: 'visible' });
+      await assertSurfaceReady(page, 'GM Office clicked state', ['Topics across all leagues', 'Sensitivity']);
       await page.close();
     });
 
