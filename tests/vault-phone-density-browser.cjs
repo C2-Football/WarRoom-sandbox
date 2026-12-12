@@ -123,7 +123,14 @@ async function save(page) { return page.evaluate(id => App.TimeLeagueStorage.dec
   },original);
   const page=await context.newPage(),errors=[];currentPage=page;currentWidth=width;page.setDefaultTimeout(30000);page.on('pageerror',error=>errors.push(error.message));
   await page.goto(entry.href,{waitUntil:'domcontentloaded',timeout:60000});
-  const rows=page.locator('.tl-lineup-row'); await rows.first().waitFor({timeout:60000});
+  const rows=page.locator('.tl-lineup-row');
+  const resumeRoster=async()=>{
+   await page.getByRole('region',{name:'Vault main menu'}).getByRole('button',{name:/Resume/i}).click();
+   const league=page.locator('.tl-season-card').filter({has:page.getByText(original.name,{exact:true})});
+   await league.getByRole('button',{name:/Continue/i}).click();
+   await rows.first().waitFor({timeout:60000});
+  };
+  await resumeRoster();
   const observedRow=rows.filter({has:page.getByRole('button',{name:`Explore ${observed.name}'s history`,exact:true})});
   const estimatedRow=rows.filter({has:page.getByRole('button',{name:`Explore ${estimated.name}'s history`,exact:true})});
   await page.waitForFunction(()=>document.querySelector('.tl-player-average strong')?.textContent!=='—');
@@ -134,10 +141,14 @@ async function save(page) { return page.evaluate(id => App.TimeLeagueStorage.dec
   assert.match(await observedRow.locator('.tl-player-average').innerText(),/PPG|Avg pts/);
   assert.match(await estimatedRow.locator('.tl-player-average').innerText(),/est\.|estimate/i);
   const yearChecks={roster:[]};
+  const collapsedBench=page.locator('.tl-reserve-lineup:not([open]) > summary').filter({hasText:/^Bench/});
+  if(await collapsedBench.count())await collapsedBench.click();
   for(const player of team.roster) {
    const row=rows.filter({has:page.getByRole('button',{name:`Explore ${player.name}'s history`,exact:true})});
    yearChecks.roster.push(await checkPublicYear(row.locator('.tl-roster-player-link .meta'),original,player,1,'Roster'));
-   await checkPublicYear(row.locator('.tl-player-outlook'),original,player,1,'Roster signal');
+   // The edition is on the player; the rating carries stars. Check the entire
+   // row as well so none of its other fields can leak an unconfirmed year.
+   await checkPublicYear(row,original,player,1,'Roster row');
   }
   assert(yearChecks.roster.some(item=>item.year!=null)&&yearChecks.roster.some(item=>item.year==null),'The real roster exercises identified and ambiguous players');
   const rosterHeights=await rows.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().height));
@@ -164,12 +175,12 @@ async function save(page) { return page.evaluate(id => App.TimeLeagueStorage.dec
   await estimatedRow.getByRole('button',{name:`Move ${estimated.name}`,exact:true}).click();
   const sheet=page.getByRole('dialog',{name:`Move ${estimated.name}`,exact:true});await sheet.waitFor();
   assert.match(await sheet.locator('.tl-roster-current-player .tl-player-average').getAttribute('title'),/Archive estimate/);
-  yearChecks.move=[await checkPublicYear(sheet.locator('.tl-roster-current-player .tl-player-outlook'),original,estimated,1,'Move current player')];
+  yearChecks.move=[await checkPublicYear(sheet.locator('.tl-roster-current-player'),original,estimated,1,'Move current player')];
   for(const candidateRow of await sheet.locator('.tl-roster-candidate').all()) {
    const name=await candidateRow.locator('.tl-roster-candidate-player strong').innerText(),player=team.roster.find(entry=>entry.name===name);
    assert(player,`Move candidate ${name} belongs to the public roster`);
    yearChecks.move.push(await checkPublicYear(candidateRow.locator('.tl-roster-candidate-player small').first(),original,player,1,'Move candidate'));
-   await checkPublicYear(candidateRow.locator('.tl-player-outlook'),original,player,1,'Move candidate signal');
+   await checkPublicYear(candidateRow,original,player,1,'Move candidate row');
   }
   await hit(sheet.getByRole('button',{name:'Close lineup choices',exact:true}),'Close Move');
   await page.screenshot({path:`${output}/${phase}-move-${width}.png`});
@@ -178,7 +189,7 @@ async function save(page) { return page.evaluate(id => App.TimeLeagueStorage.dec
   const swap=page.getByRole('button',{name:`Swap ${estimated.name} with ${bench.name}`,exact:true});
   await hit(swap,'Atomic lineup swap');await swap.click();
   await page.waitForFunction(({id,eid})=>{const s=App.TimeLeagueStorage.decode(localStorage.getItem(App.TimeLeagueTypes.timeLeagueStorageKey(id)));return s.teams[0].roster.find(e=>e.entryId===eid).slot==='BN';},{id:original.leagueId,eid:estimated.entryId});
-  await page.reload({waitUntil:'domcontentloaded'});await rows.first().waitFor({timeout:60000});
+  await page.reload({waitUntil:'domcontentloaded'});await resumeRoster();
   const afterSwap=await save(page),own=afterSwap.teams.find(t=>t.teamId==='t1');
   assert.equal(own.roster.find(e=>e.entryId===estimated.entryId).slot,'BN');
   assert.equal(own.roster.find(e=>e.entryId===bench.entryId).slot,'RB');
