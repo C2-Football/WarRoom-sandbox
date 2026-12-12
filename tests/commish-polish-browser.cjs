@@ -211,7 +211,7 @@ assert(sizes.length && (!requestedSizes || sizes.length === requestedSizes.lengt
         await page.keyboard.press('Escape');
         await page.getByRole('dialog', { name: 'Commissioner menu', exact: true }).waitFor({ state: 'hidden' });
         assert.equal(await workspaces.getAttribute('aria-expanded'), 'false');
-        assert.equal(await workspaces.evaluate(el => el === document.activeElement), true, 'Menu returns keyboard focus');
+        await browsers.expect(workspaces, 'Menu returns keyboard focus').toBeFocused();
       }
       await workspace(/^Rules/);
       const rules = page.getByRole('navigation', { name: 'Rules views', exact: true });

@@ -167,11 +167,16 @@ async function save(page) { return page.evaluate(id => App.TimeLeagueStorage.dec
   // The historical dossier must still explain the completed games behind it.
   await observedRow.getByRole('button',{name:`Explore ${observed.name}'s history`,exact:true}).click();
   const dossier=page.getByRole('complementary',{name:'Historical player dossier'}); await dossier.waitFor();
-  assert.match(await dossier.innerText(),/Completed game log/);
-  assert.match(await dossier.innerText(),new RegExp(`Vault W1 · ${observedRead.average.toFixed(1).replace('.','\\.')} pts`));
+  await dossier.getByRole('button',{name:'Vault games',exact:true}).click();
+  const history=dossier.getByRole('table',{name:'Completed Vault game log'});
+  const firstWeek=history.getByRole('row').filter({has:page.getByRole('rowheader',{name:'W1',exact:true})});
+  assert.equal(await firstWeek.locator('.tl-season-game-points').innerText(),observedRead.average.toFixed(1));
   assert(!/Your edition:/.test(await dossier.innerText()));
-  await hit(dossier.getByRole('button',{name:'Close player history',exact:true}),'Close history');
-  await dossier.getByRole('button',{name:'Close player history',exact:true}).click();
+  const closeHistory=dossier.getByRole('button',{name:'Close player history',exact:true});
+  const closeSize=await size(closeHistory),minimum=width<768?44:24;
+  assert(closeSize.width>=minimum&&closeSize.height>=minimum,'Close history target size');
+  await closeHistory.click();
+  await dossier.waitFor({state:'hidden'});
   await estimatedRow.getByRole('button',{name:`Move ${estimated.name}`,exact:true}).click();
   const sheet=page.getByRole('dialog',{name:`Move ${estimated.name}`,exact:true});await sheet.waitFor();
   assert.match(await sheet.locator('.tl-roster-current-player .tl-player-average').getAttribute('title'),/Archive estimate/);
@@ -237,7 +242,13 @@ async function save(page) { return page.evaluate(id => App.TimeLeagueStorage.dec
   for(const item of shown)assert.equal(item.points,((cents.get(item.entryId)||0)/100).toFixed(2),'Playback renders landed moments only');
   assert(shown.some(item=>Number(item.points)!==week.results.flatMap(r=>r.starters).find(e=>e.entryId===item.entryId).points),'Quarter1 is not the final score');
   yearChecks.quarter1=await checkLineupYears(lineups,played,1,'Quarter1');
-  assert.deepEqual(yearChecks.quarter1,yearChecks.pregame,'Precomputed Week2 results do not change public year labels before the final whistle');
+  // AI teams can change starters at lock. Compare each actual starter with
+  // the public evidence for that same player saved before kickoff.
+  for(const row of yearChecks.quarter1){
+   const prior=afterSwap.teams.flatMap(t=>t.roster).find(e=>e.entryId===row.entryId);
+   assert(prior,`Q1 starter ${row.name} appears in the pregame roster`);
+   assert.equal(row.year,publicYear(afterSwap,prior,1),`Q1 preserves the pregame public year for ${row.name}`);
+  }
   await matchupTextFits(lineups,width,'Quarter1');
   await lineups.scrollIntoViewIfNeeded();await page.screenshot({path:`${output}/${phase}-playback-${width}.png`});
   // Checking these normal clicks catches fixed overlays intercepting controls,
