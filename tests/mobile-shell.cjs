@@ -33,7 +33,7 @@ function fixture({ open = false, phone = true, keyboard = false, activeTab = 'my
 
 const closed = fixture();
 const dock = closed.nodes.filter(n => n.type === 'button' && n.props.className?.includes('wr-dock-chip'));
-assert.deepEqual(dock.map(closed.text), ['Lenses', 'Roster', 'League', 'Game Day']);
+assert.deepEqual(dock.map(closed.text), ['Overview', 'Roster', 'League', 'Game Day']);
 assert.equal(dock.find(n => n.props['aria-current'] === 'page').children.map(closed.text).join(''), 'Roster');
 closed.events['wr:phone-menu']();
 assert.deepEqual(closed.updates, [false, false, true]);
@@ -48,7 +48,7 @@ for (const tab of ['fa', 'trades', 'draft', 'mock-draft', 'draft-review', 'wire'
     const expected = workspaces.resolve(tab,{isPhone:true}).label;
     assert.ok(expanded.nodes.some(n => n.type === 'button' && expanded.text(n) === expected + '›'), `More must retain ${expected}`);
 }
-for (const label of ['Team outlook','Market review','Players & picks','Custom reports']) assert(!expanded.nodes.some(n=>n.type==='button'&&expanded.text(n)===label+'›'),label+' is removed from phone navigation');
+for (const label of ['Team outlook','Market review','Players & picks','Custom reports']) assert(expanded.nodes.some(n=>n.type==='button'&&expanded.text(n)===label+'›'),label+' is available on phone');
 expanded.nodes.find(n => n.type === 'button' && expanded.text(n) === 'Waivers›').props.onClick();
 assert.deepEqual(expanded.selections, ['fa']);
 assert.deepEqual(expanded.updates, [false, false]);
@@ -58,7 +58,7 @@ const labels = restricted.nodes.filter(n => n.type === 'button').map(restricted.
 assert.ok(labels.includes('Waivers›'));
 assert.ok(!labels.includes('Trade Desk›'));
 assert.ok(labels.includes('Alex preferences›'), 'Global Alex preferences remain reachable in Chopped');
-assert.ok(labels.includes('Lenses›'), 'Lenses remains available in seasonal league menus');
+assert.ok(labels.includes('Saved views›'), 'Lenses remains available in seasonal league menus');
 
 for (const opts of [{ phone: false }, { keyboard: true }]) {
     const f = fixture(opts);
@@ -94,7 +94,7 @@ const switchStart = source.indexOf('<button type="button" className="mc-league-s
 const switchEnd = source.indexOf('</button>', switchStart) + '</button>'.length;
 const switchFixture = fixture();
 let switchOptions;
-Object.assign(switchFixture.context, { currentLeague: { name: 'Shootout League' }, phaseColor: 'green', onBack: options => { switchOptions = options; } });
+Object.assign(switchFixture.context, { currentLeague: { name: 'Shootout League' }, phaseColor: 'green', wideLeagueHeader: false, onBack: options => { switchOptions = options; } });
 const switchButton = vm.runInContext(babel.transform('(' + source.slice(switchStart, switchEnd) + ')', { presets: ['react'] }).code, switchFixture.context);
 assert.equal(switchButton.type, 'button', 'Native button supports tap, Enter, and Space');
 assert.equal(switchButton.props['aria-label'], 'Switch league');

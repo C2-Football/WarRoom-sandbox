@@ -1,0 +1,121 @@
+/* Standard individual-league Overview. Container queries also cover split-screen windows. */
+.league-sports-overview {
+    --ov-ink: #f1f5fc;
+    --ov-muted: #b2bfd2;
+    --ov-line: #354558;
+    --ov-accent: #bdd7ff;
+    color: var(--ov-ink);
+    font-family: var(--font-body, system-ui, sans-serif);
+    font-variant-numeric: tabular-nums;
+    max-width: 1450px;
+    min-width: 0;
+    margin-inline: auto;
+    padding: clamp(10px, 2vw, 28px);
+    container-type: inline-size;
+}
+.league-sports-layout { display: grid; gap: 12px; align-items: stretch; min-width: 0; }
+.league-sports-fixture, .league-sports-activity, .league-sports-insights {
+    min-width: 0;
+    border: 1px solid var(--ov-line);
+    border-radius: var(--card-radius-lg);
+    background: #131e2c;
+}
+.league-sports-fixture {
+    display: flex; flex-direction: column;
+    padding: clamp(15px, 2.5cqi, 28px);
+    background: linear-gradient(120deg, #273e58, #182839 68%, #162535);
+}
+.league-sports-kicker, .league-sports-fixture-foot, .league-sports-section-title {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.league-sports-kicker { margin-bottom: 6px; }
+.league-sports-kicker strong { color: var(--ov-accent); font-size: .85rem; line-height: 1.4; }
+.league-sports-kicker span, .league-sports-fixture-foot > span, .league-sports-name small {
+    color: var(--ov-muted); font-size: .8125rem; line-height: 1.45;
+}
+.league-sports-team { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: clamp(8px, 1.6cqi, 18px); padding-block: clamp(12px, 1.8cqi, 22px); }
+.league-sports-team + .league-sports-team { border-top: 1px solid rgba(198,219,248,.2); }
+.league-sports-mark {
+    position: relative; display: grid; place-items: center; overflow: hidden;
+    width: clamp(38px, 6cqi, 62px); aspect-ratio: 1;
+    border-radius: 50%; background: #385772; border: 1px solid #6986a0;
+    color: #eff8ff; font-size: clamp(.8rem, 1.8cqi, 1.2rem); font-weight: 700;
+}
+.league-sports-team + .league-sports-team .league-sports-mark { background: #353f55; border-color: #64738a; }
+.league-sports-mark img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.league-sports-mark img[hidden] { display: none; }
+.league-sports-name { min-width: 0; }
+.league-sports-name h2 {
+    margin: 0; color: var(--ov-ink); text-transform: none; letter-spacing: -.035em;
+    font: 700 clamp(1.17rem, 2.8cqi, 2rem)/1.13 var(--font-body,system-ui,sans-serif);
+    overflow-wrap: anywhere;
+}
+.league-sports-name small { display: block; margin-top: 4px; }
+.league-sports-score { white-space: nowrap; color: var(--ov-ink); font: 680 clamp(1.6rem, 4cqi, 2.75rem)/1.1 var(--font-body,system-ui,sans-serif); letter-spacing: -.055em; }
+.league-sports-fixture-foot { margin-top: auto; padding-top: 4px; }
+.league-sports-overview :is(.league-sports-fixture-foot,.league-sports-section-title,.league-sports-activity nav) button {
+    min-height: 44px; border: 0; border-radius: var(--card-radius-sm);
+    color: var(--ov-accent); background: transparent; font: 650 .875rem/1.35 var(--font-body,system-ui,sans-serif);
+    text-align: start; cursor: pointer;
+}
+.league-sports-overview .league-sports-fixture-foot button { padding: 8px 15px; background: #d0e3ff; color: #13253a; }
+.league-sports-overview :is(button,summary,select,[role="button"]):focus-visible { outline: 3px solid #b8d9ff !important; outline-offset: 2px; }
+.league-sports-activity { padding: clamp(12px, 1.8cqi, 22px); }
+.league-sports-section-title { border-bottom: 1px solid var(--ov-line); padding-bottom: 4px; }
+.league-sports-section-title h2 { margin: 0; color: var(--ov-ink); font: 700 1.05rem/1.35 var(--font-body,system-ui,sans-serif); letter-spacing: -.02em; text-transform: none; }
+.league-sports-activity nav { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 16px; }
+.league-sports-overview .league-sports-activity nav button { display: flex; align-items: center; justify-content: space-between; gap: 4px; border-bottom: 1px solid var(--ov-line); border-radius: 0; padding: 6px 2px; color: var(--ov-ink); }
+.league-sports-activity nav button span { color: var(--ov-accent); font-size: 1.1rem; }
+.league-sports-transactions > div { padding: 12px 0 0 !important; background: transparent !important; border: 0 !important; }
+.league-sports-transactions > div > div:first-child { font: 650 .85rem/1.4 var(--font-body,system-ui,sans-serif) !important; color: var(--ov-muted) !important; letter-spacing: normal !important; margin-bottom: 0 !important; }
+.league-sports-transactions [role="button"] { display: inline-flex; align-items: center; min-height: 44px; }
+.league-sports-insights { margin-top: 14px; }
+.league-sports-insights > summary { cursor: pointer; padding: 13px 16px; min-height: 48px; color: var(--ov-ink); font-size: 1rem; font-weight: 650; }
+.league-sports-insights > summary span { display: inline-block; margin-inline-start: .65rem; color: var(--ov-muted); font-size: .8125rem; font-weight: 500; }
+.league-sports-insights .wr-dashboard-grid {
+    background: transparent !important; gap: 12px !important; padding: 10px !important;
+    grid-template-columns: repeat(auto-fit,minmax(min(100%,240px),1fr)) !important;
+    grid-auto-rows: auto !important; align-items: start;
+}
+.league-sports-insights .wr-dashboard-grid > .wr-widget {
+    grid-column: auto !important; grid-row: auto !important; min-height: 0 !important;
+}
+.league-sports-insights .wr-dashboard-grid > [data-widget-key="intel-brief"] { grid-column: 1/-1 !important; }
+.league-sports-overview .mc-overview { min-width: 0; }
+.league-sports-overview .mc-league-overview { display: grid; align-items: start; gap: 12px; min-width: 0; padding: 0; }
+.league-sports-overview .mc-league-overview > * { min-width: 0; }
+.league-sports-overview .mc-league-overview .mc-overview-decisions, .league-sports-overview .mc-league-overview .lls, .league-sports-overview .mc-overview-summary {
+    margin: 0 !important; border: 1px solid var(--ov-line); background: #131e2c; border-radius: var(--card-radius);
+}
+.league-sports-overview .mc-overview-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); width: 100%; padding: 0; cursor: pointer; text-align: start; }
+.league-sports-overview .mc-overview-summary > span { display: grid; align-content: start; padding: 12px; min-width: 0; }
+.league-sports-overview .mc-overview-summary > span + span { border-left: 1px solid var(--ov-line); }
+.league-sports-overview .mc-overview-summary small, .league-sports-overview .mc-overview-summary em { font: normal .8125rem/1.4 var(--font-body,system-ui,sans-serif); color: var(--ov-muted); }
+.league-sports-overview .mc-overview-summary strong { font-size: 1.2rem; color: var(--ov-ink); }
+.league-sports-overview .mc-context-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.league-sports-overview :is(.mc-context-actions,.mc-next-actions,.mc-primary-move) button,
+.league-sports-overview .lls-controls :is(button,select) {
+    border: 1px solid var(--ov-line); background: #1a2a3b; color: var(--ov-accent);
+    min-height: 44px; padding: 7px 12px; border-radius: var(--card-radius-sm); cursor: pointer;
+}
+.league-sports-overview .mc-overview-decisions header strong { color: var(--ov-accent); }
+.league-sports-overview .lls .lls-card-own { border-color: #7795b3; }
+.league-sports-overview .lls .mc-score-open { display: block; width: 100%; text-align: start; background: transparent; border: 0; padding: 0; color: var(--ov-ink); }
+.league-sports-overview .lls .mc-score-destination { display: block; margin-top: 8px; color: var(--ov-accent); font-size: .8125rem; text-align: end; }
+@container (min-width: 610px) {
+    .league-sports-layout { grid-template-columns: minmax(0, 1.55fr) minmax(225px, 1fr); }
+    .league-sports-fixture { grid-area: 1 / 1; }
+    .league-sports-activity { grid-area: 1 / 2; }
+    .league-sports-overview .mc-overview { grid-column: 1 / -1; }
+    .league-sports-overview .mc-league-overview { grid-template-columns: minmax(0,1fr) minmax(0,1.55fr); }
+}
+.league-sports-records { width: 100%; border-collapse: collapse; font-size: .875rem; color: var(--ov-ink); }
+.league-sports-records th { text-align: start; }
+.league-sports-records thead th { padding: 9px 0 2px; color: var(--ov-muted); font-size: .75rem; font-weight: 500; }
+.league-sports-records th:last-child, .league-sports-records td { text-align: end; white-space: nowrap; }
+.league-sports-records tbody tr { border-bottom: 1px solid var(--ov-line); }
+.league-sports-records th button { min-height: 44px; background: transparent; color: var(--ov-ink); border: 0; padding: 5px 8px 5px 0; text-align: start; font: 600 .875rem/1.35 var(--font-body,system-ui,sans-serif); cursor: pointer; overflow-wrap: anywhere; }
+.league-sports-records tr td { font-weight: 600; }
+.league-sports-overview .league-sports-fixture .league-sports-fixture-foot button { background: #d0e3ff; color: #13253a; }
+.league-sports-week-team, .league-sports-week-field { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.league-sports-week-field .lls { min-width: 0; }

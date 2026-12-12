@@ -26,7 +26,7 @@ const walk = n => n && typeof n === 'object' ? [n, ...(n.children || []).flatMap
 const text = n => n == null ? '' : typeof n === 'object' ? (n.children || []).map(text).join(' ') : String(n);
 const find = (tree, label) => walk(tree).find(n => n.type === 'button' && text(n) === label);
 const target = { pid: 'target', pos: 'WR', p: { full_name: 'Target Player', position: 'WR', team: 'KC' }, fit: { weeklyGain: 3.2, seasonGain: 0, benchGain: 0, dropPid: 'drop', dropName: 'Bench Player' } };
-Object.assign(ctx, { React: { createElement: h, Fragment: 'fragment' }, CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } }, _faPhone: true, isPro: true, streamCandidates: [], actionBoardPlayers: [target], streamHorizon: 'week', setStreamHorizon: horizon => ctx.streamHorizon = horizon, resolvedLeagueSkin: { type: 'dynasty' }, activeVotes: ctx.readWaiverPreferences(a), preferenceKey: a, setMissionVotes: next => {ctx.activeVotes = next.values;}, setMissionNotice: notice => ctx.missionNotice = notice, missionNotice: '', waiverSnapshot: { rosterPlayerIds: ['drop'], instruction: 'No invented probabilities' }, currentLeague: league, acquisitionLeagueId: 'league-a', playerName: p => p.full_name, openFaPlayer() {}, setFaSection: tab => section = tab, bidHistory: null, myRoster: {settings:{waiver_budget_used:10}}, playersData: {target:target.p}, hasFAAB: true, byeRead: () => 'Bye 6', rosterRead: { known:true }, renderActionHqTeaser: () => 'Pro required' });
+Object.assign(ctx, { React: { createElement: h, Fragment: 'fragment' }, CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } }, _faPhone: true, standardLeague: false, isPro: true, streamCandidates: [], actionBoardPlayers: [target], streamHorizon: 'week', setStreamHorizon: horizon => ctx.streamHorizon = horizon, resolvedLeagueSkin: { type: 'dynasty' }, activeVotes: ctx.readWaiverPreferences(a), preferenceKey: a, setMissionVotes: next => {ctx.activeVotes = next.values;}, setMissionNotice: notice => ctx.missionNotice = notice, missionNotice: '', waiverSnapshot: { rosterPlayerIds: ['drop'], instruction: 'No invented probabilities' }, currentLeague: league, acquisitionLeagueId: 'league-a', playerName: p => p.full_name, openFaPlayer() {}, setFaSection: tab => section = tab, bidHistory: null, myRoster: {settings:{waiver_budget_used:10}}, playersData: {target:target.p}, hasFAAB: true, byeRead: () => 'Bye 6', rosterRead: { known:true }, renderActionHqTeaser: () => 'Pro required' });
 ctx.marketWeek=8;
 vm.runInContext(source.slice(source.indexOf('        function recommendationBasis('),source.indexOf('        function renderCandidateRow(')),ctx);
 const panel = source.slice(source.indexOf('        function renderMissionWaiverBoard()'), source.indexOf('        function renderMissionCoverage()'));
@@ -60,6 +60,13 @@ alternatePicks.forEach((pick,index)=>{
     find(pick,'Plan add').props.onClick();assert.equal(opened.pid,alternateTargets[index].pid);assert.equal(opened.dropPid,alternateTargets[index].fit.dropPid);assert.equal(section,'claims','Collapsed alternate ideas retain their acquisition handoff');
     find(pick,'Why this move?').props.onClick();assert.match(lastEvent.detail.prompt,new RegExp('"pid":"'+alternateTargets[index].pid+'"'));assert.match(lastEvent.detail.prompt,new RegExp('"dropPid":"'+alternateTargets[index].fit.dropPid+'"'));
 });
+ctx._faPhone = false;
+ctx.standardLeague = true;
+tree = ctx.renderMissionWaiverBoard();
+const wideAlternates = walk(tree).find(node => node.type === 'details' && node.props.className === 'mc-waiver-more-ideas');
+assert(wideAlternates && !wideAlternates.props.open, 'Standard league shows the first waiver decision with visible access to the other two');
+assert.equal(walk(wideAlternates).filter(node => node.props.className === 'mc-waiver-pick').length, 2);
+ctx.standardLeague = false;
 ctx._faPhone=false;tree=ctx.renderMissionWaiverBoard();assert.equal(walk(tree).filter(n=>n.props.className==='mc-waiver-pick').length,3);assert(!walk(tree).some(n=>n.props.className==='mc-waiver-more-ideas'),'Desktop keeps all three recommendations exposed');
 ctx._faPhone=true;ctx.actionBoardPlayers=[target];
 ctx.streamHorizon = 'season'; tree = ctx.renderMissionWaiverBoard(); assert.match(text(tree), /No confirmed upgrade/); assert(!find(tree, 'Plan add'), 'A weekly-only gain cannot become a season recommendation');

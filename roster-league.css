@@ -1,0 +1,121 @@
+/* Individual-league roster. These selectors also work when the league is
+   opened inside a wider shell or in a narrow tablet window. */
+[data-league-roster] {
+  --wr-roster-pane-top: 72px;
+  --roster-ink: var(--text-primary, #f2f5fc);
+  --roster-muted: var(--silver, #bfccde);
+  --roster-accent: var(--gold, #b9d4ff);
+  --roster-line: var(--ov-6, rgba(170, 196, 232, .18));
+  --roster-panel: var(--surf-solid, #17243a);
+  --roster-tint: color-mix(in srgb, var(--roster-accent) 9%, transparent);
+  color: var(--roster-ink);
+  position: relative;
+  min-width: 0;
+}
+[data-league-roster] .wr-roster-width-probe { position: absolute; inset: 0 0 auto; height: 0; pointer-events: none; }
+[data-league-roster] :is(input, select, button, summary, [role="button"]):focus-visible,
+.wr-compare-roster-return:focus-visible { outline: 2px solid var(--roster-accent, #b9d4ff) !important; outline-offset: -2px; }
+[data-league-roster] .wr-roster-layout-toggle, .wr-compare-roster-return,
+[data-league-roster] .mc-player-actions button, [data-league-roster] .wr-roster-compare-replace button,
+[data-league-roster] .wr-roster-detail-heading button {
+  min-height: 44px; padding: 7px 12px; border: 1px solid var(--roster-line, rgba(170, 196, 232, .2));
+  border-radius: var(--card-radius-sm); background: var(--roster-tint, transparent);
+  font: 600 .85rem/1.25 var(--font-body, sans-serif); color: var(--roster-accent, var(--gold)); cursor: pointer;
+}
+[data-league-roster] .wr-roster-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+[data-league-roster] .wr-roster-detail-heading h3 { color: var(--roster-ink); margin: 2px 0 0; font: 700 1.3rem/1.15 var(--font-body, sans-serif); overflow-wrap: anywhere; }
+[data-league-roster] .wr-roster-detail-heading span { color: var(--roster-muted); font: 600 .8rem/1.4 var(--font-body, sans-serif); }
+[data-league-roster] .wr-roster-detail-heading button, [data-league-roster] .wr-roster-dialog header button { font-size: 1.4rem; min-width: 44px; flex: none; }
+[data-league-roster] .mc-player-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+[data-league-roster] .wr-roster-compare-replace { margin: 10px 0; }
+[data-league-roster] .wr-roster-compare-replace button { margin: 2px; }
+[data-league-roster] .wr-roster-list-workspace, [data-league-roster] .wr-roster-mobile-player-list { min-width: 0; }
+[data-league-roster] .wr-roster-list-workspace[data-split] { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); align-items: start; gap: clamp(10px, 1.2vw, 20px); }
+[data-league-roster] .wr-roster-list-workspace[data-split] > .wr-roster-mobile-detail {
+  position: sticky; top: var(--wr-roster-pane-top, 12px); overflow: auto;
+  max-height: calc(100dvh - var(--wr-roster-pane-top, 12px) - 16px); min-width: 0; padding: 16px;
+  border: 1px solid var(--roster-line); border-radius: var(--card-radius-lg); background: var(--roster-panel);
+  scrollbar-gutter: stable; overflow-wrap: anywhere;
+}
+[data-league-roster] .wr-roster-mobile-tools { flex-wrap: wrap; }
+[data-league-roster] .wr-roster-saved-views { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
+[data-league-roster] .wr-roster-saved-views > div { flex-wrap: wrap; max-width: 100%; }
+[data-league-roster] .wr-roster-dialog {
+  width: min(36rem, calc(100% - 32px)); max-height: min(85dvh, 52rem); padding: 0;
+  overflow: hidden; border: 1px solid var(--roster-line); border-radius: var(--card-radius-lg);
+  background: var(--roster-panel); color: var(--roster-ink); box-shadow: 0 14px 64px #0007;
+}
+[data-league-roster] .wr-roster-dialog[open] { display: flex; flex-direction: column; }
+[data-league-roster] .wr-roster-dialog::backdrop { background: rgba(2, 9, 22, .66); }
+[data-league-roster] .wr-roster-dialog header, [data-league-roster] .wr-roster-dialog footer { display: flex; align-items: center; gap: 12px; padding: 12px 18px; flex: none; }
+[data-league-roster] .wr-roster-dialog header { justify-content: space-between; border-bottom: 1px solid var(--roster-line); }
+[data-league-roster] .wr-roster-dialog footer { border-top: 1px solid var(--roster-line); }
+[data-league-roster] .wr-roster-dialog header h2 { font: 650 1.2rem/1.3 var(--font-body); color: inherit; margin: 0; }
+[data-league-roster] .wr-roster-dialog header button { border: 0; border-radius: var(--card-radius-sm); min-height: 44px; color: var(--roster-accent); background: var(--roster-tint); cursor: pointer; }
+[data-league-roster] .wr-roster-dialog-body { overflow: auto; min-height: 0; padding: 16px 18px; display: grid; gap: 16px; }
+[data-league-roster] .wr-roster-dialog-body h3 { font: 650 .95rem var(--font-body); margin: 0 0 8px; }
+[data-league-roster] :is(.wr-roster-mobile-layout, .wr-roster-view-grid) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+[data-league-roster] .wr-roster-view-field { display: grid; gap: 6px; min-width: 0; font: 500 .85rem var(--font-body); color: var(--roster-muted); }
+[data-league-roster] .wr-roster-dialog :is(.wr-roster-sort-direction, .wr-roster-mobile-layout button) { padding: 8px; min-height: 44px; color: var(--roster-ink); background: var(--roster-tint); border: 1px solid var(--roster-line); border-radius: var(--card-radius-sm); font: 550 .9rem var(--font-body); cursor: pointer; }
+[data-league-roster] .wr-roster-dialog .wr-roster-mobile-layout button[aria-pressed="true"] { color: var(--roster-accent); border-color: currentColor; }
+@media (min-width: 768px) {
+  [data-league-roster] .wr-roster-mobile-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 5px 10px; border-bottom: 1px solid var(--roster-line); }
+  [data-league-roster] .wr-roster-mobile-summary-main { display: flex; align-items: center; flex: 1; gap: 26px; min-width: 0; }
+  [data-league-roster] .wr-roster-mobile-summary-main h2 { margin: 0 0 4px; font: 680 clamp(1.4rem, 2vw, 2rem)/1.15 var(--font-body); overflow-wrap: anywhere; }
+  [data-league-roster] .wr-roster-mobile-summary-main span { display: block; color: var(--roster-muted); font-size: .83rem; }
+  [data-league-roster] .wr-roster-mobile-capacity { border-left: 1px solid var(--roster-line); padding-left: 20px; white-space: nowrap; }
+  [data-league-roster] .wr-roster-mobile-capacity strong { display: block; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+  [data-league-roster] .wr-roster-mobile-review { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; min-height: 44px; max-width: 45%; padding: 8px 12px; border: 1px solid var(--roster-line); border-radius: var(--card-radius-sm); background: var(--roster-tint); color: var(--roster-ink); text-align: left; font: 550 .86rem var(--font-body); cursor: pointer; }
+  [data-league-roster] .wr-roster-mobile-review > span:last-child { color: var(--roster-accent); }
+  [data-league-roster] :is(.wr-roster-mobile-content, .wr-roster-mobile-players, .wr-roster-mobile-player-list) { display: flex; flex-direction: column; min-width: 0; gap: 12px; }
+  [data-league-roster] .wr-roster-mobile-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+  [data-league-roster] .wr-roster-mobile-search { display: flex; flex: 1 1 12rem; min-width: 0; }
+  [data-league-roster] .wr-roster-mobile-search input, [data-league-roster] .wr-roster-mobile-search button { min-width: 0; padding: 0 12px; min-height: 44px; background: var(--roster-panel); color: var(--roster-ink); font: 500 .9rem var(--font-body); border-radius: var(--card-radius-sm); border: 1px solid var(--roster-line); }
+  [data-league-roster] .wr-roster-mobile-search input { width: 100%; }
+  [data-league-roster] .wr-roster-mobile-search input::placeholder { color: var(--roster-muted); }
+  [data-league-roster] .wr-roster-mobile-tools { display: flex; align-items: stretch; gap: 6px; }
+  [data-league-roster] .wr-roster-mobile-tools .wr-roster-mobile-view { display: flex; flex-direction: column; justify-content: center; align-items: start; min-height: 44px; padding: 4px 12px; background: var(--roster-panel); border: 1px solid var(--roster-line); border-radius: var(--card-radius-sm); color: var(--roster-muted); font: 500 .75rem var(--font-body); cursor: pointer; }
+  [data-league-roster] .wr-roster-mobile-view strong { color: var(--roster-ink); }
+  [data-league-roster] .wr-roster-mobile-scopes { flex-basis: 100%; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  [data-league-roster] .wr-roster-mobile-scopes button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 12px; background: none; border: 1px solid transparent; border-radius: var(--card-radius-sm); color: var(--roster-muted); font: 550 .85rem var(--font-body); cursor: pointer; }
+  [data-league-roster] .wr-roster-mobile-scopes button[aria-pressed="true"] { background: var(--roster-tint); border-color: var(--roster-line); color: var(--roster-accent); }
+  [data-league-roster] .wr-roster-mobile-group-heading { display: flex; align-items: baseline; gap: 8px; color: var(--roster-muted); padding: 2px 8px 6px; font: 550 .83rem var(--font-body); }
+  [data-league-roster] .wr-roster-mobile-group-heading strong { color: var(--roster-ink); }
+  [data-league-roster] .wr-roster-mobile-player-rows { border: 1px solid var(--roster-line); border-radius: var(--card-radius); overflow: clip; background: var(--roster-panel); }
+  [data-league-roster] .wr-roster-mobile-player + .wr-roster-mobile-player { border-top: 1px solid var(--roster-line); }
+  [data-league-roster] .wr-roster-mobile-player-trigger { width: 100%; display: grid; grid-template-columns: minmax(100px, 1fr) minmax(0, 1.35fr); align-items: center; gap: 6px; min-height: 54px; padding: 6px 12px; border: 0; background: transparent; color: var(--roster-ink); font: inherit; text-align: left; cursor: pointer; }
+  [data-league-roster] .wr-roster-mobile-player-trigger:hover { background: var(--roster-tint); }
+  [data-league-roster] .wr-roster-mobile-player-trigger[aria-expanded="true"] { background: var(--roster-tint); box-shadow: inset 3px 0 var(--roster-accent); }
+  [data-league-roster] .wr-roster-mobile-player-identity { display: flex; gap: 8px; align-items: center; min-width: 0; }
+  [data-league-roster] .wr-roster-identity-copy { min-width: 0; }
+  [data-league-roster] .wr-roster-identity-copy strong { display: block; font: 650 .98rem/1.25 var(--font-body); overflow-wrap: anywhere; }
+  [data-league-roster] .wr-roster-identity-copy > span { display: block; margin-top: 2px; font: 450 .75rem/1.35 var(--font-body); color: var(--roster-muted); }
+  [data-league-roster] :is(.wr-roster-mobile-player-avatar, .wr-roster-mobile-player-chevron) { display: none; }
+  [data-league-roster] .wr-roster-position-icon { flex: none; display: grid; place-items: center; width: 30px; min-height: 27px; border: 1px solid color-mix(in srgb, var(--wr-position-color) 60%, transparent); border-radius: var(--card-radius-xs); color: color-mix(in srgb, var(--wr-position-color) 75%, white); background: color-mix(in srgb, var(--wr-position-color) 15%, transparent); font: 700 .69rem var(--font-body); }
+  [data-league-roster] .mc-roster-metrics { display: grid; grid-template-columns: repeat(var(--mc-columns, 4), minmax(0, 1fr)); align-items: center; gap: 4px; text-align: right; font: 600 .93rem var(--font-body); font-variant-numeric: tabular-nums; }
+  [data-league-roster] .mc-roster-metrics small { display: none; }
+  [data-league-roster] .wr-roster-sort-header { padding-inline: 12px; }
+  [data-league-roster] .wr-roster-sort-header button { font-size: .75rem; }
+  [data-league-roster] .wr-roster-order-picker { width: 100%; min-width: 0; padding: 6px; color: var(--roster-ink); background: var(--roster-panel); border: 1px solid var(--roster-line); border-radius: var(--card-radius-sm); min-height: 44px; font: 550 .83rem var(--font-body); }
+  [data-league-roster] .wr-roster-mobile-detail { min-width: 0; padding: 12px; overflow-wrap: anywhere; }
+  [data-league-roster] .wr-roster-mobile-detail .wr-player-stats { overflow-x: auto; }
+  [data-league-roster] .wr-roster-mobile-detail .wr-player-stats button { min-height: 40px; }
+  [data-league-roster] .wr-roster-player-call { color: var(--roster-muted); font: 500 .85rem/1.45 var(--font-body); }
+  [data-league-roster] .wr-sticky-table-wrap { max-width: 100%; overflow-x: auto; }
+}
+@media (max-width: 767px) {
+  [data-league-roster] .wr-roster-mobile-tools .wr-roster-layout-toggle { font-size: .78rem; padding-inline: 8px; }
+  [data-league-roster] .wr-roster-mobile-detail .wr-roster-detail-heading h3 { font-size: 1.2rem; }
+  .wr-mission-v8 [data-league-roster] .wr-roster-mobile-player-trigger[aria-expanded="true"] { box-shadow: inset 3px 0 var(--roster-accent); }
+}
+[data-league-roster] .mc-player-actions button { flex: 0 1 auto; white-space: nowrap; overflow-wrap: normal; }
+[data-league-roster] .mc-player-actions [data-compare-player] { border-color: var(--roster-accent); }
+[data-league-roster] .wr-roster-mobile-player-trigger[data-wr-lens-gain="1"] { grid-template-columns: minmax(0, 1fr) auto; }
+[data-league-compare] .cmp-showcase-title h2 { font: 675 clamp(1.35rem, 2.4vw, 2rem)/1.2 var(--font-body); letter-spacing: -.025em; }
+[data-league-compare] .cmp-showcase-title p { color: var(--silver); margin-top: 4px; }
+@media (max-width: 767px) {
+  .wr-mission-v8 [data-league-roster] .mc-roster-metrics strong { font-size: .82rem !important; }
+  .wr-mission-v8 [data-league-roster] .mc-roster-metrics small { font-size: .59rem !important; }
+  .wr-mission-v8 [data-league-roster] .wr-roster-identity-copy > span { font-size: .72rem !important; }
+  .wr-mission-v8 [data-league-roster] .wr-roster-identity-copy strong { font-size: .92rem !important; }
+}

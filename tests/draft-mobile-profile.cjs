@@ -61,7 +61,7 @@ const navStart = draftSource.indexOf('                    <div className="mc-dra
 const navEnd = draftSource.indexOf('\n                )}', navStart);
 const navigation = draftSource.slice(navStart, navEnd);
 const seen = [];
-const navCtx = vm.createContext({ React, window: { wrNavigateTab: route => seen.push(['route', route]) }, draftNavTouchedRef: { current: false }, _phone: true, setDraftView: view => seen.push(['view', view]), setShowDraftHistory() {}, launchLiveDraft() {}, activeView: 'board', commandTabAllowed: false, showDraftHistory: false });
+const navCtx = vm.createContext({ React, window: { wrNavigateTab: route => seen.push(['route', route]) }, draftNavTouchedRef: { current: false }, _phone: true, setDraftView: view => seen.push(['view', view]), setShowDraftHistory() {}, openHistory() {}, launchLiveDraft() {}, activeView: 'board', commandTabAllowed: false, showDraftHistory: false });
 vm.runInContext(Babel.transform(navSource + '\n function renderDraftNav() { return (' + navigation + '); }', { presets: ['react'] }).code, navCtx);
 let nav = navCtx.renderDraftNav();
 assert(draftSource.includes("{_phone && activeView !== 'mock' && ("), 'Mock Draft stays on its separate phone destination rather than adding a redundant workspace switcher');

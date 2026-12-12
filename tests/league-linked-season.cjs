@@ -73,10 +73,10 @@ function controller(fetcher, installed = false) {
     return { context, changeAccount: () => { principalCurrent = false; } };
 }
 
-test('browser and installed launches choose their own home while explicit links retain their view', () => {
+test('browser and installed launches open Overview while explicit links retain their view', () => {
     for (const installed of [false, true]) {
         const { context } = controller(api().fetcher, installed);
-        const expected = installed ? 'dashboard' : 'lenses';
+        const expected = 'dashboard';
         assert.equal(context.parseHash('#league=' + league.league_id).tab, expected);
         assert.equal(context.buildHash(league.league_id), '#league=' + league.league_id + '&tab=' + expected);
         context.restoreLinkedLeague({ id: league.league_id }, {});

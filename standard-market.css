@@ -1,0 +1,89 @@
+/* Market Explorer in the individual-league table workspace. */
+[data-league-market] .fa-market-options { margin: 6px 0 8px; border-block: 1px solid var(--ov-6, #33445b); }
+[data-league-market] .fa-market-options > summary {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 2px;
+  font: 550 .88rem/1.4 var(--font-body); color: var(--gold); cursor: pointer; list-style: none;
+}
+[data-league-market] .fa-market-options > summary::-webkit-details-marker { display: none; }
+[data-league-market] .fa-market-options > summary::before { content: '›'; font-size: 1.2rem; transition: transform .12s; }
+[data-league-market] .fa-market-options[open] > summary::before { transform: rotate(90deg); }
+[data-league-market] .fa-market-options > summary strong { font-weight: 650; }
+[data-league-market] .fa-market-options > summary span { margin-left: auto; color: var(--silver); font-size: .8rem; text-align: right; }
+[data-league-market] .fa-market-options :is(select, button, summary):focus-visible,
+[data-league-market] .fa-market-toolbar button:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+[data-league-market] .fa-market-positions, [data-league-market] .fa-market-options .fa-market-toolbar {
+  display: flex; flex-flow: row wrap; align-items: center; gap: 6px 10px; padding: 0; margin-block: 7px;
+  width: 100%; min-width: 0; background: transparent; border: 0;
+}
+[data-league-market] .fa-market-toolbar .wr-module-nav {
+  display: flex; width: auto; max-width: 100%; flex: 0 1 auto; flex-flow: row wrap; gap: 2px; padding: 0;
+  border: 0; background: transparent; overflow: visible;
+}
+[data-league-market] .fa-market-toolbar .wr-module-toolbar-label { width: auto; flex: none; }
+[data-league-market] .fa-market-toolbar .wr-module-nav button {
+  min-height: 44px; padding: 6px 10px; color: var(--silver); font: 600 .82rem/1.25 var(--font-body);
+  text-transform: none; letter-spacing: normal; border: 1px solid transparent; border-radius: var(--card-radius-sm);
+}
+[data-league-market] .fa-market-toolbar .wr-module-nav button.is-active { color: var(--gold); background: var(--acc-fill2); border-color: var(--acc-line2); }
+[data-league-market] .fa-market-head { gap: 8px 16px; align-items: center; flex-direction: row; }
+[data-league-market] .fa-market-head > div:first-child { min-width: 0; flex: 1 1 190px; }
+[data-league-market] .fa-market-head > div:first-child > span { text-transform: none; letter-spacing: -.015em; font: 675 1.16rem/1.2 var(--font-body); color: var(--white); }
+[data-league-market] .fa-market-head .fa-market-search { order: initial; flex: 1 1 220px; min-width: 0; max-width: 460px; }
+[data-league-market] .fa-market-head .fa-market-search input { min-height: 44px; }
+[data-league-market] .fa-market-data-note { font-size: .8rem; margin: 8px 0; }
+[data-league-market] .mc-waiver-board { background: var(--surf-solid, #182538); }
+[data-league-market] .mc-waiver-board > header .mc-eyebrow { display: none; }
+[data-league-market] .mc-waiver-board > header { padding-block: 6px; min-height: 48px; }
+[data-league-market] .mc-waiver-board > header h2 { font: 660 1.18rem/1.25 var(--font-body); margin: 0; }
+[data-league-market] .mc-waiver-hold { display: flex; flex-flow: row wrap; justify-content: space-between; align-items: center; gap: 4px 12px; padding-block: 8px; }
+[data-league-market] .mc-waiver-hold p { order: 2; flex: 1 0 100%; margin: 0; }
+[data-league-market] .mc-waiver-hold button { min-height: 44px; }
+[data-league-market] .fa-market-table .fa-market-sort { min-height: 34px; }
+
+[data-league-market] .mc-waiver-more-ideas > summary {
+  display: flex; align-items: center; min-height: 44px; padding: 0 14px;
+  cursor: pointer; color: var(--gold); font: 600 .85rem var(--font-body);
+}
+[data-league-market] .mc-waiver-more-ideas > summary::before { content: '›'; margin-right: 8px; }
+[data-league-market] .mc-waiver-more-ideas[open] > summary::before { transform: rotate(90deg); }
+[data-league-market] .fa-streaming-options { margin-top: -8px; border-top: 0; }
+@media (min-width: 768px) {
+  [data-league-market] .mc-waiver-board {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, .72fr); align-items: center;
+  }
+  [data-league-market] .mc-waiver-board > header { min-width: 0; gap: 8px; }
+  [data-league-market] .mc-waiver-board > .mc-horizon { justify-self: end; width: min(100% - 16px, 22rem); margin: 4px 8px; }
+  [data-league-market] .mc-waiver-board > :is(.mc-waiver-pick, .mc-waiver-hold, [role="status"], details[open]) { grid-column: 1 / -1; }
+  [data-league-market] .mc-waiver-board > .mc-board-method { min-width: 0; }
+  [data-league-market] .mc-waiver-board > .mc-board-method summary { min-height: 44px; display: flex; align-items: center; }
+}
+
+[data-league-market] .fa-market-option-groups {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+  gap: 0 16px; border-block: 1px solid var(--ov-6); margin: 6px 0;
+}
+[data-league-market] .fa-market-option-groups .fa-market-options { min-width: 0; margin: 0; border: 0; }
+[data-league-market] .fa-market-option-groups .fa-market-options[open] { grid-column: 1/-1; }
+[data-league-market] .fa-market-option-groups .fa-market-options summary { gap: 6px; }
+[data-league-market] .fa-market-option-groups .fa-market-options summary span { font-size: .77rem; }
+
+[data-league-market] .mc-waiver-board { container: waiver-board / inline-size; }
+@container waiver-board (min-width: 42rem) {
+  [data-league-market] .mc-waiver-board > .mc-waiver-pick {
+    display: grid; grid-template-columns: minmax(11.5rem, .9fr) minmax(10rem, 1fr) auto;
+    gap: 2px 16px; align-items: center; padding: 8px 12px;
+  }
+  [data-league-market] .mc-waiver-board > .mc-waiver-pick > .mc-waiver-pick-head {
+    grid-area: 1 / 1 / 3 / 2; grid-template-columns: 12px minmax(0, 1fr) 72px;
+  }
+  [data-league-market] .mc-waiver-pick-head button { overflow-wrap: anywhere; }
+  [data-league-market] .mc-waiver-board > .mc-waiver-pick > .mc-waiver-pick-details { grid-area: 1 / 2; align-self: end; }
+  [data-league-market] .mc-waiver-pick-details p { margin: 0; }
+  [data-league-market] .mc-waiver-board > .mc-waiver-pick > .mc-risk {
+    grid-area: 2 / 2; align-self: start; margin: 0; font-size: 11px;
+  }
+  [data-league-market] .mc-waiver-board > .mc-waiver-pick > .mc-waiver-pick-actions {
+    grid-area: 1 / 3 / 3 / 4; margin: 0; gap: 5px;
+  }
+  [data-league-market] .mc-waiver-board > .mc-board-method { padding-block: 0; }
+}

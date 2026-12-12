@@ -20,6 +20,7 @@ function ComparePhoneSection({ phone, title, children }) {
 window._wrCompareRawCache = window._wrCompareRawCache || {};
 
 function CompareTab({
+    standardLeague, rosterReturnRef, setActiveTab,
     currentLeague,
     leagueSkin,
     myRoster,
@@ -988,7 +989,7 @@ function CompareTab({
                     <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 40, background: 'var(--black, #0b0b0d)', border: '1px solid var(--acc-line2, rgba(212,175,55,0.32))', borderRadius: 'var(--card-radius-sm, 8px)', overflow: 'hidden', boxShadow: '0 14px 34px rgba(0,0,0,0.55)' }}>
                         {results.map(r => (
                             <button key={r.pid} onClick={() => addComparePlayer(r.pid)} style={{ display: 'flex', width: '100%', alignItems: 'center', gap: '9px', padding: '8px 10px', minHeight: isPhone ? '44px' : undefined, background: 'transparent', border: 'none', borderBottom: '1px solid var(--ov-3, rgba(255,255,255,0.04))', cursor: 'pointer', textAlign: 'left' }}>
-                                <img src={'https://sleepercdn.com/content/nfl/players/thumb/' + r.pid + '.jpg'} onError={e => e.target.style.display = 'none'} style={{ width: '26px', height: '26px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+                                <img alt="" src={'https://sleepercdn.com/content/nfl/players/thumb/' + r.pid + '.jpg'} onError={e => e.target.style.display = 'none'} style={{ width: '26px', height: '26px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
                                 <span style={{ flex: 1, minWidth: 0, color: 'var(--white)', fontSize: isPhone ? '14px' : '0.8rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.name}</span>
                                 <span style={{ fontSize: 'var(--text-micro, 0.6875rem)', color: posColors[r.pos] || 'var(--silver)', fontWeight: 800 }}>{posLabel(r.pos)} · {r.team}</span>
                                 <span style={{ ...mono, fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', fontWeight: 800 }}>{Number.isFinite(scores[r.pid]) && scores[r.pid] >= 0 ? r.dhq.toLocaleString() : '—'}</span>
@@ -1129,9 +1130,9 @@ function CompareTab({
                 : 'The leaders are tied on ' + valueLabel + '. Use scoring and role to weigh the tradeoff.';
 
         return <section className="cmp-showcase" aria-label="Player comparison">
-            <div className="cmp-showcase-heading"><span>DYNASTY HQ / PLAYER COMPARE</span><span>{players.length} OF 4</span></div>
+            {!standardLeague && <div className="cmp-showcase-heading"><span>DYNASTY HQ / PLAYER COMPARE</span><span>{players.length} OF 4</span></div>}
             {!intelReady && !isRedraft ? <p className="cmp-stat-note" role="status">Player values are loading for this league. Reported scoring remains available.</p> : null}
-            <div className="cmp-showcase-title"><div><h2>{valid.length === 2 ? 'Who gets your edge?' : valid.length > 2 ? 'Size up the field.' : 'Build your matchup.'}</h2><p>{isRedraft ? 'Rest-of-season value. Scoring. Role.' : 'Today’s production. Tomorrow’s value.'}</p></div>{players.length ? <button onClick={clearComparePlayers} style={smallButtonStyle(false)}>Clear all</button> : null}</div>
+            <div className="cmp-showcase-title"><div><h2>{standardLeague ? 'Player comparison' : valid.length === 2 ? 'Who gets your edge?' : valid.length > 2 ? 'Size up the field.' : 'Build your matchup.'}</h2><p>{standardLeague ? players.length + ' of 4 players' : isRedraft ? 'Rest-of-season value. Scoring. Role.' : 'Today’s production. Tomorrow’s value.'}</p></div>{players.length ? <button onClick={clearComparePlayers} style={smallButtonStyle(false)}>Clear all</button> : null}</div>
             {isPhone && players.length > 2 ? <p className="cmp-stat-note" style={{ margin: '0 0 12px' }}>Swipe the cards to compare all {players.length} players →</p> : null}
             {players.length ? <div className="cmp-showcase-deck" data-count={players.length} style={fieldStyle}>{players.map(renderCard)}</div> : <div style={{ ...panelStyle, padding: '28px', textAlign: 'center' }}><p>Add up to four players to compare value, scoring, and opportunity.</p><button onClick={focusSearch} style={smallButtonStyle(true)}>Add your first player</button></div>}
             {players.length > 0 && players.length < 4 ? <button onClick={focusSearch} style={{ ...smallButtonStyle(false), marginTop: 12 }}>+ Add player</button> : null}
@@ -1159,7 +1160,7 @@ function CompareTab({
                 {!sameSeason ? <p className="cmp-stat-note">¹ Season PPG uses different years. See each card’s year and sample; no scoring edge is awarded.</p> : null}
                 <details className="cmp-breakdown"><summary>Full stat breakdown</summary><div className="cmp-overview-grid" style={{ '--cmp-count': valid.length }}><div className="cmp-edge-row"><span>Metric</span>{valid.map(p => <span key={p.pid}>{p.p.last_name || p.name}</span>)}</div>{detailRows.map(([label, display]) => <div key={label} className="cmp-edge-row"><span>{label}</span>{valid.map(p => <span key={p.pid}>{display(p)}</span>)}</div>)}</div></details>
             </React.Fragment> : null}
-            <div className="cmp-showcase-footer"><span>DYNASTY HQ</span><span>League scoring · Charts share a scale · Rank within position{!isRedraft ? ' · Runway is an age-curve estimate' : ''}</span></div>
+            <div className="cmp-showcase-footer">{!standardLeague && <span>DYNASTY HQ</span>}<span>League scoring · Charts share a scale · Rank within position{!isRedraft ? ' · Runway is an age-curve estimate' : ''}</span></div>
         </section>;
     };
 
@@ -1205,7 +1206,7 @@ function CompareTab({
     })();
 
     return (
-      <div className={"compare-shell" + (isPhone ? " la-mobile la-compare" : "")} style={pageStyle}>
+      <div data-league-compare={standardLeague || undefined} className={"compare-shell" + (isPhone ? " la-mobile la-compare" : "")} style={pageStyle}>
         {/* Phone tier (≤767) only — hit-slop for the small × remove glyphs
             (26px/22px visuals stay; the tap area grows to ≥44px, plan D7:
             hit-padding, not bigger buttons). Buttons are position:absolute,
@@ -1215,6 +1216,8 @@ function CompareTab({
                 .cmp-remove-x::after { content: ''; position: absolute; top: -11px; right: -11px; bottom: -11px; left: -11px; }
             }
         `}</style>
+        {standardLeague && rosterReturnRef?.current?.scope === playerHandoffScope && <button type="button" className="wr-compare-roster-return"
+          onClick={() => setActiveTab('myteam')}>‹ Back to {playersData?.[rosterReturnRef.current.pid]?.full_name || 'roster'}</button>}
         <div className="wr-module-strip">
           <div className="wr-module-actions">
             {renderScopeControls()}

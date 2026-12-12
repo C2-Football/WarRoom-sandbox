@@ -132,7 +132,7 @@ test('schedule load uses current week and suppresses a late result after leaving
 });
 
 test('the proactive section is rendered above full scoreboard and outside dashboard disclosure',()=>{
-    const start=source.indexOf('if (overview && isPhone) return');
+    const start=source.indexOf('if (overview) {');
     const end=source.indexOf('\n    return (',start);
     const overview=source.slice(start,end);
     assert(overview.indexOf('<LeagueOverviewDecisions')<overview.indexOf('mc-overview-summary'));
@@ -140,14 +140,16 @@ test('the proactive section is rendered above full scoreboard and outside dashbo
     assert(!overview.includes('<details'));
 });
 
-test('Overview restores the original mobile surface and Lenses has an explicit separate route',()=>{
-    assert.match(detailSource, /showLeagueOverview = alexPhone && isCurrentYear && leagueSkin\?\.phase === 'in_season'/);
-    assert.match(detailSource, /viewTab === 'lenses' \? dashboardEl\(selectedWidgets\) : showLeagueOverview \?/);
-    const start = detailSource.indexOf(' : showLeagueOverview ?');
-    const end = detailSource.indexOf(' : dashboardEl(overviewWidgets, true)', start);
-    assert(start >= 0 && end > start);
-    assert.match(detailSource.slice(start, end), /LeagueCentralTabLazy.*overview=\{true\}/);
+test('standard league Overview shares weekly decisions across widths and preserves the curated dashboard and saved Lenses',()=>{
+    assert.match(detailSource, /showLeagueOverview = isCurrentYear && leagueSkin\?\.phase === 'in_season'/);
+    assert.match(detailSource, /sportsOverview=\{overview && standardLeague && isCurrentYear\}/);
+    assert.match(detailSource, /weeklyOverview = showLeagueOverview && \(standardLeague \|\| alexPhone\)/);
+    assert.match(detailSource, /viewTab === 'lenses' \? dashboardEl\(selectedWidgets\) : standardLeague \? dashboardEl\(overviewWidgets, true, weeklyOverview\)/);
+    assert.match(detailSource, /sourceView = viewTab === 'league-team' \? teamReturnTab : viewTab/);
+    assert.match(detailSource, /sourceView === 'central' \? renderCompetition\(\) : dashboardEl\(overviewWidgets, true, weeklyOverview\)/);
     const canvasSource = fs.readFileSync('js/tabs/dashboard.js', 'utf8');
+    assert.match(canvasSource, /if \(props.sportsOverview\) return <LeagueOverviewHome/);
+    assert.match(canvasSource, /insightsOpen && <DashboardCanvas[^>]*includeLegacyExtras=\{true\}/);
     assert.match(canvasSource, /if \(props.overview\) return <DashboardCanvas/);
     assert.match(canvasSource, /window\.WR\.DashboardLenses/);
     assert.doesNotMatch(canvasSource, /Customize Home|WrDashReorder|Remove widget/);

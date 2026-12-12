@@ -47,13 +47,24 @@
     function isInstalledApp() {
         return root.navigator?.standalone === true || root.matchMedia?.('(display-mode: standalone)')?.matches === true;
     }
-    function defaultTab(options) {
-        const installed = typeof options?.isInstalledApp === 'boolean' ? options.isInstalledApp : isInstalledApp();
-        return installed ? 'dashboard' : 'lenses';
+    const startViews = ['dashboard', 'myteam', 'lenses'];
+    function startKey(accountId) { return 'wr_league_start_v1:' + encodeURIComponent(accountId); }
+    function defaultTab(options = {}) {
+        if (options.standardLeague === false) return (options.isInstalledApp ?? isInstalledApp()) ? 'dashboard' : 'lenses';
+        try {
+            const stored = options.accountId && root.localStorage?.getItem(startKey(options.accountId));
+            if (startViews.includes(stored)) return stored;
+        } catch (_) { /* Device storage may be unavailable. */ }
+        return 'dashboard';
+    }
+    function saveStartTab(accountId, tab) {
+        if (!accountId || !startViews.includes(tab)) return false;
+        try { root.localStorage.setItem(startKey(accountId), tab); return true; }
+        catch (_) { return false; }
     }
     function allowed(route, options) {
         const opts = options || {};
-        if (opts.isPhone && route.phoneHidden) return false;
+        if (opts.isPhone && opts.standardLeague === false && route.phoneHidden) return false;
         if (!opts.isPhone && route.phoneOnly) return false;
         if (route.capability === 'trades') return opts.showTrades !== false;
         if (route.capability === 'gm') return opts.showGmOffice !== false;
@@ -71,7 +82,10 @@
         const fallback = route.phoneHidden || route.phoneOnly ? workspaces.find(w => w.id === route.workspace)?.tab : route.capability === 'trades' ? 'fa' : route.workspace === 'team' ? 'myteam' : 'dashboard';
         return present(routes.find(r => r.tab === fallback) || routes[0], opts);
     }
-    function present(item, options) { return { ...item, label: options?.isPhone && item.phoneLabel ? item.phoneLabel : item.label }; }
+    function present(item, options) {
+        if (options?.standardLeague === false) return { ...item, label: options.isPhone && item.phoneLabel ? item.phoneLabel : item.label };
+        return { ...item, label: item.tab === 'lenses' ? 'Saved views' : item.label };
+    }
     function views(workspace, options) {
         return routes.filter(r => r.workspace === workspace && !r.legacy && allowed(r, options)).map(r => present(r, options));
     }
@@ -100,13 +114,13 @@
         return routes.filter(r => !r.legacy && !(options?.isPhone && r.phoneMenuOnly) && allowed(r, options)).map(r => ({ ...present(r, options), iconKey: workspaces.find(w => w.id === r.workspace)?.iconKey || 'home' }));
     }
     function dockDefaults(options) {
-        return [defaultTab(options), 'myteam', 'central', 'lineup'].filter(tab => allowed(routes.find(route => route.tab === tab), options));
+        return [options?.standardLeague === false ? defaultTab(options) : 'dashboard', 'myteam', 'central', 'lineup'].filter(tab => allowed(routes.find(route => route.tab === tab), options));
     }
     function dockSelection(saved, options) {
         const valid = new Set(dockChoices(options).map(r => r.tab));
         return [...new Set(Array.isArray(saved) ? saved : dockDefaults(options))].filter(tab => valid.has(tab)).slice(0, 4);
     }
-    const api = { isInstalledApp, defaultTab, dockChoices, dockDefaults, dockSelection, resolve, views, navigation, workspace, analysisRoutes, upgradeStarter };
+    const api = { isInstalledApp, defaultTab, saveStartTab, dockChoices, dockDefaults, dockSelection, resolve, views, navigation, workspace, analysisRoutes, upgradeStarter };
     root.WR = root.WR || {};
     root.WR.LeagueWorkspaces = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

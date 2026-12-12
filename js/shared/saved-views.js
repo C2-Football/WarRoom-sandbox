@@ -96,6 +96,7 @@
         const [views, setViews] = useState(() => API.list(surface, leagueId));
         const [activeId, setActiveId] = useState(null);
         const [menuOpen, setMenuOpen] = useState(false);
+        const trigger = React.useRef(null);
         const [saveDialog, setSaveDialog] = useState(null); // { name, replacingId? }
 
         // Apply default view on mount (once per league/surface)
@@ -111,6 +112,7 @@
 
         function doApply(v) {
             setActiveId(v.id); setMenuOpen(false);
+            trigger.current?.focus();
             if (typeof onApply === 'function') onApply(v);
         }
         function doSaveNew() {
@@ -170,6 +172,7 @@
             React.createElement('span', { style: { fontSize: 'var(--text-label)', color: 'var(--silver)', opacity: 0.65, fontFamily: 'var(--font-body)' } }, lbl + ':'),
             // View selector (dropdown trigger)
             React.createElement('button', {
+                ref: trigger, type: 'button', 'aria-expanded': menuOpen,
                 onClick: () => setMenuOpen(!menuOpen),
                 style: activeView ? btnActive : btnBase,
                 title: 'Select saved view'
@@ -187,7 +190,7 @@
             // Dropdown menu
             menuOpen ? React.createElement('div', {
                 style: {
-                    position: 'absolute', top: '28px', left: 0, zIndex: 50,
+                    position: 'absolute', top: '100%', left: 0, zIndex: 50,
                     background: 'var(--k-0a0a0a, #0a0a0a)', border: '1px solid var(--acc-line2, rgba(212,175,55,0.3))',
                     borderRadius: 'var(--card-radius-sm, 8px)', padding: '4px', minWidth: '240px',
                     boxShadow: '0 8px 24px rgba(0,0,0,0.6)'
@@ -202,18 +205,19 @@
                             display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 8px',
                             borderRadius: 'var(--card-radius-sm)', cursor: 'pointer', minHeight: '44px',
                             background: v.id === activeId ? 'var(--acc-fill2, rgba(212,175,55,0.12))' : 'transparent'
-                        },
-                        onClick: () => doApply(v)
+                        }
                     },
-                        React.createElement('span', { style: { flex: 1, fontSize: 'var(--text-body)', color: v.id === activeId ? 'var(--gold)' : 'var(--white)' } }, v.name),
+                        React.createElement('button', { type: 'button', onClick: () => doApply(v), 'aria-pressed': v.id === activeId,
+                            style: { flex: 1, minWidth: 0, minHeight: '44px', padding: '4px', overflowWrap: 'anywhere', border: 0, background: 'transparent', textAlign: 'left', cursor: 'pointer', font: 'inherit', color: v.id === activeId ? 'var(--gold)' : 'var(--white)' } }, v.name),
                         v.isDefault ? React.createElement('span', { style: { fontSize: 'var(--text-micro)', color: 'var(--gold)', letterSpacing: '0.05em', textTransform: 'uppercase' } }, 'default') : null,
                         React.createElement('button', {
+                            'aria-label': (v.isDefault ? 'Unset default for ' : 'Set default to ') + v.name,
                             title: v.isDefault ? 'Unset as default' : 'Set as default for this league',
                             onClick: (e) => { e.stopPropagation(); doToggleDefault(v.id); },
                             style: { ...btnBase, padding: '1px 6px', fontSize: 'var(--text-label)', minWidth: '44px' }
                         }, v.isDefault ? '\u2605' : '\u2606'),
                         React.createElement('button', {
-                            title: 'Delete view',
+                            title: 'Delete view', 'aria-label': 'Delete ' + v.name,
                             onClick: (e) => { e.stopPropagation(); doDelete(v.id); },
                             style: { ...btnBase, padding: '1px 6px', fontSize: 'var(--text-label)', minWidth: '44px', color: 'var(--bad)', border: '1px solid rgba(231,76,60,0.3)' }
                         }, '\u2715')

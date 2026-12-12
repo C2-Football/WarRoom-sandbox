@@ -840,7 +840,7 @@ function LeagueMapTab({
   embedSubView,
   analyticsEmbedMode,
   leagueViewTab, setLeagueViewTab,
-  leagueSelectedTeam, setLeagueSelectedTeam,
+  leagueSelectedTeam, setLeagueSelectedTeam, teamReturnTab,
   leagueSort, setLeagueSort,
   leagueSubView, setLeagueSubView,
   leagueViewMode, setLeagueViewMode,
@@ -2435,9 +2435,14 @@ function LeagueMapTab({
     const metricSlots = player => leagueTeamPlayerMetrics(player, { preference: teamMetricPreference, values: metricValues.get(player.pid) });
     return (
       <div id="wr-export-team-roster" className={_phone ? 'la-mobile mc-team-profile' : undefined} style={{ padding: '16px' }}>
-        <button onClick={() => { setSelectedTeam(null); setLeagueViewMode('roster'); if (!embedSubView) setActiveTab?.('central'); }} style={{ background: 'none', border: '1px solid var(--acc-line2, rgba(212,175,55,0.3))', borderRadius: 'var(--card-radius-xs, 5px)', padding: '4px 12px', color: 'var(--gold)', cursor: 'pointer', fontFamily: 'var(--font-body)', fontSize: '0.78rem', marginBottom: '12px' }}>Back to League</button>
+        <button type="button" autoFocus={Boolean(teamReturnTab)} onClick={() => { setSelectedTeam(null); setLeagueViewMode('roster'); if (!embedSubView) setActiveTab?.(teamReturnTab || 'central'); }} style={{ background: 'none', border: '1px solid var(--acc-line2, rgba(212,175,55,0.3))', borderRadius: 'var(--card-radius-xs, 5px)', padding: '4px 12px', color: 'var(--gold)', cursor: 'pointer', fontFamily: 'var(--font-body)', fontSize: '0.78rem', marginBottom: '12px' }}>{teamReturnTab === 'dashboard' ? 'Back to Overview' : 'Back to League'}</button>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ fontFamily: 'var(--font-title)', fontSize: '1.4rem', color: 'var(--gold)', marginBottom: '4px' }}>{team.displayName}</div>
+          <div>
+            {teamReturnTab ? <h2 style={{ fontFamily: 'var(--font-title)', fontSize: '1.4rem', color: 'var(--gold)', margin: '0 0 4px' }}>{team.teamName || team.displayName}</h2>
+              : <div style={{ fontFamily: 'var(--font-title)', fontSize: '1.4rem', color: 'var(--gold)', marginBottom: '4px' }}>{team.displayName}</div>}
+            {teamReturnTab && team.teamName && team.displayName && team.teamName !== team.displayName &&
+              <span style={{ color: 'var(--silver)', fontSize: '0.85rem' }}>Manager · {team.displayName}</span>}
+          </div>
           <button onClick={() => window.wrExport?.capture(document.getElementById('wr-export-team-roster'), 'team-' + (team.displayName || 'roster').replace(/\s+/g, '-').toLowerCase())} style={{ background:'none', border:'1px solid var(--acc-line1, rgba(212,175,55,0.25))', borderRadius:'var(--card-radius-xs, 5px)', padding:'2px 8px', color:'var(--gold)', fontSize:'var(--text-micro, 0.6875rem)', cursor:'pointer', fontFamily: 'var(--font-body)', minWidth: '44px', minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Share</button>
         </div>
         <div style={{ fontSize: '0.78rem', color: 'var(--silver)', marginBottom: '12px' }}>

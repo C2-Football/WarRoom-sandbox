@@ -746,7 +746,7 @@
         try { localStorage.setItem(key, JSON.stringify(next)); return JSON.stringify(readWaiverPreferences(key)) === JSON.stringify(next) ? next : null; } catch (_) { return null; }
     }
 
-    function FreeAgencyTab({ playersData, statsData, prevStatsData, statsSeason, priorStatsSeason, myRoster, currentLeague, leagueSkin, sleeperUserId, timeRecomputeTs, viewMode, briefDraftInfo, initialView = 'overview' }) {
+    function FreeAgencyTab({ standardLeague = false, playersData, statsData, prevStatsData, statsSeason, priorStatsSeason, myRoster, currentLeague, leagueSkin, sleeperUserId, timeRecomputeTs, viewMode, briefDraftInfo, initialView = 'overview' }) {
         const [faSection, setFaSection] = React.useState(initialView === 'targets' ? 'claims' : 'market');
         const acquisitionLeagueId = String(currentLeague?.league_id || currentLeague?.id || '');
         const [streamHorizon, setStreamHorizon] = useState('week');
@@ -1613,6 +1613,7 @@
                 ? actionBoardPlayers.filter(row => row.fit.weeklyGain > 0).map(row => ({ ...row, basis: 'lineup points this week', gain: row.fit.weeklyGain }))
                 : seasonRows.length ? seasonRows : resolvedLeagueSkin?.type === 'dynasty' ? actionBoardPlayers.filter(row => row.fit.seasonGain > 0 || row.fit.benchGain > 0).map(row => ({ ...row, basis: row.fit.seasonGain > 0 ? 'starter dynasty value' : 'bench dynasty value', gain: row.fit.seasonGain > 0 ? row.fit.seasonGain : row.fit.benchGain })) : [];
             const boardRows = rows.slice(0, 3);
+            const leadWithTopPick = _faPhone || standardLeague;
             const feedback = (row, action) => {
                 const next = writeWaiverPreference(preferenceKey, row.pid, streamHorizon, action);
                 setMissionVotes({ key: preferenceKey, values: next || { ...activeVotes, [streamHorizon + ':' + row.pid]: action } });
@@ -1639,7 +1640,7 @@
             return <section className="mc-waiver-board" aria-label="Alex’s waiver board">
                 <header><div><span className="mc-eyebrow">ALEX · YOUR NEXT MOVE</span><h2>Waiver board</h2></div><button type="button" onClick={() => chat(null)}>Chat with Alex ↗</button></header>
                 <div className="mc-horizon" role="group" aria-label="Waiver outlook">{[['week','Win this week'],['season','Season outlook']].map(([key,label]) => <button type="button" key={key} aria-pressed={streamHorizon === key} onClick={() => setStreamHorizon(key)}>{label}</button>)}</div>
-                {boardRows.length ? <>{(_faPhone ? boardRows.slice(0, 1) : boardRows).map(renderPick)}{_faPhone && boardRows.length > 1 && <details className="mc-waiver-more-ideas"><summary>{boardRows.length - 1} more waiver {boardRows.length === 2 ? 'idea' : 'ideas'}</summary>{boardRows.slice(1).map((row, index) => renderPick(row, index + 1))}</details>}</> : <div className="mc-waiver-hold"><strong>{rosterRead.known ? 'No confirmed upgrade in this outlook.' : rosterRead.reason || waiverBoard.reason || 'Roster evidence is incomplete.'}</strong><p data-mobile-caption>{streamHorizon === 'week' ? 'The board compares additions against your best projected lineup. Missing projections stay unknown; you can still review every available player below.' : 'A season scoring gain needs a current rest-of-season forecast. Dynasty value is shown separately when available.'}</p><button type="button" onClick={() => window.wrNavigateTab?.('lineup')}>Review your best lineup →</button></div>}
+                {boardRows.length ? <>{(leadWithTopPick ? boardRows.slice(0, 1) : boardRows).map(renderPick)}{leadWithTopPick && boardRows.length > 1 && <details className="mc-waiver-more-ideas"><summary>{boardRows.length - 1} more waiver {boardRows.length === 2 ? 'idea' : 'ideas'}</summary>{boardRows.slice(1).map((row, index) => renderPick(row, index + 1))}</details>}</> : <div className="mc-waiver-hold"><strong>{rosterRead.known ? 'No confirmed upgrade in this outlook.' : rosterRead.reason || waiverBoard.reason || 'Roster evidence is incomplete.'}</strong><p data-mobile-caption>{streamHorizon === 'week' ? 'The board compares additions against your best projected lineup. Missing projections stay unknown; you can still review every available player below.' : 'A season scoring gain needs a current rest-of-season forecast. Dynasty value is shown separately when available.'}</p><button type="button" onClick={() => window.wrNavigateTab?.('lineup')}>Review your best lineup →</button></div>}
                 {missionNotice && <p className="mc-board-notice" role="status">{missionNotice}</p>}
                 <details className="mc-board-method"><summary>How this board works</summary><p>Each move compares a legal add/drop against your best lineup, protecting marked players and roster coverage. Projections vary with role and game script. Gains are separate alternatives and cannot be added together. Season scoring is a fixed-roster estimate; dynasty value is not a scoring forecast. League bid ranges describe completed transactions. Player locks and claims are confirmed on your league platform.</p></details>
             </section>;
@@ -2147,9 +2148,24 @@
             );
         }
 
+        const rookieTypeFilter = <React.Fragment>
+            <span className="wr-module-toolbar-label">{standardLeague ? 'Player type' : 'Type'}</span>
+            <div className="wr-module-nav"><button type="button" aria-pressed={rookieOnly} className={rookieOnly ? 'is-active' : ''} title="Show only rookies / UDFAs" onClick={() => {
+                setRookieOnly(!rookieOnly);
+                if (rookieOnly) { setRookieTeamFilter(''); setRookieCollegeFilter(''); setRookieSlotFilter(''); }
+            }}>Rookies</button></div>
+        </React.Fragment>;
+        const MarketOptions = standardLeague ? 'details' : React.Fragment;
+        const MarketOptionsGroup = standardLeague ? 'div' : React.Fragment;
+        const marketOptionsSummary = [
+            rookieOnly && ['Rookies', rookieTeamFilter, rookieCollegeFilter, rookieSlotFilter && (rookieSlotFilter === 'UDFA' ? 'UDFA' : 'R' + rookieSlotFilter)].filter(Boolean).join(' · '),
+            (faActivePresetKey === 'custom' ? 'Custom' : faActivePresetKey.charAt(0).toUpperCase() + faActivePresetKey.slice(1)) + ' columns',
+            ppgWindow === 'l3' ? 'Last 3 PPG' : ppgWindow === 'l5' ? 'Last 5 PPG' : 'Season PPG',
+        ].filter(Boolean).join(' · ');
+
         // ── ANALYST VIEW: full market terminal ──
         return (
-            <div className="fa-page wr-fade-in">
+            <div className="fa-page wr-fade-in" data-league-market={standardLeague || undefined}>
 
                 {/* ── PHONE TIER (≤767) — iPhone plan Phase 2 item 14 (FA leftovers).
                     The market explorer already scrolls horizontally (overflowX +
@@ -2178,8 +2194,8 @@
                 <section className="fa-market-shell" hidden={faSection !== 'market'}>
                 <div className="fa-market-head">
                     <div>
-                        <span>Market Explorer</span>
-                        <p>{sortedPlayers.length} shown from {availablePlayers.length} available players · {marketSeason} season</p>
+                        <span>{standardLeague ? 'Available players' : 'Market Explorer'}</span>
+                        <p>{standardLeague ? sortedPlayers.length + ' of ' + availablePlayers.length + ' players' : sortedPlayers.length + ' shown from ' + availablePlayers.length + ' available players'} · {marketSeason} season</p>
                     </div>
                     <div className="fa-market-search">
                         <input aria-label="Search available players" value={faSearch} onChange={e => setFaSearch(e.target.value)} placeholder="Search player, team, college..." />
@@ -2187,18 +2203,22 @@
                     {hasFAAB && <div className="fa-market-budget" aria-label="Remaining FAAB budget"><span>FAAB remaining</span><strong>${remaining.toLocaleString()} <small>/ ${budget.toLocaleString()}</small></strong><p>Suggested bids use this balance</p></div>}
                 </div>
 
-                <div className="fa-market-toolbar wr-module-toolbar">
-                    <span className="wr-module-toolbar-label">POS</span>
-                    <div className="wr-module-nav">
+                <div className="fa-market-toolbar wr-module-toolbar fa-market-positions">
+                    <span className="wr-module-toolbar-label">{standardLeague ? 'Position' : 'POS'}</span>
+                    <div className="wr-module-nav" role="group" aria-label="Filter available players by position">
                     {['', ...leaguePositions].map(pos =>
-                        <button key={pos} className={faFilter === pos ? 'is-active' : ''} onClick={() => setFaFilter(pos)} title={pos && streamPosSet.has(pos) ? 'Streaming upgrade available at ' + pos + ' this week' : undefined}>{pos ? (window.App?.posLabel?.(pos) || (pos === 'DEF' ? 'D/ST' : pos)) : 'All'}{pos && streamPosSet.has(pos) ? <span style={{ color: 'var(--gold)', marginLeft: '3px', fontWeight: 800 }}>•</span> : null}</button>
+                        <button key={pos} type="button" aria-pressed={faFilter === pos} className={faFilter === pos ? 'is-active' : ''} onClick={() => setFaFilter(pos)} title={pos && streamPosSet.has(pos) ? 'Streaming upgrade available at ' + pos + ' this week' : undefined}>{pos ? (window.App?.posLabel?.(pos) || (pos === 'DEF' ? 'D/ST' : pos)) : 'All'}{pos && streamPosSet.has(pos) ? <span aria-hidden="true" style={{ color: 'var(--gold)', marginLeft: '3px', fontWeight: 800 }}>•</span> : null}</button>
                     )}
                     </div>
-                    <span className="wr-module-toolbar-label">Type</span>
-                    <div className="wr-module-nav">
-                    <button className={rookieOnly ? 'is-active' : ''} onClick={() => { const next = !rookieOnly; setRookieOnly(next); if (!next) { setRookieTeamFilter(''); setRookieCollegeFilter(''); setRookieSlotFilter(''); } }} title="Show only rookies / UDFAs">Rookies</button>
-                    </div>
+                    {!standardLeague && rookieTypeFilter}
                 </div>
+
+                <MarketOptionsGroup {...(standardLeague ? { className: 'fa-market-option-groups' } : {})}>
+                <MarketOptions {...(standardLeague ? { className: 'fa-market-options' } : {})}>
+                {standardLeague && <React.Fragment>
+                    <summary><strong>Filters &amp; table settings</strong><span>{marketOptionsSummary}</span></summary>
+                    <div className="fa-market-toolbar wr-module-toolbar">{rookieTypeFilter}</div>
+                </React.Fragment>}
 
                 {/* Rookie/UDFA drill-down — same filter pieces as the Draft Room big board */}
                 {rookieOnly && (() => {
@@ -2229,7 +2249,7 @@
                             <span className="wr-module-toolbar-label">Slot</span>
                             <div className="wr-module-nav">
                                 {[{ k: '', label: 'All' }, { k: '1', label: 'R1' }, { k: '2', label: 'R2' }, { k: '3', label: 'R3' }, { k: '4', label: 'R4' }, { k: '5', label: 'R5' }, { k: '6', label: 'R6' }, { k: '7', label: 'R7' }, { k: 'UDFA', label: 'UDFA' }].map(opt => (
-                                    <button key={opt.k || 'all'} className={rookieSlotFilter === opt.k ? 'is-active' : ''} onClick={() => setRookieSlotFilter(rookieSlotFilter === opt.k ? '' : opt.k)} title={opt.k === 'UDFA' ? 'Undrafted free agents' : opt.k ? 'NFL draft round ' + opt.k : 'Any draft slot'}>{opt.label}</button>
+                                    <button key={opt.k || 'all'} aria-pressed={rookieSlotFilter === opt.k} className={rookieSlotFilter === opt.k ? 'is-active' : ''} onClick={() => setRookieSlotFilter(rookieSlotFilter === opt.k ? '' : opt.k)} title={opt.k === 'UDFA' ? 'Undrafted free agents' : opt.k ? 'NFL draft round ' + opt.k : 'Any draft slot'}>{opt.label}</button>
                                 ))}
                             </div>
                             {(rookieTeamFilter || rookieCollegeFilter || rookieSlotFilter) && (
@@ -2244,15 +2264,15 @@
                     <span className="wr-module-toolbar-label">View</span>
                     <div className="wr-module-nav">
                     {Object.entries(FA_COLUMN_PRESETS).map(([key, cols]) => (
-                        <button key={key} className={faActivePresetKey === key ? 'is-active' : ''} onClick={() => { setVisibleFaCols(faTierCols(cols)); setFaColPreset(key); setRookieOnly(key === 'rookie'); if (key !== 'rookie') { setRookieTeamFilter(''); setRookieCollegeFilter(''); setRookieSlotFilter(''); } }}>{key}</button>
+                        <button key={key} aria-pressed={faActivePresetKey === key} className={faActivePresetKey === key ? 'is-active' : ''} onClick={() => { setVisibleFaCols(faTierCols(cols)); setFaColPreset(key); setRookieOnly(key === 'rookie'); if (key !== 'rookie') { setRookieTeamFilter(''); setRookieCollegeFilter(''); setRookieSlotFilter(''); } }}>{standardLeague ? key.charAt(0).toUpperCase() + key.slice(1) : key}</button>
                     ))}
-                    <button className={showFaColPicker ? 'is-active' : ''} onClick={() => setShowFaColPicker(!showFaColPicker)}>Columns</button>
+                    <button aria-expanded={showFaColPicker} className={showFaColPicker ? 'is-active' : ''} onClick={() => setShowFaColPicker(!showFaColPicker)}>Columns</button>
                     </div>
                     {/* Rolling PPG window selector — shared with My Roster */}
                     <span className="wr-module-toolbar-label">PPG</span>
                     <div className="wr-module-nav">
                     {[{k:'season',l:'Season'},{k:'l5',l:'L5'},{k:'l3',l:'L3'}].map(opt => (
-                        <button key={opt.k} className={ppgWindow === opt.k ? 'is-active' : ''} onClick={() => setPpgWindow(opt.k)} title={opt.k === 'season' ? 'Season-to-date PPG' : 'Last ' + (opt.k === 'l5' ? 5 : 3) + ' games'}>{opt.l}</button>
+                        <button key={opt.k} aria-pressed={ppgWindow === opt.k} className={ppgWindow === opt.k ? 'is-active' : ''} onClick={() => setPpgWindow(opt.k)} title={opt.k === 'season' ? 'Season-to-date PPG' : 'Last ' + (opt.k === 'l5' ? 5 : 3) + ' games'}>{opt.l}</button>
                     ))}
                     </div>
 
@@ -2261,12 +2281,20 @@
                             {React.createElement(window.WR.SavedViews.SavedViewBar, {
                                 surface: 'free_agency',
                                 leagueId: currentLeague?.id || currentLeague?.league_id,
-                                currentState: { columns: visibleFaCols, sort: faSort, filters: { faFilter, faSearch } },
+                                label: standardLeague ? 'Saved views' : undefined,
+                                currentState: { columns: visibleFaCols, sort: faSort, filters: standardLeague ? { faFilter, faSearch, ppgWindow, rookieOnly, rookieTeamFilter, rookieCollegeFilter, rookieSlotFilter } : { faFilter, faSearch } },
                                 onApply: (v) => {
                                     if (Array.isArray(v.columns) && v.columns.length) { setVisibleFaCols(faTierCols(v.columns.filter(k => FA_COLUMNS[k]))); setFaColPreset('custom'); }
                                     if (v.sort && v.sort.key) setFaSort({ key: v.sort.key, dir: v.sort.dir || 1 });
                                     if (v.filters && typeof v.filters.faFilter === 'string') setFaFilter(v.filters.faFilter);
                                     if (v.filters && typeof v.filters.faSearch === 'string') setFaSearch(v.filters.faSearch);
+                                    if (standardLeague && ['season','l3','l5'].includes(v.filters?.ppgWindow)) setPpgWindow(v.filters.ppgWindow);
+                                    if (standardLeague && typeof v.filters?.rookieOnly === 'boolean') {
+                                        setRookieOnly(v.filters.rookieOnly);
+                                        setRookieTeamFilter(v.filters.rookieOnly ? v.filters.rookieTeamFilter || '' : '');
+                                        setRookieCollegeFilter(v.filters.rookieOnly ? v.filters.rookieCollegeFilter || '' : '');
+                                        setRookieSlotFilter(v.filters.rookieOnly ? v.filters.rookieSlotFilter || '' : '');
+                                    }
                                 },
                             })}
                         </div>
@@ -2320,10 +2348,14 @@
                     </div>
                 )}
 
+                </MarketOptions>
+
                 {/* Streaming upgrades — a free agent out-projects your weakest starter at a position this week */}
                 {streaming.length ? (
+                    <MarketOptions {...(standardLeague ? { className: 'fa-market-options fa-streaming-options' } : {})}>
+                    {standardLeague && <summary><strong>Streaming upgrades this week</strong><span>{Math.min(streaming.length, 5)} available</span></summary>}
                     <div style={{ margin: '0 0 10px', border: '1px solid var(--acc-line2, rgba(212,175,55,0.3))', background: 'var(--acc-fill1, rgba(212,175,55,0.06))', borderRadius: 'var(--card-radius-sm, 8px)', padding: '10px 12px' }}>
-                        <div style={{ fontSize: 'var(--text-label, 0.75rem)', fontWeight: 700, color: 'var(--gold)', letterSpacing: '0.04em', marginBottom: '6px' }}>⚡ STREAMING UPGRADES THIS WEEK</div>
+                        {!standardLeague && <div style={{ fontSize: 'var(--text-label, 0.75rem)', fontWeight: 700, color: 'var(--gold)', letterSpacing: '0.04em', marginBottom: '6px' }}>⚡ STREAMING UPGRADES THIS WEEK</div>}
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                             {streaming.slice(0, 5).map((o, i) => (
                                 <div key={i} role="button" tabIndex={0} onClick={() => openFaPlayer(o.fa.pid)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openFaPlayer(o.fa.pid); } }} style={{ display: 'flex', alignItems: 'baseline', gap: '8px', fontSize: 'var(--text-label, 0.8rem)', cursor: 'pointer', flexWrap: 'wrap' }}>
@@ -2335,7 +2367,10 @@
                             ))}
                         </div>
                     </div>
+                    </MarketOptions>
                 ) : null}
+
+                </MarketOptionsGroup>
 
                 <p data-mobile-caption className="fa-market-data-note">PPG and usage use {marketSeason} stats; prior-season baselines are labeled. {marketIsCurrent ? `Projections are for Week ${marketWeek}.` : 'Weekly projections are only available for the current season.'} Usage varies by position.</p>
                 {/* Dynamic grid — photo + Player + configured columns */}

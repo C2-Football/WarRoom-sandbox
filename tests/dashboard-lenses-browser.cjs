@@ -161,12 +161,12 @@ async function run() {
             const load = async id => { await page.goto(entry(id), { waitUntil: 'domcontentloaded' }); await workspace().waitFor({ timeout: 60000 }); };
             const overview = async (mode = size.mode) => {
                 await page.locator('.wr-workspace-header').getByRole('heading', { name: 'Overview', exact: true }).filter({ visible: true }).waitFor({ timeout: 60000 });
-                await page.locator(size.touch ? '.mc-league-overview' : '.wr-dashboard-grid').waitFor({ timeout: 60000 });
+                await page.locator('.league-sports-overview').waitFor({ timeout: 60000 });
                 assert.equal(await workspace().count(), 0, 'Overview never mounts the optional lens workspace');
                 assert.equal(await page.getByRole('button', { name: 'Build with Alex', exact: true }).count(), 0, 'The default Overview has no lens creation controls');
                 if (size.touch) {
                     const dock = page.getByRole('navigation', { name: 'Primary', exact: true });
-                    equal(await dock.getByRole('button').allTextContents(), [mode === 'installed' ? 'Overview' : 'Lenses', 'Roster', 'League', 'Game Day'], 'The default phone destination matches the app presentation');
+                    equal(await dock.getByRole('button').allTextContents(), ['Overview', 'Roster', 'League', 'Game Day'], 'The default phone destination matches the app presentation');
                     await page.locator('.mc-league-overview .mc-overview-decisions').waitFor();
                     await page.locator('.mc-league-overview .mc-overview-summary').waitFor();
                 }
@@ -250,20 +250,13 @@ async function run() {
             };
             try {
                 await page.goto(entry(leagueA, null), { waitUntil: 'domcontentloaded' });
-                if (size.mode === 'installed') {
-                    await overview();
-                    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('tab'), 'dashboard', 'An installed app opens Overview without an explicit route');
-                    await page.screenshot({ path: path.join(output, caseLabel + '-default.png') });
-                } else {
-                    await workspace().waitFor({ timeout: 60000 });
-                    assert.equal(await page.locator('.mc-league-overview').count(), 0, 'A normal browser opens Lenses, not the mobile Overview');
-                    await page.screenshot({ path: path.join(output, caseLabel + '-default.png') });
-                    await navigate('Overview'); await overview();
-                }
+                await overview();
+                assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('tab'), 'dashboard');
+                await page.screenshot({ path: path.join(output, caseLabel + '-default.png') });
                 // Seed an existing pin before entering Lenses, so this checks
                 // persisted content rather than racing a new mount's effect.
                 await page.evaluate(() => { if (!window.WrStarWidget.isStarred('fixture-pin')) window.WrStarWidget.toggle({ id: 'fixture-pin', title: 'Unrelated pinned fixture', content: 'This saved pin must not appear in a new lens.' }); });
-                await navigate('Lenses');
+                await navigate('Saved views');
                 await workspace().waitFor({ timeout: 60000 });
                 assert(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('tab') === 'lenses', 'The optional tool has its own deep-link route');
                 await activeName('Home');
@@ -314,15 +307,14 @@ async function run() {
                 await navigate('Overview'); await overview();
                 equal(await state(), savedBeforeOverview, 'Opening Overview never changes saved lenses');
                 await page.reload({ waitUntil: 'domcontentloaded' }); await overview();
-                await navigate('Lenses'); await activeName('Roster watch');
+                await navigate('Saved views'); await activeName('Roster watch');
                 equal(await state(), savedBeforeOverview, 'Returning to Lenses restores the selected lens and its contents');
                 const otherMode = size.mode === 'installed' ? 'browser' : 'installed';
                 await page.evaluate(mode => localStorage.setItem('lenses-fixture-mode', mode), otherMode);
                 const presentationEntry = new URL(entry(leagueA, null));
                 presentationEntry.searchParams.set('fixturePresentation', otherMode);
                 await page.goto(presentationEntry.href, { waitUntil: 'domcontentloaded' });
-                if (otherMode === 'installed') await overview(otherMode);
-                else await activeName('Roster watch');
+                await overview(otherMode);
                 equal(await state(), savedBeforeOverview, 'Changing between browser and installed presentation preserves the same saved lenses');
                 await page.evaluate(mode => localStorage.setItem('lenses-fixture-mode', mode), size.mode);
                 await load(leagueA); await activeName('Roster watch');

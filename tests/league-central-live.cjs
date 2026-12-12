@@ -26,8 +26,12 @@ const walk = n => n == null || typeof n === 'boolean' ? [] : Array.isArray(n) ? 
 const text = n => walk(n).filter(n => typeof n !== 'object').join('');
 const find = (tree, pred) => walk(tree).find(n => typeof n === 'object' && pred(n));
 function render() { index = 0; renderedComponentTypes = []; effects = []; return root.LeagueCentralTab(props); }
+function sectionChildren(tree) {
+    const flatten = child => child?.type === React.Fragment ? child.children.flat(Infinity).flatMap(flatten) : [child];
+    return tree.children.flat(Infinity).filter(Boolean).flatMap(flatten);
+}
 function assertAlexFirst(tree) {
-    const children = tree.children.flat(Infinity).filter(Boolean);
+    const children = sectionChildren(tree);
     assert.equal(children[0].props.className, 'mc-overview-decisions', 'Alex Insights stays above every dynamic Overview card');
     assert.equal(walk(tree).filter(n => n?.props?.className === 'mc-overview-decisions').length, 1, 'Alex Insights renders once per Overview');
 }
@@ -140,7 +144,7 @@ assert(!find(tree, n => n.props.className === 'mc-overview-summary'), 'Chopped H
 survivalProps.onOpenLeague();
 find(tree, n => n.type === 'button' && text(n) === 'Explore waivers →').props.onClick();
 assert.deepEqual(destinations, ['central', 'fa']);
-const topLevel = tree.children.flat(Infinity).filter(Boolean);
+const topLevel = sectionChildren(tree);
 assert(topLevel.indexOf(find(tree, n => n.type === boundary)) > topLevel.indexOf(find(tree, n => n.props['aria-label'] === 'Desktop survival widget on phone')), 'Survival outlook leads the live field');
 props.overview = false;
 reset(); tree = render();
@@ -179,7 +183,7 @@ const homeBoard = value => find(value, n => n.props.className === 'mc-live-stand
 assert(homeBoard(tree), 'Sunday/Monday home board opens automatically without a disclosure');
 assert.match(text(homeBoard(tree)), /Live standings/);
 assert.match(text(homeBoard(tree)), /2–0/);
-const children = tree.children.flat(Infinity).filter(Boolean);
+const children = sectionChildren(tree);
 assertAlexFirst(tree);
 assert(children.findIndex(n => n.props?.className === 'mc-overview-decisions') < children.indexOf(homeBoard(tree)), 'Alex advice leads live standings');
 assert(children.indexOf(homeBoard(tree)) < children.findIndex(n => n.type === boundary), 'Live standings appear before the full scoreboard');
@@ -264,3 +268,26 @@ for (const view of ['season', 'odds']) {
 find(tree, n => n.type === 'button' && text(n) === 'Standings').props.onClick();
 assert(table(render()), 'Returning to standings restores the league table');
 console.log('PASS League Season and Odds navigation');
+
+
+// The same competition and decision data stays reachable on either side of
+// the phone breakpoint. A full scoreboard retains the matchup-to-Game-Day action.
+root.WR.useViewport = () => ({ isPhone: false });
+props.currentLeague = league;
+props.leagueSkin = { type: 'dynasty', features: { showPlayoffOdds: false } };
+props.overview = true;
+reset();
+tree = render();
+assertAlexFirst(tree);
+assert(find(tree, n => n.props.className === 'mc-overview-summary'));
+const desktopScoreboard = find(tree, n => n.type === boundary);
+assert(desktopScoreboard && desktopScoreboard.props.fullBoard && desktopScoreboard.props.overview);
+console.log('PASS tablet and desktop Overview retain weekly decisions and full matchup drill-ins');
+
+props.sportsOverview = true;
+root.assessTeamFromGlobal = () => ({ healthScore: 0 });
+root.App.LI_LOADED = false;
+assert.match(text(find(render(), n => n.props.className === 'mc-overview-summary')), /Points for/);
+root.App.LI_LOADED = true; root.App.LI = { sourceLeagueId: league.league_id };
+assert.match(text(find(render(), n => n.props.className === 'mc-overview-summary')), /Roster health0/);
+console.log('PASS roster health waits for the selected league intelligence and preserves a genuine zero');

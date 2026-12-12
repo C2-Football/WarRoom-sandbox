@@ -818,7 +818,7 @@
         </details>;
     }
 
-    function TradeCalcTab({ playersData, statsData, myRoster, standings, currentLeague, leagueSkin, sleeperUserId, timeRecomputeTs, viewMode, initialSubTab, onSubTabConsumed, seedOwnerId, seedPid }) {
+    function TradeCalcTab({ standardLeague, playersData, statsData, myRoster, standings, currentLeague, leagueSkin, sleeperUserId, timeRecomputeTs, viewMode, initialSubTab, onSubTabConsumed, seedOwnerId, seedPid }) {
         // ── Constants ──
         const [marketEpoch, setMarketEpoch] = React.useState(0);
         React.useEffect(() => { const refresh = () => setMarketEpoch(n => n + 1); window.addEventListener('wr:ros-market-loaded', refresh); return () => window.removeEventListener('wr:ros-market-loaded', refresh); }, []);
@@ -3859,8 +3859,8 @@
 
                 <section className="tc-dhq-panel tc-finder-panel" aria-label="Find trade ideas" style={{ overflow: 'visible' }}>
                     <div className="tc-finder-intro">
-                        <h3>Find your next move</h3>
-                        <p>Choose a goal, then explore trade ideas for your team.</p>
+                        <h3>{standardLeague ? 'Trade Finder' : 'Find your next move'}</h3>
+                        {!standardLeague && <p>Choose a goal, then explore trade ideas for your team.</p>}
                     </div>
                     <div className="tc-dhq-panel-body" style={{ overflow: 'visible', paddingRight: 0, display: 'flex', flexDirection: 'column', gap: '16px' }}>
                         <div className="tc-finder-goals" role="group" aria-label="Trade goal">
@@ -4278,7 +4278,7 @@
                         }
                     `}</style>
                     <header className="tc-center-header">
-                        <div><h2>Trade Desk</h2><p data-mobile-caption>{active === 'dna' ? 'Understand the managers you trade with.' : active === 'log' ? 'Track your saved ideas and completed league trades.' : 'Find a deal that helps your team, or build one yourself.'}</p></div>
+                        <div>{!standardLeague && <><h2>Trade Desk</h2><p data-mobile-caption>{active === 'dna' ? 'Understand the managers you trade with.' : active === 'log' ? 'Track your saved ideas and completed league trades.' : 'Find a deal that helps your team, or build one yourself.'}</p></>}</div>
                         <button type="button" className="tc-center-build" onClick={() => setTcTab(active === 'builder' ? 'desk' : 'builder')}>{active === 'builder' ? 'Back to Trade Finder' : _verdict.hasTrade ? 'Edit my trade' : '+ Build a trade'}</button>
                     </header>
                     <div className="tc-center-nav">{renderTcTabNav()}</div>

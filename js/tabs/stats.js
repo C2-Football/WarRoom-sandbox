@@ -51,7 +51,7 @@
     }
     root.WR.StatsReports = { parsePlan, run, context };
 })(window);
-function LeagueStatsTab({ currentLeague, myRoster, playersData, getOwnerName, getPlayerName }) {
+function LeagueStatsTab({ standardLeague, currentLeague, myRoster, playersData, getOwnerName, getPlayerName }) {
     const engine = window.App.LeagueStats;
     const isPhone = window.WR?.useViewport?.().isPhone === true;
     const [mobilePanel, setMobilePanel] = React.useState(null);
@@ -362,7 +362,7 @@ function LeagueStatsTab({ currentLeague, myRoster, playersData, getOwnerName, ge
             .dhq-stats .dhs-filter-toggle{display:none}@media(max-width:600px){.dhq-stats .dhs-filter-toggle{display:block;width:100%;text-align:left;border-radius:0;border-top:0;color:var(--gold,#d4af37);padding:10px 14px}.dhs-filters:not(.is-open){display:none}.dhs-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.dhs-toolbar>.dhs-actions{grid-column:1/-1;justify-content:space-between}.dhs-toolbar>label{display:grid;gap:4px}.dhs-toolbar>label select{max-width:100%;width:100%}}
         `}</style>
 
-        <header className="dhs-title"><div>{!isPhone && <h2>Research</h2>}<p className="dhs-note">{isPhone ? `${season} · ${scopeLabel} · ${perGame ? 'Per game' : 'League scoring'}` : `Every player. Every available stat. Scored for ${currentLeague?.name || 'your league'}.`}</p></div>
+        <header className="dhs-title"><div>{!isPhone && !standardLeague && <h2>Research</h2>}<p className="dhs-note">{isPhone || standardLeague ? `${season} · ${scopeLabel} · ${perGame ? 'Per game' : 'League scoring'}` : `Every player. Every available stat. Scored for ${currentLeague?.name || 'your league'}.`}</p></div>
             <div className="dhs-actions"><button type="button" disabled={load.status === 'loading'} onClick={() => setRevision(v => v + 1)}>{load.status === 'loading' ? 'Refreshing…' : 'Refresh'}</button>{!isPhone && <button type="button" onClick={exportCsv} disabled={!filtered.length || !data}>Export CSV</button>}</div>
         </header>
         {isPhone && <nav className="mc-market-tabs mc-research-tabs" aria-label="Stats hub views"><button type="button" aria-pressed={researchView === 'players' && !watchOnly} onClick={() => { setResearchView('players'); setWatchOnly(false); }}>All players</button><button type="button" aria-pressed={researchView === 'players' && watchOnly} onClick={() => { setResearchView('players'); setWatchOnly(true); }}>Watchlist</button><button type="button" aria-pressed={researchView === 'ai'} onClick={() => setResearchView('ai')}>Ask AI</button></nav>}

@@ -300,12 +300,12 @@
         groups[groups.length - 1].views.push(...views.filter(view => !groupedTabs.has(view.tab)));
         return groups.filter(group => group.views.length > 0);
     }
-    function DesktopCommandNav({ activeTab, workspaceOptions, onSelectTab }) {
+    function DesktopCommandNav({ activeTab, workspaceOptions, onSelectTab, renderIcon }) {
         const W = window.WR.LeagueWorkspaces;
         const active = W.resolve(activeTab, workspaceOptions);
         const navigation = W.navigation(workspaceOptions);
         const definitions = [
-            { label: 'Your team', ids: ['lenses', 'home', 'team'] },
+            { label: 'Your team', ids: workspaceOptions?.standardLeague === false ? ['lenses', 'home', 'team'] : ['home', 'team', 'lenses'] },
             { label: 'Market & draft', ids: ['market', 'draft'] },
             { label: 'League & research', ids: ['league', 'research'] },
             { label: 'Tools', ids: ['settings', 'help'] },
@@ -323,7 +323,7 @@
                     return <div key={item.workspace} className="wr-desktop-command-item" data-active={selected ? 'true' : undefined}>
                         <button type="button" className="wr-desktop-command-workspace"
                             aria-current={active.tab === item.tab ? 'page' : undefined}
-                            onClick={() => onSelectTab(item.tab)}>{item.label}</button>
+                            onClick={() => onSelectTab(item.tab)}>{workspaceOptions?.standardLeague && renderIcon?.(item.iconKey)}{item.label}</button>
                         {secondary.length > 0 && <div className="wr-desktop-command-subviews" role="group" aria-label={item.label + ' views'}>
                             {secondary.map(view => <button key={view.tab} type="button" className="wr-desktop-command-view"
                                 aria-current={active.tab === view.tab ? 'page' : undefined}
@@ -436,10 +436,29 @@
         </React.Fragment>;
     }
 
+    function LeagueStartPreference({ accountId }) {
+        const routes = window.WR.LeagueWorkspaces;
+        const [tab, setTab] = useState(() => routes.defaultTab({ accountId }));
+        const [error, setError] = useState(false);
+        return <div className="sl-start-setting">
+            <label>Open leagues to
+                <select value={tab} onChange={event => {
+                    const next = event.target.value;
+                    const saved = routes.saveStartTab(accountId, next);
+                    if (saved) setTab(next);
+                    setError(!saved);
+                }}>{['dashboard', 'myteam', 'lenses'].map(id => <option key={id} value={id}>{routes.resolve(id).label}</option>)}</select>
+            </label>
+            <small>{error ? 'Device storage is unavailable. Your preference could not be saved.' : 'For your account on this device.'}</small>
+        </div>;
+    }
+
     // League Detail Component
     function LeagueDetail({ lensLeagues = [], lensPortfolioCoverage, league, onBack, onOpenAllWire, sleeperUserId, onOpenSettings, settingsProps = {}, activeTab: propActiveTab, onTabChange, returningToEmpire }) {
         const [loading, setLoading] = useState(true);
         const [error, setError] = useState(null);
+        const standardLeague = !returningToEmpire;
+        const rosterReturnRef = React.useRef(null);
         const [playersData, setPlayersData] = useState({});
         const [myRoster, setMyRoster] = useState(null);
         const [standings, setStandings] = useState([]);
@@ -1254,6 +1273,7 @@
         const alexVp = window.WR.useViewport();
         const alexPhone = alexVp.isPhone;
         const workspaceOptions = {
+            standardLeague,
             isPhone: alexPhone,
             showGameDay: leagueSkin?.features?.showGameDay ?? (leagueSkin?.phase === 'in_season'),
             showTrades: leagueSkin?.features?.showTrades,
@@ -1266,6 +1286,26 @@
         const viewTab = workspaceRoute.tab;
         const workspace = window.WR.LeagueWorkspaces.workspace(viewTab, workspaceOptions);
         const workspaceViews = window.WR.LeagueWorkspaces.views(workspace.id, workspaceOptions);
+        const teamProfileOrigin = React.useRef(null);
+        const teamProfileTrigger = React.useRef(null);
+        const origin = teamProfileOrigin.current;
+        const teamReturnTab = origin?.scope === gameDayScope && origin.year === timeYear ? origin.tab : null;
+        const sourceView = viewTab === 'league-team' ? teamReturnTab : viewTab;
+        const retainTeamSource = standardLeague && ['dashboard', 'central'].includes(sourceView);
+        React.useLayoutEffect(() => {
+            const saved = teamProfileOrigin.current;
+            if (!saved) return;
+            if (viewTab === 'league-team' && teamReturnTab) {
+                window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+                return;
+            }
+            if (viewTab === teamReturnTab) {
+                if (saved.trigger?.isConnected) saved.trigger.focus({ preventScroll: true });
+                window.scrollTo({ left: saved.x, top: saved.y, behavior: 'instant' });
+            }
+            teamProfileOrigin.current = null;
+        }, [viewTab, gameDayScope, timeYear]);
+
         // Resolve unsupported views at render time without rewriting a bookmarked
         // destination while league/season capabilities are still loading.
 
@@ -1589,6 +1629,7 @@
         // falls back to the stacked header + hamburger instead of stranding nav.
         const [phHdrSheetOpen, setPhHdrSheetOpen] = useState(false);
         const phoneHdrKit = alexPhone && !!(window.WR && window.WR.Sheet);
+        const wideLeagueHeader = standardLeague && !alexPhone && !!window.WR?.Sheet;
         const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
             try { return localStorage.getItem('wr_sidebar_collapsed') === '1'; } catch (_) { return false; }
         });
@@ -2774,7 +2815,7 @@
         }
 
         const desktopCommandExpanded = alexVp.isDesktop && !sidebarCollapsed;
-        const sidebarWidth = sidebarCollapsed ? 72 : alexVp.isDesktop ? 184 : 176;
+        const sidebarWidth = sidebarCollapsed ? 72 : alexVp.isDesktop ? (standardLeague ? 210 : 184) : 176;
         // Icon paths live at module scope (NAV_ICON_PATHS, above PhoneDock)
         // so the sidebar and the phone dock strip draw the same glyphs.
         const iconPaths = NAV_ICON_PATHS;
@@ -2797,9 +2838,13 @@
 
         // Overview and Lenses share live cards, but only Lenses owns editing and
         // saved layouts. Opening Overview never reads or changes the active lens.
-        const dashboardEl = (widgets, overview = false) => (
+        const dashboardEl = (widgets, overview = false, weeklyView = null) => (
             <DashboardPanel key={widgetAccountScope}
                 overview={overview}
+                sportsOverview={overview && standardLeague && isCurrentYear}
+                weeklyView={weeklyView}
+                activeDraft={headerDraftInfo}
+                onOpenTeam={openLeagueTeam}
                 selectedWidgets={overview || widgetLayoutScope === widgetAccountScope ? widgets : loadWidgetLayout()}
                 setSelectedWidgets={setSelectedWidgets}
                 editingKpi={editingKpi}
@@ -2832,17 +2877,39 @@
             const roster = currentLeague?.rosters?.find(row => String(row.roster_id) === String(rosterId));
             if (!roster) return;
             const standing = standings.find(row => String(row.rosterId) === String(rosterId) || String(row.userId) === String(roster.owner_id)) || {};
+            if (retainTeamSource) {
+                teamProfileOrigin.current = { tab: viewTab, scope: gameDayScope, year: timeYear,
+                    trigger: teamProfileTrigger.current || document.activeElement, x: window.scrollX, y: window.scrollY };
+            }
             setLeagueSelectedTeam({ ...standing, ...context, roster, rosterId: roster.roster_id, userId: roster.owner_id, displayName: getOwnerName(roster.roster_id) });
             setLeagueViewMode('roster');
             setActiveTab('league-team');
         };
-        const showLeagueOverview = alexPhone && isCurrentYear && leagueSkin?.phase === 'in_season';
+        const showLeagueOverview = isCurrentYear && leagueSkin?.phase === 'in_season';
+        const weeklyOverview = showLeagueOverview && (standardLeague || alexPhone) ? (
+            <div className="mc-overview"><LeagueCentralTabLazy currentLeague={currentLeague} leagueSkin={leagueSkin}
+                myRoster={myRoster} playersData={playersData} statsData={statsData} priorData={stats2025Data}
+                standings={standings} transactions={transactions} sleeperUserId={sleeperUserId}
+                getOwnerName={standardLeague ? id => standings.find(team => String(team.rosterId) === String(id))?.teamName || getOwnerName(id) : getOwnerName}
+                getPlayerName={getPlayerName} timeAgo={timeAgo} setActiveTab={setActiveTab} onOpenTeam={openLeagueTeam} overview={true} sportsOverview={standardLeague} /></div>
+        ) : null;
+        const renderCompetition = () => React.createElement(LeagueCentralTabLazy, {
+            standardLeague,
+            currentLeague, leagueSkin, myRoster, playersData, statsData, priorData: stats2025Data, standings, transactions,
+            sleeperUserId, getOwnerName, getPlayerName, timeAgo, setActiveTab,
+            homeMerged: false, onOpenTeam: openLeagueTeam,
+            renderSeasonView: seasonView => <LineupTabLazy standardLeague={standardLeague} seasonView={seasonView}
+                myRoster={myRoster} currentLeague={currentLeague} leagueSkin={leagueSkin}
+                playersData={playersData} statsData={statsData} statsSeason={timeYear}
+                stats2025Data={stats2025Data} sleeperUserId={sleeperUserId}
+                gmStrategy={gmStrategy} setActiveTab={setActiveTab} timeRecomputeTs={timeRecomputeTs} />,
+        });
         const _seasonCtxValue = { ...seasonCtxData, leagueSkin, selectPlayer };
         const leagueSkinClassName = leagueSkin?.theme?.className || (leagueSkin?.type ? 'wr-league-skin-' + leagueSkin.type : 'wr-league-skin-default');
 
         return (
           <window.App.SeasonContext.Provider value={_seasonCtxValue}>
-            <div className={'app-container wr-mission-control wr-mission-v8 ' + (desktopCommandExpanded ? 'wr-browser-command-expanded ' : '') + leagueSkinClassName} data-league-skin-type={leagueSkin?.type || 'unknown'} data-league-skin-theme={leagueSkin?.theme?.id || 'war-room-default'} onWheel={rerouteWheelToPage} style={{ paddingBottom: '60px' }}>
+            <div className={'app-container wr-mission-control wr-mission-v8 ' + (standardLeague ? 'wr-standard-league ' : '') + (desktopCommandExpanded ? 'wr-browser-command-expanded ' : '') + leagueSkinClassName} data-league-skin-type={leagueSkin?.type || 'unknown'} data-league-skin-theme={leagueSkin?.theme?.id || 'war-room-default'} onWheel={rerouteWheelToPage} style={{ paddingBottom: '60px' }}>
                 {/* DHQ Loading Bubble — .wr-dhq-bubble: phone tier repoints it
                     above the bottom dock (index.html PHONE TIER block). */}
                 {dhqStatus.loading && (
@@ -2892,7 +2959,7 @@
                     zero-height (invisible) everywhere else. Phone has the sticky
                     header as its backdrop instead. */}
                 {!phoneHdrKit && <div aria-hidden="true" style={{ position: 'fixed', top: 0, left: 0, right: 0, height: 'var(--sat, 0px)', background: 'var(--black, #0a0a0a)', zIndex: 60 }} />}
-                {!phoneHdrKit && <button onClick={() => setSidebarOpen(!sidebarOpen)} style={{
+                {!phoneHdrKit && <button aria-label={sidebarOpen ? 'Close league navigation' : 'Open league navigation'} aria-expanded={sidebarOpen} aria-controls="wr-league-sidebar" onClick={() => setSidebarOpen(!sidebarOpen)} style={{
                     // iPad pass (G3): --sat/--sal terms are env()=0 everywhere but
                     // installed-PWA on device — desktop stays byte-identical.
                     display: 'none', position: 'fixed', top: 'calc(10px + var(--sat, 0px) + var(--wr-dev-banner-height, 0px))', left: 'calc(10px + var(--sal, 0px))', zIndex: 201,
@@ -2951,14 +3018,14 @@
                 <style>{`@media(max-width:1023px){.wr-sidebar-overlay{display:block !important}}`}</style>
 
                 {/* Left Navigation */}
-                <div className={'wr-sidebar' + (sidebarOpen ? ' open' : '') + (sidebarCollapsed ? ' is-collapsed' : '')} style={{
+                <div id="wr-league-sidebar" className={'wr-sidebar' + (sidebarOpen ? ' open' : '') + (sidebarCollapsed ? ' is-collapsed' : '')} style={{
                     position: 'fixed', left: 0, top: 0, bottom: 0, width: sidebarWidth + 'px',
                     background: 'var(--black)', borderRight: '1px solid var(--acc-line1, rgba(212,175,55,0.2))',
                     display: 'flex', flexDirection: 'column',
                     padding: '16px 0', zIndex: 100, transition: 'width 0.18s ease, transform 0.2s ease'
                 }}>
                     {/* Logo — click to go home */}
-                    <div className="wr-sidebar-brand" onClick={onBack} style={{ padding: '0 14px', marginBottom: sidebarCollapsed ? '10px' : '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }} title="Back to Dynasty HQ home">
+                    <button type="button" className="wr-sidebar-brand" onClick={onBack} aria-label="Back to Dynasty HQ home" style={{ background: 'transparent', border: 0, textAlign: 'left', padding: '0 14px', marginBottom: sidebarCollapsed ? '10px' : '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }} title="Back to Dynasty HQ home">
                       <img src={iconSrc} alt="Dynasty HQ" style={{ width: '28px', height: '28px', borderRadius: 'var(--card-radius-sm, 8px)' }} onError={e => { e.target.style.display = 'none'; }} />
                       <div className="wr-sidebar-wordmark">
                         <div className="wr-wordmark" style={{ fontFamily: 'Rajdhani, sans-serif', fontSize: '1rem', color: 'var(--gold)', letterSpacing: '0.06em', lineHeight: 1.1 }}>DYNASTY HQ</div>
@@ -2971,7 +3038,7 @@
                         if (cnt > 0) return <span style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--gold)' }} title={cnt + 'x Champion'}>{'\uD83C\uDFC6'}{alexVp.isCoarse && cnt > 1 ? '\u00D7' + cnt : ''}</span>;
                         return null;
                       })()}
-                    </div>
+                    </button>
 
                     {returningToEmpire && <button type="button" className="wr-empire-return wr-empire-return-sidebar" onClick={() => onBack()} aria-label="Back to Empire"><span aria-hidden="true">‹</span>{!sidebarCollapsed && ' Empire'}</button>}
                     <button
@@ -3046,7 +3113,7 @@
 
                     {/* Expanded desktop exposes permitted views directly. The compact
                         icon rail and tablet drawer retain workspace navigation. */}
-                    {desktopCommandExpanded ? <DesktopCommandNav activeTab={viewTab} workspaceOptions={workspaceOptions}
+                    {desktopCommandExpanded ? <DesktopCommandNav renderIcon={renderNavIcon} activeTab={viewTab} workspaceOptions={workspaceOptions}
                         onSelectTab={tab => { setSidebarOpen(false); setActiveTab(tab); }} /> : navItems.map((item, i) => {
                         if (item.section) {
                             // Hairline divider only — section labels removed for a
@@ -3159,13 +3226,13 @@
                     under the transparent status bar. z 60 sits above content +
                     sticky table columns (z≤50) and below drawer/dock/sheets
                     (99/100/150/200). Desktop/tablet branch byte-identical. */}
-                <header className={'header' + (phoneHdrKit ? ' mc-v8-topbar' : '')} style={phoneHdrKit
+                <header className={'header' + (phoneHdrKit ? ' mc-v8-topbar' : wideLeagueHeader ? ' sl-topbar' : '')} style={phoneHdrKit
                     ? { position: 'sticky', top: 'var(--wr-dev-banner-height, 0px)', zIndex: 60, marginBottom: '0', paddingTop: 'calc(0.35rem + var(--sat, 0px))', paddingBottom: '0.35rem' }
                     // iPad pass (G3): the inline paddingTop was overriding the base
                     // .header --sat rule, putting the league title under the status
                     // bar in installed-PWA. env()=0 off-device → desktop identical.
                     : { position: 'relative', marginBottom: '0', paddingTop: 'calc(0.6rem + var(--sat, 0px))', paddingBottom: '0.6rem' }}>
-                    {phoneHdrKit ? (() => {
+                    {(phoneHdrKit || wideLeagueHeader) ? (() => {
                         // ── ONE-ROW PHONE HEADER ── tap the name to switch leagues.
                         // Secondary controls live in the menu's League options.
                         const gm = (leagueSkin?.type !== 'redraft') ? window.WR?.GmMode?.describe?.(gmStrategy?.mode || 'compete') : null;
@@ -3184,16 +3251,23 @@
                             <React.Fragment>
                                 <div className="wr-phone-lhdr" style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, paddingLeft: '2px' }}>
                                     {returningToEmpire && <button type="button" className="wr-empire-return" onClick={() => onBack()} aria-label="Back to Empire"><span aria-hidden="true">‹</span></button>}
-                                    <button type="button" className="mc-menu-trigger" aria-label="Open all views" aria-haspopup="dialog" onClick={() => window.dispatchEvent(new CustomEvent('wr:phone-menu'))}>
+                                    {!wideLeagueHeader && <button type="button" className="mc-menu-trigger" aria-label="Open all views" aria-haspopup="dialog" onClick={() => window.dispatchEvent(new CustomEvent('wr:phone-menu'))}>
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
-                                    </button>
+                                    </button>}
                                     <button type="button" className="mc-league-switch" aria-label="Switch league"
                                         onClick={() => onBack({ leagueSelector: true })}
                                         style={{ flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', minHeight: '44px', padding: 0, border: 0, background: 'transparent', color: 'inherit', font: 'inherit' }}>
                                         <span aria-hidden="true" className="mc-v8-phase-dot" style={{ width: 7, height: 7, borderRadius: '50%', flex: 'none', background: phaseColor }} />
-                                        <span className="mc-v8-league-identity"><small>DYNASTY HQ</small><strong>{currentLeague.name}</strong></span>
+                                        <span className="mc-v8-league-identity"><small>{wideLeagueHeader ? [headerLeagueType?.label, leagueSkin?.phaseMeta?.label].filter(Boolean).join(' · ') : 'DYNASTY HQ'}</small><strong>{currentLeague.name}</strong></span>
                                         <span aria-hidden="true" style={{ color: 'var(--text-muted)', fontSize: '0.65rem', flex: 'none' }}>▾</span>
                                     </button>
+                                    {wideLeagueHeader && <>
+                                        {headerDraftInfo?.status === 'drafting' && <button className="sl-header-action" type="button" onClick={doDraftJump}>Live draft</button>}
+                                        <select aria-label="Season year" className="sl-season-select" value={timeYear} onChange={event => handleTimeYearChange(Number(event.target.value))}>
+                                            {timeYears.map(year => <option key={year} value={year}>{year}{year < currentSeason ? ' · Past' : year > currentSeason ? ' · Projected' : ' season'}</option>)}
+                                        </select>
+                                        <button type="button" className="sl-header-action" aria-haspopup="dialog" onClick={() => setPhHdrSheetOpen(true)}>League options</button>
+                                    </>}
                                     <button type="button" className="mc-refresh-trigger" onClick={refreshLeagueData}
                                         disabled={refreshDisabled} aria-busy={refreshingData}
                                         aria-label={refreshingData ? 'Refreshing league data' : 'Refresh league data'}
@@ -3386,8 +3460,8 @@
                     media-queried: phoneHdrKit is only true <768 WITH WR.Sheet, so
                     desktop + iPad (≥768) and the no-kit phone fallback keep the
                     bar and its inline season selector. */}
-                <div className="wr-time-bar" style={{
-                    display: phoneHdrKit ? 'none' : 'flex', alignItems: 'center', gap: '8px', padding: '8px clamp(12px, 4vw, 24px)', flexWrap: 'wrap',
+                <div className="wr-time-bar" hidden={wideLeagueHeader} style={{
+                    display: phoneHdrKit || wideLeagueHeader ? 'none' : 'flex', alignItems: 'center', gap: '8px', padding: '8px clamp(12px, 4vw, 24px)', flexWrap: 'wrap',
                     background: 'rgba(0,0,0,0.4)', borderBottom: '1px solid var(--acc-fill2, rgba(212,175,55,0.12))',
                     position: 'sticky', top: 'var(--sat, 0px)', zIndex: 50
                 }}>
@@ -3500,7 +3574,7 @@
                 </div>}
 
                 {/* Debug panel (dev only) */}
-                {DEV_DEBUG && <div className="wr-debug-strip" style={{ padding: '4px 24px', background: 'rgba(255,0,0,0.04)', borderBottom: '1px solid rgba(255,0,0,0.1)', fontSize: 'var(--text-label, 0.75rem)', fontFamily: 'monospace', color: 'var(--k-f0a500, #f0a500)' }}>
+                {DEV_DEBUG && !standardLeague && <div className="wr-debug-strip" style={{ padding: '4px 24px', background: 'rgba(255,0,0,0.04)', borderBottom: '1px solid rgba(255,0,0,0.1)', fontSize: 'var(--text-label, 0.75rem)', fontFamily: 'monospace', color: 'var(--k-f0a500, #f0a500)' }}>
                     <div style={{ display: 'flex', gap: '16px', marginBottom: '2px' }}>
                         <span>year={timeYear}</span>
                         <span>mode={timeMode}</span>
@@ -3531,10 +3605,11 @@
                         {workspace.id !== 'help' && <button type="button" className="wr-mobile-help" onClick={() => { setHelpContext({ tab: viewTab, label: workspaceRoute.label }); setActiveTab('legend'); }} aria-label={'Help with ' + workspaceRoute.label}>Help</button>}
                     </div>
                     <div className="wr-workspace-heading">
-                        <div><h1>{workspace.label}</h1>{workspace.description && <p>{workspace.description}</p>}</div>
+                        <div><h1>{standardLeague ? workspaceRoute.label : workspace.label}</h1>{!standardLeague && workspace.description && <p>{workspace.description}</p>}</div>
                         <div className="wr-workspace-shortcuts">
-                            {workspace.id === 'home' && workspaceOptions.showGameDay && <button type="button" onClick={() => setActiveTab('lineup')}>Open Game Day</button>}
-                            {workspace.id !== 'help' && <button type="button" onClick={() => setActiveTab('legend')} aria-label={'Help with ' + workspace.label}>Help</button>}
+                            {standardLeague && !desktopCommandExpanded && workspace.id === 'home' && <button type="button" onClick={() => setActiveTab('lenses')}>Saved views</button>}
+                            {!standardLeague && workspace.id === 'home' && workspaceOptions.showGameDay && <button type="button" onClick={() => setActiveTab('lineup')}>Open Game Day</button>}
+                            {workspace.id !== 'help' && <button type="button" onClick={() => { setHelpContext({ tab: viewTab, label: workspaceRoute.label }); setActiveTab('legend'); }} aria-label={'Help with ' + workspaceRoute.label}>Help</button>}
                         </div>
                     </div>
                     {workspaceViews.length > 1 && <nav className="wr-workspace-views" aria-label={workspace.label + ' views'}>
@@ -3544,7 +3619,7 @@
                 {/* Phones open The Wire from the command menu. */}
                 {!['dashboard', 'lenses'].includes(viewTab) && (!alexPhone || viewTab === 'wire') && <div className="wr-league-wire-entry">{typeof window.WrLeagueWire === 'function' && (
                     <window.WrLeagueWire
-                        sidebarWidth={sidebarWidth}
+                        sidebarWidth={standardLeague && !alexVp.isDesktop ? 0 : sidebarWidth}
                         onOpenAllWire={onOpenAllWire}
                         forceOpen={viewTab === 'wire'}
                         currentLeague={currentLeague}
@@ -3557,10 +3632,16 @@
                 )}</div>}
 
                 {/* Existing deep links render in their owning workspace. */}
-                <div className="wr-content-frame">
+                <div className="wr-content-frame" data-view={viewTab}>
+                {retainTeamSource && <div style={{ display: viewTab === 'league-team' ? 'none' : 'contents' }}
+                    onClickCapture={event => { teamProfileTrigger.current = event.target.closest('button,[role="button"]') || event.target.closest('tr')?.querySelector('button'); }}>
+                    {sourceView === 'central' ? renderCompetition() : dashboardEl(overviewWidgets, true, weeklyOverview)}
+                </div>}
+                {standardLeague && viewTab === 'settings' && sleeperUserId && <LeagueStartPreference accountId={sleeperUserId} />}
                 {!loading && !['analytics', 'league'].includes(activeTab) && viewTab !== activeTab && <p role="status" style={{ color: 'var(--silver)', padding: '0 12px' }}>That view is unavailable for this league. Showing {workspaceRoute.label}.</p>}
-                {viewTab === 'trades' ? (
+                {retainTeamSource && viewTab !== 'league-team' ? null : viewTab === 'trades' ? (
                     <TradeCalcTabLazy
+                        standardLeague={standardLeague}
                         playersData={playersData}
                         statsData={statsData}
                         myRoster={myRoster}
@@ -3574,6 +3655,7 @@
                         onSubTabConsumed={() => setTradeSubTab(null)}
                     />
                 ) : viewTab === 'myteam' ? <MyTeamTabLazy
+                    standardLeague={standardLeague} rosterReturnRef={rosterReturnRef}
                     myRoster={myRoster}
                     currentLeague={currentLeague}
                     leagueSkin={leagueSkin}
@@ -3606,6 +3688,7 @@
                     setTimeRecomputeTs={setTimeRecomputeTs}
                     getAcquisitionInfo={getAcquisitionInfo}
                 /> : viewTab === 'lineup' ? <LineupTabLazy
+                    standardLeague={standardLeague}
                     initialView={gameDayEntry?.scope === gameDayScope ? gameDayEntry.view : 'week'}
                     matchupTarget={gameDayEntry?.scope === gameDayScope ? gameDayEntry.matchup : null}
                     getOwnerName={getOwnerName}
@@ -3624,7 +3707,8 @@
                     leagueViewTab={leagueViewTab}
                     setLeagueViewTab={setLeagueViewTab}
                     leagueSelectedTeam={leagueSelectedTeam}
-                    setLeagueSelectedTeam={team => { setLeagueSelectedTeam(team); if (!team) setActiveTab('central'); }}
+                    setLeagueSelectedTeam={setLeagueSelectedTeam}
+                    teamReturnTab={teamReturnTab}
                     leagueSort={leagueSort}
                     setLeagueSort={setLeagueSort}
                     leagueSubView={leagueSubView}
@@ -3673,6 +3757,7 @@
                     getOwnerName={getOwnerName}
                     getAcquisitionInfo={getAcquisitionInfo}
                 /> : (viewTab === 'fa' || viewTab === 'targets') ? <FreeAgencyTabLazy
+                    standardLeague={standardLeague}
                     initialView={viewTab === 'targets' ? 'targets' : null}
                     playersData={playersData}
                     statsData={statsData}
@@ -3687,6 +3772,7 @@
                     viewMode={viewMode}
                     briefDraftInfo={briefDraftInfo}
                 /> : (viewTab === 'draft' || viewTab === 'mock-draft') ? <DraftTabLazy
+                    standardLeague={standardLeague}
                     key={viewTab}
                     playersData={playersData}
                     statsData={statsData}
@@ -3717,22 +3803,15 @@
                     initialSubTab: workspaceRoute.alex,
                     workspaceView: workspaceRoute.alex,
                 }) : viewTab === 'compare' ? React.createElement(CompareTabLazy, {
+                    standardLeague, rosterReturnRef, setActiveTab,
                     key: String(currentLeague?.league_id || currentLeague?.id) + ':' + currentLeague?.season,
                     currentLeague, leagueSkin, myRoster, playersData, statsData, stats2025Data,
                     priorStatsSeason: STATS_YEAR, standings, sleeperUserId,
                 }) : viewTab === 'stats' ? React.createElement(LeagueStatsTabLazy, {
+                    standardLeague,
                     key: String(currentLeague?.league_id || currentLeague?.id) + ':' + currentLeague?.season,
                     currentLeague, myRoster, playersData, getOwnerName, getPlayerName, setActiveTab,
-                }) : viewTab === 'central' ? React.createElement(LeagueCentralTabLazy, {
-                    currentLeague, leagueSkin, myRoster, playersData, statsData, priorData: stats2025Data, standings, transactions,
-                    sleeperUserId, getOwnerName, getPlayerName, timeAgo, setActiveTab,
-                    homeMerged: false, onOpenTeam: openLeagueTeam,
-                    renderSeasonView: seasonView => <LineupTabLazy seasonView={seasonView}
-                        myRoster={myRoster} currentLeague={currentLeague} leagueSkin={leagueSkin}
-                        playersData={playersData} statsData={statsData} statsSeason={timeYear}
-                        stats2025Data={stats2025Data} sleeperUserId={sleeperUserId}
-                        gmStrategy={gmStrategy} setActiveTab={setActiveTab} timeRecomputeTs={timeRecomputeTs} />,
-                }) : viewTab === 'wire' ? <section className="mc-wire-destination"><h2>The Wire</h2><p>Your league’s stories, records, rivalries and weekly editions.</p><button type="button" className="gd-primary" onClick={() => window.dispatchEvent(new CustomEvent('wr:wire-open'))}>Open The Wire</button></section> : viewTab === 'lenses' ? dashboardEl(selectedWidgets) : showLeagueOverview ? <div className="mc-overview"><LeagueCentralTabLazy currentLeague={currentLeague} leagueSkin={leagueSkin} myRoster={myRoster} playersData={playersData} statsData={statsData} priorData={stats2025Data} standings={standings} transactions={transactions} sleeperUserId={sleeperUserId} getOwnerName={getOwnerName} getPlayerName={getPlayerName} timeAgo={timeAgo} setActiveTab={setActiveTab} onOpenTeam={openLeagueTeam} overview={true} /></div> : dashboardEl(overviewWidgets, true)}
+                }) : viewTab === 'central' ? renderCompetition() : viewTab === 'wire' ? <section className="mc-wire-destination"><h2>The Wire</h2><p>Your league’s stories, records, rivalries and weekly editions.</p><button type="button" className="gd-primary" onClick={() => window.dispatchEvent(new CustomEvent('wr:wire-open'))}>Open The Wire</button></section> : viewTab === 'lenses' ? dashboardEl(selectedWidgets) : standardLeague ? dashboardEl(overviewWidgets, true, weeklyOverview) : weeklyOverview || dashboardEl(overviewWidgets, true)}
                 </div>
                 </div>{/* end marginLeft wrapper */}
 

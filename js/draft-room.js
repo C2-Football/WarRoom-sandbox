@@ -17,7 +17,7 @@
     // ══════════════════════════════════════════════════════════════════════════
     // DRAFT TAB — migrated from draft-warroom.html
     // ══════════════════════════════════════════════════════════════════════════
-    function DraftTab({ playersData, statsData, myRoster, currentLeague, leagueSkin, sleeperUserId, timeRecomputeTs, viewMode }) {
+    function DraftTab({ standardLeague, playersData, statsData, myRoster, currentLeague, leagueSkin, sleeperUserId, timeRecomputeTs, viewMode }) {
         // Scout-free vs Pro (js/shared/pro-gate.js). Fail-open so the tab never
         // breaks if the gate isn't loaded. Evaluated per render (reconai precedent).
         // Free keeps: raw board + tiers + tags + saved views, pick inventory,
@@ -168,6 +168,18 @@
         const [liveAutoStartToken, setLiveAutoStartToken] = useState(0);
         // Draft History — archived recaps of finished drafts (local + Supabase-synced)
         const [showDraftHistory, setShowDraftHistory] = useState(false);
+        const historyDialog = React.useRef(null);
+        const historyTrigger = React.useRef(null);
+        const openHistory = event => { historyTrigger.current = event.currentTarget; setShowDraftHistory(true); };
+        useEffect(() => {
+            if (!standardLeague || !showDraftHistory || !historyDialog.current) return undefined;
+            const dialog = historyDialog.current;
+            dialog.showModal();
+            return () => {
+                dialog.close();
+                if (historyTrigger.current?.isConnected) historyTrigger.current.focus();
+            };
+        }, [standardLeague, showDraftHistory]);
         const [historyRecapId, setHistoryRecapId] = useState(null);
         // The league's REAL cross-season draft history (owner ask): walk the
         // Sleeper previous_league_id chain once when the modal opens and list
@@ -2772,24 +2784,24 @@
                 {_phone && activeView !== 'mock' && (
                     <div className="mc-draft-navigation">
                         <nav className="mc-section-tabs" aria-label="Draft views">{[...(commandTabAllowed ? [['command', 'War Room']] : []), ['board', 'Big Board'], ['live', 'Live']].map(([key, label]) => <button type="button" key={key} aria-pressed={!showDraftHistory && activeView === key} onClick={() => { setShowDraftHistory(false); if (key === 'live') launchLiveDraft(); else navDraftView(key); }}>{label}</button>)}</nav>
-                        <div className="mc-context-actions"><button type="button" aria-pressed={showDraftHistory} onClick={() => setShowDraftHistory(true)}>History &amp; recaps</button><button type="button" onClick={() => window.wrNavigateTab?.('draft-review')}>Draft research →</button></div>
+                        <div className="mc-context-actions"><button type="button" aria-pressed={showDraftHistory} onClick={openHistory}>History &amp; recaps</button><button type="button" onClick={() => window.wrNavigateTab?.('draft-review')}>Draft research →</button></div>
                     </div>
                 )}
                 {!_phone && (
                 <div className={'wr-module-strip' + (activeView === 'live' || activeView === 'mock' ? ' is-compact' : '')}>
                     <div className="wr-module-actions">
-                    <div className="wr-module-nav">
-                    {commandTabAllowed && <button type="button" className={activeView === 'command' ? 'is-active' : ''} onClick={() => navDraftView('command')}>War Room</button>}
-                    <button type="button" className={activeView === 'board' ? 'is-active' : ''} onClick={() => navDraftView('board')}>Big Board</button>
-                    <button type="button" className={activeView === 'mock' ? 'is-active' : ''} onClick={() => navDraftView('mock')}>Mock Draft Center</button>
-                    <button type="button" onClick={() => setShowDraftHistory(true)} title="Archived drafts — grades, picks, and recaps">Draft History</button>
+                    <div className="wr-module-nav" role="group" aria-label="Draft views">
+                    {commandTabAllowed && <button type="button" aria-pressed={!showDraftHistory && activeView === 'command'} className={activeView === 'command' ? 'is-active' : ''} onClick={() => navDraftView('command')}>War Room</button>}
+                    <button type="button" aria-pressed={!showDraftHistory && activeView === 'board'} className={activeView === 'board' ? 'is-active' : ''} onClick={() => navDraftView('board')}>Big Board</button>
+                    <button type="button" aria-pressed={!showDraftHistory && activeView === 'mock'} className={activeView === 'mock' ? 'is-active' : ''} onClick={() => navDraftView('mock')}>Mock Draft Center</button>
+                    <button type="button" aria-pressed={showDraftHistory} onClick={openHistory} title="Archived drafts — grades, picks, and recaps">Draft History</button>
                     </div>
-                    <button type="button" className={'wr-live-draft-action' + (activeView === 'live' ? ' is-active' : '')} onClick={launchLiveDraft}>Follow Live Draft</button>
+                    <button type="button" className={'wr-live-draft-action' + (activeView === 'live' ? ' is-active' : '')} onClick={launchLiveDraft}>{standardLeague && draftLocked ? 'Draft results' : 'Follow Live Draft'}</button>
                     </div>
                 </div>
                 )}
 
-                {!_phone && activeView !== 'live' && activeView !== 'mock' && <div style={{ marginBottom: 10, color: 'var(--silver)', fontSize: '.78rem' }}>Use your league’s past results to inform prep. <button type="button" onClick={() => window.wrNavigateTab?.('draft-review')} style={{ color: 'var(--gold)', background: 'transparent', border: 0, cursor: 'pointer', font: 'inherit', textDecoration: 'underline', minHeight: 36 }}>Draft results &amp; research →</button></div>}
+                {!_phone && activeView !== 'live' && activeView !== 'mock' && <div style={{ marginBottom: 10, color: 'var(--silver)', fontSize: '.78rem' }}>{!standardLeague && 'Use your league’s past results to inform prep. '}<button type="button" onClick={() => window.wrNavigateTab?.('draft-review')} style={{ color: 'var(--gold)', background: 'transparent', border: 0, cursor: 'pointer', font: 'inherit', textDecoration: 'underline', minHeight: 36 }}>Draft results &amp; research →</button></div>}
                 {activeView === 'board' && notebookPlayerFocus && !draftPoolRows.some(row => String(row.pid) === String(notebookPlayerFocus)) && <p role="status" style={{ color: 'var(--silver)', fontSize: '.8rem' }}>This player is not in the current draft pool. Your notebook is still saved. <button type="button" onClick={() => { setNotebookPlayerFocus(null); setBoardSearch(''); }}>Browse this draft</button></p>}
 
                 {pickFocus && (
@@ -2823,7 +2835,7 @@
                         ) : (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--acc-line2, rgba(212,175,55,0.35))', background: 'var(--acc-fill2, rgba(212,175,55,0.08))', flexWrap: 'wrap' }}>
                                 <strong style={{ color: 'var(--gold)', fontSize: _phone ? '16px' : '0.8rem', letterSpacing: '0.04em', textTransform: 'uppercase' }}>Draft Complete</strong>
-                                <span style={{ color: 'var(--silver)', fontSize: _phone ? '14px' : '0.8rem' }}>Open your draft results and graded report.</span>
+                                <span style={{ color: 'var(--silver)', fontSize: _phone ? '14px' : '0.8rem' }}>{standardLeague ? [currentLeague?.season, currentLeague?.total_rosters && currentLeague.total_rosters + ' teams'].filter(Boolean).join(' · ') : 'Open your draft results and graded report.'}</span>
                                 <button type="button" onClick={launchLiveDraft} style={{ marginLeft: 'auto', padding: '4px 12px', minHeight: 32, borderRadius: 6, cursor: 'pointer', fontFamily: 'var(--font-body)', fontSize: '0.76rem', fontWeight: 800, border: 'none', background: 'var(--gold)', color: 'var(--black)' }}>View Draft Results</button>
                             </div>
                         )}
@@ -4121,6 +4133,7 @@
                     (auto-saved when a draft completes), browsable with grade,
                     picks, and highlights. */}
                 {showDraftHistory && (() => {
+                    const HistoryLayer = standardLeague ? 'dialog' : 'div';
                     const closeHistory = () => { setShowDraftHistory(false); setHistoryRecapId(null); setHistBoardId(null); };
                     const fmtDate = ts => { try { return ts ? new Date(Number(ts)).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : ''; } catch (e) { return ''; } };
                     const variantLabel = v => v === 'rookie' ? 'Rookie Draft' : v === 'startup' ? 'Startup Draft' : v === 'auction' ? 'Auction Draft' : 'Draft';
@@ -4133,7 +4146,9 @@
                         </div>
                     );
                     return (
-                        <div onClick={closeHistory} style={{ position: 'fixed', inset: 0, zIndex: 920, background: 'rgba(8,10,14,0.78)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}>
+                        <HistoryLayer ref={historyDialog} aria-label={standardLeague ? 'Draft history' : undefined} className={standardLeague ? 'sl-draft-dialog' : undefined}
+                            onCancel={standardLeague ? event => { event.preventDefault(); closeHistory(); } : undefined}
+                            onClick={closeHistory} style={{ position: 'fixed', inset: 0, zIndex: 920, background: 'rgba(8,10,14,0.78)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}>
                             <div onClick={e => e.stopPropagation()} style={{ width: 'min(760px, 96vw)', maxHeight: '84vh', overflowY: 'auto', overscrollBehavior: 'contain', background: 'var(--panel, #12161c)', border: '1px solid var(--acc-line1, rgba(212,175,55,0.24))', borderRadius: 12, padding: '18px 20px' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
                                     {detail && (
@@ -4281,7 +4296,7 @@
                                     </div>
                                 )}
                             </div>
-                        </div>
+                        </HistoryLayer>
                     );
                 })()}
 

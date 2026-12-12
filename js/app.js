@@ -530,7 +530,6 @@
 
     // Main Dashboard
     function OwnerDashboard() {
-        const defaultTab = window.WR?.LeagueWorkspaces?.defaultTab?.() || 'dashboard';
         const [showSettings, setShowSettings] = useState(false);
         const [loading, setLoading] = useState(true);
         const [error, setError] = useState(null);
@@ -561,6 +560,7 @@
         const [leagueQuery, setLeagueQuery] = useState('');
         const [hubAllLeagues, setHubAllLeagues] = useState(false);
         const [showConnect, setShowConnect] = useState(false); // hub: show platform connect / add-league view
+        const defaultTab = window.WR?.LeagueWorkspaces?.defaultTab?.({ accountId: sleeperUser?.user_id, standardLeague: !proMode }) || 'dashboard';
         // Lifted tab state for browser history navigation
         const [activeTab, setActiveTab] = useState(defaultTab);
         const isNavigatingRef = React.useRef(false);
@@ -662,9 +662,11 @@
             const params = new URLSearchParams((hash || '').replace('#', ''));
             const query = new URLSearchParams(window.location.search || '');
             // Legacy 'brief' tab was folded into dashboard — redirect old bookmarks
-            const rawTab = params.get('tab') || query.get('tab') || defaultTab;
+            const linkedTab = params.get('tab') || query.get('tab');
+            const rawTab = linkedTab || defaultTab;
             const tab = rawTab === 'brief' ? 'dashboard' : rawTab;
             return {
+                useStartView: !linkedTab,
                 leagueId: params.get('league') || query.get('league') || query.get('leagueId'),
                 tab,
             };
@@ -685,7 +687,8 @@
             }
             setActiveLeagueId(league.id);
             setSelectedLeague(league);
-            const tab = route.tab === 'brief' ? 'dashboard' : (route.tab || defaultTab);
+            const startView = route.useStartView && window.WR?.LeagueWorkspaces?.defaultTab({ accountId: providerUserId, standardLeague: !route.fromEmpire });
+            const tab = startView || (route.tab === 'brief' ? 'dashboard' : (route.tab || defaultTab));
             setActiveTab(tab);
             AppStorage.set(APP_WR_KEYS.LAST_LEAGUE_ID, league.id);
             AppStorage.set(APP_WR_KEYS.LAST_LEAGUE_NAME, league.name);

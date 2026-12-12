@@ -4,7 +4,29 @@
 // Extracted from league-detail.js. Props: all required state from LeagueDetail.
 // ══════════════════════════════════════════════════════════════════
 
+// The phone uses the existing bottom sheets. Wider roster workspaces use a
+// native modal with the same controls, including focus return and Escape.
+function RosterDialog({ open, onClose, title, sections, footer, children }) {
+  const ref = React.useRef(null);
+  React.useLayoutEffect(() => {
+    if (open && !ref.current.open) ref.current.showModal();
+    if (!open && ref.current.open) ref.current.close();
+  }, [open]);
+  return <dialog ref={ref} className="wr-roster-dialog" aria-label={title}
+    onCancel={event => { event.preventDefault(); onClose(); }}>
+    {open && <React.Fragment>
+      <header><h2>{title}</h2><button type="button" onClick={onClose} aria-label={'Close ' + title}>×</button></header>
+      <div className="wr-roster-dialog-body">{sections?.map((section, index) => <section key={index}>
+        {section.label && <h3>{section.label}</h3>}{section.node}
+      </section>)}{children}</div>
+      {footer && <footer>{footer}</footer>}
+    </React.Fragment>}
+  </dialog>;
+}
+
 function MyTeamTab({
+  standardLeague = false,
+  rosterReturnRef,
   // Core data
   myRoster,
   currentLeague,
@@ -306,8 +328,8 @@ function MyTeamTab({
         if (gd !== 0) return gd;
       }
       if (key === 'dhq') {
-        const av = showRosterRosPoints ? rosterRosPoints(a.pid) : Number.isFinite(a.dhq) ? a.dhq : null;
-        const bv = showRosterRosPoints ? rosterRosPoints(b.pid) : Number.isFinite(b.dhq) ? b.dhq : null;
+        const av = showRosterRosPoints ? rosterRosPoints(a.pid) : Number.isFinite(a.valueShown) ? a.valueShown : null;
+        const bv = showRosterRosPoints ? rosterRosPoints(b.pid) : Number.isFinite(b.valueShown) ? b.valueShown : null;
         if (av == null) return bv == null ? 0 : 1;
         if (bv == null) return -1;
         return (bv - av) * dir;
@@ -527,7 +549,9 @@ function MyTeamTab({
 
   const normPos = window.App.normPos;
 
-  // Build enriched player rows
+  // Dynasty/keeper value functions historically return zero for missing data.
+  // Keep that engine input intact and qualify the value presented in a league.
+  const valueSourceReady = window.App?.LI_LOADED && String(window.App?.LI?.sourceLeagueId) === String(currentLeague?.league_id || currentLeague?.id);
   const rows = allPlayers.map(pid => {
     const p = playersData[pid];
     if (!p) return null;
@@ -538,6 +562,8 @@ function MyTeamTab({
     const dhq = resolvedLeagueSkin?.type === 'keeper' && window.App?.PlayerValue?.getKeeperValue
         ? window.App.PlayerValue.getKeeperValue(pid, { skin: resolvedLeagueSkin })
         : window.App?.PlayerValue?.getValue ? window.App.PlayerValue.getValue(pid, { skin: resolvedLeagueSkin }) : (window.App?.LI?.playerScores?.[pid] || 0);
+    const valueShown = standardLeague && !seasonalRoster &&
+      (!valueSourceReady || !Number.isFinite(window.App?.LI?.playerScores?.[pid])) ? null : dhq;
     const meta = window.App?.LI?.playerMeta?.[pid];
     const st = statsData[pid] || {};
     const prev = stats2025Data?.[pid] || {};
@@ -598,7 +624,7 @@ function MyTeamTab({
     const gmIsTarget = gmTargetPositions.has(String(pos));
     const gmIsSellPos = gmSellPositions.has(String(pos));
 
-    return { pid, p, pos, dhq, age, curPPG, prevPPG, effectivePPG, effectiveGP, prevGP, durabilityGP, trend, isStarter, isIR, isTaxi, section, peakPhase, peakPct, peakYrsLeft, valueYrsLeft, rec, recAction, recReason: pa?.reason || (gmSellNudge ? 'Matches your GM plan’s position or age sell rule. Compare trade options before making a move.' : null), curGP, meta, injury: p.injury_status, gmIsUntouchable, gmSellNudge, gmIsTarget, gmIsSellPos };
+    return { pid, p, pos, dhq, valueShown, age, curPPG, prevPPG, effectivePPG, effectiveGP, prevGP, durabilityGP, trend, isStarter, isIR, isTaxi, section, peakPhase, peakPct, peakYrsLeft, valueYrsLeft, rec, recAction, recReason: pa?.reason || (gmSellNudge ? 'Matches your GM plan’s position or age sell rule. Compare trade options before making a move.' : null), curGP, meta, injury: p.injury_status, gmIsUntouchable, gmSellNudge, gmIsTarget, gmIsSellPos };
   }).filter(Boolean);
 
   // Position-level PPG percentiles for color coding
@@ -1068,8 +1094,102 @@ function MyTeamTab({
   const isCompactRoster = rosterViewportWidth <= 1023;
   const [filtersOpen, setFiltersOpen] = React.useState(false);
   // A desktop column preset must never force a spreadsheet onto a phone.
-  const [phoneTableOpen, setPhoneTableOpen] = React.useState(false);
-  const [phoneSearch, setPhoneSearch] = React.useState('');
+  const returnScope = JSON.stringify(window.WR?.PlayerCompareHandoff?.context(currentLeague, sleeperUserId) || {});
+  const resume = rosterReturnRef?.current?.scope === returnScope ? rosterReturnRef.current : null;
+  const [phoneTableOpen, setPhoneTableOpen] = React.useState(() => {
+    if (resume) return resume.table;
+    try { return standardLeague && localStorage.getItem('wr_roster_layout:' + returnScope) === 'table'; } catch { return false; }
+  });
+  const [phoneSearch, setPhoneSearch] = React.useState(resume?.search || '');
+  const chooseLayout = table => {
+    setPhoneTableOpen(table);
+    if (standardLeague) try { localStorage.setItem('wr_roster_layout:' + returnScope, table ? 'table' : 'list'); } catch {}
+  };
+  const statsSelection = React.useRef(resume?.stats || null);
+  const detailOpener = React.useRef(null);
+  const workspaceRef = React.useRef(null);
+  const workspaceWidthRef = React.useRef(null);
+  const [canSplitWorkspace, setCanSplitWorkspace] = React.useState(false);
+  React.useLayoutEffect(() => {
+    const el = workspaceWidthRef.current;
+    if (!standardLeague || !el) return;
+    // This probe has no height, so opening a player cannot retrigger its observer.
+    const measure = () => setCanSplitWorkspace(el.clientWidth >= 640);
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [standardLeague]);
+  const splitDetail = standardLeague && !_isPhone && canSplitWorkspace && !phoneTableOpen;
+  const rowTrigger = pid => Array.from(workspaceRef.current?.querySelectorAll('[data-roster-trigger]') || [])
+    .find(element => element.dataset.rosterTrigger === String(pid));
+  const restoreRowPosition = (row, top) => {
+    if (!row || !Number.isFinite(top)) return;
+    let scroller = row.parentElement;
+    while (scroller && scroller !== document.scrollingElement &&
+      !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement;
+    (scroller || document.scrollingElement)?.scrollBy({ top: row.getBoundingClientRect().top - top, behavior: 'instant' });
+  };
+  const togglePlayer = (r, event) => {
+    if (standardLeague && expandedPid !== r.pid) {
+      detailOpener.current = { pid: r.pid, top: event.currentTarget.getBoundingClientRect().top, keyboard: event.detail === 0 };
+    }
+    setExpandedPid(previous => previous === r.pid ? null : r.pid);
+  };
+  React.useLayoutEffect(() => {
+    const opener = detailOpener.current;
+    if (!splitDetail || !expandedPid || opener?.pid !== expandedPid || !opener.keyboard) return;
+    document.getElementById('roster-detail-' + expandedPid)?.querySelector('h3')?.focus({ preventScroll: true });
+    opener.keyboard = false;
+  }, [splitDetail, expandedPid]);
+  const closePlayer = pid => {
+    const row = rowTrigger(pid);
+    row?.focus({ preventScroll: true });
+    setExpandedPid(null);
+    if (detailOpener.current?.pid === pid) {
+      const top = detailOpener.current.top;
+      requestAnimationFrame(() => restoreRowPosition(row, top));
+    }
+  };
+  const [replaceCompare, setReplaceCompare] = React.useState(null);
+  const comparePlayer = (r, replacement) => {
+    const handoff = window.WR?.PlayerCompareHandoff;
+    if (!handoff || !window.wrComparePlayers) return;
+    const context = handoff.context(currentLeague, sleeperUserId);
+    let ids = [];
+    try { ids = handoff.playerIds(JSON.parse(localStorage.getItem('wr_compare_players_' + context.leagueId) || '[]')).filter(id => playersData[id]); } catch {}
+    const pid = String(r.pid);
+    if (!ids.includes(pid) && ids.length >= 4 && !replacement) {
+      setReplaceCompare({ pid, ids });
+      return;
+    }
+    if (replacement) ids = ids.filter(id => id !== replacement);
+    if (!ids.includes(pid)) ids.push(pid);
+    const row = rowTrigger(pid), panel = document.getElementById('roster-detail-' + pid);
+    if (rosterReturnRef) rosterReturnRef.current = {
+      scope: returnScope, pid, search: phoneSearch, table: phoneTableOpen, stats: statsSelection.current,
+      top: row?.getBoundingClientRect().top, detailTop: panel?.scrollTop || 0,
+    };
+    if (!window.wrComparePlayers(ids, { ...context, replace: true, source: 'roster' }) && rosterReturnRef) rosterReturnRef.current = null;
+    setReplaceCompare(null);
+  };
+  React.useLayoutEffect(() => {
+    if (!resume || !workspaceRef.current) return;
+    const frame = requestAnimationFrame(() => {
+      const row = rowTrigger(resume.pid);
+      restoreRowPosition(row, resume.top);
+      detailOpener.current = { pid: resume.pid, top: resume.top, keyboard: false };
+      const panel = document.getElementById('roster-detail-' + resume.pid);
+      if (panel) panel.scrollTop = resume.detailTop;
+      (panel?.querySelector('[data-compare-player]') || row)?.focus({ preventScroll: true });
+      if (rosterReturnRef.current === resume) rosterReturnRef.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [resume, canSplitWorkspace]);
   const [phoneDeskOpen, setPhoneDeskOpen] = React.useState(() => { try { const saved = localStorage.getItem('wr_roster_desk_open'); return saved === null ? window.innerWidth > 767 : saved === 'true'; } catch { return true; } });
   const [reviewOpen, setReviewOpen] = React.useState(false); // phone "review flagged players" sheet
   const [reviewStripOpen, setReviewStripOpen] = React.useState(false); // desktop/iPad flagged-players triage strip (owner-approved iPad pass)
@@ -1245,7 +1365,7 @@ function MyTeamTab({
           const points = rosterRosPoints(r.pid);
           return <div key={colKey} style={base} title="Projected fantasy points over the remaining season. Not a 0–10,000 value rating."><span style={{ color: 'var(--white)', fontWeight: 600 }}>{points == null ? '—' : Math.round(points).toLocaleString()}</span></div>;
         }
-        return <div key={colKey} style={{...base, background: dhqBg(r.dhq)}} title={valueLabel + ' · value rating, not fantasy points'}><span style={{ color: dhqCol(r.dhq, r.pid, r.pos), fontWeight: 600, fontFamily: 'var(--font-body)', fontSize: '0.78rem' }}>{r.dhq == null ? '—' : r.dhq.toLocaleString()}</span></div>;
+        return <div key={colKey} style={{...base, background: dhqBg(r.dhq)}} title={valueLabel + ' · value rating, not fantasy points'}><span style={{ color: dhqCol(r.dhq, r.pid, r.pos), fontWeight: 600, fontFamily: 'var(--font-body)', fontSize: '0.78rem' }}>{r.valueShown == null ? '—' : r.valueShown.toLocaleString()}</span></div>;
       }
       case 'ppg': {
         // Rolling PPG override — swap in last-N-games PPG when user toggled the window.
@@ -1465,11 +1585,11 @@ function MyTeamTab({
 
                       {/* Weekly evidence leads the phone dossier; the row already
                           supplies identity and the chosen comparison metrics. */}
-                      {phone && window.RosterPlayerStats && <window.RosterPlayerStats pid={r.pid} pos={r.pos} player={r.p} playersData={playersData} currentLeague={currentLeague} statsData={statsData} leagueType={isChoppedRoster ? 'chopped' : resolvedLeagueSkin?.type} phone />}
+                      {phone && window.RosterPlayerStats && <window.RosterPlayerStats namedViews={standardLeague} selectionMemory={standardLeague ? statsSelection : undefined} pid={r.pid} pos={r.pos} player={r.p} playersData={playersData} currentLeague={currentLeague} statsData={statsData} leagueType={isChoppedRoster ? 'chopped' : resolvedLeagueSkin?.type} phone />}
 
                       {/* Signals chip strip */}
                       <div className={phone ? 'wr-roster-player-signals' : undefined} style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
-                        <span style={chip(dhqBg(r.dhq), dhqCol(r.dhq, r.pid, r.pos))}>{tier} {'·'} {r.dhq == null ? '—' : r.dhq.toLocaleString()} DHQ</span>
+                        <span style={chip(dhqBg(r.dhq), dhqCol(r.dhq, r.pid, r.pos))}>{r.valueShown != null && tier + ' · '}{r.valueShown == null ? '—' : r.valueShown.toLocaleString()} DHQ</span>
                         {rank > 0 ? <span style={chip('var(--ov-3, rgba(255,255,255,0.05))', 'var(--gold)')}>{r.pos}{rank}</span> : null}
                         <span style={chip(r.peakPhase === 'PRE' ? 'rgba(46,204,113,0.1)' : r.peakPhase === 'POST' ? 'rgba(231,76,60,0.1)' : 'var(--acc-fill2, rgba(212,175,55,0.08))', r.peakPhase === 'PRE' ? 'var(--good)' : r.peakPhase === 'POST' ? 'var(--bad)' : 'var(--gold)')}>{r.peakPhase}{r.peakYrsLeft > 0 ? ' · ~' + r.peakYrsLeft + 'yr' : ''}</span>
                         {r.effectivePPG ? <span style={chip('var(--ov-3, rgba(255,255,255,0.05))', 'var(--white)')}>{r.effectivePPG} PPG</span> : null}
@@ -1517,7 +1637,7 @@ function MyTeamTab({
                   })()}
 
                   {/* The selected format determines the starting stat view. */}
-                  {!phone && window.RosterPlayerStats && <window.RosterPlayerStats pid={r.pid} pos={r.pos} player={r.p} playersData={playersData} currentLeague={currentLeague} statsData={statsData} leagueType={isChoppedRoster ? 'chopped' : resolvedLeagueSkin?.type} phone={false} />}
+                  {!phone && window.RosterPlayerStats && <window.RosterPlayerStats namedViews={standardLeague} selectionMemory={standardLeague ? statsSelection : undefined} pid={r.pid} pos={r.pos} player={r.p} playersData={playersData} currentLeague={currentLeague} statsData={statsData} leagueType={isChoppedRoster ? 'chopped' : resolvedLeagueSkin?.type} phone={false} />}
 
                   {/* Desktop action buttons. Phone controls stay beside the player identity. */}
                   {!phone && <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -1539,14 +1659,13 @@ function MyTeamTab({
                   </div>}
   </React.Fragment>);
 
-  // ══ PHONE (<768) — Phase 0 pilot (iPhone program) ═══════════════════
-  // Everything in this section renders ONLY when `_phone` is true; the
-  // desktop/tablet render path below is byte-identical to the pre-phase
-  // file (blocks are wrapped or hoisted, never edited). Kit presence
-  // (wr-primitives.js loads earlier in the babel chain) is fixed for the
-  // page's lifetime, so `_phone` can gate render without hook hazards.
+  // The standard league shares one list, full table, and set of view controls.
+  // Standalone shells that use this tab retain their established rendering.
   const _kitReady = !!(window.WR && window.WR.AssetRow && window.WR.CardList && window.WR.FilterSheet && window.WR.Sheet);
   const _phone = _isPhone && _kitReady;
+  const rosterWorkspace = _kitReady && (standardLeague || _phone);
+  const FilterPanel = _phone ? window.WR.FilterSheet : RosterDialog;
+  const ReviewPanel = _phone ? window.WR.Sheet : RosterDialog;
 
   // Preset → "which 3 stat slots ride the card row" (P1 AssetRow). Slot
   // values are produced by _phoneSlotFor, which calls the SAME sources the
@@ -1605,7 +1724,7 @@ function MyTeamTab({
     const short = ROSTER_COLUMNS[colKey]?.shortLabel || colKey;
     switch (colKey) {
       case 'dhq': {
-        const points = showRosterRosPoints ? rosterRosPoints(r.pid) : r.dhq;
+        const points = showRosterRosPoints ? rosterRosPoints(r.pid) : r.valueShown;
         return { label: short, value: points == null ? '—' : Math.round(points).toLocaleString(), strong: true };
       }
       case 'proj': {
@@ -1663,8 +1782,20 @@ function MyTeamTab({
     return [includePosition && r.pos, r.p.team || 'FA', slot, injury.toLowerCase() === slot.toLowerCase() ? null : injury].filter(Boolean).join(' · ');
   };
   // Compact roster facts, direct scope controls, and the existing view sheet.
+  const savedTableViews = window.WR?.SavedViews?.SavedViewBar && React.createElement(window.WR.SavedViews.SavedViewBar, {
+              surface: 'roster', label: standardLeague ? 'Saved views' : undefined,
+              leagueId: currentLeague?.id,
+              currentState: { columns: visibleCols, sort: rosterSort, filters: { rosterFilter, rosterGroupMode, rowDensity } },
+              onApply: (v) => {
+                if (Array.isArray(v.columns) && v.columns.length) { setVisibleCols(v.columns); setColPreset('custom'); }
+                if (v.sort && v.sort.key) setRosterSort({ key: v.sort.key, dir: v.sort.dir || 1 });
+                if (v.filters && typeof v.filters.rosterFilter === 'string') setRosterFilter(v.filters.rosterFilter);
+                if (v.filters && typeof v.filters.rosterGroupMode === 'string') setRosterGroupMode(v.filters.rosterGroupMode);
+                if (v.filters && typeof v.filters.rowDensity === 'string') setRowDensity(v.filters.rowDensity);
+              },
+            });
   let _phoneHeroEl = null, _phonePillsEl = null, _phoneSheetEl = null, _reviewSheetEl = null;
-  if (_phone) {
+  if (rosterWorkspace) {
     const dropAlerts = isPro ? rows.filter(_isActiveDrop) : [];
     const taxiAlerts = isPro ? rows.filter(_isActiveTaxiSuggestion) : [];
     const plannedDrops = rows.filter(_isPlannedDrop);
@@ -1691,10 +1822,13 @@ function MyTeamTab({
       if (scope === 'Taxi') return scopeCounts.Taxi > 0 || taxiSlotsCap > 0;
       return true;
     });
+    const rosterTeamName = standardLeague && (window.WrWireIdentity?.resolve(currentLeague, myRoster.roster_id, {
+      teamName: myRoster.metadata?.team_name,
+    })?.teamName || myRoster.metadata?.team_name);
     _phoneHeroEl = (
       <section className="wr-roster-mobile-summary" aria-label="Your roster summary">
         <div className="wr-roster-mobile-summary-main">
-          <div><h2>Your roster</h2><span>{[recordLabel && recordLabel + ' record', allPlayers.length + ' players'].filter(Boolean).join(' · ')}</span></div>
+          <div><h2>{rosterTeamName || 'Your roster'}</h2><span>{[recordLabel && recordLabel + ' record', allPlayers.length + ' players'].filter(Boolean).join(' · ')}</span></div>
           <div className="wr-roster-mobile-capacity"><strong>{activeCapacity > 0 ? activeCount + ' / ' + activeCapacity : activeCount}</strong><span>{openSpots === null ? 'Active players' : openSpots > 0 ? openSpots + ' open' : openSpots < 0 ? Math.abs(openSpots) + ' over limit' : 'Active roster full'}</span></div>
         </div>
         {(totalRosterAlerts > 0 || (isPro && seasonalRoster)) && <button type="button" className="wr-roster-mobile-review" onClick={() => setReviewOpen(true)}><span>{totalRosterAlerts > 0 ? totalRosterAlerts + ' roster ' + (totalRosterAlerts === 1 ? 'decision' : 'decisions') : 'Roster review'}</span><span>Review <span aria-hidden="true">›</span></span></button>}
@@ -1710,7 +1844,8 @@ function MyTeamTab({
           <input type="search" aria-label="Search your roster" placeholder="Find a player, position or team…" value={phoneSearch} onChange={event => setPhoneSearch(event.target.value)} />
           {phoneSearch && <button type="button" onClick={() => setPhoneSearch('')}>Clear</button>}
         </div>}
-        <div className="wr-roster-mobile-tools"><button type="button" className="wr-roster-mobile-view" aria-label="Roster view and sort" title={phoneViewSummary} onClick={() => setFiltersOpen(true)} aria-expanded={filtersOpen}><span>View &amp; sort <span aria-hidden="true">⌄</span></span><strong>{phoneViewSummary}</strong></button>{metricPreference && !phoneTableOpen && <window.WR.PlayerMetrics.Picker preference={metricPreference} />}</div>
+        <div className="wr-roster-mobile-tools"><button type="button" className="wr-roster-mobile-view" aria-label="Roster view and sort" title={phoneViewSummary} onClick={() => setFiltersOpen(true)} aria-expanded={filtersOpen}><span>View &amp; sort <span aria-hidden="true">⌄</span></span><strong>{phoneViewSummary}</strong></button>{metricPreference && !phoneTableOpen && <window.WR.PlayerMetrics.Picker preference={metricPreference} />}{standardLeague && <button type="button" className="wr-roster-layout-toggle" onClick={() => chooseLayout(!phoneTableOpen)}>{phoneTableOpen ? 'Player list' : 'Full table'}</button>}</div>
+        {standardLeague && phoneTableOpen && <div className="wr-roster-saved-views">{savedTableViews}</div>}
         <div className="wr-roster-mobile-scopes wr-hscroll" role="group" aria-label="Roster group">
           {phoneScopes.map(scope => <button key={scope} type="button" aria-pressed={rosterFilter === scope} onClick={() => { setRosterFilter(scope); setExpandedPid(null); }}><span>{scope}</span><span>{scopeCounts[scope]}</span></button>)}
         </div>
@@ -1721,15 +1856,15 @@ function MyTeamTab({
     // the full table's presets and 28-field customizer only appear for that layout.
     const sheetSelectStyle = (active) => ({ ...rosterSelectStyle(active), width: '100%', fontSize: '14px', fontWeight: 500, textTransform: 'none', letterSpacing: 'normal', padding: '8px 10px' });
     const sheetField = (label, node) => <label className="wr-roster-view-field"><span>{label}</span>{node}</label>;
-    _phoneSheetEl = React.createElement(window.WR.FilterSheet, {
+    _phoneSheetEl = React.createElement(FilterPanel, {
       open: filtersOpen,
       onClose: () => setFiltersOpen(false),
       title: 'Roster view & sort',
       sections: [
         { label: null, node: (
           <div className="wr-roster-mobile-layout" role="group" aria-label="Roster layout">
-            <button type="button" aria-pressed={!phoneTableOpen} onClick={() => setPhoneTableOpen(false)}>Player list</button>
-            <button type="button" aria-pressed={phoneTableOpen} onClick={() => setPhoneTableOpen(true)}>Full table</button>
+            <button type="button" aria-pressed={!phoneTableOpen} onClick={() => chooseLayout(false)}>Player list</button>
+            <button type="button" aria-pressed={phoneTableOpen} onClick={() => chooseLayout(true)}>Full table</button>
           </div>
         ) },
         { label: null, node: (
@@ -1762,23 +1897,12 @@ function MyTeamTab({
               <option value="comfortable">Comfort</option><option value="compact">Compact</option>
             </select>)}
           </div>
-        ) }, { label: 'Saved table views', node: (
+        ) }, ...(!standardLeague ? [{ label: 'Saved table views', node: (
           <div className="wr-roster-saved-views">
             <span>{filtered.length} / {allPlayers.length} shown</span>
-            {window.WR?.SavedViews?.SavedViewBar && React.createElement(window.WR.SavedViews.SavedViewBar, {
-              surface: 'roster',
-              leagueId: currentLeague?.id,
-              currentState: { columns: visibleCols, sort: rosterSort, filters: { rosterFilter, rosterGroupMode, rowDensity } },
-              onApply: (v) => {
-                if (Array.isArray(v.columns) && v.columns.length) { setVisibleCols(v.columns); setColPreset('custom'); }
-                if (v.sort && v.sort.key) setRosterSort({ key: v.sort.key, dir: v.sort.dir || 1 });
-                if (v.filters && typeof v.filters.rosterFilter === 'string') setRosterFilter(v.filters.rosterFilter);
-                if (v.filters && typeof v.filters.rosterGroupMode === 'string') setRosterGroupMode(v.filters.rosterGroupMode);
-                if (v.filters && typeof v.filters.rowDensity === 'string') setRowDensity(v.filters.rowDensity);
-              },
-            })}
+            {savedTableViews}
           </div>
-        ) }] : []),
+        ) }] : [])] : []),
       ],
       footer: (
         <React.Fragment>
@@ -1823,7 +1947,7 @@ function MyTeamTab({
     if (taxiAlerts.length) _reviewGroups.push({ label: 'Taxi moves', sub: String(taxiAlerts.length), rows: taxiAlerts.map(r => _reviewRow(r, 'taxi')) });
     if (_sellRows.length) _reviewGroups.push({ label: 'Trade reviews', sub: String(_sellRows.length), rows: _sellRows.map(r => _reviewRow(r, 'sell')) });
     if (_reviewGroups.length || (isPro && seasonalRoster)) {
-      _reviewSheetEl = React.createElement(window.WR.Sheet, { open: reviewOpen, onClose: () => setReviewOpen(false), title: 'Review roster' },
+      _reviewSheetEl = React.createElement(ReviewPanel, { open: reviewOpen, onClose: () => setReviewOpen(false), title: 'Review roster' },
         React.createElement('div', { style: { padding: '2px 12px 8px', display: 'flex', flexDirection: 'column', gap: '12px' } },
           React.createElement('div', { style: { fontFamily: 'var(--font-body)', fontSize: '0.8rem', color: 'var(--text-muted)', padding: '0 2px', lineHeight: 1.4 } }, 'Roster limits and your saved calls. Tap a player to review the options.'),
           _reviewGroups.length ? React.createElement(window.WR.CardList, { groups: _reviewGroups })
@@ -1836,13 +1960,33 @@ function MyTeamTab({
 
   // Phone rows follow the same filter, sort, and grouping as the full table.
   // The compact player button opens the existing dossier and roster actions.
+  const matchesSearch = r => !phoneSearch.trim() || `${getPlayerName(r.pid)} ${r.pos} ${r.p.team || 'FA'}`.toLowerCase().includes(phoneSearch.trim().toLowerCase());
+  const selectedRow = filtered.find(r => r.pid === expandedPid && (phoneTableOpen || matchesSearch(r)));
+  const renderPlayerDetail = r => (
+    <section id={'roster-detail-' + r.pid} className="wr-roster-mobile-detail" aria-label={getPlayerName(r.pid) + ' player details'}
+      onKeyDown={event => { if (standardLeague && event.key === 'Escape' && !event.defaultPrevented) { event.stopPropagation(); closePlayer(r.pid); } }}>
+      {standardLeague && <header className="wr-roster-detail-heading"><div><span>{r.pos} · {r.p.team || 'FA'}</span><h3 tabIndex={-1}>{getPlayerName(r.pid)}</h3></div>
+        <button type="button" onClick={() => closePlayer(r.pid)} aria-label={'Close details for ' + getPlayerName(r.pid)}>×</button></header>}
+      <div className="mc-player-actions">
+        {standardLeague && window.wrComparePlayers && <button type="button" data-compare-player onClick={() => comparePlayer(r)}>Compare</button>}
+        {skinFeatures.showTrades !== false && <button type="button" onClick={() => { window._wrTradeBuilderTarget = { pid: r.pid, returnTab: 'myteam', ts: Date.now() }; setActiveTab?.('trades'); window.dispatchEvent(new CustomEvent('wr:open-trade-builder', { detail: window._wrTradeBuilderTarget })); }}>Build a trade</button>}
+        {(!standardLeague || (skinFeatures.showGameDay ?? resolvedLeagueSkin?.phase === 'in_season')) && <button type="button" onClick={() => setActiveTab?.('lineup')}>Set lineup</button>}
+        <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('wr:mission-alex-open', { detail: { prompt: 'Help me decide what to do with ' + getPlayerName(r.pid) + ' on my roster.', pid: r.pid } }))}>Ask Alex</button>
+        {standardLeague && skinFeatures.showTrades !== false && <button type="button" onClick={() => { window._wrTradeFinderTarget = { pid: r.pid, mode: 'my', ts: Date.now() }; setActiveTab?.('trades'); window.dispatchEvent(new CustomEvent('wr:open-trade-finder', { detail: { pid: r.pid } })); }}>Trade Finder</button>}
+      </div>
+      {replaceCompare?.pid === String(r.pid) && <div className="wr-roster-compare-replace" role="group" aria-label="Replace a comparison player"><p>Your comparison has four players. Choose one to replace.</p>
+        {replaceCompare.ids.map(id => <button key={id} type="button" onClick={() => comparePlayer(r, id)}>{getPlayerName(id)}</button>)}
+        <button type="button" onClick={() => setReplaceCompare(null)}>Cancel</button>
+      </div>}
+      {renderExpandBody(r, { phone: true })}
+    </section>
+  );
   const _renderPhoneCards = () => {
     const groups = [];
     // Lenses decorate the user's roster order and groups in place.
     const lensActive = !!rosterLens && rosterLens.mode !== 'off' && !rosterLens.loading;
     filtered.forEach(r => {
-      const query = phoneSearch.trim().toLowerCase();
-      if (query && !`${getPlayerName(r.pid)} ${r.pos} ${r.p.team || 'FA'}`.toLowerCase().includes(query)) return;
+      if (!matchesSearch(r)) return;
       const opportunity = lensActive && (rosterLens?.byAnchor.get(String(r.pid))?.length || 0) > 0;
       const key = getRowGroupKey(r);
       let g = groups[groups.length - 1];
@@ -1862,12 +2006,12 @@ function MyTeamTab({
       } : _phoneSlotFor(_phoneSlotKeys[0], r);
       g.rows.push(
         <div key={r.pid} className="wr-roster-mobile-player" data-wr-drop-flag={isDropFlag ? '1' : undefined} data-wr-roster-pid={r.pid} data-wr-lens-source={isLensSource ? rosterLens.mode : undefined} data-wr-lens-state={opportunity ? isLensSource ? 'active' : 'available' : undefined}>
-          <button type="button" className="wr-roster-mobile-player-trigger" data-wr-lens-gain={lensCandidate ? '1' : undefined} aria-describedby={lensCandidate ? 'roster-lens-gain-' + r.pid : undefined} aria-label={opportunity ? (isLensSource ? 'Collapse move for ' : 'Preview move for ') + getPlayerName(r.pid) : undefined} aria-expanded={opportunity ? isLensSource : isExpanded} aria-controls={opportunity ? isLensSource ? 'roster-lens-' + r.pid : undefined : isExpanded ? 'roster-detail-' + r.pid : undefined} onClick={() => {
+          <button type="button" className="wr-roster-mobile-player-trigger" data-roster-trigger={r.pid} data-wr-lens-gain={lensCandidate ? '1' : undefined} aria-describedby={lensCandidate ? 'roster-lens-gain-' + r.pid : undefined} aria-label={opportunity ? (isLensSource ? 'Collapse move for ' : 'Preview move for ') + getPlayerName(r.pid) : undefined} aria-expanded={opportunity ? isLensSource : isExpanded} aria-controls={opportunity ? isLensSource ? 'roster-lens-' + r.pid : undefined : isExpanded ? 'roster-detail-' + r.pid : undefined} onClick={event => {
             if (opportunity) {
               setExpandedPid(null);
               if (isLensSource) phoneRosterLens.clear();
               else phoneRosterLens.choose(rosterLens.byAnchor.get(String(r.pid))[0]);
-            } else setExpandedPid(prev => prev === r.pid ? null : r.pid);
+            } else togglePlayer(r, event);
           }} title={opportunity ? isLensSource ? 'Collapse move' : 'Preview move' : 'Open roster player detail'}>
             <span className="wr-roster-mobile-player-avatar" aria-hidden="true">{getPlayerName(r.pid).split(/\s+/).slice(0, 2).map(part => part[0]).join('')}</span>
             <span className="wr-roster-mobile-player-identity">
@@ -1878,21 +2022,14 @@ function MyTeamTab({
             {!lensCandidate && (metricPreference ? <span className="mc-roster-metrics" style={{ '--mc-columns': metricPreference.selected.length }}>{window.WR.PlayerMetrics.slots(metricPreference.selected, {
               proj: projFor(r.pid)?.available !== false ? projFor(r.pid)?.points?.median : null,
               ppg: window.App?.WeeklyProj?.formStats?.(r.pid, 5)?.rollingPPG,
-              dhq: showRosterRosPoints ? rosterRosPoints(r.pid) : r.dhq,
+              dhq: showRosterRosPoints ? rosterRosPoints(r.pid) : r.valueShown,
               age: r.age || null, season: r.curGP > 0 ? r.curPPG : null,
               bye: window.App?.NFLByes?.weekForPlayer?.(r.p, byeSeason), matchup: isPro ? projFor(r.pid)?.matchupGrade : null,
             }).map(stat => <span key={stat.key} title={stat.key === 'dhq' ? valueLabel : stat.label}><strong>{stat.value}</strong><small>{stat.key === 'dhq' && showRosterRosPoints ? 'ROS PTS' : stat.label}</small></span>)}</span> : <span className="wr-roster-mobile-player-value" data-tone={primaryStat.tone}><span>{primaryStat.label}</span><strong>{primaryStat.value}</strong></span>)}
             <span className="wr-roster-mobile-player-chevron" aria-hidden="true">{isExpanded ? '⌄' : '›'}</span>
           </button>
           {phoneRosterLens && <window.WR.RosterLens.Row lens={phoneRosterLens} pid={r.pid} onOpenPlayer={pid => setExpandedPid(prev => prev === pid ? null : pid)} inlineSummary />}
-          {isExpanded && <div id={'roster-detail-' + r.pid} className="wr-roster-mobile-detail">
-            <div className="mc-player-actions">
-              {skinFeatures.showTrades !== false && <button type="button" onClick={() => { window._wrTradeBuilderTarget = { pid: r.pid, returnTab: 'myteam', ts: Date.now() }; setActiveTab?.('trades'); window.dispatchEvent(new CustomEvent('wr:open-trade-builder', { detail: window._wrTradeBuilderTarget })); }}>Build a trade</button>}
-              <button type="button" onClick={() => setActiveTab?.('lineup')}>Set lineup</button>
-              <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('wr:mission-alex-open', { detail: { prompt: 'Help me decide what to do with ' + getPlayerName(r.pid) + ' on my roster.', pid: r.pid } }))}>Ask Alex</button>
-            </div>
-            {renderExpandBody(r, { phone: true })}
-          </div>}
+          {isExpanded && !splitDetail && renderPlayerDetail(r)}
         </div>
       );
     });
@@ -1908,7 +2045,7 @@ function MyTeamTab({
         className="wr-roster-sort-header" nameControl={orderPicker}
         columns={window.WR.PlayerMetrics.slots(metricPreference.selected, {}).map(slot => ({ key: _phoneMetricSortKeys[slot.key], label: slot.key === 'dhq' && showRosterRosPoints ? 'ROS PTS' : slot.label, title: _phoneMetricSortLabels[_phoneMetricSortKeys[slot.key]] }))}
         sort={{ key: rosterSort.key, dir: _phoneSortDescending ? -1 : 1 }} onSort={sortByColumn}
-        style={{ gridTemplateColumns: `minmax(95px,1fr) repeat(${metricPreference.selected.length},minmax(0,${1.35 / metricPreference.selected.length}fr))` }}
+        style={{ gridTemplateColumns: standardLeague ? 'minmax(95px,1fr) minmax(0,1.35fr)' : `minmax(95px,1fr) repeat(${metricPreference.selected.length},minmax(0,${1.35 / metricPreference.selected.length}fr))` }}
       />;
     return <div ref={phoneRosterListRef} className="wr-roster-mobile-player-list" aria-label="Roster players">
       {sortHeader}
@@ -1998,9 +2135,9 @@ function MyTeamTab({
                 </div>
               )}
               {/* Normal row */}
-              <div className={[actionClass, isUntouchable ? 'wr-untouchable' : ''].filter(Boolean).join(' ')} role="button" tabIndex={0} title="Open roster player detail" style={{ display: 'flex', overflow: 'visible', borderTop: 'none', borderBottom: isExpanded ? 'none' : '1px solid var(--ov-3, rgba(255,255,255,0.035))', cursor: 'pointer', background: rowBg, transition: 'background 0.1s' }}
-                onClick={() => setExpandedPid(prev => prev === r.pid ? null : r.pid)}
-                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpandedPid(prev => prev === r.pid ? null : r.pid); } }}
+              <div className={[actionClass, isUntouchable ? 'wr-untouchable' : ''].filter(Boolean).join(' ')} role="button" tabIndex={0} data-roster-trigger={r.pid} aria-expanded={isExpanded} title="Open roster player detail" style={{ display: 'flex', overflow: 'visible', borderTop: 'none', borderBottom: isExpanded ? 'none' : '1px solid var(--ov-3, rgba(255,255,255,0.035))', cursor: 'pointer', background: rowBg, transition: 'background 0.1s' }}
+                onClick={event => togglePlayer(r, event)}
+                onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); togglePlayer(r, event); } }}
                 onMouseEnter={e => { if (!isExpanded) { e.currentTarget.style.background = 'var(--acc-fill1, rgba(212,175,55,0.06))'; const fc = e.currentTarget.firstElementChild; if (fc) fc.style.background = frozenHoverBg; } }}
                 onMouseLeave={e => { if (!isExpanded) { e.currentTarget.style.background = rowBg; const fc = e.currentTarget.firstElementChild; if (fc) fc.style.background = frozenBg; } }}>
                 {/* Frozen player info */}
@@ -2036,7 +2173,7 @@ function MyTeamTab({
               {/* Inline expand card — Madden/FM style */}
               {isExpanded && (
                 <div style={{ borderBottom: '2px solid var(--acc-line1, rgba(212,175,55,0.2))', background: 'linear-gradient(180deg, var(--surf-solid, rgba(18,18,24,0.99)), var(--surf-solid, rgba(6,6,10,0.99)))', padding: '12px 14px', animation: 'wrFadeIn 0.2s ease', position: 'sticky', left: 0, zIndex: 3, width: boardWidth ? boardWidth + 'px' : '100%', boxSizing: 'border-box' }}>
-                  <window.WR.MobileSection phone={_phone} title="Full player profile" summary="Trends, career statistics and scouting notes">{renderExpandBody(r)}</window.WR.MobileSection>
+                  {standardLeague ? renderPlayerDetail(r) : <window.WR.MobileSection phone={_phone} title="Full player profile" summary="Trends, career statistics and scouting notes">{renderExpandBody(r)}</window.WR.MobileSection>}
                 </div>
               )}
             </React.Fragment>
@@ -2097,13 +2234,14 @@ function MyTeamTab({
       })();
 
   return (
-    <div className={_phone ? 'wr-roster-mobile' + (rosterLens && rosterLens.mode !== 'off' ? ' wr-roster-lens-active' : '') : undefined} style={{ padding: _phone ? '12px var(--wr-phone-gutter, 12px) 8px' : 'var(--card-pad, 16px 18px)', display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
-      {_phone && <React.Fragment>
+    <div ref={workspaceRef} data-league-roster={standardLeague || undefined} className={rosterWorkspace ? 'wr-roster-mobile' + (rosterLens && rosterLens.mode !== 'off' ? ' wr-roster-lens-active' : '') : undefined} style={{ padding: _phone ? '12px var(--wr-phone-gutter, 12px) 8px' : 'var(--card-pad, 16px 18px)', display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
+      {standardLeague && <span ref={workspaceWidthRef} className="wr-roster-width-probe" aria-hidden="true" />}
+      {rosterWorkspace && <React.Fragment>
         {_phoneHeroEl}
         {_phoneSheetEl}
         {_reviewSheetEl}
       </React.Fragment>}
-      {rosterLens && <window.WR.RosterLens.Controls lens={rosterLens} compact={!_phone || phoneTableOpen} inlinePids={new Set(_phone && !phoneTableOpen ? rows.map(r => String(r.pid)) : [])} />}
+      {rosterLens && <window.WR.RosterLens.Controls lens={rosterLens} compact={!rosterWorkspace || phoneTableOpen} inlinePids={new Set(rosterWorkspace && !phoneTableOpen ? rows.map(r => String(r.pid)) : [])} />}
       {isChoppedRoster && <section className={_phone ? 'wr-roster-mobile-byes' : undefined} aria-label="Roster bye weeks" style={{ border: '1px solid var(--acc-line1, rgba(212,175,55,.25))', borderRadius: 'var(--card-radius, 10px)', padding: '12px', color: 'var(--silver)' }}>
         <details>
         <summary style={{ cursor: 'pointer', minHeight: '44px', fontSize: '0.8rem', color: 'var(--gold)' }}>
@@ -2123,7 +2261,7 @@ function MyTeamTab({
         {byeSummary.unknown.length > 0 && <p style={{ fontSize: '0.75rem', marginBottom: 0 }}>Bye unavailable: {byeSummary.unknown.map(pid => getPlayerName(pid)).join(', ')}.</p>}
         </details>
       </section>}
-      {!_phone && <React.Fragment>
+      {!rosterWorkspace && <React.Fragment>
       {isCompactRoster && (() => {
         const ppgLabelMap = { season: 'Season', l5: 'L5', l3: 'L3' };
         const rowLabelMap = { comfortable: 'Comfort', compact: 'Compact' };
@@ -2200,12 +2338,12 @@ function MyTeamTab({
       )}
       </React.Fragment>}
 
-      <div className={_phone ? 'wr-roster-mobile-content' : undefined}>
+      <div className={rosterWorkspace ? 'wr-roster-mobile-content' : undefined}>
 
       {/* Column picker dropdown — desktop/tablet only; the phone tier re-homes
           the SAME showColPicker state into the WR.FilterSheet below (shared
           customizer treatment with Free Agency's colpick). */}
-      {showColPicker && !_phone && (
+      {showColPicker && !rosterWorkspace && (
         <div style={{ background: 'linear-gradient(180deg, var(--surf-solid, rgba(22,22,29,0.98)), var(--surf-solid, rgba(10,10,14,0.98)))', border: '1px solid var(--acc-line1, rgba(212,175,55,0.22))', borderRadius: 'var(--card-radius, 10px)', padding: '12px', marginBottom: '10px', boxShadow: '0 10px 28px rgba(0,0,0,0.24)' }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', marginBottom: '10px', flexWrap: 'wrap' }}>
             <div style={{ fontFamily: 'Rajdhani, sans-serif', fontSize: 'var(--text-title, 1.125rem)', color: 'var(--white)', fontWeight: 700, letterSpacing: '0.04em' }}>Customize Columns</div>
@@ -2281,7 +2419,7 @@ function MyTeamTab({
           then "Available" add chips grouped by the EXISTING columnGroups
           metadata (addVisibleColumn). Free/Pro: ROSTER_COLUMNS.action is
           deleted upstream for free, so the option never exists here. */}
-      {_phone && React.createElement(window.WR.FilterSheet, {
+      {rosterWorkspace && React.createElement(FilterPanel, {
         open: !!showColPicker,
         onClose: () => setShowColPicker(false),
         title: 'Customize columns',
@@ -2335,11 +2473,12 @@ function MyTeamTab({
         ),
       })}
 
-      {_phone && <section className="wr-roster-mobile-players" aria-label="Your players">
+      {rosterWorkspace && <section className="wr-roster-mobile-players" aria-label="Your players">
         {rosterLens && rosterLens.mode !== 'off' ? <details className="wr-lens-roster-settings"><summary>Roster filters · {rosterFilter}{phoneSearch.trim() ? ' · “' + phoneSearch.trim() + '”' : ''}</summary>{_phonePillsEl}</details> : _phonePillsEl}
-        {phoneTableOpen ? <div className="wr-sticky-table-wrap" style={{ border: 'none' }}>{_renderRosterBoard()}</div> : <React.Fragment>
+        {phoneTableOpen ? <div className="wr-sticky-table-wrap" style={{ border: 'none' }}>{_renderRosterBoard()}</div> : <div className="wr-roster-list-workspace" data-split={splitDetail && !!selectedRow || undefined}>
           {_renderPhoneCards()}
-        </React.Fragment>}
+          {splitDetail && selectedRow && renderPlayerDetail(selectedRow)}
+        </div>}
       </section>}
 
       {/* GM's Desk — the standing cut/taxi advisory, framed as a decision memo
@@ -2374,7 +2513,7 @@ function MyTeamTab({
                   pos: r.pos,
                   name: getPlayerName(r.pid),
                   tag: [r.p?.team || 'FA', r.age ? String(r.age) : null, r.peakPhase].filter(Boolean).join(' · '),
-                  slots: [{ label: 'DHQ', value: (r.dhq || 0).toLocaleString(), strong: true }],
+                  slots: [{ label: 'DHQ', value: r.valueShown == null ? '—' : r.valueShown.toLocaleString(), strong: true }],
                   verdict: React.createElement('span', {
                     style: { fontFamily: 'var(--font-mono)', fontSize: 'var(--text-micro, 0.6875rem)', fontWeight: 700, padding: '2px 6px', borderRadius: 'var(--card-radius-xs, 5px)', border: '1px solid ' + wrAlpha(col, '80'), color: col, letterSpacing: '0.02em', whiteSpace: 'nowrap', textTransform: 'uppercase' },
                   }, verdict === 'CUT' ? 'CUT' : 'STASH → TAXI'),
@@ -2411,7 +2550,7 @@ function MyTeamTab({
             pos: r.pos,
             name: getPlayerName(r.pid),
             tag: [r.p?.team || 'FA', r.age ? String(r.age) : null].filter(Boolean).join(' · '),
-            slots: [{ label: 'SHORTLIST SCORE', value: (r.dhq || 0).toLocaleString(), strong: true }],
+            slots: [{ label: 'SHORTLIST SCORE', value: r.valueShown == null ? '—' : r.valueShown.toLocaleString(), strong: true }],
             expanded: expandedPid === r.pid,
             onClick: () => setExpandedPid(prev => prev === r.pid ? null : r.pid),
             title: 'Keeper candidate — show roster details',
@@ -2464,7 +2603,7 @@ function MyTeamTab({
           hoisted board verbatim; the phone tier re-homes it: AssetRow card
           list by default, or the full board inside the scoped Deep Data
           scroll wrap (P7) so no column is ever lost. */}
-      {!_phone && _renderRosterBoard()}
+      {!rosterWorkspace && _renderRosterBoard()}
 
       </div>
     </div>

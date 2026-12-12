@@ -476,6 +476,7 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
 }
 
 function LeagueCentralTab({
+    standardLeague,
     currentLeague,
     leagueSkin,
     myRoster,
@@ -489,6 +490,7 @@ function LeagueCentralTab({
     setActiveTab,
     onOpenTeam,
     overview = false,
+    sportsOverview = false,
     // Merged-home mode (redraft / chopped): this tab IS the landing page, so
     // it also carries the intelligence briefing and the Home widget grid.
     // Both arrive as ready-built elements from league-detail.js rather than as
@@ -587,7 +589,7 @@ function LeagueCentralTab({
     // Share the existing current-week subscriptions unless a history view needs
     // a separate current feed; disabled hooks create no additional requests.
     const currentWeek = window.App.LeagueLiveScores.currentWeek(currentLeague);
-    const separateOverviewFeed = overview && isPhone && Number(scoreWeek) !== Number(currentWeek);
+    const separateOverviewFeed = overview && Number(scoreWeek) !== Number(currentWeek);
     const overviewBoardFeed = window.App.LeagueLiveScores.useScores({ league: currentLeague, week: currentWeek, enabled: separateOverviewFeed });
     const overviewContextFeed = window.App.LeagueLiveTable?.useContext({ league: currentLeague, board: overviewBoardFeed, playersData, enabled: separateOverviewFeed && !isChopped });
     const overviewBoard = separateOverviewFeed ? overviewBoardFeed : board;
@@ -1058,13 +1060,14 @@ function LeagueCentralTab({
         currentLeague, myRoster, playersData, statsData, priorData, onOpenTeam,
         getOwnerName: _getOwnerName, getPlayerName: _getPlayerName, setActiveTab,
         selectedWeek: scoreWeek, onWeekChange: week => setScoreSelection({ key: `${leagueId}|${season}`, week }),
-        onRefresh: liveContext?.refresh, fullBoard: isPhone, overview,
+        onRefresh: liveContext?.refresh, fullBoard: isPhone || overview, overview,
     });
     let overviewHealth = null;
-    if (overview && isPhone && myRoster && typeof window.assessTeamFromGlobal === 'function') {
+    const intelligenceReady = !sportsOverview || (window.App?.LI_LOADED && String(window.App.LI?.sourceLeagueId) === String(leagueId));
+    if (overview && intelligenceReady && myRoster && typeof window.assessTeamFromGlobal === 'function') {
         try { overviewHealth = window.assessTeamFromGlobal(myRoster.roster_id)?.healthScore ?? null; } catch (_) { /* unavailable read stays empty */ }
     }
-    const showOverviewStandings = overview && isPhone && !isChopped && overviewContext?.enabled
+    const showOverviewStandings = overview && !isChopped && overviewContext?.enabled
         && window.App.LeagueLiveStandings?.overviewWindow({ league: currentLeague, nflState: window.S?.nflState,
             week: Number(overviewBoard.week), currentWeek: Number(currentWeek), games: overviewContext.games || [] });
     const overviewStandings = showOverviewStandings && overviewContext.history?.updatedAt
@@ -1079,9 +1082,10 @@ function LeagueCentralTab({
     const overviewSummaryLive = showOverviewStandings ? overviewHasLive : liveReady;
     const overviewTeam = overviewSummaryTeams.find(team => sameId(team.rosterId, myRoster?.roster_id));
     const overviewRank = overviewTeam ? (overviewSummaryLive ? overviewTeam.rank : overviewSummaryTeams.indexOf(overviewTeam) + 1) : null;
-    if (overview && isPhone) return <div ref={centralRef} className="la-mobile la-central mc-league-overview">
+    if (overview) {
+        const teamSections = <>
         <LeagueOverviewDecisions currentLeague={currentLeague} leagueSkin={resolvedLeagueSkin} myRoster={myRoster} playersData={playersData} statsData={statsData} priorData={priorData} scoreBoard={overviewBoard} odds={odds} getOwnerName={_getOwnerName} setActiveTab={setActiveTab} />
-        {isChopped && window.WrChopBlock && <window.WrChopBlock active compact phone currentLeague={currentLeague} myRoster={myRoster} onOpenLeague={() => setActiveTab?.('central')} />}
+        {isChopped && window.WrChopBlock && <window.WrChopBlock active compact phone={isPhone} currentLeague={currentLeague} myRoster={myRoster} onOpenLeague={() => setActiveTab?.('central')} />}
         {!isChopped && overviewTeam && <button type="button" className="mc-overview-summary" aria-label="Open your league standing and season outlook" onClick={() => setActiveTab?.('central')}>
             <span><small>{overviewSummaryLive ? 'Live record' : 'Record'}</small><strong>{overviewTeam.wins}–{overviewTeam.losses}{overviewTeam.ties ? '–' + overviewTeam.ties : ''}</strong></span>
             <span><small>Standing</small><strong>{overviewRank != null ? '#' + overviewRank : '—'}<em> / {overviewSummaryTeams.length}</em></strong></span>
@@ -1094,9 +1098,17 @@ function LeagueCentralTab({
             stale={!!overviewBoard.error || ['stale', 'error', 'refreshing'].includes(overviewBoard.status) || ['stale', 'error'].includes(overviewContext.history?.status)}
             updatedAt={overviewBoard.updatedAt} onOpenLeague={() => setActiveTab?.('central')} onOpenTeam={onOpenTeam}
             onRefresh={() => { overviewBoard.refresh?.(); overviewContext.refresh?.(); }} />}
+        </>;
+        const competition = <>
         {renderScoreboard()}
         {(!showOverviewStandings || !window.MobileLiveStandings) && <div className="mc-context-actions"><button type="button" onClick={() => setActiveTab?.(isChopped ? 'fa' : 'central')}>{isChopped ? 'Explore waivers →' : 'Full standings →'}</button><button type="button" onClick={() => setActiveTab?.('lineup')}>Game Day →</button></div>}
-    </div>;
+        </>;
+        return <div ref={centralRef} className="la-mobile la-central mc-league-overview">
+            {sportsOverview
+                ? <><div className="league-sports-week-team">{teamSections}</div><div className="league-sports-week-field">{competition}</div></>
+                : <>{teamSections}{competition}</>}
+        </div>;
+    }
 
     const providerKey = String(currentLeague?._platform || currentLeague?.platform || currentLeague?.provider || window.S?.platform || 'sleeper').toLowerCase();
     const providerName = currentLeague?._mfl || currentLeague?._mflLeagueId ? 'MFL' : ({ sleeper: 'Sleeper', mfl: 'MFL', espn: 'ESPN', yahoo: 'Yahoo' })[providerKey] || 'your league platform';
@@ -1114,9 +1126,12 @@ function LeagueCentralTab({
     const phoneStandingsNotice = isPhone && liveReady && !standingsWarning ? liveTable.status === 'baseline'
         ? 'Live results begin when matchups start.' : liveContext.historical ? `Results through Week ${board.week} · movement from the start of that week.` : 'Provisional records · official standings may differ.' : standingsNotice;
 
+    const wideLeague = standardLeague && !isPhone && !homeMerged;
+    const seasonTabs = renderSeasonView ? [['season','Season'], ...(!standardLeague || isChopped || !noPlayoffs ? [['odds','Odds']] : [])] : [];
+    const seasonDetail = innerTab === 'league' && seasonTabs.some(([key]) => key === phoneLeagueView);
     return (
-        <div ref={centralRef} className={isPhone ? 'la-mobile la-central mc-league' : undefined} style={{ padding: isPhone ? '0' : '20px 24px', maxWidth: '1500px', margin: '0 auto', paddingBottom: '54px' }}>
-            {!isPhone && <div style={{ marginBottom: '14px' }}>
+        <div ref={centralRef} className={isPhone ? 'la-mobile la-central mc-league' : wideLeague ? 'sl-competition' : undefined} style={{ padding: isPhone ? '0' : '20px 24px', maxWidth: '1500px', margin: '0 auto', paddingBottom: '54px' }}>
+            {!isPhone && !wideLeague && <div style={{ marginBottom: '14px' }}>
                 <div style={{ fontFamily: RAJ, fontWeight: 700, fontSize: isPhone ? '1.3rem' : '1.6rem', color: WHITE, letterSpacing: '0.02em' }}>
                     {homeMerged ? 'Command Center' : 'League Central'}
                 </div>
@@ -1128,7 +1143,7 @@ function LeagueCentralTab({
 
             {isPhone && <React.Fragment>
                 <nav className={'mc-section-tabs' + (renderSeasonView ? ' mc-league-season-tabs' : '')} aria-label="League views">
-                    {[['standings', isChopped ? 'Survival' : 'Standings'], ['scores', 'Scores'], ...(renderSeasonView ? [['season', 'Season'], ['odds', 'Odds']] : [])].map(([key, label]) => <button type="button" key={key} aria-pressed={phoneLeagueView === key && innerTab === 'league'} onClick={() => { setPhoneLeagueView(key); setInnerTab('league'); setLeagueViewMenuOpen(false); }}>{label}</button>)}
+                    {[['standings', isChopped ? 'Survival' : 'Standings'], ['scores', 'Scores'], ...seasonTabs].map(([key, label]) => <button type="button" key={key} aria-pressed={phoneLeagueView === key && innerTab === 'league'} onClick={() => { setPhoneLeagueView(key); setInnerTab('league'); setLeagueViewMenuOpen(false); }}>{label}</button>)}
                     {cupVisible && <button type="button" aria-pressed={innerTab === 'cup'} onClick={() => { setInnerTab('cup'); setLeagueViewMenuOpen(false); }}>Cup</button>}
                     <button type="button" className="mc-league-view-menu" aria-label="Customize League views" aria-expanded={leagueViewMenuOpen} onClick={() => setLeagueViewMenuOpen(open => !open)}>•••</button>
                 </nav>
@@ -1137,7 +1152,12 @@ function LeagueCentralTab({
                     <label><input type="checkbox" checked={cupVisible} onChange={event => setCupVisible(event.target.checked)} /> Show Cup on this device</label>
                 </div>}
             </React.Fragment>}
-            {(!isPhone || (innerTab === 'league' && phoneLeagueView === 'scores')) && renderScoreboard()}
+            {wideLeague && <nav className="sl-view-bar" aria-label="Competition views">
+                <button type="button" aria-pressed={innerTab === 'league' && !seasonDetail} onClick={() => { setInnerTab('league'); setPhoneLeagueView('standings'); }}>Standings &amp; scores</button>
+                {seasonTabs.map(([key,label]) => <button type="button" key={key} aria-pressed={innerTab === 'league' && phoneLeagueView === key} onClick={() => { setInnerTab('league'); setPhoneLeagueView(key); }}>{label}</button>)}
+                {cupVisible && <button type="button" aria-pressed={innerTab === 'cup'} onClick={() => setInnerTab('cup')}>In-season Cup</button>}
+            </nav>}
+            {((!isPhone && (!wideLeague || (innerTab === 'league' && !seasonDetail))) || (isPhone && innerTab === 'league' && phoneLeagueView === 'scores')) && renderScoreboard()}
 
             {/* Briefing — always the first thing you see on entry, collapsible
                 to a one-line bar once you've read it. */}
@@ -1162,7 +1182,7 @@ function LeagueCentralTab({
             )}
 
             {/* League / KPIs */}
-            {(!isPhone && (homeMerged || cupEnabled)) && (
+            {(!isPhone && !wideLeague && (homeMerged || cupEnabled)) && (
                 <div style={{ display: 'flex', gap: '22px', borderBottom: '1px solid rgba(255,255,255,0.07)', marginBottom: '14px' }}>
                     {[...(homeMerged ? (isChopped ? [['kpis', 'KPIs'], ['league', 'League']] : [['league', 'League'], ['kpis', 'KPIs']]) : [['league', 'League']]), ...(cupEnabled ? [['cup', 'In-season Cup']] : [])].map(([k, label]) => (
                         <button key={k} type="button" onClick={() => setInnerTab(k)} style={{
@@ -1175,7 +1195,7 @@ function LeagueCentralTab({
                 </div>
             )}
 
-            {isPhone && innerTab === 'league' && ['season', 'odds'].includes(phoneLeagueView) && renderSeasonView ? renderSeasonView(phoneLeagueView) : cupVisible && innerTab === 'cup' ? <React.Fragment>
+            {(isPhone || wideLeague) && seasonDetail ? renderSeasonView(phoneLeagueView) : cupVisible && innerTab === 'cup' ? <React.Fragment>
                 {React.createElement(window.WoeppelCupPanel, { key: leagueId + ':' + season, league: currentLeague, getOwnerName: _getOwnerName, myRoster })}
             </React.Fragment> : homeMerged && innerTab === 'kpis' ? (
                 <div style={{ margin: isPhone ? '0 -14px' : '0 -24px' }}>{kpiSlot}</div>

@@ -78,7 +78,7 @@ function routeUrlModel(pathname, search, hash) {
   return pathname + (qs ? '?' + qs : '') + (hash || '');
 }
 
-function parseHashModel(hash, search, defaultTab = 'lenses') {
+function parseHashModel(hash, search, defaultTab = 'dashboard') {
   const params = new URLSearchParams((hash || '').replace('#', ''));
   const query = new URLSearchParams(search || '');
   const rawTab = params.get('tab') || query.get('tab') || defaultTab;

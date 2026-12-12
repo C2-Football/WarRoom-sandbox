@@ -26,11 +26,11 @@ events['wr:phone-menu']();render();button('Customize bottom menu').props.onClick
 nodes(out).find(n=>n.props['aria-label']==='Move lineup left').props.onClick();render();
 assert.deepEqual(chips().map(text),['Roster','Game Day','League','Waivers']);
 props.workspaceOptions.accountId='b';render();assert.deepEqual(chips().map(text),['Overview','Roster','League','Game Day'],'account isolation');
-check('Overview').props.onChange();render();check('Lenses').props.onChange();render();
-assert.deepEqual(chips().map(text),['Roster','League','Game Day','Lenses'],'Lenses can be added by choice');
-state=[];render();assert.deepEqual(chips().map(text),['Roster','League','Game Day','Lenses'],'optional Lenses choice survives remount');
-props.workspaceOptions.isInstalledApp=false;render();assert.deepEqual(chips().map(text),['Roster','League','Game Day','Lenses'],'browser mode preserves a saved custom dock');
-props.workspaceOptions.accountId='c';render();assert.deepEqual(chips().map(text),['Lenses','Roster','League','Game Day'],'browser starts with Lenses without a saved preference');
+check('Overview').props.onChange();render();check('Saved views').props.onChange();render();
+assert.deepEqual(chips().map(text),['Roster','League','Game Day','Saved views'],'Lenses can be added by choice');
+state=[];render();assert.deepEqual(chips().map(text),['Roster','League','Game Day','Saved views'],'optional Lenses choice survives remount');
+props.workspaceOptions.isInstalledApp=false;render();assert.deepEqual(chips().map(text),['Roster','League','Game Day','Saved views'],'browser mode preserves a saved custom dock');
+props.workspaceOptions.accountId='c';render();assert.deepEqual(chips().map(text),['Overview','Roster','League','Game Day'],'browser starts with Overview without a saved preference');
 props.workspaceOptions.isInstalledApp=true;render();assert.deepEqual(chips().map(text),['Overview','Roster','League','Game Day'],'installed mode starts with Overview without a saved preference');
 assert.deepEqual(W.dockSelection(['trades','lineup','lineup','unknown'],{showTrades:false,showGameDay:true}),['lineup']);
 assert.deepEqual(W.dockSelection([],{}),[],'Top-left menu remains usable with zero selected');

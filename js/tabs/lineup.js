@@ -207,7 +207,7 @@ function LineupTab(props) {
 
 function MyLineupTab({
     myRoster, currentLeague, leagueSkin, playersData, statsData, stats2025Data, statsSeason,
-    sleeperUserId, gmStrategy, setActiveTab, timeRecomputeTs, rosterView = false, initialView = 'week', seasonView = null,
+    sleeperUserId, gmStrategy, setActiveTab, timeRecomputeTs, standardLeague = false, rosterView = false, initialView = 'week', seasonView = null,
 }) {
     const metricPreference = window.WR?.PlayerMetrics?.useMetrics(sleeperUserId, currentLeague?.league_id || currentLeague?.id);
     const WP = window.App && window.App.WeeklyProj;
@@ -951,11 +951,24 @@ function MyLineupTab({
             {scoreVisible ? (started ? 'Locked' : 'Game status unverified') : <>{label}{started && submitted ? ' · ' + (Number.isFinite(actual) ? actual.toFixed(2) : '—') + ' pts' : ''}{started ? ' · Locked' : ''}</>}
         </span>;
     }
+    const homeTeamName = standardLeague && myRoster ? window.WrWireIdentity?.resolve(currentLeague, myRoster.roster_id, { teamName: myRoster.metadata?.team_name })?.teamName : null;
+    const survivalLeague = leagueSkin?.type === 'chopped' || window.App?.Chopped?.isChopped?.(currentLeague);
+    const wideSeasonOdds = !isPhone && (survivalLeague || leagueSkin?.features?.showPlayoffOdds !== false);
+    function gameDayViews(includeOdds = wideSeasonOdds) {
+        const active = includeOdds && gdView === 'odds' ? 'odds' : phoneView;
+        const views = [['week', 'Lineup'], ['matchup', 'Matchup']];
+        if (includeOdds) views.push(['odds', survivalLeague ? 'Survival odds' : 'Season odds']);
+        return <div className="gd-standard-views" role="group" aria-label="Game Day views">{views.map(([id,label]) =>
+            <button key={id} type="button" aria-pressed={id === active} onClick={() => {
+                if (id !== 'odds') setPhoneView(id);
+                setGdView(id === 'odds' ? 'odds' : 'week');
+            }}>{label}</button>)}</div>;
+    }
     const mobileScoreboard = (
         <section className="gd-scoreboard" aria-label="Week matchup score">
             <div className="gd-eyebrow">Week {liveWeek} · {mobileScoreStatus}</div>
             <div className="gd-scoreboard-sides">
-                <div><span className="gd-team-name">Your team</span><strong>{liveTotal == null ? '—' : liveTotal.toFixed(2)}</strong></div>
+                <div><span className="gd-team-name">{homeTeamName || 'Your team'}</span><strong>{liveTotal == null ? '—' : liveTotal.toFixed(2)}</strong></div>
                 {liveOpponent ? <React.Fragment><span className="gd-versus" aria-hidden="true">vs</span><div><span className="gd-team-name">{liveOpponentName}</span><strong>{liveOpponentTotal == null ? '—' : liveOpponentTotal.toFixed(2)}</strong></div></React.Fragment> : null}
             </div>
             <div className="gd-score-update">
@@ -1049,22 +1062,61 @@ function MyLineupTab({
 
     // Reuse the existing season reads and gates in League, even when weekly
     // lineup projections are unavailable. No lineup controls mount here.
-    if (isPhone && seasonView === 'season') return <div className="gd-mobile">{renderRail()}</div>;
-    if (isPhone && seasonView === 'odds') {
-        const chopped = leagueSkin?.type === 'chopped' || window.App?.Chopped?.isChopped?.(currentLeague);
-        const odds = chopped
-            ? window.WrChopBlock && <window.WrChopBlock active phone currentLeague={currentLeague} myRoster={myRoster} />
+    const embeddedSeason = !!seasonView && (standardLeague || isPhone);
+    const seasonClass = isPhone ? 'gd-mobile' : 'gd-standard-workspace gd-season-detail';
+    if (embeddedSeason && seasonView === 'season') return <div className={seasonClass}>{renderRail()}</div>;
+    if ((embeddedSeason && seasonView === 'odds') || (standardLeague && wideSeasonOdds && gdView === 'odds')) {
+        const odds = survivalLeague
+            ? window.WrChopBlock && <window.WrChopBlock active phone={isPhone} currentLeague={currentLeague} myRoster={myRoster} />
             : leagueSkin?.features?.showPlayoffOdds !== false && window.WrSeasonOdds && <window.WrSeasonOdds active
                 currentLeague={currentLeague} myRoster={myRoster} playersData={playersData}
                 statsData={statsData} stats2025Data={stats2025Data} leagueSkin={leagueSkin} pro={pro} onSummary={onSimSummary} />;
-        return <div className="gd-mobile">{odds || <p className="gd-muted">Season odds are unavailable.</p>}</div>;
+        return <div className={embeddedSeason ? seasonClass : 'gd-standard-workspace'}>
+            {!embeddedSeason && gameDayViews()}
+            {odds || <p className="gd-muted">Season odds are unavailable.</p>}
+        </div>;
     }
-
     if (!WP || !SS) {
         return <div style={{ padding: '24px', color: SILVER }}>Start/Sit engine not loaded.</div>;
     }
     if (!result || !result.optimal || !result.optimal.starters.length) {
         const scoreReview = reviewComparison?.available && (reviewComparison.hasStarted || reviewComparison.phase === 'past') ? <MatchupBreakdown matchup={null} comparison={reviewComparison} week={reviewWeek} pro={pro} pmeta={pmeta} compact={isPhone} reviewControls={reviewNavigator} benchmarkContext={matchupBenchmarkContext} /> : <>{reviewNavigator}<p className="gd-muted">Submitted matchup scores are unavailable for this week.</p></>;
+        if (standardLeague) {
+            const submitted = Array.isArray(liveRow?.starters) && !isFutureWeek ? liveRow.starters : [];
+            const reviewAvailable = reviewComparison?.available && (reviewComparison.hasStarted || reviewComparison.phase === 'past');
+            const reviewText = reviewWeek === liveWeek && liveTotal != null
+                ? 'The starter breakdown has not been reported for this week.'
+                : 'No submitted matchup breakdown is available for Week ' + reviewWeek + '.';
+            return <div className="gd-standard-workspace">
+                {gameDayViews()}
+                {phoneView === 'matchup' ? (reviewAvailable ? scoreReview : <>
+                    {reviewNavigator}
+                    {trackingLineup && reviewWeek === planningWeek && mobileScoreboard}
+                    <p className="gd-standard-note">{reviewText}</p>
+                </>) : <>
+                    {weekNavigator}
+                    <div className="gd-standard-score-layout">
+                        <div>{trackingLineup && mobileScoreboard}
+                            <p className="gd-standard-note">Weekly projections are unavailable for Week {planningWeek}.</p>
+                            {trackingLineup && mobileScoreHelp}
+                        </div>
+                        {submitted.length > 0 && <section className="gd-submitted-lineup" aria-label="Submitted lineup">
+                            <h2>Submitted lineup</h2>
+                            <table><thead><tr><th scope="col">Slot</th><th scope="col">Player</th><th scope="col">Actual pts</th></tr></thead>
+                                <tbody>{submitted.map((pid, index) => {
+                                    const empty = !pid || String(pid) === '0';
+                                    const player = empty ? null : pmeta(pid);
+                                    const points = empty || !trackingLineup || gameState(pid) === 'upcoming' ? null : Live?.playerPoints(liveRow, pid);
+                                    return <tr key={index}><td>{startingSlots.find(slot => slot.idx === index)?.slotName || '—'}</td>
+                                        <th scope="row">{empty ? 'Empty slot' : player.name}{player?.team && <small>{player.team}</small>}</th>
+                                        <td>{Number.isFinite(points) ? points.toFixed(2) : '—'}</td></tr>;
+                                })}</tbody>
+                            </table>
+                        </section>}
+                    </div>
+                </>}
+            </div>;
+        }
         return (
             <div className={isPhone ? 'gd-mobile' : ''} style={{ padding: isPhone ? '14px 12px' : '20px 16px', color: SILVER, maxWidth: '1240px', margin: '0 auto' }}>
                 {isPhone && <div className="wr-seg gd-view-nav" aria-label="Game Day views"><button type="button" aria-pressed={phoneView !== 'matchup'} onClick={() => setPhoneView('week')}>Lineup</button><button type="button" aria-pressed={phoneView === 'matchup'} onClick={() => setPhoneView('matchup')}>Matchup</button></div>}
@@ -1127,6 +1179,7 @@ function MyLineupTab({
         const meta = pmeta(pid);
         const proj = projOf(pid);
         const pts = proj && proj.points;
+        const ProjectionCell = standardLeague && pro && pts ? 'button' : 'span';
         const grade = (proj && proj.matchupGrade) || '—';
         const opp = proj && proj.opponent;
         const status = injuryOf(pid);
@@ -1143,12 +1196,15 @@ function MyLineupTab({
                 <LineupInjuryBadge status={status} />
                 <LineupLiveStatus pid={pid} />
             </span>
-            <span style={{ textAlign: 'right', ...(pro && pts ? { cursor: 'pointer' } : {}) }}
+            <ProjectionCell type={ProjectionCell === 'button' ? 'button' : undefined}
+                className={ProjectionCell === 'button' ? 'gd-ledger-control' : undefined}
+                aria-label={ProjectionCell === 'button' ? 'Projection breakdown for ' + meta.name : undefined}
+                style={{ textAlign: 'right', ...(pro && pts ? { cursor: 'pointer' } : {}) }}
                 title={pro && pts ? 'Why this number — tap for the projection ledger' : undefined}
                 onClick={pro && pts ? (e => { e.stopPropagation(); setExplainPid(pid); }) : undefined}>
                 <span style={{ color: TEXT, fontWeight: 700, fontVariantNumeric: 'tabular-nums', ...(pro && pts ? { borderBottom: '1px dotted rgba(212,175,55,0.5)' } : {}) }}>{pts ? (pts[objective] || 0).toFixed(1) : '—'}</span>
                 {pro && pts ? <span style={{ display: 'block', color: SILVER, opacity: 0.6, fontSize: fz('0.56rem'), fontVariantNumeric: 'tabular-nums' }}>{pts.floor.toFixed(0)}–{pts.ceiling.toFixed(0)}</span> : null}
-            </span>
+            </ProjectionCell>
             {pro ? <span style={{ textAlign: 'center' }}><span title={opp && opp.abbr ? ('vs ' + opp.abbr) : ('Matchup ' + grade)} style={{ fontWeight: 700, color: gradeColor(grade), fontSize: '0.78rem' }}>{grade}</span></span> : null}
             {!isPhone ? (<React.Fragment>
                 {num(Number.isFinite(fs?.rollingPPG) ? fs.rollingPPG.toFixed(1) : '—', TEXT)}
@@ -1636,7 +1692,7 @@ function MyLineupTab({
         };
 
         return (
-            <div className="gd-mobile">
+            <div className={standardLeague ? "gd-mobile gd-standard-workspace" : "gd-mobile"}>
                 {ledgerNode}
                 <div className="wr-seg gd-view-nav" aria-label="Game Day views">
                     <button aria-pressed={phoneView === 'week'} className={phoneView === 'week' ? 'is-on' : ''} onClick={() => setPhoneView('week')}>Lineup</button>
@@ -1753,7 +1809,7 @@ function MyLineupTab({
     // Desktop This Week ⇄ Odds toggle. Desktop already shows the season rail
     // beside the lineup, so it needs no separate "Season" view — only a way
     // to reach the odds. Rendered in both desktop branches below.
-    const gdSeg = (
+    const gdSeg = standardLeague ? gameDayViews() : (
         <div style={{ display: 'inline-flex', border: `1px solid ${LINE}`, borderRadius: 'var(--card-radius-sm, 8px)', overflow: 'hidden', marginBottom: '14px' }}>
             {[['week', 'This Week'], ['odds', 'Season Odds']].map(([k, label]) => (
                 <button key={k} onClick={() => setGdView(k)}
@@ -1764,7 +1820,7 @@ function MyLineupTab({
         </div>
     );
 
-    if (gdView === 'odds') {
+    if (!standardLeague && gdView === 'odds') {
         return (
             <div style={{ maxWidth: '1240px', margin: '0 auto', padding: '20px 16px 60px' }}>
                 {gdSeg}
@@ -1781,11 +1837,20 @@ function MyLineupTab({
         );
     }
 
+    const SlotAction = standardLeague ? 'button' : 'span';
+    const EmptySlot = standardLeague ? 'button' : 'div';
+    function closeSlotChoice(event) {
+        event?.currentTarget?.closest('[data-gd-slot]')?.querySelector('.gd-slot-toggle')?.focus();
+        setOpenSlot(null);
+    }
+
+    if (standardLeague && phoneView === 'matchup') return <div className="gd-standard-workspace">{gdSeg}{matchupPanel}</div>;
     return (
-        <div style={{ maxWidth: '1240px', margin: '0 auto', padding: '20px 16px 60px' }}>
+        <div className={standardLeague ? 'gd-standard-workspace' : undefined} style={{ maxWidth: '1240px', margin: '0 auto', padding: '20px 16px 60px' }}>
             {ledgerNode}
             {gdSeg}
             {weekNavigator}
+            {standardLeague && trackingLineup && mobileScoreboard}
 
             {/* Alex's game-day note */}
             {note && optimizerAvailable ? (
@@ -1858,7 +1923,7 @@ function MyLineupTab({
                 ) : null}
             </div>
 
-            {matchupPanel}
+            {!standardLeague && matchupPanel}
 
             {/* Unified interactive lineup table */}
             <div id="gameday-starting-lineup" style={{ background: PANEL, border: `1px solid ${LINE}`, borderRadius: 'var(--card-radius-sm, 8px)', overflow: 'hidden' }}>
@@ -1871,17 +1936,20 @@ function MyLineupTab({
                         ))}
                     </div>
                 </div>
-                {trackingLineup ? mobileScoreboard : null}
+                {!standardLeague && trackingLineup ? mobileScoreboard : null}
                 {headerRow}
                 {[...startingSlots].sort((a, b) => (SLOT_DISPLAY_ORDER[a.slotName] ?? 50) - (SLOT_DISPLAY_ORDER[b.slotName] ?? 50)).map(sl => {
                     const pid = workingAssign[sl.idx] || null;
                     const open = openSlot === sl.idx;
                     const elig = open ? eligibleFor(sl) : [];
                     return (
-                        <div key={sl.idx} style={{ borderBottom: `1px solid ${LINE}` }}>
+                        <div key={sl.idx} data-gd-slot={standardLeague ? sl.idx : undefined} style={{ borderBottom: `1px solid ${LINE}` }}>
                             <div onClick={() => setOpenSlot(open ? null : sl.idx)}
                                 style={{ display: 'grid', gridTemplateColumns: GRID, gap: '8px', padding: isPhone ? '11px 14px' : '9px 14px', minHeight: isPhone ? '44px' : undefined, alignItems: 'center', cursor: 'pointer', background: open ? 'var(--acc-fill2, rgba(212,175,55,0.08))' : 'transparent' }}>
-                                <span style={{ fontSize: '0.68rem', fontWeight: 700, color: GOLD, letterSpacing: '0.04em' }}>{sl.slotName.replace('_', ' ')}<span style={{ color: SILVER, marginLeft: '4px', fontSize: fz('0.6rem') }}>{open ? '▾' : '▸'}</span></span>
+                                <SlotAction type={standardLeague ? 'button' : undefined} className={standardLeague ? 'gd-slot-toggle' : undefined}
+                                    aria-expanded={standardLeague ? open : undefined}
+                                    aria-label={standardLeague ? sl.slotName + ' lineup slot, ' + (pid ? pmeta(pid).name : 'empty') : undefined}
+                                    style={{ fontSize: '0.68rem', fontWeight: 700, color: GOLD, letterSpacing: '0.04em' }}>{sl.slotName.replace('_', ' ')}<span aria-hidden="true" style={{ color: SILVER, marginLeft: '4px', fontSize: fz('0.6rem') }}>{open ? '▾' : '▸'}</span></SlotAction>
                                 <PlayerCells pid={pid} />
                             </div>
                             {open ? (
@@ -1903,16 +1971,20 @@ function MyLineupTab({
                                     {elig.map(epid => {
                                         const isCur = String(pid) === String(epid);
                                         return (
-                                            <div key={epid} onClick={() => { canChangePlayer(pid) && canChangePlayer(epid) && setWorkingAssign(w => ({ ...w, [sl.idx]: epid })); setOpenSlot(null); }}
+                                            <div key={epid} onClick={event => { canChangePlayer(pid) && canChangePlayer(epid) && setWorkingAssign(w => ({ ...w, [sl.idx]: epid })); closeSlotChoice(event); }}
                                                 style={{ display: 'grid', gridTemplateColumns: GRID, gap: '8px', padding: isPhone ? '10px 14px' : '7px 14px', minHeight: isPhone ? '44px' : undefined, alignItems: 'center', cursor: 'pointer', background: isCur ? 'rgba(212,175,55,0.10)' : 'transparent', borderLeft: isCur ? `3px solid ${GOLD}` : '3px solid transparent' }}>
-                                                <span style={{ fontSize: fz('0.6rem'), color: isCur ? GOLD : SILVER, fontWeight: 700 }}>{isCur ? 'IN' : suggestedForSlot(sl) === String(epid) ? 'LENS' : ''}</span>
+                                                <SlotAction type={standardLeague ? 'button' : undefined} className={standardLeague ? 'gd-slot-choice' : undefined}
+                                                    aria-label={standardLeague ? 'Start ' + pmeta(epid).name + ' at ' + sl.slotName : undefined}
+                                                    disabled={standardLeague ? !canChangePlayer(pid) || !canChangePlayer(epid) : undefined}
+                                                    style={{ fontSize: fz('0.6rem'), color: isCur ? GOLD : SILVER, fontWeight: 700 }}>{isCur ? 'IN' : suggestedForSlot(sl) === String(epid) ? 'LENS' : standardLeague ? 'START' : ''}</SlotAction>
                                                 <PlayerCells pid={epid} />
                                             </div>
                                         );
                                     })}
                                     {pid ? (
-                                        <div onClick={() => { canChangePlayer(pid) && setWorkingAssign(w => { const n = { ...w }; delete n[sl.idx]; return n; }); setOpenSlot(null); }}
-                                            style={{ padding: isPhone ? '13px 14px' : '7px 14px', cursor: 'pointer', color: RED, fontSize: '0.7rem', fontWeight: 600 }}>✕ Empty this slot</div>
+                                        <EmptySlot type={standardLeague ? 'button' : undefined} className={standardLeague ? 'gd-slot-choice' : undefined} disabled={standardLeague ? !canChangePlayer(pid) : undefined}
+                                            onClick={event => { canChangePlayer(pid) && setWorkingAssign(w => { const n = { ...w }; delete n[sl.idx]; return n; }); closeSlotChoice(event); }}
+                                            style={{ padding: isPhone ? '13px 14px' : '7px 14px', cursor: 'pointer', color: RED, fontSize: '0.7rem', fontWeight: 600 }}>✕ Empty this slot</EmptySlot>
                                     ) : null}
                                     {!elig.length ? <div style={{ padding: '7px 14px', color: SILVER, fontSize: '0.74rem', opacity: 0.7 }}>No eligible bench players.</div> : null}
                                 </div>

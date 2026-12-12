@@ -118,7 +118,7 @@
         }));
         return rows;
     }
-    function RosterPlayerStats({ pid, pos, player, playersData, currentLeague = {}, leagueType, phone }) {
+    function RosterPlayerStats({ pid, pos, player, playersData, currentLeague = {}, leagueType, phone, namedViews, selectionMemory }) {
         player = player || playersData?.[pid] || {};
         const engine = root.App?.LeagueStats;
         const latest = Number(root.S?.nflState?.season) || new Date().getFullYear();
@@ -127,7 +127,8 @@
         const type = leagueType || root.App?.LeagueSkin?.build?.({ league: currentLeague })?.type;
         const defaultMode = ['redraft', 'chopped'].includes(type) ? 'weekly' : 'season';
         const context = [pid, currentLeague.league_id || currentLeague.id || '', initial, type].join('|');
-        const [selection, setSelection] = React.useState({ context, mode: defaultMode, season: initial });
+        const saved = selectionMemory?.current?.context === context ? selectionMemory.current : null;
+        const [selection, setSelection] = React.useState(saved || { context, mode: defaultMode, season: initial });
         const selected = selection.context === context ? selection : { context, mode: defaultMode, season: initial };
         const { mode, season } = selected;
         const [revision, setRevision] = React.useState(0);
@@ -135,10 +136,20 @@
         const [expanded, setExpanded] = React.useState(null);
         const years = seasonYears(player, latest, initial);
         const requestKey = [context, mode, season, scoringKey(currentLeague.scoring_settings), mfl ? 'mfl' : 'nfl'].join('|');
-        const update = values => { setSelection({ ...selected, ...values }); setExpanded(null); };
+        const update = values => {
+            const next = { ...selected, ...values, row: null };
+            if (selectionMemory) selectionMemory.current = next;
+            setSelection(next);
+            setExpanded(null);
+        };
+        const toggleRow = key => {
+            const next = expanded === key ? null : key;
+            if (selectionMemory) selectionMemory.current = { ...selected, row: next };
+            setExpanded(next);
+        };
         React.useEffect(() => {
             let alive = true;
-            setExpanded(null);
+            setExpanded(saved?.mode === mode && saved.season === season ? saved.row : null);
             setLoad({ key: requestKey, status: 'loading', rows: [] });
             async function run() {
                 const client = statsClient(engine, currentLeague, playersData, pid, player);
@@ -177,7 +188,7 @@
                     ['FPTS', fmt(fpts, 1)], ['PPG', fmt(average(raw, season, fpts, gp), 1)], ['GP', fmt(gp)]
                 ].map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value)))),
                 h('table', null, h('thead', null, h('tr', null, cols.map(col => h('th', { key: col.label, scope: 'col', title: col.title }, col.label)))), h('tbody', null, h('tr', null, ...statCells(raw)))),
-                additional.length ? h('details', { className: 'wr-player-season-detail' }, h('summary', null, 'More stats'), h('dl', null, additional.map(col => h('div', { key: col.title }, h('dt', null, col.title), h('dd', null, fmt(col.value(raw))))))) : null)
+                additional.length ? h('details', { className: 'wr-player-season-detail' }, h('summary', null, namedViews ? 'Advanced stats' : 'More stats'), h('dl', null, additional.map(col => h('div', { key: col.title }, h('dt', null, col.title), h('dd', null, fmt(col.value(raw))))))) : null)
                 : h('p', { className: 'wr-player-stats-message' }, 'No stats reported for this season.');
         } else if (mode === 'career') {
             content = h('table', null,
@@ -185,7 +196,7 @@
                 h('tbody', null, rows.map(row => {
                     const key = 'y' + row.season, gp = finite(row.raw?.gp), fpts = points(row.raw, row.season, null);
                     return h(React.Fragment, { key }, h('tr', null,
-                        h('th', { scope: 'row' }, h('button', { onClick: () => setExpanded(expanded === key ? null : key), 'aria-expanded': expanded === key, 'aria-label': row.season + ' stat line' }, row.season)),
+                        h('th', { scope: 'row' }, h('button', { onClick: () => toggleRow(key), 'aria-expanded': expanded === key, 'aria-label': row.season + ' stat line' }, row.season)),
                         h('td', null, fmt(gp)), h('td', null, fmt(average(row.raw, row.season, fpts, gp), 1)), h('td', { className: 'wr-player-fpts' }, fmt(fpts, 1))), details(row.raw, key, 4));
                 })));
         } else {
@@ -195,7 +206,7 @@
             const chronological = [...rows].sort((a, b) => a.week - b.week);
             const maxPoints = Math.max(1, ...chronological.map(row => Math.abs(points(row.raw, season, row.week) ?? 0)));
             const rowId = week => 'wr-player-week-' + String(context).replace(/[^a-z0-9_-]/gi, '-') + '-' + week;
-            const toggleWeek = week => { const key = 'w' + week; setExpanded(expanded === key ? null : key); };
+            const toggleWeek = week => toggleRow('w' + week);
             const pointsStrip = reported.length ? h('figure', { className: 'wr-week-points', 'aria-label': 'Weekly fantasy points' },
                 h('figcaption', null, h('strong', null, 'Weekly points'), visual.pointsSummary ? h('span', null, fmt(visual.pointsSummary.median, 1) + ' median · ' + visual.pointsSummary.count + ' games') : h('span', null, 'Building a completed-game baseline')),
                 h('div', { className: 'wr-week-points-scroll', role: chronological.length > 7 ? 'region' : undefined, tabIndex: chronological.length > 7 ? 0 : undefined, 'aria-label': chronological.length > 7 ? 'Scroll weekly points horizontally' : undefined },
@@ -229,7 +240,7 @@
         const incomplete = rows.some(row => row.error);
         return h('section', { className: 'wr-player-stats' + (phone ? ' is-phone' : ''), 'aria-label': 'Player NFL stats' },
             h('div', { className: 'wr-player-stats-top' }, h('h4', null, 'NFL stats'), h('select', { value: season, 'aria-label': 'Roster player stats season', onChange: event => update({ season: Number(event.target.value) }) }, years.map(year => h('option', { key: year, value: year }, year)))),
-            h('div', { className: 'wr-player-stats-tabs', role: 'group', 'aria-label': 'Player stats view' }, ['weekly', 'season', 'career'].map(view => h('button', { key: view, 'aria-pressed': mode === view, onClick: () => update({ mode: view }) }, view[0].toUpperCase() + view.slice(1)))),
+            h('div', { className: 'wr-player-stats-tabs', role: 'group', 'aria-label': 'Player stats view' }, ['weekly', 'season', 'career'].map(view => h('button', { key: view, 'aria-pressed': mode === view, onClick: () => update({ mode: view }) }, namedViews && view === 'weekly' ? 'Game log' : view[0].toUpperCase() + view.slice(1)))),
             content,
             incomplete ? h('p', { role: 'alert', className: 'wr-player-stats-message' }, 'Some stats could not load. ', h('button', { onClick: retry }, 'Retry')) : null,
             h('p', { className: 'wr-player-stats-note' }, (mode === 'career' ? 'Through ' + season : season) + (mfl ? ' · MFL scoring' : ' · League scoring') + ' · — unavailable'));

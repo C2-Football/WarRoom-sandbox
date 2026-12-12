@@ -103,9 +103,9 @@ const surfaces = [
     checks: [
       ['role="button" tabIndex={0}', 'roster rows are accessible controls'],
       ['title="Open roster player detail"', 'roster rows expose their destination'],
-      ['onClick={() => setExpandedPid(prev => prev === r.pid ? null : r.pid)}', 'roster rows open player context'],
-      ["onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpandedPid(prev => prev === r.pid ? null : r.pid); } }}", 'roster rows support keyboard activation'],
-      ['<window.RosterPlayerStats pid={r.pid} pos={r.pos} player={r.p} playersData={playersData} currentLeague={currentLeague}', 'expanded context includes player stats with league and player context'],
+      ['onClick={event => togglePlayer(r, event)}', 'roster rows open player context'],
+      ["onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); togglePlayer(r, event); } }}", 'roster rows support keyboard activation'],
+      ['pid={r.pid} pos={r.pos} player={r.p} playersData={playersData} currentLeague={currentLeague}', 'expanded context includes player stats with league and player context'],
     ],
   },
   {

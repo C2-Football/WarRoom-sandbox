@@ -4,16 +4,16 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const W = require('../js/shared/league-workspaces.js');
 test('Overview remains home while Lenses is a separate workspace', () => {
-    assert.deepEqual(W.navigation().filter(w => !w.utility).map(w => w.label), ['Overview', 'Roster', 'Market', 'Draft', 'League', 'Research', 'Lenses']);
+    assert.deepEqual(W.navigation().filter(w => !w.utility).map(w => w.label), ['Overview', 'Roster', 'Market', 'Draft', 'League', 'Research', 'Saved views']);
     for (const [tab, group] of Object.entries({ lineup: 'team', strategy: 'team', decisions: 'team', fa: 'market', trades: 'market', calendar: 'league', trophies: 'league', stats: 'research', compare: 'research', lenses: 'lenses' })) {
         assert.equal(W.workspace(tab).id, group);
         assert.ok(W.views(group).some(v => v.tab === tab));
     }
 });
-test('every format defaults to Lenses in browsers and Overview when installed without changing saved dock choices', () => {
+test('every standard format defaults to Overview across presentations and preserves a custom dock', () => {
     for (const isInstalledApp of [false, true]) for (const isPhone of [false, true]) for (const leagueType of ['dynasty', 'redraft', 'chopped', 'unknown']) {
         const options = { isInstalledApp, isPhone, leagueType, showTrades: false, showGmOffice: false };
-        const expectedDefault = isInstalledApp ? 'dashboard' : 'lenses';
+        const expectedDefault = 'dashboard';
         assert.equal(W.defaultTab(options), expectedDefault);
         assert.equal(W.resolve(undefined, options).tab, expectedDefault);
         assert.equal(W.resolve('dashboard', options).label, 'Overview');
@@ -41,9 +41,9 @@ test('installed detection supports standalone display mode and iOS without treat
         vm.runInNewContext(source, sandbox);
         const api = environment.WR.LeagueWorkspaces;
         assert.equal(api.isInstalledApp(), installed);
-        assert.equal(api.defaultTab(), installed ? 'dashboard' : 'lenses');
-        assert.equal(api.resolve(undefined).tab, installed ? 'dashboard' : 'lenses');
-        assert.equal(api.defaultTab({ isInstalledApp: !installed }), installed ? 'lenses' : 'dashboard');
+        assert.equal(api.defaultTab(), 'dashboard');
+        assert.equal(api.resolve(undefined).tab, 'dashboard');
+        assert.equal(api.defaultTab({ standardLeague: false, isInstalledApp: !installed }), installed ? 'lenses' : 'dashboard');
     }
 });
 test('legacy analytics links retain their selected report in its new home', () => {
@@ -83,15 +83,16 @@ test('global Alex preferences stay reachable when the league has no GM office', 
 test('phone navigation has focused destinations and its own mock draft route', () => {
     const phone={isPhone:true};
     for (const [tab,fallback] of Object.entries({'team-outlook':'myteam','market-review':'fa','research-players':'stats','research-reports':'stats'})) {
-        assert.equal(W.resolve(tab,phone).tab,fallback);
-        assert(!W.views(W.workspace(tab).id,phone).some(route=>route.tab===tab));
+        assert.equal(W.resolve(tab,phone).tab,tab);
+        assert.equal(W.resolve(tab,{...phone,standardLeague:false}).tab,fallback);
+        assert(W.views(W.workspace(tab).id,phone).some(route=>route.tab===tab));
         assert.equal(W.resolve(tab).tab,tab,'Desktop keeps its full workspace');
     }
     assert.equal(W.resolve('mock-draft',phone).tab,'mock-draft');
     assert(W.views('draft',phone).some(route=>route.tab==='mock-draft'));
     assert.equal(W.resolve('mock-draft').tab,'draft');
-    assert.equal(W.resolve('stats',phone).label,'Stats hub');
-    assert.equal(W.workspace('stats',phone).label,'Stats hub');
+    assert.equal(W.resolve('stats',phone).label,'Research');
+    assert.equal(W.workspace('stats',phone).label,'Research');
     assert(W.views('league',phone).some(route=>route.tab==='wire'),'Wire remains in the menu');
     assert(!W.dockChoices(phone).some(route=>route.tab==='wire'),'Wire is only a menu destination');
 });
@@ -113,4 +114,16 @@ test('only an untouched previous starter layout receives the new defaults', () =
     const removed = previous.slice(1);
     assert.equal(W.upgradeStarter(removed, defaults, league), removed);
     assert.equal(W.upgradeStarter(defaults, defaults, league), defaults);
+});
+
+test('explicit device starting views are isolated by account and survive presentation changes', () => {
+    const entries = new Map();
+    const browser = { localStorage: { getItem: k => entries.get(k), setItem: (k,v) => entries.set(k,v) } };
+    vm.runInNewContext(fs.readFileSync(require.resolve('../js/shared/league-workspaces.js'), 'utf8'), { window: browser });
+    const routes = browser.WR.LeagueWorkspaces;
+    assert.equal(routes.saveStartTab('owner', 'lenses'), true);
+    assert.equal(routes.defaultTab({ accountId: 'owner', isInstalledApp: true }), 'lenses');
+    assert.equal(routes.defaultTab({ accountId: 'other' }), 'dashboard');
+    assert.equal(routes.saveStartTab('owner', 'invalid'), false);
+    assert.equal(routes.resolve('myteam', { accountId: 'owner' }).tab, 'myteam');
 });
