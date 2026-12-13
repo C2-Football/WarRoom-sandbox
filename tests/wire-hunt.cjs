@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 require('../js/shared/league-live-scores');
 require('../js/shared/league-wire-journal');
 require('../js/shared/league-wire-playoffs');
+require('../js/shared/wire-field-seeding');
 require('../js/shared/wire-hunt');
 const odds = require('../js/shared/playoff-odds');
 const api = global.WrWireHunt;
@@ -27,14 +28,57 @@ assert.match(api.matchupHistory(team(1),team(2),scores),/Team 2 won their last m
 assert.match(api.matchupHistory(team(1),team(3),scores),/Team 3 posted the higher score in 3 of 3 completed weeks/);
 const overlap = new Map([['1',{weekly:[{week:2,pts:90},{week:3,pts:115}]}],['3',{weekly:[{week:1,pts:200},{week:3,pts:105}]}]]);
 assert.match(api.matchupHistory(team(1),team(3),overlap),/Team 1 scored more in Week 3/);
-const medianRace = {slots:1,throughWeek:13,remainingWeeks:1,decisionsPerWeek:2,rows:[
-    {name:'Dirty Mike',wins:15,losses:11,ties:0,record:'15–11',pointsFor:1497.68},
-    {name:'Agamemnonmaxxing',wins:13,losses:13,ties:0,record:'13–13',pointsFor:1513.28},
-]};
-const dispatch = api.recordRace(medianRace);
-assert.match(dispatch.text,/Agamemnonmaxxing can draw level with Dirty Mike in Week 14/);
-assert.match(dispatch.body,/beats the league median.*Dirty Mike loses both.*15–13/);
-assert.match(dispatch.body,/Agamemnonmaxxing has scored 15.60 more points/);
+const records = [23,18,17,17,16,15,13,12,8,6,6,5];
+const ctb = {
+    league_id:'1356311207652360192', season:'2026',
+    settings:{start_week:1, playoff_teams:6, playoff_week_start:15, divisions:3, league_average_match:1},
+    rosters:records.map((_,i) => ({roster_id:i+1, owner_id:'o'+i})),
+    users:[
+        {user_id:'o5',metadata:{team_name:'Dirty Mike and the boys'}},
+        {user_id:'o6',metadata:{team_name:'Agamemnonmaxxing'}},
+    ],
+};
+const ctbTable = records.map((wins,i) => ({
+    rid:i+1, wins, losses:26-wins, ties:0,
+    pf:i===5 ? 1497.68 : i===6 ? 1513.28 : 1500,
+}));
+const medianRace = global.WrWirePlayoffs.race({league:ctb,edition:{table:ctbTable,completedThrough:13}});
+const ctbOpponents = new Map([
+    ['6',{name:'Reid em and Weep'}],
+    ['7',{name:'The Fighting Mongooses'}],
+]);
+const dispatch = api.recordRace(medianRace, ctbOpponents);
+const report = [dispatch.text, dispatch.body, ...dispatch.steps, dispatch.result].join(' ');
+assert.match(report,/final playoff (spot|place)|last playoff (spot|place)|sixth (seed|place)|No\. 6/i);
+assert.match(report,/Week 14/);
+assert.match(report,/15–11/);
+assert.match(report,/13–13/);
+assert.equal(dispatch.steps.length,2);
+assert.match(dispatch.steps[0],/Agamemnonmaxxing.*The Fighting Mongooses/);
+assert.match(dispatch.steps[0],/above .*median|beat(?:s|ing)? .*median|top half/i);
+assert.match(dispatch.steps[1],/Dirty Mike and the boys.*Reid em and Weep/);
+assert.match(dispatch.steps[1],/below .*median|bottom half/i);
+assert.match(dispatch.result,/15–13/);
+assert.match(dispatch.result,/15\.60/);
+assert.match(dispatch.result,/Agamemnonmaxxing.*No\. 6 seed/i);
+assert.match(dispatch.result,/tiebreak|total points/i);
+assert.doesNotMatch(report,/finish level|draw level|The overall standings have|Dirty Mike and the boys loses both/i);
+const noSchedule = api.recordRace(medianRace);
+assert.equal(noSchedule.steps.length,2);
+assert.match(noSchedule.steps.join(' '),/matchup|opponent/i);
+assert.doesNotMatch(noSchedule.steps.join(' '),/Reid em and Weep|The Fighting Mongooses|undefined/);
+// With another 13–13 team in the chase, passing Dirty Mike alone cannot guarantee the berth.
+const crowdedTable = ctbTable.map(row => row.rid===8 ? {...row,wins:13,losses:13} : row);
+const crowdedRace = global.WrWirePlayoffs.race({league:ctb,edition:{table:crowdedTable,completedThrough:13}});
+const crowded = api.recordRace(crowdedRace);
+assert.notEqual(crowded.result,dispatch.result);
+assert.match(crowded.result,/Agamemnonmaxxing.*ahead of Dirty Mike and the boys/);
+assert.doesNotMatch(crowded.result,/No\. 6 seed|last playoff spot/i);
+const behindOnPoints = {...medianRace,rows:medianRace.rows.map(r => r.id==='7' ? {...r,pointsFor:1482.08} : r)};
+assert.match(api.recordRace(behindOnPoints).result,/more than 15\.60 in Week 14/);
+const customRules = api.recordRace({...medianRace,supported:false});
+assert.match(customRules.result,/league’s seeding rules/);
+assert.doesNotMatch(customRules.result,/total points|No\. 6 seed/);
 assert.equal(api.recordRace({...medianRace,rows:[]}),null);
 const result = odds.simulate({league,ledger,futurePairs,sims:500,weeklyExit:true});
 for (const row of result.rows) {
@@ -68,6 +112,8 @@ function render(postseason, states, props = {}) {
     context.React.useState = () => [states[index++], () => {}];
     return JSON.stringify(global.WrWireHuntDesk({league,weeks,race:editionRace,seasons:[],postseason,teamFilter:'all',...props}));
 }
+const ctbView = render(false,[null,null,null],{league:ctb,race:medianRace,weeks:[]});
+for (const paragraph of [...noSchedule.steps,noSchedule.result]) assert(ctbView.includes(paragraph));
 const schedule = {key:'qa-race|2026|3|1',pairs:futurePairs};
 const waiting = render(false,[null,null,null]);
 assert.match(waiting,/Checking remaining matchups/);

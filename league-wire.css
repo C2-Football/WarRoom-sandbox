@@ -121,6 +121,8 @@
 .wr-hunt header small,.wr-hunt blockquote small {font:700 11px/1.4 system-ui;letter-spacing:.13em;text-transform:uppercase;color:#33624f}
 .wr-hunt header h3 {font:700 clamp(26px,4vw,43px)/1.04 Georgia,serif;letter-spacing:-.035em;margin:8px 0;color:#142e25}
 .wr-hunt p {font:15px/1.5 Georgia,serif;margin:8px 0;color:#2a312d}
+.wr-hunt .wr-hunt-scenario {font:15px/1.5 Georgia,serif;color:#2a312d;list-style:disc;padding-inline-start:1.35em;margin:8px 0}
+.wr-hunt-scenario li + li {margin-top:5px}
 .wr-hunt blockquote {border-left:3px solid #b87933;background:#f2ece1;margin:15px 0;padding:9px 14px}
 .wr-hunt blockquote p {font-style:italic;margin:3px 0}
 .wr-hunt .wr-hunt-stakes {border-top:1px solid #ccc9bb;padding-top:12px}

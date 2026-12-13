@@ -47,7 +47,7 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
     const selected = ranks.find(t => t.id === String(teamFilter));
     const scores = new Map(data?.rows.map(t => [t.rosterId, t]) || []);
     const opponents = api.nextOpponents(schedule, race);
-    const recordStory = api.recordRace(race);
+    const recordStory = api.recordRace(race, opponents);
     const seedReport = race.seedReport;
     const seedSummary = seedReport && ('winnerId' in seedReport ? seedReport.body : window.WrWireReading?.deck?.(seedReport) || seedReport.body);
     const candidates = new Map((seedReport?.comparison || []).map(t => [t.id, t]));
@@ -127,7 +127,11 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
     return <section className="wr-hunt" aria-label={phase}>
         <header><small>{phase} · {league.season}</small><h3>{headline}</h3>
         <p>{postseason ? champ ? 'Sleeper has recorded the championship result.' : round ? 'Official championship bracket' : bracket?.message || 'Checking the championship bracket…'
-            : seedReport ? seedSummary : selected ? selected.needed : recordStory.body}</p></header>
+            : seedReport ? seedSummary : selected ? selected.needed : recordStory.body}</p>
+        {!postseason && !seedReport && !selected && recordStory.steps && <>
+            <ul className="wr-hunt-scenario">{recordStory.steps.map(step => <li key={step}>{step}</li>)}</ul>
+            <p>{recordStory.result}</p>
+        </>}</header>
         {fieldDesk && <window.WrWireFieldDesk key={scheduleKey} league={league} race={race} weeks={weeks} ledger={data} schedule={schedule} teamFilter={teamFilter} priorSeasons={seasons} />}
         {!postseason && openForecast && window.WrWireFieldDesk && <button type="button" onClick={openForecast}>Explore playoff odds &amp; matchups →</button>}
         {postseason && round && <ul className="wr-hunt-games">{roundGames.map(g => g.teams.every(t => t.id) ? showGame(...g.teams,true,g.winnerId) : <li key={g.id}>{g.teams.map(t => t.name).join(' vs. ')}</li>)}{round.byes.filter(t => !selected || selected.id === t.id).map(t => <li key={t.id}>{t.name} · first-round bye</li>)}</ul>}

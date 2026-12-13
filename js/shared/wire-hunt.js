@@ -41,21 +41,58 @@
     }
     const formatPoints = value => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-    function recordRace(race) {
+    function finalMedianRace(race, leader, chaser, opponents) {
+        const week = race.throughWeek + 1;
+        const wins = t => t.wins + t.ties / 2;
+        const cutoff = wins(leader);
+        const twoTeamRace = race.supported
+            && race.rows.slice(0, race.slots - 1).every(t => wins(t) > cutoff)
+            && race.rows.slice(race.slots + 1).every(t => wins(t) + race.decisionsPerWeek < cutoff);
+        const pointsLead = Number.isFinite(chaser.pointsFor) && Number.isFinite(leader.pointsFor)
+            ? (Math.round(chaser.pointsFor * 100) - Math.round(leader.pointsFor * 100)) / 100 : null;
+        const seed = 'the No. ' + race.slots + ' seed';
+        const text = 'How ' + chaser.name + (twoTeamRace ? ' can take ' + seed : ' can catch ' + leader.name);
+        const body = twoTeamRace
+            ? leader.name + ' (' + leader.record + ') can clinch the last playoff spot with a win or tie against either its opponent or the league median. For ' + chaser.name + ' (' + chaser.record + ') to get in, both of these Week ' + week + ' outcomes must happen.'
+            : chaser.name + ' (' + chaser.record + ') trails ' + leader.name + ' (' + leader.record + ') by two wins. Both of these Week ' + week + ' outcomes would bring them even in the standings.';
+        const challengerOpponent = opponents.get(chaser.id), leaderOpponent = opponents.get(leader.id);
+        const steps = [
+            chaser.name + ' must ' + (challengerOpponent ? 'beat ' + challengerOpponent.name : 'win its matchup') + ' and finish in the top half of the league in scoring (above the weekly median).',
+            leader.name + ' must ' + (leaderOpponent ? 'lose to ' + leaderOpponent.name : 'lose its matchup') + ' and finish in the bottom half in scoring (below the median).',
+        ];
+        let result = leader.ties === chaser.ties
+            ? 'Both teams would finish ' + leader.wins + '–' + chaser.losses + (leader.ties ? '–' + leader.ties : '') + '.'
+            : 'That would tie the two teams in the standings.';
+        if (!race.supported) {
+            result += ' Their playoff positions would then depend on the league’s seeding rules.';
+        } else if (pointsLead == null) {
+            result += ' Total season points would break the record tie.';
+        } else if (pointsLead < 0) {
+            result += ' To finish ahead on total points, ' + chaser.name + ' would need to outscore ' + leader.name + ' by more than ' + formatPoints(-pointsLead) + ' in Week ' + week + '.';
+        } else {
+            result += ' ' + chaser.name + ' would outscore ' + leader.name + ' that week and ' + (pointsLead > 0
+                ? 'extend its ' + formatPoints(pointsLead) + '-point lead in season scoring.'
+                : 'pull ahead in season scoring.');
+            result += twoTeamRace ? ' That tiebreaker would give ' + chaser.name + ' ' + seed + '.'
+                : ' Total points would put ' + chaser.name + ' ahead of ' + leader.name + ' in the standings.';
+        }
+        return { text, body, steps, result };
+    }
+
+    function recordRace(race, opponents = new Map()) {
         const leader = race.rows?.[race.slots - 1], chaser = race.rows?.[race.slots];
         if (!leader || !chaser) return null;
         const gap = leader.wins - chaser.wins + (leader.ties - chaser.ties) / 2;
         const finalWeek = race.remainingWeeks === 1, week = race.throughWeek + 1;
         const lastChance = finalWeek && gap === race.decisionsPerWeek;
+        if (lastChance && race.decisionsPerWeek === 2) return finalMedianRace(race, leader, chaser, opponents);
         const text = lastChance ? chaser.name + ' can draw level with ' + leader.name + ' in Week ' + week
             : gap === 0 ? leader.name + ' and ' + chaser.name + ' are level on record'
                 : leader.name + ' leads ' + chaser.name + ' by ' + gap + (gap === 1 ? ' win' : ' wins');
         let body = 'The overall standings have ' + leader.name + ' (' + leader.record + ') at No. ' + race.slots + ' and ' + chaser.name + ' (' + chaser.record + ') at No. ' + (race.slots + 1) + '.';
         if (lastChance) {
             const finish = leader.ties === chaser.ties ? ' at ' + leader.wins + '–' + chaser.losses + (leader.ties ? '–' + leader.ties : '') : ' on record';
-            body += race.decisionsPerWeek === 2
-                ? ' If ' + chaser.name + ' wins the matchup and beats the league median while ' + leader.name + ' loses both, they finish level' + finish + '.'
-                : ' A win for ' + chaser.name + ' and a loss for ' + leader.name + ' would leave them level' + finish + '.';
+            body += ' A win for ' + chaser.name + ' and a loss for ' + leader.name + ' would leave them level' + finish + '.';
         } else if (race.remainingWeeks && race.decisionsPerWeek === 2) {
             body += ' Each remaining week counts twice, once for the matchup and once against the league median.';
         }
