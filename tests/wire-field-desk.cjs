@@ -108,3 +108,15 @@ test('the postseason predictor starts with the actual pair and recovers from sta
     assert.deepEqual(ids(h.compare('gone',3)),['1','3']);
     assert.equal(h.compare('1','1',1),null);
 });
+
+test('Predict redraws its field and bubble when a pick crosses the cut',()=>{
+    const h=harness('ctb',true,(id,picked)=>({'1':80,'2':picked?85:30,'3':70,'4':60,'5':15})[id]);
+    const names=()=>h.nodes(h.find('section','Projected playoff field')).filter(n=>n.type==='ul')
+        .map(list=>h.nodes(list).filter(n=>n.type==='button').map(h.text));
+    h.click('Predict matchups');
+    assert.deepEqual(names(),[['Alpha','Charlie','Delta'],['Bravo','Echo']]);
+    h.click('Pick Alpha to win in Week 14');
+    assert.deepEqual(names(),[['Bravo','Alpha','Charlie'],['Delta','Echo']]);
+    h.click('Reset picks');
+    assert.deepEqual(names(),[['Alpha','Charlie','Delta'],['Bravo','Echo']]);
+});

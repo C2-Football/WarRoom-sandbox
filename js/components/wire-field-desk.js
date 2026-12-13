@@ -116,17 +116,28 @@
         if (!rows || rows.length<2) return null;
         return <div className="wr-field-desk wr-field-standalone"><CompareTeams key={defaultId+'|'+opponentId} rows={rows} ledger={ledger} defaultId={defaultId} opponentId={opponentId}/></div>;
     };
-    function Matchups({forecast,baseline,rows,teams,picks,onPick,week,onWeek,defaultId,ledger}) {
+    function Matchups({league,slots,openTeam,forecast,baseline,rows,teams,picks,onPick,week,onWeek,defaultId,ledger}) {
         const games=baseline?.games || [];
         const weeks=[...new Set(games.map(g=>g.week))].sort((a,b)=>a-b);
         const active=weeks.includes(week)?week:weeks[0];
         const changes=(forecast?.available && baseline?.available && Object.keys(picks).length)
             ? forecast.rows.map(row=>({row,base:baseline.rows.find(t=>t.id===row.id)})).filter(x=>x.base).map(({row,base})=>({id:row.id,from:base.playoffPct,to:row.playoffPct,diff:row.playoffPct-base.playoffPct})).filter(t=>Math.abs(t.diff)>=0.05).sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)) : [];
+        const ranked = forecast?.available ? forecast.rows.filter(row => Number.isFinite(row.playoffPct))
+            .slice().sort((a,b) => b.playoffPct-a.playoffPct) : [];
+        const fieldRows = entries => <ul className="wr-field-seed-dist">{entries.map(row => {
+            const sources = root.WrWireIdentity?.logoSources?.(league,row.id) || [];
+            return <li key={row.id}><button type="button" className="wr-field-link" onClick={()=>openTeam(row.id)}>
+                {sources.length>0 && root.WrWireLogo && <root.WrWireLogo className="wr-field-logo" sources={sources} initials={nameOf(teams,row.id).slice(0,2)} />}
+                {nameOf(teams,row.id)}</button><Meter value={row.playoffPct}/></li>;
+        })}</ul>;
         return <div className="wr-field-predict">
+            {ranked.length>0 && <section className="wr-field-group" aria-label="Projected playoff field">
+                <h5>Projected playoff field</h5>{fieldRows(ranked.slice(0,slots))}
+                {ranked.length>slots && <><h5 style={{borderTop:'1px dashed currentColor',paddingTop:'.75rem'}}>On the bubble</h5>{fieldRows(ranked.slice(slots,slots+2))}</>}
+            </section>}
             <CompareTeams rows={rows} ledger={ledger} defaultId={defaultId}/>
             {games.length>0 && <>
                 <div className="wr-field-matchweek"><h5>Pick the winners</h5>{weeks.length>1 ? <label className="wr-field-select"><span>Matchup week</span><select value={active} onChange={e=>onWeek(Number(e.target.value))}>{weeks.map(w=><option key={w} value={w}>Week {w}</option>)}</select></label> : <b>Week {active}</b>}</div>
-                <p>{baseline?.available ? 'Pregame estimates use each team’s scoring history. Pick a winner to recalculate playoff odds, or select it again to clear the pick.' : 'Pregame matchup estimates use each team’s scoring history.'}</p>
                 <div className="wr-field-games">{games.filter(g=>g.week===active).map(g=><div key={g.key} className="wr-field-game" role="group" aria-label={nameOf(teams,g.a)+' versus '+nameOf(teams,g.b)}>
                     {[[g.a,g.winPctA,g.scoreA],[g.b,g.winPctB,g.scoreB]].map(([id,win,score])=><button key={id} type="button" disabled={!baseline?.available} aria-pressed={picks[g.key]===id} aria-label={'Pick '+nameOf(teams,id)+' to win in Week '+g.week} aria-description={pct(win)+' chance to win'+(Number.isFinite(score)?', '+score.toFixed(1)+' projected points':'')} onClick={()=>onPick(g.key,id)}>
                         <strong>{nameOf(teams,id)}</strong><b>{pct(win)} <span>to win</span></b><small>{Number.isFinite(score) && score.toFixed(1)+' projected points'}</small>{picks[g.key]===id && <em>Picked to win</em>}
@@ -134,11 +145,11 @@
                     </button>)}
                 </div>)}</div>
             </>}
-            {Object.keys(picks).length>0 && forecast?.available && <section className="wr-field-impact" aria-live="polite"><h5>Impact on playoff odds</h5>
+            {Object.keys(picks).length>0 && forecast?.available && <details className="wr-field-impact"><summary>Impact on playoff odds</summary>
                 {changes.length ? <table className="wr-field-grid"><thead><tr><th>Team</th><th>Before</th><th>With picks</th><th>Change</th></tr></thead><tbody>
                     {changes.map(t=><tr key={t.id}><th scope="row">{nameOf(teams,t.id)}</th><td>{pct(t.from)}</td><td>{pct(t.to)}</td><td>{changeText(t.diff)}</td></tr>)}
                 </tbody></table> : <p>The picked results give each team the same displayed playoff odds.</p>}
-            </section>}
+            </details>}
         </div>;
     }
     root.WrWireFieldDesk = function WireFieldDesk({league,race,ledger,schedule,priorSeasons,teamFilter}) {
@@ -185,7 +196,7 @@
             {tab==='divisions' && <div className="wr-field-standings">{divisions.map(d=>group(d.name,d.ids,'division'))}</div>}
             {tab==='seeds' && forecast?.available && <><div className="wr-field-seed-heading"><h5>Chance to finish at each seed</h5><TeamSelect label="Highlight a team" teams={rows} value={highlight} onChange={setHighlight} allowAll/></div><SeedBoard slots={race.slots} rows={forecast.rows} teams={teams} onTeam={openTeam} highlight={highlight}/></>}
             {tab==='paths' && <><TeamSelect label="Explore a team" teams={rows} value={selected.id} onChange={setFocused}/><TeamPaths team={selected} row={rates.get(selected.id)} baseline={count?baseline?.rows.find(r=>r.id===selected.id):null} teams={teams} race={race} onPredict={w=>{setWeek(w);openTab('predict');}}/></>}
-            {tab==='predict' && <Matchups forecast={forecast} baseline={baseline} rows={rows} teams={teams} picks={activePicks} onPick={pick} week={week} onWeek={setWeek} defaultId={selected.id} ledger={ledger}/>}
+            {tab==='predict' && <Matchups league={league} slots={race.slots} openTeam={openTeam} forecast={forecast} baseline={baseline} rows={rows} teams={teams} picks={activePicks} onPick={pick} week={week} onWeek={setWeek} defaultId={selected.id} ledger={ledger}/>}
             {forecast?.available && <details className="wr-field-method"><summary>How the forecast works</summary><p>{forecast.simCount.toLocaleString('en-US')} simulated finishes use the remaining schedule and each team’s scoring history through Week {race.throughWeek}. Picks condition the selected games on the chosen winners. A forecast of 0% or 100% describes the sampled finishes. Clinched and eliminated labels require a mathematical guarantee.</p>
                 {model.mode!=='assumed' && model.note && <p>{model.note}</p>}
                 {forecast.skipped>0 && <p>{forecast.skipped.toLocaleString('en-US')} additional finishes had an unresolved tiebreak and are excluded from the percentages.</p>}
