@@ -233,7 +233,10 @@
         if (slots >= table.length) return no('This league does not have a competitive playoff cutline.');
         const divisions = Number(settings.divisions || 0), custom = settings.playoff_seed_type !== 0 || (league.bracket_overrides_id != null && str(league.bracket_overrides_id) !== '0');
         const seedingRule = edition.seedingRule;
-        const supported = !seedingRule && divisions === 0 && !custom, futureDecisions = left * (median + 1);
+        const fieldRules = root.WrWireFieldSeeding;
+        const ctbOverall = fieldRules?.isCtb?.(league) && slots === 6 && (!seedingRule || seedingRule.label === fieldRules.ctbRule.label && seedingRule.text === fieldRules.ctbRule.text)
+            && !edition.seedReport && (league.bracket_overrides_id == null || str(league.bracket_overrides_id) === '0');
+        const supported = ctbOverall || !seedingRule && divisions === 0 && !custom, futureDecisions = left * (median + 1);
         const rows = table.map(row => {
             const id = str(row.rid ?? row.id), wins = Number(row.wins), ties = Number(row.ties);
             const minimum = wins + ties / 2, maximum = minimum + futureDecisions;

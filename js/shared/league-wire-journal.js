@@ -121,7 +121,7 @@
         const frozen = week === Number(settings.playoff_week_start) - 1 && last > week && officialPF === weeklyPF;
         const sameWeek = (last === week || frozen) && officialPF != null &&
             stats.wins === row.wins && stats.losses === row.losses && stats.ties === row.ties;
-        return { pf: sameWeek ? officialPF : weeklyPF, possible: sameWeek ? cents('ppts') : null };
+        return { pf: sameWeek ? officialPF : weeklyPF, possible: sameWeek ? cents('ppts') : null, pa: sameWeek ? cents('fpts_against') : null };
     }
     function ranked(stats) {
         const rows = [...stats.values()].map(t => ({ ...t })).sort((a, b) => (b.wins + b.ties / 2) - (a.wins + a.ties / 2) || b.pf - a.pf || id(a.rid).localeCompare(id(b.rid)));
@@ -255,7 +255,8 @@
         const psycho = root.WrWireSeventhSeed?.applies(league, priorSeasons);
         const ruling = activeDocs.find(d => d.imported && d.category === 'playoff_ruling');
         const playoffReference = bylaws?.playoffClause(clauses);
-        const seedingRule = ruling ? { label: ruling.name, text: ruling.text } : psycho ? { label: root.WrWireSeventhSeed.source, text: root.WrWireSeventhSeed.rule } : playoffReference;
+        const ctbRule = root.WrWireFieldSeeding?.isCtb?.(league) ? root.WrWireFieldSeeding.ctbRule : null;
+        const seedingRule = ruling ? { label: ruling.name, text: ruling.text } : psycho ? { label: root.WrWireSeventhSeed.source, text: root.WrWireSeventhSeed.rule } : ctbRule || playoffReference;
         const simpleRace = !seedingRule && headToHead && seats > 0 && Number(league.settings?.divisions || 0) < 2 && !league.settings?.playoff_seed_type;
         const briefCategories = new Set(['Record book', 'History made', 'Scoring crown', 'Milestone', 'Career milestone', 'Streak snapped', 'Back in business', 'On a roll', 'Hard luck', 'Power shift']);
         for (let week = start; week <= end; week++) {
@@ -561,7 +562,8 @@
                 id: 'bylaws:' + season + ':' + end, kind: 'story', category: 'Playoff race', label: 'WK ' + end + ' · PLAYOFF RULES',
                 season, week: end, weight: 92, bylawReport: true,
                 text: 'How the playoff field is decided', body: seedingRule.text, rosterIds: [],
-                related: [{ label: 'League rules · ' + seedingRule.label, text: seedingRule.text }], ...(seedReport || {}),
+                related: [{ label: 'League rules · ' + seedingRule.label, text: seedingRule.text },
+                    ...(ctbRule && playoffReference ? [{label:'Saved clause · ' + playoffReference.label, text:playoffReference.text}] : [])], ...(seedReport || {}),
             });
         }
         const withContext = s => {

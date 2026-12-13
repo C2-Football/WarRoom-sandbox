@@ -1,0 +1,119 @@
+/* The Wire's interactive playoff standings, in the same palette as its race report. */
+.wr-field-desk {
+    --field-ink: #192e24;
+    --field-green: #24543e;
+    --field-muted: #4a594e;
+    --field-rule: #c1cbc1;
+    --field-light: #edf2eb;
+    container-type: inline-size;
+    min-width: 0;
+    margin: 20px 0;
+    padding: 13px 0 10px;
+    border-block: 2px solid #244936;
+    color: var(--field-ink);
+    color-scheme: light;
+    font: 14px/1.4 system-ui, sans-serif;
+}
+.wr-field-desk h4,.wr-field-desk h5 { color: var(--field-ink); margin: 0; }
+.wr-field-desk h4 { font: 700 clamp(24px,4vw,30px)/1.1 Georgia,serif; letter-spacing: -.035em; scroll-margin-top: 82px; }
+.wr-field-desk h5 { font: 700 17px/1.25 Georgia,serif; }
+.wr-field-desk p { font: 14px/1.5 system-ui,sans-serif; color: var(--field-ink); margin: 6px 0; }
+.wr-field-desk small { font: 12px/1.45 system-ui,sans-serif; color: var(--field-muted); }
+.wr-field-desk button, .wr-field-desk select { min-width: 0; min-height: 38px; max-width: 100%; padding: 6px 9px; margin: 0; border: 1px solid var(--field-rule); border-radius: 3px; background: #fafbf6; color: var(--field-ink); font: 600 13px/1.35 system-ui,sans-serif; }
+.wr-field-desk button:hover, .wr-field-desk summary:hover { color: #153b29; background: var(--field-light); }
+.wr-field-desk :is(button,select,summary):focus-visible { outline: 2px solid #23583d; outline-offset: -2px; }
+.wr-field-heading { display: flex; align-items: baseline; gap: 4px 14px; justify-content: space-between; flex-wrap: wrap; }
+.wr-field-heading > span, .wr-field-matchweek > b { font-size: 12px; font-weight: 600; color: var(--field-muted); }
+.wr-field-nav { display: flex; flex-wrap: wrap; gap: 4px; padding: 12px 0; }
+.wr-field-nav button { flex: 1 0 auto; padding-inline: 9px; }
+.wr-field-nav button[aria-pressed="true"] { background: var(--field-green); border-color: var(--field-green); color: #fff; }
+.wr-field-nav button[aria-pressed="true"]:focus-visible,.wr-field-game button[aria-pressed="true"]:focus-visible { outline-color: #f9ca7d; outline-offset: -4px; }
+.wr-field-desk .wr-field-model-note,.wr-field-desk .wr-field-note { margin: 0 0 12px; padding: 9px 11px; background: #f4eee2; border-left: 3px solid #946622; font-size: 13px; }
+.wr-field-pick-count { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; background: var(--field-light); padding: 5px 10px; margin: 0 0 12px; color: var(--field-green); }
+.wr-field-pick-count strong { font-size: 13px; }
+.wr-field-pick-count button, .wr-field-desk button.wr-field-link { background: transparent; color: var(--field-green); border: 0; text-decoration: underline; text-underline-offset: 3px; }
+.wr-field-group { margin: 8px 0 18px; }
+.wr-field-group h5 { padding-block: 5px; }
+.wr-field-list, .wr-field-seed ol, .wr-field-seed-dist,.wr-field-conditions { margin: 0; padding: 0; list-style: none; }
+.wr-field-group .wr-field-row { display: grid; grid-template-columns: minmax(0,1fr) 6ch minmax(70px, 24%); gap: 8px; align-items: center; width: 100%; }
+.wr-field-columns { border-block: 1px solid var(--field-rule); min-height: 27px; color: var(--field-muted); font-size: 11px; font-weight: 650; letter-spacing: .03em; }
+.wr-field-columns span:not(:first-child) { text-align: right; white-space: nowrap; }
+.wr-field-group button.wr-field-row { border: 0; border-radius: 0; border-bottom: 1px solid #d4dbd2; min-height: 46px; padding: 7px 0; text-align: left; background: transparent; }
+.wr-field-group button.wr-field-row:hover, .wr-field-group button.wr-field-row:focus-visible { background: var(--field-light); }
+.wr-field-row:has(> :last-child:nth-child(2)) { grid-template-columns: minmax(0,1fr) 6ch; }
+.wr-field-name { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.wr-field-name > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.wr-field-name small { display: block; font-size: 10px; }
+.wr-field-rank { min-width: 1.2ch; text-align: center; font-size: 12px; color: var(--field-muted); }
+.wr-field-logo { position: relative; flex: 0 0 23px; width: 23px; height: 23px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: #e0e9de; color: var(--field-green); font-size: 9px; }
+.wr-field-logo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.wr-field-record,.wr-field-meter { font-variant-numeric: tabular-nums; }
+.wr-field-record { text-align: right; font-weight: 500; white-space: nowrap; }
+.wr-field-meter { display: grid; grid-template-columns: minmax(12px,1fr) 4.7ch; gap: 6px; align-items: center; }
+.wr-field-meter > span { display: block; height: 5px; background: #d7e0d6; border-radius: 8px; overflow: hidden; }
+.wr-field-meter i { display: block; height: 100%; background: #376947; }
+.wr-field-meter b { text-align: right; white-space: nowrap; color: var(--field-green); font-size: 13px; }
+.wr-field-desk summary { padding-block: 8px; cursor: pointer; color: var(--field-green); font: 600 13px/1.45 system-ui,sans-serif; }
+.wr-field-method { border-top: 1px solid var(--field-rule); margin-top: 14px; }
+.wr-field-method p { font-size: 13px; }
+.wr-field-select { display: grid; min-width: 0; gap: 3px; font-size: 12px; font-weight: 650; color: var(--field-muted); }
+.wr-field-select select { width: 100%; text-overflow: ellipsis; background-color: #fff; }
+.wr-field-seeds { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,240px),1fr)); gap: 12px; margin-top: 12px; }
+.wr-field-seed { border-top: 2px solid #729480; background: var(--field-light); padding: 10px; }
+.wr-field-seed h5 { margin-bottom: 5px; }
+.wr-field-seed li,.wr-field-seed-dist li { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(64px,1fr); gap: 8px; align-items: center; padding: 3px 0; }
+.wr-field-seed li button { background: transparent; border: 0; padding: 4px 0; min-height: 28px; text-align: left; overflow-wrap: anywhere; }
+.wr-field-seed li button:hover { text-decoration: underline; }
+.wr-field-team-head,.wr-field-matchweek { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 13px 0 6px; }
+.wr-field-team-head { background: #e6eee5; align-items: center; padding: 13px; border-left: 3px solid #50785c; }
+.wr-field-team-head h5 { font-size: 21px; }
+.wr-field-team-head p { margin: 3px 0 0; font-size: 12px; }
+.wr-field-hero-number { flex: none; display: grid; text-align: right; color: var(--field-green); }
+.wr-field-hero-number b { font: 700 28px/1 Georgia,serif; }
+.wr-field-hero-number span, .wr-field-delta { font-size: 12px; }
+.wr-field-metrics { margin: 0; display: grid; grid-template-columns: repeat(auto-fit,minmax(88px,1fr)); align-items: stretch; border-block: 1px solid var(--field-rule); }
+.wr-field-metrics > div { padding: 8px 4px; }
+.wr-field-metrics dt { color: var(--field-muted); font-size: 12px; }
+.wr-field-metrics dd { margin: 1px 0 0; font-weight: 700; }
+.wr-field-paths > section,.wr-field-impact { margin: 16px 0; }
+.wr-field-conditions li { border-bottom: 1px solid var(--field-rule); padding: 7px 0; }
+.wr-field-conditions li > span { display: block; font-weight: 650; }
+.wr-field-conditions li > div { display: flex; flex-wrap: wrap; gap: 2px 16px; color: var(--field-muted); font-size: 13px; margin-top: 3px; }
+.wr-field-conditions b { color: var(--field-green); }
+.wr-field-desk button.wr-field-link { padding: 3px 0; font-size: 12px; min-height: 30px; }
+.wr-field-grid { width: 100%; border-collapse: collapse; margin: 6px 0; table-layout: fixed; font-size: 13px; font-variant-numeric: tabular-nums; }
+.wr-field-grid :is(th,td) { border-bottom: 1px solid var(--field-rule); text-align: right; padding: 6px 2px; overflow-wrap: anywhere; }
+.wr-field-grid :is(th,td):first-child { text-align: left; }
+.wr-field-grid thead th { color: var(--field-muted); font-size: 12px; }
+.wr-field-impact .wr-field-grid th:first-child { width: 40%; }
+.wr-field-seed-dist li { border-bottom: 1px solid var(--field-rule); padding: 5px 0; }
+.wr-field-predict > .wr-field-compare,.wr-field-standalone > .wr-field-compare { border: 1px solid var(--field-rule); padding: 0 10px; }
+.wr-field-standalone { margin: 12px 0; padding: 0; border: 0; }
+.wr-field-compare[open] { padding-bottom: 10px; }
+.wr-field-select-pair,.wr-field-comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.wr-field-comparison { margin-top: 10px; }
+.wr-field-comparison > div { min-width: 0; display: grid; gap: 5px; align-content: start; }
+.wr-field-comparison strong { overflow-wrap: anywhere; }
+.wr-field-games { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,300px),1fr)); gap: 8px; margin: 12px 0; }
+.wr-field-game { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--field-rule); border: 1px solid var(--field-rule); border-radius: 3px; overflow: hidden; }
+.wr-field-game button { display: grid; align-content: start; gap: 3px; border: 0; border-radius: 0; padding: 9px 10px; text-align: left; }
+.wr-field-game button strong { font-size: 13px; }
+.wr-field-game button span,.wr-field-game button small,.wr-field-game button em { font-size: 11px; font-style: normal; }
+.wr-field-game button b { margin-top: 4px; color: var(--field-green); }
+.wr-field-game button[aria-pressed="true"] { color: white; background: var(--field-green); }
+.wr-field-game button[aria-pressed="true"] :is(b,small,em) { color: inherit; }
+@container (max-width: 340px) {
+    .wr-field-group .wr-field-row { grid-template-columns: minmax(0,1fr) 5ch minmax(50px,24%); gap: 5px; }
+    .wr-field-name { gap: 4px; }
+    .wr-field-logo { width: 18px; height: 18px; flex-basis: 18px; }
+    .wr-field-meter { gap: 3px; }
+    .wr-field-nav button { font-size: 12px; padding-inline: 6px; }
+    .wr-field-select-pair { grid-template-columns: 1fr; }
+}
+.wr-field-desk .wr-field-rule { color: var(--field-muted); font-size: 13px; margin: 0 0 12px; }
+.wr-field-seed-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 16px; }
+.wr-field-seed-heading .wr-field-select { flex: 0 1 230px; max-width: 100%; }
+.wr-field-seed li.wr-field-highlight { background: #f6e6b6; box-shadow: inset 2px 0 #916d23; padding-inline: 6px; }
+.wr-field-comparison > div > span:not(.wr-field-meter) { color: var(--field-muted); font-size: 12px; }
+.wr-field-game button:disabled { opacity: 1; color: var(--field-ink); cursor: default; }
+@media(max-width: 700px) { .wr-field-desk select { font-size: 16px; } }

@@ -74,6 +74,7 @@ function WrWireBylawsEditor({ league, state, report, priorSeasons, retry }) {
     const docs = state?.docs || [];
     return <section className="wr-wire-bylaws-editor" aria-label="League rules and reporting notes">
         <header><h3>League rules &amp; reporting notes</h3><p>These sources guide your account’s Wire coverage of {league.name}.</p></header>
+        {window.WrWireFieldSeeding?.isCtb(league) && <section className="wr-wire-seed-rule"><h4>CTB playoff qualification</h4><p>{window.WrWireFieldSeeding.ctbRule.text}</p></section>}
         {psycho && <section className="wr-wire-seed-rule"><h4>Seventh-seed tiebreaker</h4><p>{window.WrWireSeventhSeed.qualification}</p>
             <ol>{window.WrWireSeventhSeed.tiebreakers.map(step => <li key={step}>{step}</li>)}</ol>
             <p>{window.WrWireSeventhSeed.incompleteSchedule}</p>

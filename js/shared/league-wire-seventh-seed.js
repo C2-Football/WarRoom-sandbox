@@ -21,11 +21,8 @@
     const format = cents => (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const key = (a, b) => [String(a), String(b)].sort().join(':');
 
-    // Only resolve the slot being reported. A tie elsewhere in the field
-    // (for example, for the first-round bye) cannot block the seventh seed.
-    function decide(teams, slot, series) {
+    function tieCriteria(teams, series, describe) {
         const evidence = [];
-        if (teams.length === 1) return { team: teams[0], criterion: 'record', evidence };
         const h2h = new Map(teams.map(t => [t.id, 0]));
         const counts = [];
         for (let i = 0; i < teams.length; i++) {
@@ -40,7 +37,7 @@
                 h2h.set(a.id, h2h.get(a.id) + wins * 2 + ties);
                 h2h.set(b.id, h2h.get(b.id) + losses * 2 + ties);
                 counts.push(games.length);
-                evidence.push(a.name + ' vs. ' + b.name + ' · ' + (games.length ? [wins, losses, ...(ties ? [ties] : [])].join('–') + ' (Wk ' + games.map(g => g.week).join(', ') + ')' : 'no meeting'));
+                if (describe) evidence.push(a.name + ' vs. ' + b.name + ' · ' + (games.length ? [wins, losses, ...(ties ? [ties] : [])].join('–') + ' (Wk ' + games.map(g => g.week).join(', ') + ')' : 'no meeting'));
             }
         }
         const comparable = counts[0] > 0 && counts.every(n => n === counts[0]);
@@ -52,6 +49,34 @@
             [tiebreakers[2].toLowerCase(), t => t.possible > 0 ? t.pf / t.possible : null],
             [tiebreakers[3].toLowerCase(), t => t.possible],
         ];
+        return { criteria, skipReason, evidence };
+    }
+
+    // Use the same mini-league for every position in a tied group. Removing
+    // the winner and restarting head-to-head could reverse the remaining seeds.
+    function rankTied(teams, series) {
+        if (teams.length < 2) return [teams];
+        const { criteria } = tieCriteria(teams, series, false);
+        function split(group, index) {
+            if (group.length <= 1 || index === criteria.length) return [group];
+            const value = criteria[index][1];
+            if (group.some(t => value(t) == null)) return [group];
+            const bands = new Map();
+            for (const t of group) {
+                const score = value(t);
+                if (!bands.has(score)) bands.set(score, []);
+                bands.get(score).push(t);
+            }
+            return [...bands.keys()].sort((a, b) => b - a).flatMap(score => split(bands.get(score), index + 1));
+        }
+        return split(teams, 0);
+    }
+
+    // A tie elsewhere in the field (for example, for the first-round bye)
+    // cannot block the seventh seed.
+    function decide(teams, slot, series) {
+        if (teams.length === 1) return { team: teams[0], criterion: 'record', evidence: [] };
+        const { criteria, skipReason, evidence } = tieCriteria(teams, series, true);
         let group = teams.slice();
         for (const [criterion, value] of criteria) {
             if (group.some(t => value(t) == null)) return { evidence, skipReason, reason: 'The next tiebreaker is ' + criterion + '. Verified possible points for this week are missing.' };
@@ -181,5 +206,5 @@
         }
         return pending('Three eligible wildcards are needed after the four division winners.');
     }
-    root.WrWireSeventhSeed = { applies, qualification, tiebreakers, incompleteSchedule, rule, source, build };
+    root.WrWireSeventhSeed = { applies, qualification, tiebreakers, incompleteSchedule, rule, source, pairKey: key, rankTied, build };
 })(typeof window !== 'undefined' ? window : globalThis);

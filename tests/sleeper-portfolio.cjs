@@ -46,9 +46,11 @@ test('partial success publishes usable leagues with an explicit unknown remainde
 
 test('normalized leagues retain provider bracket overrides and preserve unknown seeding evidence', async () => {
     const result = await load(options({ fetcher: fixture({
-        'user/me/leagues/nfl/2026': [{ ...leagues[0], bracket_overrides_id: null }, leagues[1]],
+        'user/me/leagues/nfl/2026': [{ ...leagues[0], bracket_overrides_id: null, metadata:{division_1:'East'}, previous_league_id:'prior' }, leagues[1]],
     }) }));
     assert.equal(result.leagues[0].bracket_overrides_id, null);
+    assert.equal(result.leagues[0].metadata.division_1, 'East');
+    assert.equal(result.leagues[0].previous_league_id, 'prior');
     assert.equal(Object.hasOwn(result.leagues[1], 'bracket_overrides_id'), false);
 });
 

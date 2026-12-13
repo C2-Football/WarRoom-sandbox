@@ -23,7 +23,7 @@ function setup() {
         deleteLeagueDoc: async (id, key) => { const i = rows.findIndex(r => r.owner === owner && r.league_id === id && r.doc_name === key); if (i >= 0) rows.splice(i, 1); return true; },
     } };
     ctx.window = ctx; vm.createContext(ctx);
-    for (const file of ['commish-bylaws', 'league-wire-bylaws', 'league-wire-features', 'league-wire-seventh-seed', 'league-wire-journal', 'league-wire-playoffs', 'league-wire-portfolio'])
+    for (const file of ['commish-bylaws', 'league-wire-bylaws', 'league-wire-features', 'league-wire-seventh-seed', 'wire-field-seeding', 'league-wire-journal', 'league-wire-playoffs', 'league-wire-portfolio'])
         vm.runInContext(fs.readFileSync('js/shared/' + file + '.js', 'utf8'), ctx);
     return { ...ctx, rows, events, owner(id) { owner = id; }, fail(value) { fail = value; } };
 }
@@ -162,6 +162,21 @@ test('the actual edition cites relevant clauses, publishes plain text and scopes
     const plain = build(generic, []);
     assert.equal(plain.seedReport, null);
     assert(!plain.stories.some(s => s.bylawReport));
+});
+
+test('CTB news, standings and saved rulings use the same six-team overall rule', () => {
+    const app = setup(), args = cutoff(app);
+    const league = {...args.league, league_id:'1356311207652360192', settings:{...args.league.settings, playoff_teams:6, league_average_match:1}};
+    const oldText = 'The league playoffs will feature four teams.';
+    const oldHandbook = {key:'bylaws', name:'League handbook', imported:true, category:'bylaws', text:oldText, clauses:app.App.Commish.Bylaws.parseClauses(oldText)};
+    const edition = app.WrWireStories.build({...args, league, documents:[oldHandbook]});
+    assert.equal(edition.seedingRule, app.WrWireFieldSeeding.ctbRule);
+    assert(edition.stories.some(s => s.bylawReport && s.body.includes('top six teams by overall record')));
+    assert.equal(app.WrWirePlayoffs.race({league,edition}).supported, true);
+    const ruling = {key:'updated', name:'Commissioner amendment', imported:true, category:'playoff_ruling', text:'The commissioner will assign the sixth seed.', clauses:[]};
+    const updated = app.WrWireStories.build({...args, league, documents:[ruling]});
+    assert.equal(updated.seedingRule.text, ruling.text);
+    assert.equal(app.WrWirePlayoffs.race({league,edition:updated}).supported, false);
 });
 
 test('the portfolio refreshes saved sources per account and per league even with a warm news cache', async () => {

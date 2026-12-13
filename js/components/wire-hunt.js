@@ -1,6 +1,8 @@
-window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, postseason, refresh, openStudio, teamFilter, showRuleStory = true}) {
+window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, postseason, refresh, openStudio, teamFilter, openForecast, showRuleStory = true}) {
     const api = window.WrWireHunt, odds = window.App.PlayoffOdds;
     const through = race.throughWeek, left = race.remainingWeeks;
+    const fieldDesk = window.WrWireFieldDesk && !postseason && !openForecast;
+    const Standings = fieldDesk ? 'details' : React.Fragment;
     const scheduleKey = [league.league_id || league.id, league.season, through, left].join('|');
     const [loadedSchedule, setSchedule] = React.useState(null);
     const schedule = loadedSchedule?.key === scheduleKey ? loadedSchedule.pairs : null;
@@ -23,11 +25,11 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
         let active = true;
         if (odds && left && !postseason) {
             const publish = pairs => { if (active) setSchedule({key:scheduleKey, pairs}); };
-            odds.fetchFuturePairs({league, fromWeek:through+1, toWeek:through+(race.supported ? left : 1)})
+            odds.fetchFuturePairs({league, fromWeek:through+1, toWeek:through+(fieldDesk || race.supported ? left : 1)})
                 .then(publish).catch(() => publish({}));
         }
         return () => { active = false; };
-    }, [league, scheduleKey, through, left, postseason, race.supported, refresh, odds]);
+    }, [league, scheduleKey, through, left, postseason, fieldDesk, race.supported, refresh, odds]);
     React.useEffect(() => {
         if (!postseason) return;
         const controller = new AbortController();
@@ -37,7 +39,7 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
         const timer = setInterval(update, 60000);
         return () => { clearInterval(timer); controller.abort(); };
     }, [league, postseason, refresh]);
-    const forecast = React.useMemo(() => data && odds && race.supported && left && !postseason && api.fullSchedule(schedule, race)
+    const forecast = React.useMemo(() => data && odds && !window.WrWireFieldDesk && race.supported && left && !postseason && api.fullSchedule(schedule, race)
         ? odds.simulate({league, ledger:data, futurePairs:schedule, sims:2000, weeklyExit:true}) : null,
         [data, odds, league, race.supported, left, through, schedule, postseason]);
     const projections = new Map((forecast?.rows || []).map(t => [String(t.rosterId), t]));
@@ -74,6 +76,7 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
     const bubble = selected || outside;
     const p = projections.get(bubble.id);
     const roundGames = round?.games.filter(g => !selected || g.teams.some(t => t.id === selected.id)) || [];
+    const upcomingPair = roundGames.find(g => !g.winnerId && g.teams.every(t => t.id))?.teams;
     const risk = ranks.filter(t => t.status === 'In the race' && projections.get(t.id)?.weeklyExitPct > 0)
         .sort((a,b) => projections.get(b.id).weeklyExitPct - projections.get(a.id).weeklyExitPct)[0];
     const headline = postseason ? champ ? champ.name + ' takes the title' : round ? round.label + ' watch' : 'The field goes to the bracket'
@@ -125,7 +128,10 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
         <header><small>{phase} · {league.season}</small><h3>{headline}</h3>
         <p>{postseason ? champ ? 'Sleeper has recorded the championship result.' : round ? 'Official championship bracket' : bracket?.message || 'Checking the championship bracket…'
             : seedReport ? seedSummary : selected ? selected.needed : recordStory.body}</p></header>
+        {fieldDesk && <window.WrWireFieldDesk key={scheduleKey} league={league} race={race} weeks={weeks} ledger={data} schedule={schedule} teamFilter={teamFilter} priorSeasons={seasons} />}
+        {!postseason && openForecast && window.WrWireFieldDesk && <button type="button" onClick={openForecast}>Explore playoff odds &amp; matchups →</button>}
         {postseason && round && <ul className="wr-hunt-games">{roundGames.map(g => g.teams.every(t => t.id) ? showGame(...g.teams,true,g.winnerId) : <li key={g.id}>{g.teams.map(t => t.name).join(' vs. ')}</li>)}{round.byes.filter(t => !selected || selected.id === t.id).map(t => <li key={t.id}>{t.name} · first-round bye</li>)}</ul>}
+        {postseason && data && window.WrWireMatchupCompare && <window.WrWireMatchupCompare key={upcomingPair?.map(t => t.id).join('|') || scheduleKey} rows={ranks} ledger={data} defaultId={upcomingPair?.[0].id || selected?.id || ranks[0].id} opponentId={upcomingPair?.[1].id} />}
         {!postseason && opponent && leverage(swing) >= 5 && <div className="wr-hunt-fixture"><small>Game of the week · Wk {through+1}</small><h4>{swing.name} vs. {opponent.name}</h4><p>{swing.name} makes the field in <b>{conditional.ifWin}%</b> of simulations with a win here. With a loss, that falls to <b>{conditional.ifLoss}%</b>.</p></div>}
         {!postseason && risk && (!selected || selected.id === risk.id) && <p className="wr-hunt-stakes"><b>Elimination watch</b> {risk.name}{rival ? ' faces ' + rival.name : ''} with a {projections.get(risk.id).weeklyExitPct}% chance of falling out by the end of Week {through+1}.</p>}
         {!postseason && exit && <p className="wr-hunt-stakes"><b>Exit interview</b> {exit.name} is out at {exit.record}. {historyLine(exit)}</p>}
@@ -142,6 +148,8 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
             <h4>Week {through+1} games to watch</h4>
             <ul>{watchGames.map(({team, opponent:opp, history}) => <li key={team.id}><strong>{team.name} <small>({team.record})</small> vs. {opp.name} <small>({opp.record})</small></strong>{history && <p>{history}</p>}</li>)}</ul>
         </section>}
+        <Standings>
+        {fieldDesk && <summary>Full standings, points and opponents</summary>}
         <div className="wr-hunt-board"><h4>{selected ? 'Team standing' : 'All ' + ranks.length + ' teams by record'}</h4>
             <small>Through Week {through} · {race.slots} playoff spots · {left ? left + (left === 1 ? ' week left' : ' weeks left') : 'Regular season complete'}</small></div>
         <div className="wr-hunt-table">{(selected ? [selected] : ranks).map(t => {
@@ -163,11 +171,11 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
                 {opp && previous && <p>Week {last.week} result · {result} {api.formatPoints(last.pts)}–{api.formatPoints(last.opponentPoints)} against {previous.name}.</p>}
                 <p>{profile(t)} {t.needed} {historyLine(t)}</p>
             </details>;
-        })}</div>
+        })}</div></Standings>
         {left > 0 && !opponents.size && <p className="wr-hunt-schedule-note">{schedule === null ? 'Checking remaining matchups…' : 'Week ' + (through+1) + ' opponents are unavailable.'}</p>}
         {race.seedingRule && <details className="wr-hunt-method"><summary>Playoff rules</summary><p>{race.seedingRule.text}</p></details>}
         {race.supported && pairs.length >= 2 && <details className="wr-hunt-draw"><summary>If the playoffs started here</summary><ul className="wr-hunt-games">{field.slice(0,byes).map(t => <li key={t.id}>{t.name} · projected bye</li>)}{pairs.slice(0,pairs.length/2).map((a,i) => showGame(a,pairs[pairs.length-1-i],false,null))}</ul></details>}</>}
-        {postseason && <button type="button" onClick={openStudio}>Full bracket &amp; team paths →</button>}
-        {race.supported && <details className="wr-hunt-method"><summary>How the odds work</summary><p>Field odds simulate the remaining schedule 2,000 times using each team’s season scoring, weighted toward recent weeks. Weekly exit counts finishes that put the cutline beyond a team’s remaining wins. In the last week, points break record ties. Earlier exits are conservative. Round odds compare every regular-season score for one opponent with every score for the other, splitting ties. They describe a single game before kickoff.</p></details>}
+        {(postseason || fieldDesk) && <button type="button" onClick={openStudio}>{postseason ? 'Full bracket & team paths →' : 'Open playoff studio →'}</button>}
+        {forecast && <details className="wr-hunt-method"><summary>How the odds work</summary><p>Field odds simulate the remaining schedule 2,000 times using each team’s season scoring, weighted toward recent weeks. Weekly exit counts finishes that put the cutline beyond a team’s remaining wins. In the last week, points break record ties. Earlier exits are conservative. Round odds compare every regular-season score for one opponent with every score for the other, splitting ties. They describe a single game before kickoff.</p></details>}
     </section>;
 };
