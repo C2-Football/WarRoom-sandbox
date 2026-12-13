@@ -17,7 +17,7 @@
                     const t = byId.get(String(r.roster_id)), pts = points(r), opp = points(pair[1-i]);
                     t[pts > opp ? 'wins' : pts < opp ? 'losses' : 'ties']++;
                     t.pf += pts;
-                    t.weekly.push({week, pts, median});
+                    t.weekly.push({week, pts, median, opponentId: String(pair[1-i].roster_id), opponentPoints: opp});
                 });
             }
         }
@@ -38,6 +38,63 @@
         let count = 0;
         for (const x of a.weekly) for (const y of b.weekly) count += x.pts > y.pts ? 1 : x.pts === y.pts ? 0.5 : 0;
         return Math.round(100 * count / (a.weekly.length * b.weekly.length));
+    }
+    const formatPoints = value => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    function recordRace(race) {
+        const leader = race.rows?.[race.slots - 1], chaser = race.rows?.[race.slots];
+        if (!leader || !chaser) return null;
+        const gap = leader.wins - chaser.wins + (leader.ties - chaser.ties) / 2;
+        const finalWeek = race.remainingWeeks === 1, week = race.throughWeek + 1;
+        const lastChance = finalWeek && gap === race.decisionsPerWeek;
+        const text = lastChance ? chaser.name + ' can draw level with ' + leader.name + ' in Week ' + week
+            : gap === 0 ? leader.name + ' and ' + chaser.name + ' are level on record'
+                : leader.name + ' leads ' + chaser.name + ' by ' + gap + (gap === 1 ? ' win' : ' wins');
+        let body = 'The overall standings have ' + leader.name + ' (' + leader.record + ') at No. ' + race.slots + ' and ' + chaser.name + ' (' + chaser.record + ') at No. ' + (race.slots + 1) + '.';
+        if (lastChance) {
+            const finish = leader.ties === chaser.ties ? ' at ' + leader.wins + '–' + chaser.losses + (leader.ties ? '–' + leader.ties : '') : ' on record';
+            body += race.decisionsPerWeek === 2
+                ? ' If ' + chaser.name + ' wins the matchup and beats the league median while ' + leader.name + ' loses both, they finish level' + finish + '.'
+                : ' A win for ' + chaser.name + ' and a loss for ' + leader.name + ' would leave them level' + finish + '.';
+        } else if (race.remainingWeeks && race.decisionsPerWeek === 2) {
+            body += ' Each remaining week counts twice, once for the matchup and once against the league median.';
+        }
+        if (Number.isFinite(leader.pointsFor) && Number.isFinite(chaser.pointsFor) && (gap === 0 || chaser.pointsFor > leader.pointsFor)) {
+            const high = leader.pointsFor >= chaser.pointsFor ? leader : chaser;
+            const difference = Math.abs(Math.round(leader.pointsFor * 100) - Math.round(chaser.pointsFor * 100)) / 100;
+            body += difference ? ' ' + high.name + ' has scored ' + formatPoints(difference) + ' more points this season.' : ' They also have identical season points.';
+        }
+        return { text, body };
+    }
+
+    function nextOpponents(schedule, race) {
+        const opponents = new Map();
+        if (!race.remainingWeeks || !fullSchedule(schedule, { ...race, remainingWeeks: 1 })) return opponents;
+        const teams = new Map(race.rows.map(t => [t.id, t]));
+        for (const [a, b] of schedule[race.throughWeek + 1]) {
+            opponents.set(String(a), teams.get(String(b)));
+            opponents.set(String(b), teams.get(String(a)));
+        }
+        return opponents;
+    }
+
+    function matchupHistory(team, opponent, scores) {
+        const season = scores.get(team.id)?.weekly, other = scores.get(opponent.id)?.weekly;
+        if (!season?.length || !other?.length) return '';
+        const last = season.filter(g => g.opponentId === opponent.id).at(-1);
+        if (last) {
+            if (last.pts === last.opponentPoints) return 'They tied at ' + formatPoints(last.pts) + ' in Week ' + last.week + '.';
+            const winner = last.pts > last.opponentPoints ? team : opponent;
+            return winner.name + ' won their last meeting ' + formatPoints(Math.max(last.pts, last.opponentPoints)) + '–' + formatPoints(Math.min(last.pts, last.opponentPoints)) + ' in Week ' + last.week + '.';
+        }
+        const byWeek = new Map(other.map(g => [g.week, g.pts]));
+        const common = season.filter(g => byWeek.has(g.week));
+        if (!common.length) return '';
+        const better = common.filter(g => g.pts > byWeek.get(g.week)).length;
+        const worse = common.filter(g => g.pts < byWeek.get(g.week)).length;
+        if (better === worse) return 'Comparing their weekly scores, each finished ahead ' + better + (better === 1 ? ' time.' : ' times.');
+        if (common.length === 1) return (better ? team.name : opponent.name) + ' scored more in Week ' + common[0].week + '.';
+        return (better > worse ? team.name : opponent.name) + ' posted the higher score in ' + Math.max(better, worse) + ' of ' + common.length + ' completed weeks.';
     }
     function history(league, through, seasons) {
         const comparisons = new Map();
@@ -64,5 +121,5 @@
         }
         return comparisons;
     }
-    root.WrWireHunt = { ledger, fullSchedule, advantage, history };
+    root.WrWireHunt = { ledger, fullSchedule, advantage, history, formatPoints, recordRace, nextOpponents, matchupHistory };
 })(typeof window !== 'undefined' ? window : globalThis);

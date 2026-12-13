@@ -83,12 +83,10 @@ function WrAllLeaguesWire({ leagues = [], accountId = '', initialTopic = 'all', 
         <header><small>THE WIRE</small><h3>{topic === 'playoffs' ? 'Around your leagues' : 'The playoff race'}</h3></header>
         <div>{visibleRaces.map(({ league, id, entry, phase }) => {
             const race = entry?.race;
-            const inside = race?.rows?.[race.slots - 1], outside = race?.rows?.[race.slots];
+            const standings = race && window.WrWireHunt?.recordRace?.(race);
             return <button type="button" key={id} onClick={() => { setLeagueFilter(id); changeTopic('playoffs'); }}>
                 <small>{phase}</small><strong>{league.name}</strong>
-                <span>{phase === 'Postseason' ? 'Championship bracket and team paths' : entry?.seedReport ? entry.seedReport.text : race?.seedingRule ? race.seedingRule.text : inside && outside
-                    ? inside.name + ' (' + inside.record + ') and ' + outside.name + ' (' + outside.record + ') at the cutoff'
-                    : entry?.currentError || race?.reason || 'Gathering league standings…'}</span>
+                <span>{phase === 'Postseason' ? 'Championship bracket and team paths' : entry?.seedReport?.text || standings?.text || race?.seedingRule?.text || entry?.currentError || race?.reason || 'Gathering league standings…'}</span>
             </button>;
         })}</div>
         {topic === 'playoffs' && !visibleRaces.length && <p>No playoff races match this view.</p>}

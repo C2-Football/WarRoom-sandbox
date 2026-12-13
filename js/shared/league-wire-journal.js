@@ -108,6 +108,21 @@
     }
     const choose = (variants, week, rid) => variants[(Number(week) + (Number(rid) || 0)) % variants.length];
     const recordText = t => `${t.wins}–${t.losses}${t.ties ? '–' + t.ties : ''}`;
+    function standingTotals(league, row, roster, week) {
+        const stats = roster?.settings, settings = league.settings || {};
+        const cents = field => {
+            const whole = stats?.[field], fraction = stats?.[field + '_decimal'] ?? 0;
+            return Number.isInteger(whole) && Number.isInteger(fraction) && fraction >= 0 && fraction < 100 ? whole * 100 + fraction : null;
+        };
+        const weeklyPF = Number.isFinite(row.pf) ? Math.round(row.pf * 100) : null;
+        const officialPF = cents('fpts'), last = Number(settings.last_scored_leg);
+        // A later snapshot belongs to this edition only if the full regular-season
+        // record and points are frozen. For a matching live week, keep stat corrections.
+        const frozen = week === Number(settings.playoff_week_start) - 1 && last > week && officialPF === weeklyPF;
+        const sameWeek = (last === week || frozen) && officialPF != null &&
+            stats.wins === row.wins && stats.losses === row.losses && stats.ties === row.ties;
+        return { pf: sameWeek ? officialPF : weeklyPF, possible: sameWeek ? cents('ppts') : null };
+    }
     function ranked(stats) {
         const rows = [...stats.values()].map(t => ({ ...t })).sort((a, b) => (b.wins + b.ties / 2) - (a.wins + a.ties / 2) || b.pf - a.pf || id(a.rid).localeCompare(id(b.rid)));
         rows.forEach((r, i) => { const prev = rows[i - 1]; r.rank = prev && prev.wins + prev.ties / 2 === r.wins + r.ties / 2 && round(prev.pf) === round(r.pf) ? prev.rank : i + 1; });
@@ -556,5 +571,5 @@
         const withPeople = { ...features, seedingRule, seedReport, stories: storiesWithRules.map(withContext), previews: features.previews.map(withContext) };
         return root.WrWireGraphics?.enrich(withPeople, { league, weeks, start, end, priorSeasons, archiveComplete, nameFor }) || withPeople;
     }
-    root.WrWireStories = { build, loadArchive, signature, inspect, bounds, oldName, frontPage, weeklyLookback };
+    root.WrWireStories = { build, loadArchive, signature, inspect, bounds, oldName, frontPage, weeklyLookback, standingTotals };
 })(typeof window !== 'undefined' ? window : globalThis);

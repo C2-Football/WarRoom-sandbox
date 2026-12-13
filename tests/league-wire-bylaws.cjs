@@ -71,6 +71,9 @@ test('uneven head-to-head advances to points while exact ties and absent evidenc
     const uneven = cutoff(app, { three: true, meetings: [1] }).report;
     assert.equal(uneven.winnerId, '9');
     assert.equal(uneven.criterion, 'total points scored');
+    assert.match(uneven.text, /Team 9 leads the seventh-seed race by 10.00 points/);
+    assert.match(uneven.body, /120.00 points, Team 9 is 10.00 ahead of Team 8 \(110.00\)/);
+    assert.match(uneven.body, /Team 7 trails by 20.00/);
     assert.match(uneven.body, /head-to-head schedules are uneven/);
     assert.match(uneven.related[1].text, /no meeting/);
     assert.match(cutoff(app, { stale: true, points: [100, 100] }).report.body, /possible points.*missing/);
@@ -86,6 +89,21 @@ test('uneven head-to-head advances to points while exact ties and absent evidenc
     assert.equal(app.WrWireSeventhSeed.build({ ...args, league: renewal }).winnerId, args.report.winnerId);
     assert.equal(app.WrWireSeventhSeed.applies(successor, [{ league: renewal }]), true);
     assert.equal(app.WrWireSeventhSeed.applies({ ...successor, previous_league_id: 'another league' }, [{ league: renewal }]), false);
+});
+
+test('the final week spells out exact seventh-seed paths only with the first six clear', () => {
+    const app = setup(), args = cutoff(app, { three: true, meetings: [1] });
+    args.league.settings.playoff_week_start = 5;
+    for (const team of args.table.slice(0, 6)) { team.wins = 3; team.losses = 0; }
+    const report = app.WrWireSeventhSeed.build(args);
+    assert.match(report.finalWeek.paths.join(' '), /one contender wins.*takes seventh at 2–2/);
+    assert.match(report.finalWeek.paths.join(' '), /all three win.*final points totals/);
+    assert.match(report.finalWeek.paths.join(' '), /all three lose, Team 10 \(0–3\) can reach 1–3/);
+    assert.equal(report.finalWeek.twoWinners.length, 3);
+    assert.match(report.finalWeek.twoWinners.find(p => p.names === 'Team 7 and Team 8').outcome, /Team 7 takes seventh on head-to-head \(Week 1\)/);
+    assert.match(report.finalWeek.twoWinners.find(p => p.names === 'Team 8 and Team 9').outcome, /no head-to-head meeting. Total points scored comes next/);
+    args.table[5].wins--; args.table[5].losses++;
+    assert.equal(app.WrWireSeventhSeed.build(args).finalWeek, null, 'a team above the group could still fall into the tie');
 });
 
 test('commissioner documents and Wire imports share storage, with scoped retry and removal', async () => {
@@ -135,6 +153,7 @@ test('the actual edition cites relevant clauses, publishes plain text and scopes
     const ruling = toDoc('Week three ruling', 'The commissioner advances Team 7 after reviewing the tied field.', 'playoff_ruling');
     const ruled = build(league, [ruling, note]);
     assert.equal(ruled.seedReport.body, ruling.text);
+    assert.equal(ruled.seedReport.finalWeek, undefined);
     assert.equal(ruled.seedingRule.label, ruling.name);
     assert(ruled.seedReport.related.some(r => r.label.startsWith('Wildcard candidates')));
     const pastWeek = app.WrWireStories.build({ league, weeks, start, end: 2, nameFor, documents: [rule, ruling, note], latest: false });

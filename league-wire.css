@@ -128,11 +128,31 @@
 .wr-hunt-board {display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .wr-hunt-board h4 {font:bold 22px Georgia,serif;margin:6px 0}
 .wr-hunt small,.wr-hunt-games span {font:12px/1.4 system-ui;color:#49564e}
-.wr-hunt-row {display:grid;grid-template-columns:minmax(0,1fr) 65px 62px;gap:6px;padding:7px 0;align-items:center;font:14px/1.3 system-ui}
 .wr-hunt summary,.wr-hunt button {cursor:pointer}
-.wr-hunt-row small,.wr-hunt-games span {display:block}
-.wr-hunt-row > :nth-child(n+2) {text-align:right;font-variant-numeric:tabular-nums}
-.wr-hunt-labels {font-size:11px;font-weight:bold;color:#47584d;border-bottom:1px solid #bbbfb4}
+.wr-hunt-games span {display:block}
+.wr-hunt-fixtures { margin: 18px 0; }
+.wr-hunt-fixtures h4 { margin: 0; font: bold 19px/1.25 Georgia,serif; }
+.wr-hunt-fixtures ul { list-style: none; padding: 0; margin: 5px 0; }
+.wr-hunt-fixtures li { padding: 8px 0; border-bottom: 1px solid #d4d6cc; font: 600 14px/1.4 system-ui; }
+.wr-hunt-fixtures p { margin: 3px 0 0; font: 14px/1.45 system-ui; color: #3f4c44; }
+.wr-hunt-table { border-top: 1px solid #929e91; }
+.wr-hunt-standing { display: grid; grid-template-columns: 2ch minmax(0,1.2fr) minmax(6ch,auto) minmax(0,1fr); gap: 3px 12px; padding: 10px 0; align-items: baseline; font: 14px/1.4 system-ui; list-style: none; }
+.wr-hunt-standing::-webkit-details-marker { display: none; }
+.wr-hunt-rank, .wr-hunt-points { font-variant-numeric: tabular-nums; text-align: right; }
+.wr-hunt-rank { color: #46544b; }
+.wr-hunt-rank::after { content: ''; display: block; width: 5px; height: 5px; margin: 5px 1px 0 auto; border-right: 1px solid; border-bottom: 1px solid; transform: rotate(-45deg); }
+.wr-hunt-table details[open] > summary .wr-hunt-rank::after { transform: rotate(45deg); }
+.wr-hunt-standing small { font-size: 12px; }
+.wr-hunt-team small,.wr-hunt-points small { display: block; }
+.wr-hunt-standing:focus-visible { outline: 2px solid #325c48; outline-offset: -2px; }
+.wr-hunt-table details[open] > summary .wr-hunt-team strong, .wr-hunt-standing:hover .wr-hunt-team strong { text-decoration: underline; text-underline-offset: 3px; }
+.wr-hunt-next { grid-column: 4; }
+.wr-hunt-projection { grid-column: 2 / -1; font-size: 13px; color: #275643; }
+.wr-hunt-table details > p { margin: 4px 0 10px; }
+@media (max-width: 700px) {
+    .wr-hunt-standing { grid-template-columns: 2ch minmax(0,1fr) auto; gap: 3px 8px; }
+    .wr-hunt-next { grid-column: 2 / -1; }
+}
 .wr-hunt-table details {border-bottom:1px solid #d4d6cc}
 .wr-hunt-table .wr-hunt-cut {border-top:2px dashed #a75532}
 .wr-hunt button {background:#1c493c;color:white;border:0;padding:7px 12px;border-radius:3px;font:600 13px system-ui;margin:10px 0}

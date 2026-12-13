@@ -6,7 +6,7 @@ require('../js/shared/league-wire-playoffs');
 require('../js/shared/wire-hunt');
 const odds = require('../js/shared/playoff-odds');
 const api = global.WrWireHunt;
-const league = {season:'2026', settings:{start_week:1, playoff_teams:2, playoff_week_start:5, playoff_seed_type:0}, rosters:[1,2,3,4].map(i => ({roster_id:i, owner_id:'o'+i}))};
+const league = {league_id:'qa-race', season:'2026', settings:{start_week:1, playoff_teams:2, playoff_week_start:5, playoff_seed_type:0}, rosters:[1,2,3,4].map(i => ({roster_id:i, owner_id:'o'+i}))};
 const weeks = [1,2,3,4].map(week => ({week,rows:league.rosters.map((r,i) => ({...r, matchup_id:i<2?1:2, points:100+i+week}))}));
 const ledger = api.ledger(league,weeks,3);
 assert.deepEqual(ledger.rows.map(t => t.weekly.length),[3,3,3,3]);
@@ -16,6 +16,26 @@ const futurePairs = {4:[[1,3],[2,4]]};
 assert.ok(api.fullSchedule(futurePairs,race));
 assert.equal(api.fullSchedule({4:[[1,2],[2,4]]},race),false);
 assert.equal(api.fullSchedule({},race),false);
+const opponents = api.nextOpponents(futurePairs,{...race,remainingWeeks:2});
+assert.equal(opponents.get('3').id,'1', 'the coming week can be reported even without a later schedule');
+assert.equal(opponents.get('1').id,'3');
+assert.equal(api.nextOpponents({4:[[1,2],[2,4]]},race).size,0);
+assert.equal(api.nextOpponents(futurePairs,{...race,remainingWeeks:0}).size,0);
+const scores = new Map(ledger.rows.map(t => [t.rosterId,t]));
+const team = n => ({id:String(n),name:'Team '+n});
+assert.match(api.matchupHistory(team(1),team(2),scores),/Team 2 won their last meeting 104.00–103.00 in Week 3/);
+assert.match(api.matchupHistory(team(1),team(3),scores),/Team 3 posted the higher score in 3 of 3 completed weeks/);
+const overlap = new Map([['1',{weekly:[{week:2,pts:90},{week:3,pts:115}]}],['3',{weekly:[{week:1,pts:200},{week:3,pts:105}]}]]);
+assert.match(api.matchupHistory(team(1),team(3),overlap),/Team 1 scored more in Week 3/);
+const medianRace = {slots:1,throughWeek:13,remainingWeeks:1,decisionsPerWeek:2,rows:[
+    {name:'Dirty Mike',wins:15,losses:11,ties:0,record:'15–11',pointsFor:1497.68},
+    {name:'Agamemnonmaxxing',wins:13,losses:13,ties:0,record:'13–13',pointsFor:1513.28},
+]};
+const dispatch = api.recordRace(medianRace);
+assert.match(dispatch.text,/Agamemnonmaxxing can draw level with Dirty Mike in Week 14/);
+assert.match(dispatch.body,/beats the league median.*Dirty Mike loses both.*15–13/);
+assert.match(dispatch.body,/Agamemnonmaxxing has scored 15.60 more points/);
+assert.equal(api.recordRace({...medianRace,rows:[]}),null);
 const result = odds.simulate({league,ledger,futurePairs,sims:500,weeklyExit:true});
 for (const row of result.rows) {
     assert.ok(Math.abs(row.playoffPct+row.weeklyExitPct-100)<=1);
@@ -43,12 +63,30 @@ const context = {window:global, React:{
 require('vm').runInNewContext(source,context);
 const raceTable = ledger.rows.map(t => ({rid:t.rosterId,...t})).sort((x,y) => y.wins-x.wins || y.pf-x.pf);
 const editionRace = global.WrWirePlayoffs.race({league,edition:{table:raceTable,completedThrough:3}});
-function render(postseason, states) {
+function render(postseason, states, props = {}) {
     let index=0;
     context.React.useState = () => [states[index++], () => {}];
-    return JSON.stringify(global.WrWireHuntDesk({league,weeks,race:editionRace,seasons:[],postseason,teamFilter:'all'}));
+    return JSON.stringify(global.WrWireHuntDesk({league,weeks,race:editionRace,seasons:[],postseason,teamFilter:'all',...props}));
 }
-assert.match(render(false,[null,null,null,false]),/Checking remaining matchups/);
-assert.match(render(false,[futurePairs,null,null,false]),/The Verdict/);
+const schedule = {key:'qa-race|2026|3|1',pairs:futurePairs};
+const waiting = render(false,[null,null,null]);
+assert.match(waiting,/Checking remaining matchups/);
+assert.equal((waiting.match(/"className":"wr-hunt-standing"/g)||[]).length,4);
+const supported = render(false,[schedule,null,null]);
+assert.match(supported,/% to make playoffs/);
+const division = {race:{...editionRace,supported:false,rows:editionRace.rows.map(t => ({...t,status:'Record range'}))}};
+const complete = render(false,[schedule,null,null],division);
+assert.match(complete,/All 4 teams by record/);
+assert.match(complete,/games to watch/);
+assert.match(complete,/Points for/);
+assert.match(complete,/wr-hunt-next/);
+assert.doesNotMatch(complete,/The Verdict|Make field|Out W|Where the field stands|Fewer teams/);
+assert.equal((complete.match(/"className":"wr-hunt-standing"/g)||[]).length,4);
+const filtered = render(false,[schedule,null,null],{...division,teamFilter:'1'});
+assert.equal((filtered.match(/"className":"wr-hunt-standing"/g)||[]).length,1);
+const stale = render(false,[{...schedule,key:'other|2026|3|1'},null,null],division);
+assert.match(stale,/Checking remaining matchups/);
+assert.match(stale,/wr-hunt-next/, 'show the last scored game while the new schedule loads');
+assert.doesNotMatch(stale,/games to watch/);
 const champion={team:{id:'2',name:'Sunday Drivers'},champion:true,rounds:[]};
-assert.match(render(true,[null,{paths:[champion],rounds:[]},null,false]),/Sunday Drivers takes the title/);
+assert.match(render(true,[null,{paths:[champion],rounds:[]},null]),/Sunday Drivers takes the title/);

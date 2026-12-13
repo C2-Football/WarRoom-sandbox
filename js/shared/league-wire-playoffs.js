@@ -250,8 +250,13 @@
                     : status === 'Eliminated' ? `Even winning every remaining decision reaches only ${ceiling}; at least ${slots} other teams are already beyond that record.`
                         : sufficient <= futureDecisions ? `${sufficient} more ${winUnit} guarantee a top-${slots} record regardless of other results. Other routes may clinch with fewer.`
                             : futureDecisions ? `Winning out reaches ${ceiling}; results elsewhere or tiebreaks still decide the cutoff.` : 'No regular-season decisions remain. The cutoff depends on the official tiebreak rules.';
-            return { id, name: teamName(league, id), ownerName: root.WrWireIdentity?.resolve(league, id)?.ownerName || null, record: `${wins}–${Number(row.losses)}${ties ? '–' + ties : ''}`, wins, losses: Number(row.losses), ties, status, minWins: wins, maxWins: wins + futureDecisions, needed };
+            const roster = league.rosters.find(r => str(r.roster_id) === id);
+            const totals = root.WrWireStories?.standingTotals?.(league, row, roster, throughWeek);
+            const pointsFor = totals?.pf != null ? totals.pf / 100 : Number.isFinite(row.pf) ? row.pf : null;
+            return { id, name: teamName(league, id), ownerName: root.WrWireIdentity?.resolve(league, id)?.ownerName || null, record: `${wins}–${Number(row.losses)}${ties ? '–' + ties : ''}`, wins, losses: Number(row.losses), ties, pointsFor, status, minWins: wins, maxWins: wins + futureDecisions, needed };
         });
+        rows.sort((a, b) => (b.wins + b.ties / 2) - (a.wins + a.ties / 2) ||
+            (a.pointsFor != null && b.pointsFor != null ? b.pointsFor - a.pointsFor : 0));
         return { ...baseResult, supported, seedingRule, seedReport: edition.seedReport, reason: supported ? '' : seedingRule ? seedingRule.text : divisions > 0 ? 'Division qualification rules can change the playoff field. These are record ranges, not clinch or elimination calls.' : 'Custom or unverified seeding can change the playoff field. These are record ranges, not clinch or elimination calls.', remainingWeeks: left, futureDecisions, decisionsPerWeek: median + 1, rows,
             notes: [`Based on complete results through Week ${throughWeek}. Win ranges include ${median ? 'a head-to-head and median decision' : 'one head-to-head decision'} per remaining week.`, 'Clinch calls survive a winless finish; elimination calls survive winning every remaining decision. Ties at the cutoff remain unresolved; official seeding and commissioner changes still apply.'] };
     }

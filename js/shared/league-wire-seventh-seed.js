@@ -21,12 +21,6 @@
     const format = cents => (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const key = (a, b) => [String(a), String(b)].sort().join(':');
 
-    function providerCents(settings, field) {
-        const whole = settings?.[field], fraction = settings?.[field + '_decimal'] ?? 0;
-        if (!Number.isInteger(whole) || !Number.isInteger(fraction) || fraction < 0 || fraction > 99) return null;
-        return whole * 100 + fraction;
-    }
-
     // Only resolve the slot being reported. A tie elsewhere in the field
     // (for example, for the first-round bye) cannot block the seventh seed.
     function decide(teams, slot, series) {
@@ -63,11 +57,40 @@
             if (group.some(t => value(t) == null)) return { evidence, skipReason, reason: 'The next tiebreaker is ' + criterion + '. Verified possible points for this week are missing.' };
             group.sort((a, b) => value(b) - value(a));
             const cutoff = value(group[slot]);
+            const challenger = criterion === 'total points scored' ? group[slot + 1] : null;
             slot -= group.filter(t => value(t) > cutoff).length;
             group = group.filter(t => value(t) === cutoff);
-            if (group.length === 1) return { team: group[0], criterion, evidence, skipReason };
+            if (group.length === 1) return { team: group[0], criterion, evidence, skipReason, challenger };
         }
         return { evidence, skipReason, reason: 'All applicable tiebreakers are level.' };
+    }
+
+    // Exact final-week paths only exist here when six teams, including a leader
+    // in every division, will finish above this group whatever their results.
+    function finalWeekPaths(teams, candidates, leaders, score, series) {
+        const above = teams.filter(t => credits(t) > score);
+        if (candidates.length < 2 || above.length !== 6 || above.some(t => credits(t) <= score + 2) ||
+            leaders.some(group => credits(group[0]) <= score + 2) || candidates.some(t => record(t) !== record(candidates[0]))) return null;
+        const first = candidates[0];
+        const win = record({ ...first, wins: first.wins + 1 });
+        const loss = record({ ...first, losses: first.losses + 1 });
+        const chasing = teams.filter(t => credits(t) < score && record({ ...t, wins: t.wins + 1 }) === loss);
+        const paths = ['If one contender wins and the others lose, the winner takes seventh at ' + win + '.'];
+        const group = candidates.length === 2 ? 'both' : candidates.length === 3 ? 'all three' : 'all ' + candidates.length;
+        const tied = decide(candidates, 0, series);
+        if (tied.skipReason) paths.push('If ' + group + ' win, their final points totals are the first tiebreaker available at ' + win + '.');
+        else if (tied.criterion === tiebreakers[0].toLowerCase()) paths.push('If ' + group + ' win, ' + tied.team.name + ' takes seventh on head-to-head.');
+        if (chasing.length) paths.push('If ' + group + ' lose, ' + chasing.map(t => t.name + ' (' + record(t) + ')').join(', ') + ' can reach ' + loss + ' with a win.');
+        const twoWinners = [];
+        if (candidates.length === 3) candidates.forEach((a, i) => candidates.slice(i + 1).forEach(b => {
+            const games = series.get(key(a.id, b.id)) || [];
+            const result = decide([a, b], 0, series);
+            const outcome = result.criterion === tiebreakers[0].toLowerCase()
+                ? result.team.name + ' takes seventh on head-to-head (' + (games.length === 1 ? 'Week ' : 'Weeks ') + games.map(g => g.week).join(', ') + ').'
+                : (games.length ? 'Their season series is level.' : 'They have no head-to-head meeting.') + ' Total points scored comes next.';
+            twoWinners.push({ names: a.name + ' and ' + b.name, outcome });
+        }));
+        return { paths, twoWinners };
     }
 
     function build({ league, table, weeks, start, end, completedThrough, nameFor, priorSeasons }) {
@@ -85,15 +108,7 @@
             if (![1, 2, 3, 4].includes(Number(division)) || !Number.isFinite(row.pf) ||
                 ![row.wins, row.losses, row.ties].every(v => Number.isInteger(v) && v >= 0) ||
                 row.wins + row.losses + row.ties !== end - start + 1) return pending('Every team needs a division and a complete regular-season record.');
-            const weeklyPF = Math.round(row.pf * 100), standingPF = providerCents(stats, 'fpts');
-            // Official PF can include a stat correction absent from the boxes.
-            // After postseason updates, recognize the frozen regular-season
-            // snapshot only if its full record AND points still match.
-            const lastScored = Number(settings.last_scored_leg);
-            const frozen = end === Number(settings.playoff_week_start) - 1 && lastScored > end && standingPF === weeklyPF;
-            const sameWeek = (lastScored === end || frozen) && standingPF != null &&
-                stats?.wins === row.wins && stats.losses === row.losses && stats.ties === row.ties;
-            const team = { id, name: nameFor(row.rid), wins: row.wins, losses: row.losses, ties: row.ties, pf: sameWeek ? standingPF : weeklyPF, possible: sameWeek ? providerCents(stats, 'ppts') : null };
+            const team = { id, name: nameFor(row.rid), wins: row.wins, losses: row.losses, ties: row.ties, ...root.WrWireStories.standingTotals(league, row, roster, end) };
             teams.push(team);
             if (!divisions.has(String(division))) divisions.set(String(division), []);
             divisions.get(String(division)).push(team);
@@ -144,6 +159,13 @@
                 body = 'Through Week ' + end + ', ' + team.name + ' holds the third wildcard at ' + record(team) + '.';
                 if (candidates.length === 1) body += ' The standings separate this place by record.';
                 else if (candidates.length === 2 && slot === 1) body += ' ' + candidates.find(t => t !== team).name + ' takes the higher wildcard on ' + result.criterion + ', leaving ' + team.name + ' seventh.';
+                else if (result.challenger) {
+                    body += ' With ' + format(team.pf) + ' points, ' + team.name + ' is ' + format(team.pf - result.challenger.pf) + ' ahead of ' + result.challenger.name + ' (' + format(result.challenger.pf) + ').';
+                    if (result.skipReason && candidates.length === 3 && slot === 0) {
+                        const third = candidates.find(t => t !== team && t !== result.challenger);
+                        body += ' ' + third.name + ' trails by ' + format(team.pf - third.pf) + '.';
+                    }
+                }
                 else if (result.criterion === 'total points scored') body += ' ' + team.name + ' takes the spot with ' + format(team.pf) + ' points scored.';
                 else body += ' The deciding criterion for this place is ' + result.criterion + '.';
             } else {
@@ -151,9 +173,10 @@
             }
             if (result.skipReason) body += ' ' + result.skipReason;
             return {
-                text: team ? team.name + ' holds the seventh-seed position' : 'Seventh seed needs a commissioner ruling',
+                text: result.challenger ? team.name + ' leads the seventh-seed race by ' + format(team.pf - result.challenger.pf) + ' points' : team ? team.name + ' holds the seventh-seed position' : 'Seventh seed needs a commissioner ruling',
                 body,
                 rosterIds: candidates.map(t => t.id), related, comparison, winnerId: team?.id || null, criterion: result.criterion || null,
+                finalWeek: !blocked && end + 2 === Number(settings.playoff_week_start) ? finalWeekPaths(teams, candidates, leaders, score, series) : null,
             };
         }
         return pending('Three eligible wildcards are needed after the four division winners.');
