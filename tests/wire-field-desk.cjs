@@ -7,13 +7,13 @@ const fs = require('node:fs');
 const babel = require('@babel/standalone');
 const script = babel.transform(fs.readFileSync('js/components/wire-field-desk.js','utf8'),{presets:['react']}).code;
 
-function harness(mode = 'psycho', available = true) {
+function harness(mode = 'psycho', available = true, playoffOdds = (id,picked) => id === '1' && picked ? 92 : 60) {
     const names = ['Alpha','Bravo','Charlie','Delta','Echo'];
-    const rows=names.map((name,i)=>({id:String(i+1),name,record:'8–5',wins:8,losses:5,ties:0,pointsFor:2000+i,needed:'Win the next game.'}));
+    const rows=names.map((name,i)=>({id:String(i+1),name,record:'8–5',wins:8,losses:5,ties:0,pointsFor:2000-i,needed:'Win the next game.'}));
     const game={week:14,key:'14|1|5',a:'1',b:'5',scoreA:120,scoreB:118,winPctA:55,winPctB:45};
     const divisions=[{id:'1',name:'West',ids:['1','2','3']},{id:'2',name:'East',ids:['4','5']}];
-    const model={mode,automaticBerths:mode==='ctb'?0:2,divisions,note:'Confirmed rules.',available,
-        current:available?{seeds:['1','4','3'],divisionWinners:mode==='ctb'?[]:['1','4']}:null};
+    const model={mode,automaticBerths:mode==='ctb'?0:2,divisions,note:'Confirmed rules.',available:mode!=='unavailable',
+        current:mode!=='unavailable'?{seeds:['1','4','3'],divisionWinners:mode==='ctb'?[]:['1','4']}:null};
     let slots=[],cursor=0;
     const root={React:{
         useState(value){const n=cursor++; if(!(n in slots))slots[n]=value;return [slots[n],v=>{slots[n]=typeof v==='function'?v(slots[n]):v;}];},
@@ -22,11 +22,11 @@ function harness(mode = 'psycho', available = true) {
     },WrWireFieldSeeding:{prepare:()=>model},WrWireFieldForecast:{
         matchup:({a,b})=>({...game,a,b}),
         build:({picks={}})=>({available,rows:available?rows.map((r,i)=>({
-            id:r.id,seedPcts:[40-i*7,30-i*4,20-i*2],playoffPct:i===0 && picks[game.key] ? 92:60,
+            id:r.id,seedPcts:[40-i*7,30-i*4,20-i*2],playoffPct:playoffOdds(r.id,picks[game.key]),
             divisionPct:mode==='ctb'?null:30,wildcardPct:mode==='ctb'?null:30,byePct:20,missPct:40,
             games:[{...game,opponentId:r.id==='1'?'5':'1',ifWin:85,ifLoss:15}],paths:[{wins:9,losses:5,ties:0,chancePct:55,playoffPct:85}],
             medianPaths:mode==='ctb'?[{matchupWon:true,aboveMedian:true,playoffPct:90,chancePct:43,count:860}]:[],
-        })):[],games:[game],simCount:2000,reason:available?'':'Saved commissioner ruling.'})
+        })):[],games:[game],simCount:available?2000:0,reason:available?'':mode==='unavailable'?'Saved commissioner ruling.':'Remaining schedule unavailable.'})
     }};
     root.window=root;
     vm.runInNewContext(script,root);
@@ -66,6 +66,32 @@ test('CTB keeps division standings separate from the overall cut and displays me
     assert.match(h.text(h.render()),/top six qualify by overall record/);
     h.click('Divisions');h.click('View team paths for Alpha');
     assert(h.find('h5','Week 14 matchup and median')); assert(!h.find('dt','Win division'));
+});
+test('the outside chase follows raw playoff odds and picks while seed and division order stay fixed',()=>{
+    const standings = (h, title) => {
+        const section = h.nodes(h.render()).find(n => n.props.className === 'wr-field-group' &&
+            n.children.some(c => c?.type === 'h5' && h.text(c) === title));
+        assert(section, title);
+        return h.nodes(section).filter(n => n.type === 'button').map(n => n.props['aria-label'].replace('View team paths for ', ''));
+    };
+    const baseline = {'1':60, '2':35.6, '3':92, '4':90, '5':36.4};
+    const h = harness('ctb',true,(id,picked) => picked && id === '2' ? 51 : baseline[id]);
+    // Both outside teams display 36%. Echo's unrounded odds put it ahead of Bravo.
+    assert.deepEqual(standings(h,'Outside the field'),['Echo','Bravo']);
+    assert.deepEqual(standings(h,'Inside the field'),['Alpha','Delta','Charlie']);
+    h.click('Divisions');
+    assert.deepEqual(standings(h,'West'),['Alpha','Bravo','Charlie']);
+    h.click('Predict matchups');
+    h.click('Pick Alpha to win in Week 14');
+    h.click('Playoff field');
+    assert.deepEqual(standings(h,'Outside the field'),['Bravo','Echo']);
+    h.click('Reset picks');
+    assert.deepEqual(standings(h,'Outside the field'),['Echo','Bravo']);
+
+    const level = harness('psycho',true,() => 15);
+    assert.deepEqual(standings(level,'Outside the field'),['Bravo','Echo']);
+    const noForecast = harness('psycho',false);
+    assert.deepEqual(standings(noForecast,'Outside the field'),['Bravo','Echo']);
 });
 test('a ruling withholds guessed odds while preserving standings and independent matchup projections',()=>{
     const h=harness('unavailable',false);

@@ -19,13 +19,18 @@
             {teams.filter(t=>t.id!==exclude).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
         </select></label>;
     }
-    function Group({title, ids, teams, league, rates, seeds, division, openTeam, statusById}) {
+    function Group({title, ids, teams, league, rates, seeds, order, openTeam, statusById}) {
         if (!ids.length) return null;
         const hasOdds = rates.size > 0;
+        const division = order === 'division';
+        const byOdds = order === 'odds' && hasOdds;
+        const orderedIds = byOdds
+            ? [...ids].sort((a, b) => (rates.get(b)?.playoffPct ?? -1) - (rates.get(a)?.playoffPct ?? -1))
+            : ids;
         return <section className="wr-field-group">
             <h5>{title}</h5>
-            <div className="wr-field-row wr-field-columns" aria-hidden="true"><span>Team</span><span>Record</span>{hasOdds && <span>Playoffs</span>}</div>
-            <ol className="wr-field-list">{ids.map((id,index)=>{
+            <div className="wr-field-row wr-field-columns" aria-hidden="true"><span>Team</span><span>Record</span>{hasOdds && <span>{byOdds ? 'Playoffs ↓' : 'Playoffs'}</span>}</div>
+            <ol className="wr-field-list" aria-label={byOdds ? 'Teams by playoff odds, highest first' : undefined}>{orderedIds.map((id,index)=>{
                 const team=teams.get(id);
                 if (!team) return null;
                 const status=statusById?.[id] || team.status;
@@ -163,7 +168,7 @@
         const openTab=value=>{setTab(value);titleRef.current?.focus();};
         const openTeam=id=>{setFocused(id);openTab('paths');};
         const pick=(key,id)=>setPicks(old=>{const next={...old};if(next[key]===id)delete next[key];else next[key]=id;return next;});
-        const group=(title,ids,division=false)=><Group key={title} title={title} ids={ids} teams={teams} league={league} rates={rates} seeds={seeds} division={division} statusById={model.statusById} openTeam={openTeam}/>;
+        const group=(title,ids,order='seed')=><Group key={title} title={title} ids={ids} teams={teams} league={league} rates={rates} seeds={seeds} order={order} statusById={model.statusById} openTeam={openTeam}/>;
         const waiting=!schedule && race.remainingWeeks>0;
         const problem=waiting ? 'Loading the remaining schedule…' : forecast?.reason || 'The remaining schedule and completed scores are needed for playoff odds.';
         return <section className="wr-field-desk" aria-label="Interactive playoff picture">
@@ -175,9 +180,9 @@
             {count>0 && <div className="wr-field-pick-count"><strong aria-live="polite">{count} {count===1?'pick':'picks'} applied to projections</strong><button type="button" onClick={()=>setPicks({})}>Reset picks</button></div>}
             {!forecast?.available && <p className="wr-field-note" role="status">{problem}</p>}
             {tab==='field' && <div className="wr-field-standings">
-                {seeds.length ? <>{group('Division leaders',seeds.filter(id=>leaders.includes(id)))}{group(leaders.length?'Wild cards':'Inside the field',seeds.filter(id=>!leaders.includes(id)))}{group('Outside the field',rows.map(t=>t.id).filter(id=>!seeds.includes(id)))}</> : group('Teams by record',rows.map(t=>t.id))}
+                {seeds.length ? <>{group('Division leaders',seeds.filter(id=>leaders.includes(id)))}{group(leaders.length?'Wild cards':'Inside the field',seeds.filter(id=>!leaders.includes(id)))}{group('Outside the field',rows.map(t=>t.id).filter(id=>!seeds.includes(id)),'odds')}</> : group('Teams by record',rows.map(t=>t.id))}
             </div>}
-            {tab==='divisions' && <div className="wr-field-standings">{divisions.map(d=>group(d.name,d.ids,true))}</div>}
+            {tab==='divisions' && <div className="wr-field-standings">{divisions.map(d=>group(d.name,d.ids,'division'))}</div>}
             {tab==='seeds' && forecast?.available && <><div className="wr-field-seed-heading"><h5>Chance to finish at each seed</h5><TeamSelect label="Highlight a team" teams={rows} value={highlight} onChange={setHighlight} allowAll/></div><SeedBoard slots={race.slots} rows={forecast.rows} teams={teams} onTeam={openTeam} highlight={highlight}/></>}
             {tab==='paths' && <><TeamSelect label="Explore a team" teams={rows} value={selected.id} onChange={setFocused}/><TeamPaths team={selected} row={rates.get(selected.id)} baseline={count?baseline?.rows.find(r=>r.id===selected.id):null} teams={teams} race={race} onPredict={w=>{setWeek(w);openTab('predict');}}/></>}
             {tab==='predict' && <Matchups forecast={forecast} baseline={baseline} rows={rows} teams={teams} picks={activePicks} onPick={pick} week={week} onWeek={setWeek} defaultId={selected.id} ledger={ledger}/>}
