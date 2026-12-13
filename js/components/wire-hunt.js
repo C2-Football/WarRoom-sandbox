@@ -73,8 +73,6 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
     const games = bracket?.provisional ? [] : bracket?.rounds || [];
     const round = games.find(r => r.games.some(g => !g.winnerId)) || games.at(-1);
     const champ = bracket?.paths?.find(p => p.champion)?.team;
-    const bubble = selected || outside;
-    const p = projections.get(bubble.id);
     const roundGames = round?.games.filter(g => !selected || g.teams.some(t => t.id === selected.id)) || [];
     const upcomingPair = roundGames.find(g => !g.winnerId && g.teams.every(t => t.id))?.teams;
     const risk = ranks.filter(t => t.status === 'In the race' && projections.get(t.id)?.weeklyExitPct > 0)
@@ -101,10 +99,6 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
         if (!loss || selected && selected.id !== path.team.id) return [];
         return [{team:path.team, loss}];
     });
-    const verdict = champ ? 'The trophy settles the argument. Everyone else has an offseason to prepare a rebuttal.'
-        : postseason ? 'Regular-season credentials have served their purpose. They got you through the door.'
-        : p && bubble.status === 'In the race' ? bubble.name + ' made the playoffs in ' + p.playoffPct + '% of the simulations.'
-        : null;
     const showGame = (a,b, official, winner) => {
         const edge = Number(league.settings?.playoff_round_type ?? -1) === 0 ? api.advantage(scores.get(a.id), scores.get(b.id)) : null;
         const favorite = edge >= 50 ? a : b;
@@ -125,23 +119,30 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
     const nextPair = risk && schedule?.[through+1]?.find(pair => pair.map(String).includes(risk.id));
     const rival = nextPair && ranks.find(t => nextPair.map(String).includes(t.id) && t.id !== risk.id);
     return <section className="wr-hunt" aria-label={phase}>
-        <header><small>{phase} · {league.season}</small><h3>{headline}</h3>
-        <p>{postseason ? champ ? 'Sleeper has recorded the championship result.' : round ? 'Official championship bracket' : bracket?.message || 'Checking the championship bracket…'
-            : seedReport ? seedSummary : selected ? selected.needed : recordStory.body}</p>
+        {fieldDesk && <window.WrWireFieldDesk key={scheduleKey} league={league} race={race} weeks={weeks} ledger={data} schedule={schedule} teamFilter={teamFilter} priorSeasons={seasons} />}
+        {postseason ? <header><h3>{headline}</h3>{!round && !champ && <p>{bracket?.message || 'Checking the championship bracket…'}</p>}</header> : <>
+        {!fieldDesk && <header><h3>{headline}</h3></header>}
+        <details className="wr-hunt-method"><summary>{seedReport ? 'Seeding scenarios' : 'Race breakdown'}</summary>
+        {fieldDesk && <strong>{headline}</strong>}
+        <p>{seedReport ? seedSummary : selected ? selected.needed : recordStory.body}</p>
+
         {!postseason && !seedReport && !selected && recordStory.steps && <>
             <ul className="wr-hunt-scenario">{recordStory.steps.map(step => <li key={step}>{step}</li>)}</ul>
             <p>{recordStory.result}</p>
-        </>}</header>
-        {fieldDesk && <window.WrWireFieldDesk key={scheduleKey} league={league} race={race} weeks={weeks} ledger={data} schedule={schedule} teamFilter={teamFilter} priorSeasons={seasons} />}
+        </>}</details></>}
+
         {!postseason && openForecast && window.WrWireFieldDesk && <button type="button" onClick={openForecast}>Explore playoff odds &amp; matchups →</button>}
         {postseason && round && <ul className="wr-hunt-games">{roundGames.map(g => g.teams.every(t => t.id) ? showGame(...g.teams,true,g.winnerId) : <li key={g.id}>{g.teams.map(t => t.name).join(' vs. ')}</li>)}{round.byes.filter(t => !selected || selected.id === t.id).map(t => <li key={t.id}>{t.name} · first-round bye</li>)}</ul>}
         {postseason && data && window.WrWireMatchupCompare && <window.WrWireMatchupCompare key={upcomingPair?.map(t => t.id).join('|') || scheduleKey} rows={ranks} ledger={data} defaultId={upcomingPair?.[0].id || selected?.id || ranks[0].id} opponentId={upcomingPair?.[1].id} />}
+        {!postseason && !openForecast && (opponent && leverage(swing) >= 5 || risk && (!selected || selected.id === risk.id) || exit) && <details className="wr-hunt-method"><summary>Weekly stakes</summary>
         {!postseason && opponent && leverage(swing) >= 5 && <div className="wr-hunt-fixture"><small>Game of the week · Wk {through+1}</small><h4>{swing.name} vs. {opponent.name}</h4><p>{swing.name} makes the field in <b>{conditional.ifWin}%</b> of simulations with a win here. With a loss, that falls to <b>{conditional.ifLoss}%</b>.</p></div>}
         {!postseason && risk && (!selected || selected.id === risk.id) && <p className="wr-hunt-stakes"><b>Elimination watch</b> {risk.name}{rival ? ' faces ' + rival.name : ''} with a {projections.get(risk.id).weeklyExitPct}% chance of falling out by the end of Week {through+1}.</p>}
         {!postseason && exit && <p className="wr-hunt-stakes"><b>Exit interview</b> {exit.name} is out at {exit.record}. {historyLine(exit)}</p>}
+        </details>}
         {postseason && recentExits.length > 0 && <details><summary>Elimination notebook</summary>{recentExits.map(({team,loss}) => <p key={team.id}><b>{team.name}</b> went out in the {loss.label.toLowerCase()}{loss.opponent ? ' against '+loss.opponent.name : ''}. {loss.points.every(Number.isFinite) ? loss.points.map(x => x.toFixed(2)).join('–')+'. ' : ''}{historyLine(team)}</p>)}</details>}
-        {verdict && <blockquote><small>The Verdict · Vera Slate</small><p>{verdict}</p></blockquote>}
-        {!postseason && <>
+
+        {!postseason && !(openForecast && window.WrWireFieldDesk) && <>
+        {(paths || (watchGames.length > 0 && (!opponent || leverage(swing) < 5))) && <details className="wr-hunt-method"><summary>Games to watch</summary>
         {paths && <section className="wr-hunt-fixtures"><h4>What settles seventh</h4>
             {paths.paths.map(line => <p key={line}>{line}</p>)}
             {paths.twoWinners.length > 0 && <details><summary>If two contenders win and the third loses</summary>
@@ -152,6 +153,7 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
             <h4>Week {through+1} games to watch</h4>
             <ul>{watchGames.map(({team, opponent:opp, history}) => <li key={team.id}><strong>{team.name} <small>({team.record})</small> vs. {opp.name} <small>({opp.record})</small></strong>{history && <p>{history}</p>}</li>)}</ul>
         </section>}
+        </details>}
         <Standings>
         {fieldDesk && <summary>Full standings, points and opponents</summary>}
         <div className="wr-hunt-board"><h4>{selected ? 'Team standing' : 'All ' + ranks.length + ' teams by record'}</h4>
@@ -176,7 +178,7 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
                 <p>{profile(t)} {t.needed} {historyLine(t)}</p>
             </details>;
         })}</div></Standings>
-        {left > 0 && !opponents.size && <p className="wr-hunt-schedule-note">{schedule === null ? 'Checking remaining matchups…' : 'Week ' + (through+1) + ' opponents are unavailable.'}</p>}
+        {!fieldDesk && left > 0 && !opponents.size && <p className="wr-hunt-schedule-note">{schedule === null ? 'Checking remaining matchups…' : 'Week ' + (through+1) + ' opponents are unavailable.'}</p>}
         {race.seedingRule && <details className="wr-hunt-method"><summary>Playoff rules</summary><p>{race.seedingRule.text}</p></details>}
         {race.supported && pairs.length >= 2 && <details className="wr-hunt-draw"><summary>If the playoffs started here</summary><ul className="wr-hunt-games">{field.slice(0,byes).map(t => <li key={t.id}>{t.name} · projected bye</li>)}{pairs.slice(0,pairs.length/2).map((a,i) => showGame(a,pairs[pairs.length-1-i],false,null))}</ul></details>}</>}
         {(postseason || fieldDesk) && <button type="button" onClick={openStudio}>{postseason ? 'Full bracket & team paths →' : 'Open playoff studio →'}</button>}

@@ -144,6 +144,7 @@ assert.match(interactive,/"schedule":\{"4":\[\[1,3\],\[2,4\]\]\}/);
 assert.match(interactive,/Full standings, points and opponents/);
 const frontPage = render(false,[schedule,null,null],{...division,openForecast() {}});
 assert.match(frontPage,/Explore playoff odds/);
-assert.match(frontPage,/All 4 teams by record/);
+assert.doesNotMatch(frontPage,/All 4 teams by record|The Verdict/);
+assert.doesNotMatch(interactive,/The Verdict/);
 assert.doesNotMatch(frontPage,/"tag":"playoff-simulator"/);
 assert.doesNotMatch(render(true,[null,{paths:[champion],rounds:[]},null]),/"tag":"playoff-simulator"/);
