@@ -11,7 +11,7 @@
     --sl-gap: clamp(16px, 2.45vw, 38px);
     color-scheme: dark;
 }
-.wr-standard-league :is(button, a, input, select, summary, [tabindex]):where(:not(.wr-wire-studio *)):focus-visible {
+.wr-standard-league :is(button, a, input, select, summary, [tabindex]):where(:not(.wr-journal *, .wr-wire-studio *)):focus-visible {
     outline: 2px solid #b9dcff !important; outline-offset: 2px;
 }
 .wr-standard-league .sl-start-setting {

@@ -156,6 +156,32 @@ async function waitForModelSettings(page) {
   await page.waitForTimeout(200);
 }
 
+function renderedColors(page, scope, selectors) {
+  return page.evaluate(({ scope, selectors }) => {
+    const parse = value => {
+      const parts = value.match(/[\d.]+/g)?.map(Number) || [0, 0, 0];
+      return [...parts.slice(0, 3), parts[3] ?? 1];
+    };
+    const composite = (front, back) => front.slice(0, 3).map((value, i) => value * front[3] + back[i] * (1 - front[3]));
+    const luminance = rgb => rgb.map(value => value / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4).reduce((sum, value, i) => sum + value * [.2126, .7152, .0722][i], 0);
+    const ratio = (a, b) => (Math.max(luminance(a), luminance(b)) + .05) / (Math.min(luminance(a), luminance(b)) + .05);
+    return selectors.map(selector => {
+      const placeholder = selector.endsWith('::placeholder');
+      const node = document.querySelector(scope + ' ' + selector.replace(/::placeholder$/, ''));
+      if (!node) return { selector, missing: true };
+      const chain = [];
+      for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) chain.unshift(ancestor);
+      const background = chain.reduce((behind, ancestor) => composite(parse(getComputedStyle(ancestor).backgroundColor), behind), [255, 255, 255]);
+      const style = getComputedStyle(node, placeholder ? '::placeholder' : null);
+      const color = parse(style.color);
+      if (placeholder) color[3] *= Number(style.opacity);
+      const foreground = composite(color, background);
+      const outline = composite(parse(style.outlineColor), background);
+      return { selector, foreground: style.color, background, ratio: ratio(foreground, background), backgroundLuminance: luminance(background), outlineRatio: ratio(outline, background), outlineWidth: parseFloat(style.outlineWidth), focusVisible: node.matches(':focus-visible') };
+    });
+  }, { scope, selectors });
+}
+
 async function verifyStudioContrast(page, failures) {
   const scope = '[data-wire-studio-contrast]';
   await page.setViewportSize({ width: 390, height: 844 });
@@ -185,25 +211,7 @@ async function verifyStudioContrast(page, failures) {
     });
     const studio = page.locator(scope + ' .wr-wire-studio');
     await studio.waitFor({ state: 'visible' });
-    const colors = async selectors => page.evaluate(({ scope, selectors }) => {
-      const parse = value => {
-        const parts = value.match(/[\d.]+/g)?.map(Number) || [0, 0, 0];
-        return [...parts.slice(0, 3), parts[3] ?? 1];
-      };
-      const composite = (front, back) => front.slice(0, 3).map((value, i) => value * front[3] + back[i] * (1 - front[3]));
-      const luminance = rgb => rgb.map(value => value / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4).reduce((sum, value, i) => sum + value * [.2126, .7152, .0722][i], 0);
-      const ratio = (a, b) => (Math.max(luminance(a), luminance(b)) + .05) / (Math.min(luminance(a), luminance(b)) + .05);
-      return selectors.map(selector => {
-        const node = document.querySelector(scope + ' ' + selector);
-        if (!node) return { selector, missing: true };
-        const chain = [];
-        for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) chain.unshift(ancestor);
-        const background = chain.reduce((behind, ancestor) => composite(parse(getComputedStyle(ancestor).backgroundColor), behind), [255, 255, 255]);
-        const style = getComputedStyle(node), foreground = composite(parse(style.color), background);
-        const outline = composite(parse(style.outlineColor), background);
-        return { selector, foreground: style.color, background, ratio: ratio(foreground, background), backgroundLuminance: luminance(background), outlineRatio: ratio(outline, background), outlineWidth: parseFloat(style.outlineWidth), focusVisible: node.matches(':focus-visible') };
-      });
-    }, { scope, selectors });
+    const colors = selectors => renderedColors(page, scope, selectors);
     const textColors = await colors(['.wr-studio-mast h2', '.wr-studio-race h3', '.wr-studio-race-summary strong', '.wr-studio-race-context', '.wr-studio-race-table caption']);
     for (const sample of textColors) pushIf(failures, sample.missing || sample.ratio < 4.5, `Studio phone contrast: ${sample.selector} ${JSON.stringify(sample)}`);
     const teamButton = studio.getByRole('button', { name: 'Explore QA Alpha’s finish', exact: true });
@@ -234,6 +242,26 @@ async function verifyStudioContrast(page, failures) {
   } finally {
     await page.evaluate(scope => { const host = document.querySelector(scope); host?.__studioRoot?.unmount(); host?.remove(); }, scope);
     await page.setViewportSize({ width: 1365, height: 900 });
+  }
+}
+
+async function verifyJournalContrast(page, failures) {
+  const scope = 'dialog.wr-journal[open]';
+  const journal = page.locator(scope);
+  const search = journal.getByRole('searchbox', { name: 'Search this Wire' });
+  for (const [width, height] of [[390, 844], [1365, 900]]) {
+    await page.setViewportSize({ width, height });
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme });
+      await journal.getByRole('button', { name: 'Front page', exact: true }).click();
+      await search.waitFor();
+      const front = await renderedColors(page, scope, ['.wr-journal-masthead h3', '.wr-wire-search input::placeholder', '.wr-journal-nav button[aria-pressed=true]']);
+      await journal.getByRole('button', { name: 'League rules', exact: true }).click();
+      const rules = await renderedColors(page, scope, ['.wr-wire-bylaws-editor h3', '.wr-wire-bylaws-editor header p']);
+      for (const sample of [...front, ...rules]) {
+        pushIf(failures, sample.missing || sample.ratio < 4.5, `Wire ${width}px ${colorScheme} contrast: ${sample.selector} ${JSON.stringify(sample)}`);
+      }
+    }
   }
 }
 
@@ -286,6 +314,10 @@ async function runMatrix(context, port, failures) {
   assertSkin(failures, 'dynasty dashboard', snap, { type: 'dynasty', phase: 'pre_draft' });
   pushIf(failures, !textHas(snap, 'dynasty'), 'dynasty dashboard: Dynasty badge/text missing');
   pushIf(failures, !textHas(snap, 'pre-draft'), 'dynasty dashboard: Pre-Draft phase missing');
+  await page.close();
+
+  page = await openLeaguePage(context, port, DYNASTY_LEAGUE_ID, 'dynasty', 'wire');
+  await verifyJournalContrast(page, failures);
   await page.close();
 
   page = await openLeaguePage(context, port, DYNASTY_LEAGUE_ID, 'dynasty', 'myteam');
