@@ -33,9 +33,11 @@
         root.dispatchEvent?.(new root.CustomEvent('wr:wire-rivalries-changed'));
         return value.pairs;
     }
-    function set(league, owners, name, priorSeasons = []) {
+    function set(league, owners, name, priorSeasons = [], weeks = [], throughWeek = 0) {
         const eligible = new Set((league.rosters || []).map(r => String(r.owner_id || '')).filter(Boolean));
         if (!Array.isArray(owners) || owners.length !== 2 || owners.some(o => !eligible.has(String(o))) || String(owners[0]) === String(owners[1])) throw Error('Choose two different teams with current managers.');
+        if (!root.WrWireStories.meetings(league,weeks,throughWeek,priorSeasons)
+            .some(g=>pairKey([g.a,g.b])===pairKey(owners))) throw Error('No verified regular-season meeting.');
         const id = pairKey(owners), rows = list(league, priorSeasons).filter(r => pairKey(r.owners) !== id);
         if (rows.length >= 50) throw Error('Remove a rivalry before adding another.');
         return save(league, rows.concat({ owners: owners.map(String), name }));

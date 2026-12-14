@@ -15,7 +15,11 @@
         const url = query.startsWith('https://api.sleeper.com/stats/nfl/') ? query : endpoint() + (endpoint().includes('?') ? '&' : '?') + query;
         if (!caches.has(fetcher)) caches.set(fetcher, new Map());
         const cache = caches.get(fetcher), saved = cache.get(url);
-        if (!force && saved && now() - saved.checkedAt < 60000) return saved;
+        if (saved) {
+            const age = now() - saved.checkedAt;
+            if (!force && age >= 0 && age < 60000) return saved;
+            cache.delete(url);
+        }
         const controller = new root.AbortController();
         let timeout = false;
         const cancel = () => controller.abort();
@@ -27,6 +31,7 @@
             if (!response.ok) throw Error(response.status === 429 ? 'NFL coverage is busy. Try again shortly.' : 'The latest NFL data could not load.');
             const data = await response.json();
             aborted(signal);
+            if (timeout) throw Error('NFL coverage took too long to load.');
             if (!data || data.error) throw Error('The latest NFL data could not load.');
             const checkedAt = now(), reported = Date.parse(data._wire?.fetchedAt || '');
             const result = { data, checkedAt, updatedAt: Number.isFinite(reported) && reported <= checkedAt ? reported : null };
@@ -35,40 +40,87 @@
             return result;
         } catch (error) {
             aborted(signal);
-            if (timeout) throw Error('NFL coverage took too long to load. Try again.');
+            if (timeout) throw Error('NFL coverage took too long to load.');
             throw error;
         } finally { clearTimeout(timer); signal?.removeEventListener('abort', cancel); }
     }
-    // A readable score list is not necessarily a complete weekly schedule.
-    // Validate the raw response before allowing it to advance an edition;
-    // parseScores intentionally omits malformed events for the display path.
-    function completedSchedule(data, phase, games) {
+    // All 272 regular-season fixtures, checked 2026-12-13 against the NFL
+    // schedule (away@home) and ESPN's scoped scoreboard (event and team IDs).
+    // https://media.nfl.com/content/dam/communications/football-communications/2026/news/05%2014%2026%20-%202026%20NFL%20Schedule%20-%20By%20Week.pdf
+    // https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=2026&seasontype=2&week=1
+    // Unknown seasons, changes and missing fixtures defer to the provider.
+    const regular2026 = {
+        1: '401872656:NE@SEA 401872657:SF@LAR 401872658:ATL@PIT 401872659:BAL@IND 401872660:BUF@HOU 401872661:CHI@CAR 401872922:CLE@JAX 401872923:NO@DET 401872924:NYJ@TEN 401872925:TB@CIN 401872926:ARI@LAC 401872927:GB@MIN 401872928:MIA@LV 401872929:WAS@PHI 401872930:DAL@NYG 401872931:DEN@KC',
+        2: '401872932:DET@BUF 401872933:CAR@ATL 401872934:CIN@HOU 401872935:CLE@TB 401872936:GB@NYJ 401872937:MIN@CHI 401872938:NO@BAL 401872939:PHI@TEN 401872940:JAX@DEN 401872941:LV@LAC 401872942:MIA@SF 401872943:SEA@ARI 401872944:WAS@DAL 401872945:IND@KC 401872946:PIT@NE 401872947:NYG@LAR',
+        3: '401872948:ATL@GB 401872949:CAR@CLE 401872950:CIN@PIT 401872951:HOU@IND 401872952:KC@MIA 401872953:LAC@BUF 401872954:NYJ@DET 401872955:SEA@WAS 401872956:TEN@NYG 401872957:NE@JAX 401872958:ARI@SF 401872959:MIN@TB 401872960:BAL@DAL 401872961:LV@NO 401872962:LAR@DEN 401872963:PHI@CHI',
+        4: '401872964:PIT@CLE 401872965:IND@WAS 401872966:ARI@NYG 401872967:DAL@HOU 401872968:GB@TB 401872969:JAX@CIN 401872970:LAR@PHI 401872971:NE@BUF 401872972:NYJ@CHI 401872973:TEN@BAL 401872974:MIA@MIN 401872975:DEN@SF 401872976:KC@LV 401872977:LAC@SEA 401872978:DET@CAR 401872979:ATL@NO',
+        5: '401872980:TB@DAL 401872981:PHI@JAX 401872982:CIN@MIA 401872983:CLE@NYJ 401872984:HOU@TEN 401872985:IND@PIT 401872986:LV@NE 401872987:MIN@NO 401872988:NYG@WAS 401872989:DEN@LAC 401872990:CHI@GB 401872991:DET@ARI 401872992:SF@SEA 401872993:BAL@ATL 401872994:BUF@LAR',
+        6: '401872995:SEA@DEN 401872996:HOU@JAX 401872997:BAL@CLE 401872998:CAR@PHI 401872999:CHI@ATL 401873000:NO@NYG 401873001:NYJ@NE 401873002:PIT@TB 401873003:TEN@IND 401873004:ARI@LAR 401873005:BUF@LV 401873006:LAC@KC 401873007:DAL@GB 401873008:WAS@SF',
+        7: '401873009:DAL@PHI 401873010:NE@CHI 401873011:PIT@NO 401873012:CIN@BAL 401873013:CLE@TEN 401873014:IND@MIN 401873015:MIA@NYJ 401873016:NYG@HOU 401873017:SF@ATL 401873018:TB@CAR 401873019:DEN@ARI 401873020:GB@DET 401873021:LAR@LV 401873022:KC@SEA',
+        8: '401873023:CAR@GB 401873024:ARI@DAL 401873025:ATL@TB 401873026:BAL@BUF 401873027:CLE@PIT 401873028:IND@JAX 401873029:LV@NYJ 401873030:MIN@DET 401873031:TEN@CIN 401873032:LAC@LAR 401873033:KC@DEN 401873034:NE@MIA 401873035:PHI@WAS 401873036:CHI@SEA',
+        9: '401873037:JAX@BAL 401873038:CIN@ATL 401873039:CLE@NO 401873040:DAL@IND 401873041:DEN@CAR 401873042:DET@MIA 401873043:LAR@WAS 401873044:NYG@PHI 401873045:NYJ@KC 401873046:HOU@LAC 401873047:LV@SF 401873048:ARI@SEA 401873049:GB@NE 401873050:TB@CHI 401873051:BUF@MIN',
+        10: '401873052:WAS@NYG 401873053:NE@DET 401873054:BUF@NYJ 401873055:CAR@NO 401873056:HOU@CLE 401873057:JAX@TEN 401873058:KC@ATL 401873059:MIA@IND 401873060:MIN@GB 401873061:LAR@ARI 401873062:SEA@LV 401873063:SF@DAL 401873064:PIT@CIN 401873065:LAC@BAL',
+        11: '401873066:IND@HOU 401873067:ARI@KC 401873068:BAL@CAR 401873069:JAX@NYG 401873070:MIA@BUF 401873071:NO@CHI 401873072:TB@DET 401873073:TEN@DAL 401873074:NYJ@LAC 401873075:LV@DEN 401873076:PIT@PHI 401873077:MIN@SF 401873078:CIN@WAS',
+        12: '401873079:GB@LAR 401873080:PHI@DAL 401873081:CHI@DET 401873082:KC@BUF 401873083:DEN@PIT 401873084:ATL@MIN 401873085:BAL@HOU 401873086:LV@CLE 401873087:NO@CIN 401873088:NYG@IND 401873089:NYJ@MIA 401873090:TEN@JAX 401873091:SEA@SF 401873092:WAS@ARI 401873093:NE@LAC 401873094:CAR@TB',
+        13: '401873095:SF@NYG 401873096:KC@LAR 401873097:CIN@CLE 401873098:DET@ATL 401873099:GB@NO 401873100:JAX@CHI 401873101:LAC@TB 401873102:WAS@TEN 401873103:MIA@DEN 401873104:PHI@ARI 401873105:BUF@NE 401873106:CAR@MIN 401873107:HOU@PIT 401873108:DAL@SEA',
+        14: '401873109:MIN@NE 401873110:ATL@CLE 401873111:CHI@MIA 401873112:DEN@NYJ 401873113:HOU@WAS 401873114:IND@PHI 401873115:NO@CAR 401873116:TB@BAL 401873117:TEN@DET 401873118:LAC@LV 401873119:KC@CIN 401873120:LAR@SF 401873121:NYG@SEA 401873122:BUF@GB 401873123:PIT@JAX',
+        15: '401873124:SF@LAC 401873125:SEA@PHI 401873126:CHI@BUF 401873127:ATL@WAS 401873128:BAL@PIT 401873129:CIN@CAR 401873130:CLE@NYG 401873131:IND@TEN 401873132:JAX@HOU 401873133:MIA@GB 401873134:NO@TB 401873135:NYJ@ARI 401873136:DAL@LAR 401873137:DEN@LV 401873138:DET@MIN 401873139:NE@KC',
+        16: '401873140:HOU@PHI 401873141:GB@CHI 401873142:BUF@DEN 401873143:LAR@SEA 401873144:CAR@PIT 401873145:CIN@IND 401873146:TB@ATL 401873147:WAS@MIN 401873148:ARI@NO 401873149:CLE@BAL 401873150:LAC@MIA 401873151:NE@NYJ 401873152:TEN@LV 401873153:SF@KC 401873154:JAX@DAL 401873155:NYG@DET',
+        17: '401873156:BAL@CIN 401873157:DEN@NE 401873158:KC@LAC 401873159:LAR@TB 401873160:WAS@JAX 401873161:BUF@MIA 401873162:IND@CLE 401873163:MIN@NYJ 401873164:NO@ATL 401873165:NYG@DAL 401873166:PIT@TEN 401873167:SEA@CAR 401873168:LV@ARI 401873169:DET@CHI 401873170:PHI@SF 401873171:HOU@GB',
+        18: '401873172:ATL@CAR 401873173:CHI@MIN 401873174:CLE@CIN 401873175:DAL@WAS 401873176:DET@GB 401873177:JAX@IND 401873178:LV@KC 401873179:LAC@DEN 401873180:MIA@NE 401873181:NYJ@BUF 401873182:PHI@NYG 401873183:PIT@BAL 401873184:SF@ARI 401873185:SEA@LAR 401873186:TB@NO 401873187:TEN@HOU',
+    };
+    const teamIds2026 = { ARI: '22', ATL: '1', BAL: '33', BUF: '2', CAR: '29', CHI: '3', CIN: '4', CLE: '5', DAL: '6', DEN: '7', DET: '8', GB: '9', HOU: '34', IND: '11', JAX: '30', KC: '12', LAC: '24', LAR: '14', LV: '13', MIA: '15', MIN: '16', NE: '17', NO: '18', NYG: '19', NYJ: '20', PHI: '21', PIT: '23', SEA: '26', SF: '25', TB: '27', TEN: '10', WAS: '28' };
+
+    // Display parsing drops malformed games. Neither a partial feed nor a
+    // changed pairing can advance an edition or date an archived forecast.
+    function verifySchedule(result, phase, games, now) {
+        const { data, updatedAt, checkedAt } = result;
+        const unavailable = { fixturesVerified: false, firstKickoff: null, completionVerified: false, historicalFinalVerified:false };
+        const manifest = Number(phase.season) === 2026 && Number(phase.seasontype) === 2 && regular2026[Number(phase.week)];
+        if (!manifest || !Array.isArray(data.events) || !data.events.length || games.length !== data.events.length) return unavailable;
+        const expected = new Set(manifest.split(' '));
+        if (expected.size !== data.events.length || (data._wire && updatedAt == null)) return unavailable;
+        const age = now - (updatedAt ?? checkedAt);
+        // The relay caches upcoming games for three hours, active games for one minute.
+        if (!Number.isFinite(age) || age < 0 || age > 3 * 3600000 + 60000) return unavailable;
         const scalar = value => typeof value === 'string' || typeof value === 'number';
         const number = value => scalar(value) ? num(value) : null;
         const scoped = value => number(value?.season?.year) === Number(phase.season) && number(value?.season?.type) === Number(phase.seasontype) && number(value?.week?.number) === Number(phase.week);
-        if (!scoped(data) || !Array.isArray(data.events) || !data.events.length || games.length !== data.events.length) return false;
-        const eventIds = new Set(), teamIds = new Set(), teams = new Set();
-        const validTeams = new Set('ARI ATL BAL BUF CAR CHI CIN CLE DAL DEN DET GB HOU IND JAX KC LAC LAR LV MIA MIN NE NO NYG NYJ PHI PIT SEA SF TB TEN WAS'.split(' '));
+        if (!scoped(data)) return unavailable;
         const final = status => status?.type?.completed === true && status.type.state === 'post' && /^STATUS_FINAL(?:_|$)/.test(status.type.name || '');
-        return data.events.every((event, index) => {
-            const eventId = String(event?.id || '');
-            if (!scoped(event) || !scalar(event?.id) || !/^\d{6,12}$/.test(eventId) || eventIds.has(eventId) || !Array.isArray(event.competitions) || event.competitions.length !== 1) return false;
-            eventIds.add(eventId);
+        const scheduled = status => status?.type?.completed === false && status.type.state === 'pre' && status.type.name === 'STATUS_SCHEDULED';
+        // The released regular season begins Wednesday, September 9. A
+        // postponement into another NFL week requires a fresh verification.
+        const weekStart = Date.UTC(2026, 8, 9 + (Number(phase.week) - 1) * 7);
+        let completed = true, upcoming = true, first = Infinity, last = 0;
+        for (const [index, event] of data.events.entries()) {
+            const eventId = String(event?.id || ''), game = games[index];
+            if (!scoped(event) || !scalar(event.id) || String(game?.id) !== eventId || !expected.delete(eventId + ':' + game.away + '@' + game.home)) return unavailable;
+            if (!Array.isArray(event.competitions) || event.competitions.length !== 1) return unavailable;
             const competition = event.competitions[0], competitors = competition?.competitors;
-            if (!scalar(competition?.id) || String(competition.id) !== eventId || !Array.isArray(competitors) || competitors.length !== 2 || !final(competition.status || event.status)) return false;
-            if ((competition.status && !final(competition.status)) || (event.status && !final(event.status))) return false;
-            if (!Number.isFinite(Date.parse(competition.date || event.date || ''))) return false;
-            const home = competitors.filter(team => team?.homeAway === 'home'), away = competitors.filter(team => team?.homeAway === 'away');
-            if (home.length !== 1 || away.length !== 1) return false;
-            const game = games[index];
-            if (!game || String(game.id) !== eventId || !game.completed || game.state !== 'post') return false;
-            return [home[0], away[0]].every((team, i) => {
-                const teamId = String(team.team?.id || ''), name = abbr(team.team?.abbreviation), score = number(team.score);
-                if (!scalar(team.team?.id) || !scalar(team.id) || !/^\d+$/.test(teamId) || String(team.id) !== teamId || teamIds.has(teamId) || typeof team.team.abbreviation !== 'string' || !validTeams.has(name) || teams.has(name) || score == null || !Number.isInteger(score) || score < 0) return false;
-                teamIds.add(teamId); teams.add(name);
-                return game[i ? 'away' : 'home'] === name && game[i ? 'awayScore' : 'homeScore'] === score;
-            });
-        });
+            if (!scalar(competition?.id) || String(competition.id) !== eventId || !Array.isArray(competitors) || competitors.length !== 2) return unavailable;
+            const kickoff = Date.parse(game.kickoff || '');
+            if (!Number.isFinite(kickoff) || kickoff < weekStart || kickoff >= weekStart + 7 * 86400000 || (event.date && Date.parse(event.date) !== kickoff)) return unavailable;
+            const statuses = [competition.status, event.status].filter(Boolean);
+            if (!statuses.length || !statuses.every(scheduled) || kickoff <= now || competition.timeValid === false) upcoming = false;
+            if (!statuses.length || !statuses.every(final) || !game.completed || game.state !== 'post' || kickoff > (updatedAt ?? checkedAt)) completed = false;
+            first = Math.min(first, kickoff);
+            last = Math.max(last, kickoff);
+            for (const side of ['home', 'away']) {
+                const team = competitors.find(t => t?.homeAway === side), teamId = team?.team?.id;
+                if (!scalar(teamId) || !scalar(team.id) || String(teamId) !== String(team.id) || String(teamId) !== teamIds2026[game[side]]
+                    || typeof team.team.abbreviation !== 'string' || abbr(team.team.abbreviation) !== game[side]) return unavailable;
+                const score = number(team.score);
+                if (!Number.isInteger(score) || score < 0 || score !== game[side + 'Score']) completed = false;
+                if (team.score != null && score !== 0) upcoming = false;
+            }
+        }
+        // The relay keeps a three-hour cache outside its 48-hour live window.
+        // Only scorecard checks of posted weeks use that historical evidence.
+        // Advancing the current edition still requires a fresh final feed.
+        return { fixturesVerified: true, firstKickoff: upcoming ? first : null,
+            completionVerified: completed && age<=3*60000,
+            historicalFinalVerified: completed && (updatedAt??checkedAt)-last>48*3600000 };
     }
     async function loadWeek({ phase, ...options }) {
         const season = String(phase?.season || ''), week = Number(phase?.week), type = Number(phase?.seasontype);
@@ -76,7 +128,7 @@
         const result = await request(`season=${season}&week=${week}&seasontype=${type}`, options);
         if (!Array.isArray(result.data.events)) throw Error('The NFL scoreboard could not be verified.');
         const games = root.App.NflContext.parseScores(result.data);
-        return { status: 'ready', games, completionVerified: completedSchedule(result.data, phase, games), checkedAt: result.checkedAt, updatedAt: result.updatedAt };
+        return { status: 'ready', games, ...verifySchedule(result, phase, games, (options.now || Date.now)()), checkedAt: result.checkedAt, updatedAt: result.updatedAt };
     }
     function parseSummary(data, game) {
         const event = String(game?.id || ''), competition = data?.header?.competitions?.[0];

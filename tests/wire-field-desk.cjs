@@ -7,12 +7,12 @@ const fs = require('node:fs');
 const babel = require('@babel/standalone');
 const script = babel.transform(fs.readFileSync('js/components/wire-field-desk.js','utf8'),{presets:['react']}).code;
 
-function harness(mode = 'psycho', available = true, playoffOdds = (id,picked) => id === '1' && picked ? 92 : 60) {
-    const names = ['Alpha','Bravo','Charlie','Delta','Echo'];
+function harness(mode = 'psycho', available = true, playoffOdds = (id,picked) => id === '1' && picked ? 92 : 60, extra = {}) {
+    const names = ['Alpha','Bravo','Charlie','Delta','Echo',...(extra.names || [])];
     const rows=names.map((name,i)=>({id:String(i+1),name,record:'8–5',wins:8,losses:5,ties:0,pointsFor:2000-i,needed:'Win the next game.'}));
     const game={week:14,key:'14|1|5',a:'1',b:'5',scoreA:120,scoreB:118,winPctA:55,winPctB:45};
     const divisions=[{id:'1',name:'West',ids:['1','2','3']},{id:'2',name:'East',ids:['4','5']}];
-    const model={mode,automaticBerths:mode==='ctb'?0:2,divisions,note:'Confirmed rules.',available:mode!=='unavailable',
+    const model={statusById:extra.statusById,mode,automaticBerths:mode==='ctb'?0:2,divisions,note:'Confirmed rules.',available:mode!=='unavailable',
         current:mode!=='unavailable'?{seeds:['1','4','3'],divisionWinners:mode==='ctb'?[]:['1','4']}:null};
     let slots=[],cursor=0;
     const root={React:{
@@ -21,12 +21,12 @@ function harness(mode = 'psycho', available = true, playoffOdds = (id,picked) =>
         createElement(type,props,...children){return typeof type==='function'?type({...props,children}):{type,props:props||{},children:children.flat(Infinity)};},
     },WrWireFieldSeeding:{prepare:()=>model},WrWireFieldForecast:{
         matchup:({a,b})=>({...game,a,b}),
-        build:({picks={}})=>({available,rows:available?rows.map((r,i)=>({
+        build:({picks={}})=>({available,snapshot:{version:extra.version || 'a'},rows:available?rows.map((r,i)=>({
             id:r.id,seedPcts:[40-i*7,30-i*4,20-i*2],playoffPct:playoffOdds(r.id,picks[game.key]),
             divisionPct:mode==='ctb'?null:30,wildcardPct:mode==='ctb'?null:30,byePct:20,missPct:40,
             games:[{...game,opponentId:r.id==='1'?'5':'1',ifWin:85,ifLoss:15}],paths:[{wins:9,losses:5,ties:0,chancePct:55,playoffPct:85}],
-            medianPaths:mode==='ctb'?[{matchupWon:true,aboveMedian:true,playoffPct:90,chancePct:43,count:860}]:[],
-        })):[],games:[game],simCount:available?2000:0,reason:available?'':mode==='unavailable'?'Saved commissioner ruling.':'Remaining schedule unavailable.'})
+            medianTies:extra.ties, swingGame:extra.swing, medianPaths:mode==='ctb'?[{matchupWon:true,aboveMedian:true,playoffPct:90,chancePct:43,count:860}]:[],
+        })):[],games:[game],simCount:available?(extra.sims||2000):0,reason:available?'':mode==='unavailable'?'Saved commissioner ruling.':'Remaining schedule unavailable.'})
     }};
     root.window=root;
     vm.runInNewContext(script,root);
@@ -49,7 +49,7 @@ test('full field, division ranks, seed highlighting, conditional team paths and 
     const featured=h.nodes(h.render()).filter(n=>n.props.className==='wr-field-highlight');
     assert.equal(featured.length,3); assert(featured.every(n=>h.text(n).includes('Echo')));
     h.click('Echo');
-    assert(h.find('h5','Echo')); assert(h.find('h5','Paths by final record')); assert(h.find('h5','What each game changes'));
+    assert(h.find('h5','Echo')); assert(h.find('h5','Paths by final record')); assert(h.find('h5','Playoff odds by game result'));
     h.click('Predict Week 14 →'); assert(h.find('summary','Compare any two teams'));
     h.select('First team','1'); h.select('Opponent','4');
     const comparison=h.nodes(h.render()).find(n=>n.props.className==='wr-field-comparison');
@@ -58,12 +58,12 @@ test('full field, division ranks, seed highlighting, conditional team paths and 
     assert.equal(h.find('button','Pick Alpha to win in Week 14').props['aria-pressed'],true);
     assert.match(h.text(h.render()),/Playoffs 60% → 92%/);
     h.click('Team paths'); h.select('Explore a team','1'); assert.match(h.text(h.render()),/Before picks 60%.*32 pts/);
-    h.click('Reset picks'); assert.doesNotMatch(h.text(h.render()),/Before picks|picks applied/);
+    h.click('Reset picks'); assert.doesNotMatch(h.text(h.render()),/Before picks|Scenario ·/);
 });
 test('CTB keeps division standings separate from the overall cut and displays median paths',()=>{
     const h=harness('ctb');
     assert(h.find('button','Playoff field')); assert(!h.find('h5','Wild cards'));
-    assert.match(h.text(h.render()),/top six qualify by overall record/);
+    assert.match(h.text(h.render()),/Overall record, then points scored .* No automatic division berths .* Head-to-head \+ median/);
     h.click('Divisions');h.click('View team paths for Alpha');
     assert(h.find('h5','Week 14 matchup and median')); assert(!h.find('dt','Win division'));
 });
@@ -109,14 +109,44 @@ test('the postseason predictor starts with the actual pair and recovers from sta
     assert.equal(h.compare('1','1',1),null);
 });
 
-test('Predict redraws its field and bubble when a pick crosses the cut',()=>{
-    const h=harness('ctb',true,(id,picked)=>({'1':80,'2':picked?85:30,'3':70,'4':60,'5':15})[id]);
-    const names=()=>h.nodes(h.find('section','Projected playoff field')).filter(n=>n.type==='ul')
-        .map(list=>h.nodes(list).filter(n=>n.type==='button').map(h.text));
+test('Predict shows picks before every team’s qualification chance, with current records intact',()=>{
+    const h=harness('ctb',true,(id,picked)=>({'1':80,'2':picked?85:30,'3':70,'4':60,'5':15,'6':8.55,'7':0})[id],
+        {names:['Foxtrot','Golf'],statusById:{7:'Eliminated'}});
+    const ranking=()=>h.nodes(h.render()).find(n=>n.props.className==='wr-field-group');
+    const names=()=>h.nodes(ranking()).filter(n=>n.type==='button').map(n=>n.props['aria-label'].replace('View team paths for ',''));
     h.click('Predict matchups');
-    assert.deepEqual(names(),[['Alpha','Charlie','Delta'],['Bravo','Echo']]);
+    assert(h.find('h5','Chance to qualify'));
+    const tree=h.render(), elements=h.nodes(tree);
+    const controls=elements.findIndex(n=>n.props.className==='wr-field-games');
+    assert(controls>=0 && controls<elements.findIndex(n=>n.props.className==='wr-field-group'));
+    assert.doesNotMatch(h.text(tree),/On the bubble|Projected playoff field/);
+    assert(!elements.some(n=>n.props.className==='wr-field-rank'), 'individual odds never become projected seeds');
+    assert.deepEqual(names(),['Alpha','Charlie','Delta','Bravo','Echo','Foxtrot','Golf']);
+    assert.match(h.find('button','View team paths for Golf').props['aria-description'],/Eliminated/);
     h.click('Pick Alpha to win in Week 14');
-    assert.deepEqual(names(),[['Bravo','Alpha','Charlie'],['Delta','Echo']]);
+    assert.match(h.text(h.render()),/Scenario · 1 pick/);
+    assert.deepEqual(names(),['Bravo','Alpha','Charlie','Delta','Echo','Foxtrot','Golf']);
+    assert.match(h.find('button','View team paths for Bravo').props['aria-description'],/Current record 8–5, 85% to qualify with picks/);
     h.click('Reset picks');
-    assert.deepEqual(names(),[['Alpha','Charlie','Delta'],['Bravo','Echo']]);
+    assert.deepEqual(names(),['Alpha','Charlie','Delta','Bravo','Echo','Foxtrot','Golf']);
+    h.click('View team paths for Foxtrot');
+    assert(h.find('h5','Foxtrot'));
+});
+test('Team paths separate outside results from actual records and inflect a single finish',()=>{
+    const h=harness('ctb',true,()=>60,{ties:1,sims:1,swing:{week:14,winnerId:'1',otherId:'2',ifWin:75,ifLoss:20}});
+    h.click('Team paths');
+    const copy=h.text(h.render());
+    assert.match(copy,/1 simulated finish with a matchup or median tie/);
+    assert.doesNotMatch(copy,/1 simulated finishes|Percentages show|makes the field/);
+    assert.match(copy,/Playoff odds for Charlie.*Alpha75%.*Bravo20%/);
+});
+test('an unchanged baseline retains picks and a corrected score expires them',()=>{
+    const extra={version:'before'};
+    const h=harness('psycho',true,undefined,extra);
+    h.click('Predict matchups');
+    h.click('Pick Alpha to win in Week 14');
+    assert(h.find('button','Reset picks'));
+    extra.version='after';
+    assert(!h.find('button','Reset picks'));
+    assert.equal(h.find('button','Pick Alpha to win in Week 14').props['aria-pressed'],false);
 });

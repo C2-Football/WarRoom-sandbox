@@ -5,6 +5,7 @@ const vm = require('node:vm');
 function makeApi() {
     const root = { console }; root.window = root;
     vm.createContext(root);
+    vm.runInContext(fs.readFileSync('js/shared/wire-field-seeding.js', 'utf8'), root);
     vm.runInContext(fs.readFileSync('js/shared/league-wire-playoffs.js', 'utf8'), root);
     return root.WrWirePlayoffs;
 }
@@ -80,6 +81,17 @@ const fixture = (id = '123456789', season = '2025') => {
     const mismatch = fixture(); mismatch.weeks[17][0].points = 10;
     const disagreement = await makeApi().load({ league: mismatch.league, fetcher: mismatch.fetcher });
     assert.equal(disagreement.rounds[2].games[0].status, 'pending'); assert(disagreement.rounds[2].games[0].note.includes('disagree'));
+    for (const kind of ['missing openers', 'loser in semifinal', 'loser in final', 'reused winner']) {
+        const invalid = fixture();
+        const semi = invalid.bracket[2], title = invalid.bracket.find(n => n.p === 1);
+        if (kind === 'missing openers') invalid.bracket.splice(0,2);
+        if (kind === 'loser in semifinal') semi.t2 = 3;
+        if (kind === 'loser in final') { delete title.t1_from; title.t1 = title.w = 3; }
+        if (kind === 'reused winner') semi.t2 = 6;
+        const rejected = await makeApi().load(invalid);
+        assert.equal(rejected.status,'unsupported',kind);
+        assert(!rejected.paths.some(p => p.champion));
+    }
     const conflicting = fixture();
     conflicting.bracket.find(n => n.p === 1).t1 = 4;
     conflicting.bracket.find(n => n.p === 1).w = 4;
@@ -94,11 +106,59 @@ const fixture = (id = '123456789', season = '2025') => {
     const invalidAdvancement = await makeApi().load({ league: invalidSource.league, fetcher: invalidSource.fetcher });
     assert.equal(invalidAdvancement.rounds[2].games[0].winnerId, null, 'a referenced winner must be a verified participant in its own source game');
     assert(!invalidAdvancement.paths.some(p => p.champion));
-    const multileg = fixture(); multileg.info.settings.playoff_round_type = 1;
+    const multileg = fixture(); multileg.info.settings.playoff_round_type = 9;
     const unknownFormat = await makeApi().load({ league: multileg.league, fetcher: multileg.fetcher });
     assert.equal(unknownFormat.status, 'partial'); assert(unknownFormat.rounds.every(r => r.weeks.length === 0));
     assert(unknownFormat.rounds.flatMap(r => r.games).every(g => g.status !== 'final' && g.teams.every(t => t.points === null)), 'unverified multiweek rounds cannot become single-week final scores');
     assert(!multileg.calls.some(c => c.url.includes('/matchups/')), 'unknown duration never guesses a week mapping');
+    const extended = () => {
+        const data = fixture();
+        data.info.settings.playoff_round_type = 1;
+        data.weeks[18] = plain(data.weeks[17]);
+        data.weeks[17][0].custom_points = 0;
+        data.weeks[18][0].custom_points = 185.45;
+        data.weeks[18][0].matchup_id = data.weeks[18][1].matchup_id = 4;
+        return data;
+    };
+    const twoWeek = await makeApi().load(extended());
+    assert.equal(twoWeek.status, 'ready');
+    assert.deepEqual(plain(twoWeek.rounds.map(r=>r.weeks)), [[15],[16],[17,18]]);
+    const final = twoWeek.rounds[2].games[0];
+    assert.deepEqual(plain(final.legs), [{week:17,points:[0,92.4]},{week:18,points:[185.45,92.4]}]);
+    assert.deepEqual(plain(final.teams.map(t=>t.points)), [185.45,184.8]);
+    assert.equal(final.winnerId, '1');
+    const early = extended();
+    early.calendar.season = '2025';
+    early.calendar.week = 17;
+    early.info.status = 'in_season';
+    const underway = await makeApi().load(early);
+    assert.equal(underway.rounds[2].games[0].winnerId,null);
+    assert(!underway.paths.some(p=>p.champion));
+    assert(!early.calls.some(c=>c.url.includes('/matchups/18')));
+    for (const corrupt of [
+        weeks=>{ delete weeks[18]; },
+        weeks=>{ weeks[18][0].custom_points = 184.79; },
+        weeks=>{ weeks[18][1].matchup_id = 3; },
+        weeks=>{ weeks[18].push({roster_id:5,matchup_id:4,points:10}); },
+        weeks=>{ weeks[17].push(weeks[17][0]); },
+    ]) {
+        const bad = extended(); corrupt(bad.weeks);
+        const result = await makeApi().load(bad);
+        assert.equal(result.status, 'partial');
+        const game = result.rounds[2].games[0];
+        assert(game.status!=='final' && game.legs.length===0 && game.teams.every(t=>t.points===null));
+    }
+    const allTwo = fixture();
+    Object.assign(allTwo.info.settings,{playoff_round_type:2,playoff_week_start:13});
+    const originals = plain(allTwo.weeks);
+    for (let i=0;i<6;i++) allTwo.weeks[13+i]=originals[15+Math.floor(i/2)];
+    const pairs = await makeApi().load(allTwo);
+    assert.equal(pairs.status, 'ready');
+    assert.deepEqual(plain(pairs.rounds.map(r=>r.weeks)), [[13,14],[15,16],[17,18]]);
+    assert.equal(pairs.rounds[1].games[0].teams[0].points,269.96);
+    assert.equal(pairs.rounds[2].games[0].teams[0].points,266.74);
+    allTwo.info.settings.playoff_week_start=14;
+    assert.equal((await makeApi().load(allTwo)).status,'partial','a season cannot extend into Week 19');
     const future = fixture(); future.bracket.forEach(node => { node.w = null; node.l = null; if (node.r > 1) { if (node.r === 2 && node.p == null) { node.t2 = null; node.t2_from = { w: node.m === 3 ? 2 : 1 }; } else { node.t1 = null; node.t2 = null; } } });
     const scheduled = await makeApi().load({ league: future.league, fetcher: future.fetcher });
     assert.equal(scheduled.status, 'ready'); assert.equal(scheduled.rounds[0].games[0].status, 'scheduled'); assert.equal(scheduled.rounds[1].games[0].status, 'pending');
@@ -129,6 +189,71 @@ const fixture = (id = '123456789', season = '2025') => {
     const twoTeam = await makeApi().load({ league: titleOnly.league, fetcher: titleOnly.fetcher });
     assert.equal(twoTeam.status, 'ready'); assert.equal(twoTeam.rounds.length, 1); assert.equal(twoTeam.rounds[0].label, 'Championship');
     assert.equal(twoTeam.rounds[0].games[0].teams[0].points, 133.37, 'a two-team title bracket uses its explicit final and configured week');
+    const five = fixture();
+    five.info.settings.playoff_teams = 5;
+    five.bracket.shift(); // The first semifinalists enter on three documented byes.
+    const fiveTeam = await makeApi().load(five);
+    assert.equal(fiveTeam.status,'ready');
+    assert.deepEqual(plain(fiveTeam.rounds[0].byes.map(t=>t.id)),['1','2','6']);
+    assert.equal(fiveTeam.paths.length,5);
+    // Synthetic roster IDs and scores follow the seven-team topology returned
+    // by Sleeper for Psycho in 2025 and 2026. Game 6 feeds fifth place only.
+    const seven = () => {
+        const data = fixture();
+        data.info.settings.playoff_teams = 7;
+        data.rosters.push({ roster_id: 7, owner_id: 'owner-7' });
+        data.bracket.splice(0, data.bracket.length,
+            { r: 1, m: 1, t1: 3, t2: 6, w: 6, l: 3 },
+            { r: 1, m: 2, t1: 4, t2: 5, w: 4, l: 5 },
+            { r: 1, m: 3, t1: 1, t2: 2, w: 2, l: 1 },
+            { r: 2, m: 4, t1: 7, t2: 4, w: 7, l: 4 },
+            { r: 2, m: 5, t1: 2, t2: 6, w: 2, l: 6 },
+            { r: 2, m: 6, t1: 3, t2: 5, w: 3, l: 5 },
+            { r: 3, m: 7, p: 1, t1: 7, t2: 2, t1_from: { w: 4 }, t2_from: { w: 5 }, w: 7, l: 2 },
+            { r: 3, m: 8, p: 3, t1_from: { l: 4 }, t2_from: { l: 5 } },
+            { r: 3, m: 9, p: 5, t1: 1, t2: 3, t2_from: { w: 6 } });
+        data.weeks[15][0].matchup_id = data.weeks[15][1].matchup_id = 3;
+        data.weeks[15][1].custom_points = 175.75;
+        data.weeks[16][0].roster_id = data.weeks[17][0].roster_id = 7;
+        return data;
+    };
+    const sevenResult = await makeApi().load(seven());
+    assert.equal(sevenResult.status, 'ready');
+    assert.deepEqual(plain(sevenResult.rounds.map(r => r.games.map(g => g.id))), [['1','2','3'],['4','5'],['7']]);
+    assert.deepEqual(plain(sevenResult.rounds[0].byes.map(t => t.id)), ['7']);
+    assert.equal(sevenResult.paths.length, 7);
+    assert.equal(sevenResult.paths[0].team.id, '7');
+    assert(sevenResult.paths[0].champion && sevenResult.paths[0].rounds[0].bye);
+    assert.equal(sevenResult.rounds[0].games[2].teams[1].points, 175.75);
+    assert.deepEqual(plain(sevenResult.rounds[1].games[0].fromGames.map(g => g.id)), ['2']);
+    const open = seven();
+    for (const game of open.bracket) {
+        game.w = game.l = null;
+        if (game.r > 1) { game.t2 = null; if (game.m !== 4) game.t1 = null; }
+    }
+    const unsettled = await makeApi().load(open);
+    assert.equal(unsettled.status, 'ready');
+    assert.equal(unsettled.rounds[0].byes[0].id, '7');
+    assert(unsettled.rounds[0].games.every(g => !g.nextGames.length));
+    assert(unsettled.rounds[1].games.flatMap(g => g.teams).every(t => t.id === '7' || t.id === null));
+    assert(!unsettled.paths.some(p => p.champion));
+    assert(!open.calls.some(c => c.url.includes('/matchups/')));
+    for (const corrupt of [
+        games => { games[6].t1_from.w = 6; }, // Fifth-place feeder
+        games => { games[6].t1_from.w = 5; }, // Duplicated semifinal
+        games => { games[0].t1 = 1; },        // Duplicate first-round entrant
+        games => { games[3].t1 = 5; },        // Loser cannot return on a bye
+        games => { games[4].t1 = 4; },        // Duplicate participant in semifinals
+        games => { games[6].w = 6; },         // Winner absent from final
+        games => { games[6].l = 7; },         // Winner also listed as loser
+        games => { games[6].t1 = 2; },        // Entrant contradicts reference
+        games => { games.splice(0, 1); },
+    ]) {
+        const invalid = seven(); corrupt(invalid.bracket);
+        const withheld = await makeApi().load(invalid);
+        assert.equal(withheld.status, 'unsupported'); assert(!withheld.rounds.length && !withheld.paths.length);
+        assert(!invalid.calls.some(c => c.url.includes('/matchups/')));
+    }
     const empty = fixture(); empty.bracket.length = 0;
     const noBracket = await makeApi().load({ league: empty.league, fetcher: empty.fetcher });
     assert.equal(noBracket.status, 'empty'); assert.equal(noBracket.rounds.length, 0);
@@ -161,7 +286,7 @@ const fixture = (id = '123456789', season = '2025') => {
     assert(median.rows[1].needed.includes('head-to-head or median wins')); assert(median.notes[0].includes('median decision'));
     const divided = api.race({ league: { ...medianLeague, settings: { ...medianLeague.settings, divisions: 3 } }, edition: medianEdition });
     assert.equal(divided.supported, false); assert(divided.rows.every(t => t.status === 'Record range')); assert(divided.reason.includes('Division'));
-    const custom = api.race({ league: { ...raceLeague, settings: { ...raceLeague.settings, playoff_seed_type: 1 } }, edition });
+    const custom = api.race({ league: { ...raceLeague, settings: { ...raceLeague.settings, playoff_seed_type: 9 } }, edition });
     assert.equal(custom.supported, false); assert(custom.rows.every(t => !['Clinched', 'Eliminated'].includes(t.status)));
     const manual = api.race({ league: { ...raceLeague, bracket_overrides_id: '123' }, edition });
     assert.equal(manual.supported, false);

@@ -3,7 +3,6 @@
 // used by lineups, transactions, or projections elsewhere in the app.
 (function (root) {
     'use strict';
-    const verified = new WeakMap();
     const canceled = signal => {
         if (signal?.aborted) { const error = Error('Request canceled.'); error.name = 'AbortError'; throw error; }
     };
@@ -33,28 +32,24 @@
         const nfl = await loadState(signal, fetcher);
         const week = Number(nfl?.display_week || nfl?.week);
         if (!/^\d{4}$/.test(String(nfl?.season || '')) || !['pre', 'regular', 'post', 'off'].includes(nfl?.season_type) || (nfl.season_type === 'regular' && (!Number.isInteger(week) || week < 1 || week > 18))) throw Error('The league calendar could not be verified.');
-        let checkedAt = now(), scoreboardUnavailable = false;
+        let checkedAt = now(), scoreboardUnavailable = false, fixturesVerified = false, firstKickoff = null;
         let completedWeek = nfl.season_type === 'regular' ? week - 1 : 0, provisional = false;
         if (nfl.season_type === 'regular' && root.WrWireNfl?.loadWeek) {
-            if (!verified.has(fetcher)) verified.set(fetcher, new Map());
-            const cache = verified.get(fetcher), key = `${nfl.season}|regular|${week}`;
             try {
                 const scores = await root.WrWireNfl.loadWeek({ phase: { season: nfl.season, week, seasontype: 2 }, signal, force, fetcher, now });
                 canceled(signal);
-                if (scores.completionVerified === true) {
+                fixturesVerified = scores.fixturesVerified === true;
+                if (fixturesVerified && Number.isFinite(scores.firstKickoff) && scores.firstKickoff > now()) firstKickoff = scores.firstKickoff;
+                if (fixturesVerified && scores.completionVerified === true) {
                     completedWeek = week; provisional = true;
                     if (Number.isFinite(scores.checkedAt)) checkedAt = Math.min(checkedAt, scores.checkedAt);
-                    cache.set(key, { completedWeek, checkedAt });
-                    while (cache.size > 8) cache.delete(cache.keys().next().value);
-                } else cache.delete(key); // New contradictory evidence supersedes an earlier final.
+                }
             } catch (error) {
                 canceled(signal); if (error?.name === 'AbortError') throw error;
                 scoreboardUnavailable = true;
-                const prior = cache.get(key);
-                if (prior) { completedWeek = prior.completedWeek; provisional = true; checkedAt = prior.checkedAt; }
             }
         }
-        return { nfl, completedWeek, provisional, checkedAt, ...(scoreboardUnavailable ? { scoreboardUnavailable: true } : {}) };
+        return { nfl, completedWeek, provisional, checkedAt, fixturesVerified, firstKickoff, ...(scoreboardUnavailable ? { scoreboardUnavailable: true } : {}) };
     }
     function period(league, calendarOrNfl = {}) {
         const calendar = calendarOrNfl?.nfl ? calendarOrNfl : null, nfl = calendar?.nfl || calendarOrNfl;
@@ -64,10 +59,32 @@
         const sameSeason = String(league.season) === String(nfl.season);
         const postseason = sameSeason && nfl.season_type === 'post';
         const current = providerWeek(nfl);
-        const advance = sameSeason && nfl.season_type === 'regular' && calendar?.provisional === true && Number(calendar.completedWeek) === current;
+        const advance = sameSeason && nfl.season_type === 'regular' && calendar?.fixturesVerified === true && calendar.provisional === true && Number(calendar.completedWeek) === current;
         const week = historical || postseason ? range.end + 1 : nfl.season_type === 'regular' ? current + (advance ? 1 : 0) : 1;
-        return { start: range.start, end: Math.min(range.end, week - 1), week, live: !historical && !postseason && sameSeason,
-            provisional: !!advance && current >= range.start && current <= range.end };
+        const provisional = !!advance && current >= range.start && current <= range.end;
+        const cutoff = Math.min(range.end, week - 1);
+        const posted = league.settings?.last_scored_leg;
+        // The NFL's display week can roll before this league posts its results.
+        // Preserve the real next matchup week even when reporting lags behind.
+        const delayed = sameSeason && !provisional && posted != null && cutoff >= range.start &&
+            (!Number.isInteger(posted) || posted < cutoff);
+        const end = delayed ? Math.max(range.start - 1, Number.isInteger(posted) ? posted : 0) : cutoff;
+        return { start: range.start, end, week, live: !historical && !postseason && sameSeason, provisional,
+            ...(delayed ? { forecastHold: 'Waiting for posted league results.' } : {}) };
     }
-    root.WrWireCalendar = { load, period };
+    // Single-league and portfolio editions must have the same eligibility
+    // for live forecasts. Archive reads can never date a pregame snapshot.
+    function publication(league, calendar, span, { ruleHold, scoresReady, scheduleReady, latest = true, historical = false }) {
+        const held = forecastHold => ({ forecastHold, calendar: null });
+        if (ruleHold) return held(ruleHold);
+        if (!scoresReady) return held('Waiting for current results.');
+        if (!scheduleReady) return held('Current matchups could not be verified.');
+        if (historical) return held('');
+        if (!calendar?.nfl || !span) return held('The league calendar is unverified.');
+        if (span.forecastHold || span.provisional) return held(span.forecastHold || 'Waiting for final league results.');
+        const regular = span.live && calendar.nfl.season_type === 'regular' && span.week <= root.WrWireStories.bounds(league).end;
+        if (regular && league.settings?.last_scored_leg !== span.end) return held('Waiting for posted league results.');
+        return { forecastHold: '', calendar: regular && latest && calendar.fixturesVerified ? calendar : null };
+    }
+    root.WrWireCalendar = { load, period, publication };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -59,44 +59,47 @@
             return people.get(id(rid));
         };
         const subject = rid => person(rid).ownerName || person(rid).teamName;
+        const verified = completed(league, weeks, throughWeek, edition);
         const add = (type, desk, text, body, rosterIds = [], related = [], sources = source(league, '', `${season} league rules`)) => {
-            stories.push({ id: `analyst:${league.league_id || league.id}:${season}:${throughWeek}:${type}:${rosterIds.join(':')}`, kind: 'story', feature: true, analyst: true, opinion: true,
-                category: 'The Analyst · opinion', featureType: `analyst-${type}`, desk, label: `${season}${throughWeek ? ' · WK ' + throughWeek : ''} · OPINION`, week: throughWeek, season,
-                text, body, rosterIds, participants: rosterIds.map(person), weight: 32, sources, related: [{ label: 'The analyst’s remit', text: 'An editorial judgment of these recorded rules or results, not a league vote, player projection, or instruction to change a lineup.' }, ...related] });
+            const seasonal = ['format','scoring'].includes(desk) && (type !== 'median' || !verified.length);
+            stories.push({ seasonal, id: `analyst:${league.league_id || league.id}:${season}:${seasonal ? 'season' : throughWeek}:${type}:${rosterIds.join(':')}`, kind: 'story', feature: true, analyst: true, opinion: true,
+                category: 'The Analyst · opinion', featureType: `analyst-${type}`, desk, label: `${season}${throughWeek && !seasonal ? ' · WK ' + throughWeek : ''} · OPINION`, week: seasonal ? null : throughWeek, season,
+                text, body, rosterIds, participants: rosterIds.map(person), weight: 32, sources, related });
         };
-        const componentScope = { label: 'How the example works', text: `Illustrative contributions use only the explicitly named ${season} scoring rules. Other stats, positional premiums and bonuses can change a player’s total. This is not a complete fantasy score or a comparison across scoring eras.` };
+        const componentScope = { label: 'Scoring scope', text: 'Base rates only. Yardage, positional premiums and bonuses can change the final score.' };
 
         // These named, linear multipliers are supported by Sleeper's existing
         // calculator. Do not use that calculator's missing-setting defaults or
         // treat unmodelled bonus rules as zero in a hypothetical total.
         if (explicit(scoring, 'rec') && explicit(scoring, 'rush_yd') && scoring.rush_yd > 0) {
             const catchPoints = scoring.rec, tenYards = scoring.rush_yd * 10;
-            let headline, verdict;
-            if (catchPoints > 0) {
-                headline = catchPoints >= tenYards ? 'A short catch can go a long way here' : 'A little extra for a busy receiver';
-                verdict = catchPoints >= tenYards ? 'A reception does not have to go far to matter in this league. The catch alone earns at least as much as ten rushing yards under these rules. That is a strong reason to care about who keeps getting the ball.' : 'This reception rule gives pass catchers a useful boost, but one catch is still worth less than ten rushing yards. Target volume deserves attention without becoming the whole argument for a player.';
-            } else if (catchPoints === 0) {
-                headline = 'No points from the base reception rule';
-                verdict = 'A busy receiving line can be less impressive than it looks here. The base reception rule pays nothing for the catch itself, so the yards, touchdowns and other scoring categories have to justify the excitement.';
-            } else {
-                headline = 'Losing points for a catch? Check that rule.';
-                verdict = 'The reception rate is negative. That may be an intentional wrinkle, but it is worth a conversation: there is a difference between declining to reward a catch and taking points away for one. Zero would accomplish the first.';
-            }
-            add('receptions', 'scoring', headline, `${verdict}\n\nA catch is worth ${fmt(catchPoints)} points before receiving yards, touchdowns or bonuses; ten rushing yards are worth ${fmt(tenYards)}. That is the comparison between these two rules, not a player’s complete score.`, [], [componentScope]);
+            const equivalents = catchPoints > 0 ? catchPoints / scoring.rush_yd : 0;
+            const headline = catchPoints === 0 ? 'Give me the goal-line back in a zero-PPR league' : catchPoints < 0 ? 'The case for dropping the catch penalty' :
+                `One catch is worth ${fmt(equivalents)} rushing yards`;
+            const comparison = catchPoints > 0 ? `I’d give the receiving back the edge in a close call. Four catches put ${fmt(4*catchPoints)} points on the board even if they gain no ground.` :
+                catchPoints === 0 ? 'Between two backs with similar workloads, I’d take the one getting goal-line carries over the checkdown option.' :
+                'I’d set the reception rate to zero. A completion for no gain should leave the receiver even.';
+            add('receptions', 'scoring', headline, `A catch is worth ${fmt(catchPoints)} points before receiving yards or bonuses. Ten rushing yards are worth ${fmt(tenYards)}.\n\n${comparison}`, [], [componentScope]);
         }
         if (explicit(scoring, 'pass_td') && explicit(scoring, 'pass_int') && scoring.pass_td > 0) {
-            const td = scoring.pass_td, interception = scoring.pass_int, mild = interception < 0 && td / -interception >= 3;
-            const headline = interception > 0 ? 'The base interception rule rewards a pick' : interception === 0 ? 'No penalty in the base interception rule' : -interception >= td ? 'One pick can wipe out a passing touchdown' : mild ? 'There is room for a few quarterback mistakes' : -interception / td === 0.5 ? 'A pick gives back half a passing touchdown' : 'Turnovers keep the touchdown scoring in check';
-            const take = interception > 0 ? `A quarterback earns ${fmt(interception)} points from the base interception rule for throwing a pick. If everyone agreed to that, enjoy the chaos. Otherwise, this is a setting worth reviewing before the next game.`
-                : interception === 0 ? 'Throwing an interception costs nothing under the base interception rule. That is a forgiving choice, and the league should make it deliberately. Other turnover categories can still carry penalties.'
-                    : -interception >= td ? `A pick costs ${fmt(-interception)} points; a passing touchdown earns ${fmt(td)}. One mistake wipes out at least one touchdown’s credit under these rules. Turnover risk deserves more attention than the touchdown total alone suggests.`
-                        : mild ? `A passing touchdown earns ${fmt(td)} points, while an interception costs ${fmt(-interception)}. That is forgiving: one touchdown covers at least three picks under these rules. A quarterback can have an untidy afternoon and still offer plenty of scoring upside.`
-                            : `A passing touchdown earns ${fmt(td)} points. A pick gives ${-interception / td === 0.5 ? 'half of it' : fmt(-interception / td * 100) + '% of it'} back. That is a meaningful penalty, even in a game with plenty of touchdowns.`;
-            add('quarterback-risk', 'scoring', headline, `${take}\n\nOne ${fmt(td)}-point passing touchdown and one interception would leave ${fmt(td + interception)} points from those two rules. Passing yards and the other scoring categories are separate.`, [], [componentScope]);
+            const td = scoring.pass_td, interception = scoring.pass_int;
+            const headline = interception > 0 ? 'The base interception rule rewards a pick' : interception === 0 ? 'A free pass on interceptions' :
+                -interception >= td ? 'One pick can wipe out a passing touchdown' :
+                Number.isInteger(td / -interception) ? `It takes ${td / -interception} interceptions to erase a passing touchdown` :
+                `One interception costs ${fmt(-interception / td * 100)}% of a passing touchdown`;
+            const penalty = explicit(scoring,'pass_int_td') && scoring.pass_int_td !== 0 ?
+                ` A pick-six changes that to ${fmt(td + interception + scoring.pass_int_td)} points.` : '';
+            const risk = interception >= 0 ? 'I’d review that rate before the next vote. The base rule gives a quarterback no reason to protect the ball.' :
+                -interception >= td ? 'At that price, I’d take the more careful passer in a close start.' :
+                td / -interception >= 3 ? 'I’d take a high-volume passer with a turnover problem over a safer option who rarely throws near the goal line.' :
+                'I’d want a clear edge in touchdown chances before starting the riskier passer.';
+            add('quarterback-risk', 'scoring', headline, `One ${fmt(td)}-point passing touchdown and one interception would leave ${fmt(td + interception)} points from those two rules.${penalty}\n\n${risk}`, [], [componentScope]);
         }
         if (explicit(scoring, 'fgm_yds') && scoring.fgm_yds > 0 && league.roster_positions?.includes('K')) {
             const rate = scoring.fgm_yds;
-            add('kicking-distance', 'scoring', 'Kickers get credit for the extra distance', `A 35-yard field goal earns ${fmt(35 * rate)} points from the yardage rule; a 55-yarder earns ${fmt(55 * rate)}. Those extra 20 yards are worth ${fmt(20 * rate)} points before any other kicking rules.\n\nThat is a sensible way to reward distance: each yard adds something, including the ones between the usual scoring bands. Other made-kick, distance-band and bonus rules may also contribute, so these are not the complete kick totals.`, [], [componentScope]);
+            const other = Object.entries(scoring).filter(([k,v])=>/^fgm(?:_|$)/.test(k) && k!=='fgm_yds' && finite(v) && v!==0);
+            add('kicking-distance', 'scoring', 'Why I’d keep scoring field goals by the yard',
+                `A 35-yard field goal earns ${fmt(35 * rate)} points from distance. A 55-yarder earns ${fmt(55 * rate)}. The extra 20 yards are worth ${fmt(20 * rate)} points.${other.length ? ' Other made-kick bonuses are separate.' : ''}\n\nA kick from 49 yards gets within ${fmt(rate)} of one from 50. A whole point for crossing that line would put too much weight on the spot.`, [], [{ label:'Distance rate',text:`${fmt(rate)} points per yard on made kicks.` }]);
         }
         if (!stories.some(story => story.desk === 'scoring')) coverage.push('Scoring opinions need explicit, supported scoring rates; missing values are not treated as zero.');
 
@@ -108,23 +111,35 @@
         const teams = teamIds.length > 0 && new Set(teamIds).size === teamIds.length ? teamIds.length : explicit(league, 'total_rosters') && Number.isInteger(league.total_rosters) && league.total_rosters > 0 ? league.total_rosters : 0;
         if (validSlots && starters.length && teams && count('SUPER_FLEX')) {
             const qb = count('QB'), superflex = count('SUPER_FLEX');
-            add('superflex', 'format', 'Quarterback depth matters more in superflex', `Each team has ${qb} dedicated QB ${qb === 1 ? 'slot' : 'slots'} and ${superflex} superflex ${superflex === 1 ? 'slot' : 'slots'}. Across ${teams} teams, that allows up to ${teams * (qb + superflex)} quarterback starts in a week. A spare quarterback could have a weekly role instead of waiting for a bye.\n\nThat makes quarterback depth worth protecting. It does not mean filling every superflex spot with one: RBs, WRs and TEs are eligible too, and the better option depends on the players. Those extra QB starts are a choice.`, [], [{ label: 'Lineup capacity', text: 'This counts configured slots, not available NFL starters, projected points or a requirement to use a quarterback in superflex.' }]);
+            add('superflex', 'format', 'Quarterback depth matters more in superflex', `Each team has ${qb} dedicated QB ${qb === 1 ? 'slot' : 'slots'} and ${superflex} superflex ${superflex === 1 ? 'slot' : 'slots'}. Across ${teams} teams, that allows up to ${teams * (qb + superflex)} quarterback starts in a week.\n\nI’d hold a spare quarterback through the first round of byes. Those extra QB starts are a choice, so a strong RB, WR or TE can cover a gap.`, [], [{ label: 'Lineup capacity', text: 'This counts configured slots, not available NFL starters, projected points or a requirement to use a quarterback in superflex.' }]);
         }
         if (validSlots && starters.length && (count('BN') >= starters.length || count('BN') <= starters.length / 2)) {
             const bench = count('BN'), deep = bench >= starters.length;
-            const extras = ['reserve_slots', 'taxi_slots'].filter(key => explicit(settings, key) && Number.isInteger(settings[key]) && settings[key] >= 0).map(key => `${settings[key]} ${key === 'reserve_slots' ? 'reserve' : 'taxi'} slots`).join(' and ');
-            add('bench', 'format', deep ? 'A deep bench leaves room to be patient' : bench === 0 ? 'No bench means every roster spot matters' : 'There is not much room for a wasted bench spot', `This league starts ${starters.length} players and allows ${bench} bench ${bench === 1 ? 'slot' : 'slots'} per team${extras ? `, plus ${extras}` : ''}. ${deep ? 'That is enough room to wait on a developing player without using the entire bench to do it.' : bench === 0 ? 'There is no ordinary bench space to hold an extra option.' : 'With that little room, holding an extra player at one position means less cover somewhere else.'}\n\n${deep ? 'The harder call is knowing when to stop waiting. A deep bench can support a long-term bet, but it should not make every stalled prospect impossible to cut.' : 'Versatility is valuable in this format. The last roster spot is worth revisiting when the roster’s needs change, even if the player occupying it has the more familiar name.'} These are roster limits, not a count of healthy players.`, [], [{ label: 'The roster blueprint', text: 'Starter and bench counts come from this season’s configured roster positions. Reserve and taxi capacity is mentioned only when explicitly supplied, and is not treated as ordinary bench space.' }]);
+            const extras = ['reserve_slots', 'taxi_slots'].filter(key => explicit(settings, key) && Number.isInteger(settings[key]) && settings[key] > 0).map(key => `${settings[key]} ${key === 'reserve_slots' ? 'reserve' : 'taxi'} slots`).join(' and ');
+            add('bench', 'format', deep ? 'A deep bench leaves room to be patient' : bench === 0 ? 'No bench means every roster spot matters' : `How I’d use ${bench===1 ? 'the only bench spot' : 'the last of '+bench+' bench spots'}`, `This league starts ${starters.length} players and allows ${bench} bench ${bench === 1 ? 'slot' : 'slots'} per team${extras ? `, plus ${extras}` : ''}.\n\n${deep ? 'I’d reserve a spot for a developmental player whose path to a starting job depends on a contract expiring.' : bench === 0 ? 'Check the week’s byes before making a claim. An inactive starter costs a scoring slot unless you can move him.' : 'I’d keep a player eligible at two positions. A single roster spot can then cover two different bye weeks.'}`);
         }
         if (!validSlots) coverage.push('Lineup and roster-depth opinions wait for a complete, recognized roster-position setup.');
 
-        const verified = completed(league, weeks, throughWeek, edition);
         if (explicit(settings, 'league_average_match') && settings.league_average_match === 1) {
             let rescues = 0;
+            const splits = [];
             verified.forEach(entry => {
                 const scores = entry.rows.map(statPoints).sort((a, b) => a - b), middle = scores.length / 2, median = (scores[Math.floor(middle)] + scores[Math.ceil(middle) - 1]) / 2;
-                entry.pairs.forEach(pair => pair.forEach((row, index) => { if (statPoints(row) < statPoints(pair[1 - index]) && statPoints(row) > median) rescues++; }));
+                entry.pairs.forEach(pair => pair.forEach((row, index) => {
+                    if (statPoints(row) < statPoints(pair[1 - index]) && statPoints(row) > median) {
+                        rescues++;
+                        if (entry.week === throughWeek) splits.push(row);
+                    }
+                }));
             });
-            add('median', 'format', 'The case for keeping the median game', `${verified.length ? `Through Week ${throughWeek}, ${rescues} head-to-head ${rescues === 1 ? 'loss came' : 'losses came'} with a score above the league median.${rescues ? ' The median game turned each of those weeks into a split: a head-to-head loss and a median win.' : ' No losing team has needed that consolation yet.'}` : 'This league plays two games each regular-season week: one against an opponent, one against the league median.'}\n\nThat is a good compromise. The matchup still matters, but a productive week can earn something even when the opponent scores more. It takes some of the sting out of a bad draw without removing the head-to-head result.`, [], [{ label: 'Median scope', text: 'Median is the middle score, or the average of the middle two scores. A score strictly above it earns the win counted here; a tied score does not. The opinion does not alter league standings or seeding.' }], [...source(league, '', `${season} median setting`), ...verified.map(entry => source(league, `matchups/${entry.week}`, `${season} Week ${entry.week} results`)[0])]);
+            const split = splits.sort((a,b) => statPoints(b)-statPoints(a) || id(a.roster_id).localeCompare(id(b.roster_id)))[0];
+            const peers = verified.at(-1)?.rows;
+            const beaten = split && peers.filter(row=>statPoints(row) < statPoints(split)).length;
+            const verdict = split
+                ? `I’d keep the median game. With a score above ${beaten} of ${peers.length-1} other teams, ${subject(split.roster_id)} deserved more than a loss.`
+                : 'I’d keep the split. The second-highest scorer deserves a win even when facing the highest.';
+            if (split || !verified.length) add('median', 'format', split ? `${subject(split.roster_id)} earned a split with ${statPoints(split).toFixed(2)}` : 'The case for keeping the median game',
+                `${split ? `${rescues} head-to-head ${rescues === 1 ? 'loss has' : 'losses have'} come with a median win this season.` : 'Each week carries a head-to-head result and a second result against the league median.'}\n\n${verdict}`, split ? [split.roster_id] : [], [{ label: 'Median scope', text: 'Median is the middle score, or the average of the middle two scores. A score strictly above it earns the win counted here; a tie earns half credit.' }], [...source(league, '', `${season} median setting`), ...verified.map(entry => source(league, `matchups/${entry.week}`, `${season} Week ${entry.week} results`)[0])]);
         }
 
         if (rosterScope === 'current' && validSlots && starters.length) {
@@ -146,11 +161,11 @@
             candidates.sort((a, b) => b.rank - a.rank || id(a.rid).localeCompare(id(b.rid)) || a.position.localeCompare(b.position));
             if (candidates.length) {
                 const entry = candidates[0], label = entry.position === 'DEF' ? `team defense${entry.inventory === 1 ? '' : 's'}` : `${entry.position}${entry.inventory === 1 ? '' : 's'}`;
-                add('roster-cover', 'rosters', entry.short ? `${subject(entry.rid)} is short at ${entry.position}` : `${subject(entry.rid)} has little room to spare at ${entry.position}`, `${subject(entry.rid)} has ${entry.inventory} ${label} among ${entry.active} players outside reserve and taxi, with ${entry.required} required ${entry.position} ${entry.required === 1 ? 'slot' : 'slots'} to fill. ${entry.short ? 'There are not enough eligible players listed there to fill those spots.' : 'That fills the dedicated spots, but leaves no extra player at the position.'}\n\n${entry.short ? 'Addressing that shortage looks more useful than adding another speculative stash elsewhere.' : 'Another option at the position would give this roster some breathing room.'} The count alone cannot tell us who is healthy, who has a bye or who should start; it does show where the roster is thin.`, [entry.rid], [{ label: 'Roster timing and eligibility', text: 'This is the currently loaded roster, not the roster at the end of an earlier week. Players on reserve or taxi are excluded. Every included player has a recognized recorded position. Counts describe eligibility, not player quality or availability.' }], [...source(league, 'rosters', `${season} current roster snapshot`), ...source(league, '', `${season} lineup rules`)]);
+                add('roster-cover', 'rosters', entry.short ? `${subject(entry.rid)} is short at ${entry.position}` : `${subject(entry.rid)} has little room to spare at ${entry.position}`, `${subject(entry.rid)} has ${entry.inventory} ${label} among ${entry.active} players outside reserve and taxi, with ${entry.required} required ${entry.position} ${entry.required === 1 ? 'slot' : 'slots'} to fill.\n\n${entry.short ? `I’d fill the ${entry.required - entry.inventory} open ${entry.position} ${entry.required - entry.inventory === 1 ? 'slot' : 'slots'} before adding a prospect.` : `One bye would leave a dedicated ${entry.position} slot uncovered.`}`, [entry.rid], [{ label: 'Roster timing and eligibility', text: 'Current roster eligibility only. Injuries and byes can reduce availability.' }], [...source(league, 'rosters', `${season} current roster snapshot`), ...source(league, '', `${season} lineup rules`)]);
             } else if (concentrations.length) {
                 concentrations.sort((a, b) => b.rank - a.rank || b.inventory - a.inventory || id(a.rid).localeCompare(id(b.rid)) || a.position.localeCompare(b.position));
                 const entry = concentrations[0], flexible = entry.capacity > count(entry.position);
-                add('roster-concentration', 'rosters', `${entry.inventory} ${entry.position}s, ${flexible ? 'up to ' : ''}${entry.capacity} ${entry.capacity === 1 ? 'spot' : 'spots'} for ${subject(entry.rid)}`, `${subject(entry.rid)} carries ${entry.inventory} ${entry.position}s among ${entry.active} players outside reserve and taxi. There ${entry.capacity === 1 ? 'is' : 'are'} ${flexible ? 'at most ' : ''}${entry.capacity} ${entry.position}-eligible ${entry.capacity === 1 ? 'spot' : 'spots'} in the lineup${flexible ? ', including compatible flex slots' : ''}.\n\nA backup or a developing player can justify the extra depth. Keeping this many is harder to defend if another position needs help. That is a roster question worth asking, even though the count cannot tell us which player, if any, should go.`, [entry.rid], [{ label: 'What the count establishes', text: 'This uses the current roster snapshot and configured slot eligibility. Compatible flex spots are an upper bound, not a requirement to use this position. Recorded multi-position players can count at more than one position. This does not prove player quality, health, a feasible full lineup, trade demand or an available replacement.' }], [...source(league, 'rosters', `${season} current roster snapshot`), ...source(league, '', `${season} lineup rules`)]);
+                add('roster-concentration', 'rosters', `${entry.inventory} ${entry.position}s, ${flexible ? 'up to ' : ''}${entry.capacity} ${entry.capacity === 1 ? 'spot' : 'spots'} for ${subject(entry.rid)}`, `At least ${entry.inventory - entry.capacity} of those ${entry.position}s have to sit each week${flexible ? ', even with every compatible flex spot filled' : ''}. I’d shop a reserve for cover elsewhere before adding another ${entry.position}.`, [entry.rid], [{ label: 'What the count establishes', text: 'Current roster excluding reserve and taxi. Eligible slots include flex. Multi-position players can count at more than one position. Trade interest is unverified.' }], [...source(league, 'rosters', `${season} current roster snapshot`), ...source(league, '', `${season} lineup rules`)]);
             }
             if (incomplete.length) coverage.push(`Roster inventory opinions skipped ${incomplete.length} ${incomplete.length === 1 ? 'team with' : 'teams with'} incomplete player or position data.`);
         } else coverage.push('Roster inventory opinions are limited to the current edition with current player-position data.');
@@ -167,12 +182,13 @@
             for (const [team, strong] of [[unlucky, true], [fortunate, false]]) {
                 if (!team) continue;
                 const record = `${team.wins}–${team.losses}${team.ties ? '–' + team.ties : ''}`;
-                add(strong ? 'understated-form' : 'flattering-record', 'form', strong ? `${subject(team.rid)} has played better than the record` : `${subject(team.rid)}’s wins are hiding a scoring concern`, `${person(team.rid).teamName} is ${record} head-to-head through Week ${throughWeek}. Compare its scores with every other team in the same weeks, though, and it finished ahead ${team.ahead} times in ${team.comparisons} comparisons${team.equal ? `, with ${team.equal} ${team.equal === 1 ? 'tie' : 'ties'}` : ''}. That works out to a ${fmt(team.all * 100)}% all-play rate${team.equal ? ', counting a tie as half' : ''}.\n\n${strong ? 'The scoring gives more reason for optimism than the record does. This team has regularly done enough to beat most of the league. That cannot recover the losses, but it is a reason to be patient.' : 'The wins count, and nobody should apologize for them. Still, the scoring has been less convincing than the record. More points would make this start look a lot more sustainable.'}`, [team.rid], [{ label: 'A second view of form', text: `All ${verified.length} completed regular-season weeks in this edition are included. All-play compares each actual weekly score with every other team that week; it is not a played record, simulation, strength-of-roster grade or forecast. Head-to-head records here exclude median games. Historical seasons and scoring systems are not pooled.` }], verified.map(entry => source(league, `matchups/${entry.week}`, `${season} Week ${entry.week} results`)[0]));
+                add(strong ? 'understated-form' : 'flattering-record', 'form', strong ? `${subject(team.rid)} has played better than ${record} head-to-head` : `A scoring concern for ${subject(team.rid)} at ${record} head-to-head`, `Through Week ${throughWeek}, ${person(team.rid).teamName} finished ahead ${team.ahead} times in ${team.comparisons} comparisons${team.equal ? `, with ${team.equal} ${team.equal === 1 ? 'tie' : 'ties'}` : ''}. That’s ${fmt(team.all * 100)}% all-play${team.equal ? ', counting a tie as half' : ''}.\n\n${strong ? 'I’d wait before trading for immediate help. This lineup has already beaten most of the league in the weekly comparisons.' : 'I’d shop for scoring depth before the next tough matchup. The win rate depends heavily on which opponent turned up.'}`, [team.rid], [{ label: 'A second view of form', text: `All-play compares each score with every other team’s score that week. Head-to-head records exclude median games.` }], verified.map(entry => source(league, `matchups/${entry.week}`, `${season} Week ${entry.week} results`)[0]));
             }
         } else coverage.push('Result-based opinions need at least three complete regular-season weeks from a head-to-head league of six or more teams.');
-        const ordered = stories.slice(0, 8), key = `${league.league_id || league.id}:${season}:${throughWeek}`;
+        const weekly = stories.filter(t=>!t.seasonal);
+        const ordered = [...weekly,...stories.filter(t=>t.seasonal)].slice(0, 8), key = `${league.league_id || league.id}:${season}:${throughWeek}`;
         coverage.unshift(`Opinions use the ${season} league rules${verified.length ? ` and verified results through Week ${throughWeek}` : ''}. Historical scoring eras are kept separate.`);
-        return { stories: ordered, weeklyOpinion: ordered.length ? ordered[hash(key) % ordered.length] : null, coverage };
+        return { stories: ordered, weeklyOpinion: weekly.length ? weekly[hash(key) % weekly.length] : null, coverage };
     }
     root.WrWireAnalyst = { build, sourceKey };
 })(typeof window !== 'undefined' ? window : globalThis);

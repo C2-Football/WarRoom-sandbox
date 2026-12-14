@@ -57,27 +57,9 @@
         const teamName = matches.length === 1 ? resolve(season, matches[0].roster_id).teamName : null;
         return { ownerId, ownerName, teamName, ownerKnown: !!ownerName };
     }
-    // Logos are identifiers, not remote URLs supplied by story text. Keep the
-    // accepted CDN surface narrow and do not normalize traversal into a match.
-    function trustedLogo(value) {
-        const url = text(value);
-        return url.length <= 2048 && /^https:\/\/sleepercdn\.com\/(?:uploads|avatars)\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)*$/.test(url) ? url : null;
-    }
-    function avatarHash(value) {
-        const hash = text(value);
-        return /^[A-Za-z0-9_-]{1,128}$/.test(hash) ? `https://sleepercdn.com/avatars/thumbs/${hash}` : null;
-    }
-    function logoSources(league, rid) {
-        if (rid === undefined) {
-            const avatar = trustedLogo(league?.avatar) || avatarHash(league?.avatar);
-            return avatar ? [avatar] : [];
-        }
-        const rosterId = id(rid), rosters = (league?.rosters || []).filter(roster => rosterId && id(roster?.roster_id) === rosterId);
-        const ownerId = rosters.length === 1 ? id(rosters[0].owner_id) : null;
-        const users = (league?.users || []).filter(user => ownerId && id(user?.user_id) === ownerId);
-        if (users.length !== 1) return [];
-        return [...new Set([trustedLogo(users[0].metadata?.avatar), avatarHash(users[0].avatar)].filter(Boolean))];
-    }
+    // A provider profile URL carries no image grant for the publication.
+    // Keep the public API for older readers, with type as the only artwork.
+    function logoSources() { return []; }
     function initials(label) {
         const words = text(label).match(/[\p{L}\p{N}]+/gu) || [];
         return words.length > 1 ? (Array.from(words[0])[0] + Array.from(words[words.length - 1])[0]).toLocaleUpperCase() : words.length ? Array.from(words[0]).slice(0, 2).join('').toLocaleUpperCase() : 'WR';

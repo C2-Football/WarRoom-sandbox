@@ -13,12 +13,6 @@
 //   <WrSeasonOdds active currentLeague myRoster playersData statsData
 //                 stats2025Data leagueSkin pro onSummary />
 //
-// `active` gates the fetch — the 10k-sim only runs once the tab is opened.
-// `onSummary` reports {projWins, projLosses} back so Game Day's SEASON
-// OUTLOOK can source its projected record from THIS simulation instead of
-// schedule-engine's per-week sum; two engines printing different projected
-// records on one screen is the trust bug the July text-accuracy sweep chased.
-//
 // Engines: App.Luck (luck-engine.js), App.PlayoffOdds (playoff-odds.js).
 // ══════════════════════════════════════════════════════════════════
 function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData, stats2025Data, leagueSkin, pro, onSummary }) {
@@ -30,63 +24,33 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
     const microHdr = { font: '600 var(--text-micro, 0.6875rem) ' + MONO, color: 'var(--text-muted, #8D887E)', letterSpacing: '0.08em', textTransform: 'uppercase' };
 
     const leagueId = currentLeague?.league_id || currentLeague?.id || '';
-    const [so, setSo] = React.useState({ status: 'idle' });
-    // Run-identity ref, NOT an effect-cleanup kill switch: the effect depends
-    // on its own status, so its setState re-runs it — a cleanup that flips
-    // `alive` would orphan the in-flight run on that very re-run. A late
-    // setState after a league switch is ignored by the key check instead.
-    const runRef = React.useRef({ key: null });
-    React.useEffect(() => { runRef.current.key = null; setSo({ status: 'idle' }); }, [leagueId]);
-
-    // Formats with no playoffs (CHOPPED) get no bracket. Simulating one would
-    // invent a 6-team field, seed it off 0-0 records, and hand back a title
-    // percentage for a league that never crowns anyone that way.
+    const service = window.App?.PlayoffOdds;
+    const percent = service?.formatPct || (v=>Number.isFinite(v)?v+'%':'—');
     const noPlayoffs = leagueSkin?.features?.showPlayoffOdds === false;
-
+    const revision = service?.useRevision?.(currentLeague,active && !noPlayoffs);
+    const seasonOver = ['complete','offseason'].includes(leagueSkin?.phase);
+    const key = [revision,leagueId,currentLeague?.season,myRoster?.roster_id,seasonOver,active,noPlayoffs].join('|');
+    const [state, setState] = React.useState({status:'idle'});
+    const so = state.key===key ? state : {status:'idle'};
     React.useEffect(() => {
-        if (noPlayoffs) return;
-        if (!active || so.status !== 'idle') return;
-        if (runRef.current.key === leagueId) return;   // already ran for this league
-        const Luck = window.App?.Luck, PO = window.App?.PlayoffOdds, WP = window.App?.WeeklyProj;
-        if (!Luck || !PO || !WP || !currentLeague) { setSo({ status: 'unavailable' }); return; }
-        const runKey = leagueId;
-        runRef.current.key = runKey;
-        const live = () => runRef.current.key === runKey;
-        setSo({ status: 'loading' });
-        (async () => {
-            try {
-                const curWk = WP.currentWeek();
-                const pws = Number(currentLeague.settings?.playoff_week_start) || 15;
-                const lastReg = Math.max(1, Math.min(18, pws - 1));
-                // A finished season can't be read off the LIVE NFL week (1 all
-                // offseason), so ask for the full regular season explicitly —
-                // that's what makes the end-of-year luck recap work at all.
-                const seasonOver = leagueSkin?.phase === 'complete' || leagueSkin?.phase === 'offseason';
-                const ledger = await Luck.build({ league: currentLeague, throughWeek: seasonOver ? lastReg : undefined });
-                const playedWeeks = ledger.weeks.length;
-                const bump = () => { if (live()) setSo(s => (s.status === 'ready' ? { ...s, sosTick: (s.sosTick || 0) + 1 } : s)); };
-                try { window.App?.SOS?.initialize?.(currentLeague.season, playersData, bump); } catch (_) { /* grid stays empty */ }
-                const playoffTeams = Math.max(2, Number(currentLeague.settings?.playoff_teams) || 6);
-                const rounds = Math.ceil(Math.log2(playoffTeams));
-                const playoffWeeks = [];
-                for (let w = pws; w < pws + rounds && w <= 18; w++) playoffWeeks.push(w);
-                try { window.App?.NflContext?.load?.(playoffWeeks, currentLeague.season).then(bump); } catch (_) { /* grid stays empty */ }
-
-                let sim = null;
-                // !seasonOver is load-bearing: with a finished season curWk is 1,
-                // so without it every played week would be re-simulated as a
-                // "future" game on top of the record it already produced.
-                if (!seasonOver && playedWeeks >= 2 && curWk <= lastReg) {
-                    const futurePairs = await PO.fetchFuturePairs({ league: currentLeague, fromWeek: curWk, toWeek: lastReg });
-                    sim = PO.simulate({ league: currentLeague, ledger, futurePairs, myRosterId: myRoster?.roster_id, sims: 10000 });
-                }
-                if (live()) setSo({ status: 'ready', ledger, sim, playedWeeks, curWk, pws, playoffWeeks });
-            } catch (e) {
-                window.wrLog?.('seasonOdds.build', e);
-                if (live()) setSo({ status: 'error' });
+        if (!active || noPlayoffs) return;
+        if (!service?.load || !currentLeague) { setState({key,status:'unavailable'}); return; }
+        const controller = new AbortController();
+        const signal = controller.signal;
+        setState({key,status:'loading'});
+        service.load({league:currentLeague,myRosterId:myRoster?.roster_id,seasonOver,signal}).then(data=>{
+            if (signal.aborted) return;
+            const pws = Number(currentLeague.settings?.playoff_week_start);
+            const playoffWeeks = window.App?.PlayoffSeeding?.roundWeeks?.(currentLeague.settings)?.flat() || [];
+            setState({...data,key,status:'ready',pws,playoffWeeks});
+            const bump = () => { if (!signal.aborted) setState(s=>s.key===key ? {...s,sosTick:(s.sosTick||0)+1}:s); };
+            if (playoffWeeks.length) {
+                try { window.App?.SOS?.initialize?.(currentLeague.season,playersData,bump); } catch (_) { /* optional */ }
+                try { window.App?.NflContext?.load?.(playoffWeeks,currentLeague.season)?.then(bump).catch(()=>{}); } catch (_) { /* optional */ }
             }
-        })();
-    }, [active, so.status, leagueId]);
+        }).catch(()=>{ if(!signal.aborted) setState({key,status:'error'}); });
+        return ()=>controller.abort();
+    }, [key, service]);
 
     // Starters for the playoff-SOS grid (recomputes when SOS / NFL context land).
     const sos = React.useMemo(() => {
@@ -103,14 +67,13 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
         } catch (e) { return null; }
     }, [so.status, so.sosTick, leagueId]);
 
-    // Hand Game Day the sim's projected record so SEASON OUTLOOK and this
-    // panel can't disagree. Fires only when the numbers actually change.
+    // Keep the optional host callback scoped to this roster and service revision.
     const myId = String(myRoster?.roster_id ?? '');
     const mine = so.status === 'ready' && so.sim ? so.sim.rows.find(r => String(r.rosterId) === myId) : null;
     React.useEffect(() => {
         if (typeof onSummary !== 'function') return;
-        onSummary(mine ? { projWins: mine.projWins, projLosses: mine.projLosses, playoffPct: mine.playoffPct } : null);
-    }, [mine ? mine.projWins : null, mine ? mine.projLosses : null, mine ? mine.playoffPct : null]);
+        onSummary(mine ? { projWins: mine.projWins, projLosses: mine.projLosses, playoffPct: mine.playoffPct, revision: service.revision(currentLeague) } : null);
+    }, [key, mine ? mine.projWins : null, mine ? mine.projLosses : null, mine ? mine.playoffPct : null]);
 
     // ── Shells ───────────────────────────────────────────────────────
     const Section = ({ title, meta, children }) => (
@@ -130,76 +93,46 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
         </div>
     );
 
-    if (noPlayoffs) {
-        return (
-            <Section title="Season Odds" meta="not applicable in this format">
-                <div style={{ color: SILVER, fontSize: '0.78rem', lineHeight: 1.6 }}>
-                    This league has no playoff bracket — every week the lowest scorer is chopped and the last team standing wins.
-                    Playoff, bye and title odds would be invented here, so they are not shown. Survival odds are the number that matters in this format.
-                </div>
-            </Section>
-        );
-    }
+    if (noPlayoffs) return <Section title="Season Odds">No playoff bracket.</Section>;
     if (!pro) {
         return window.WrGatedMoreRow
-            ? <window.WrGatedMoreRow title="Season odds" sub="Playoff, bye and title odds from 10,000 simulations, this-week leverage, playoff-weeks strength of schedule, and the luck ledger" feature={(window.FEATURES && window.FEATURES.STARTSIT_DEPTH) || 'startsit_depth'} />
+            ? <window.WrGatedMoreRow title="Season odds" feature={(window.FEATURES && window.FEATURES.STARTSIT_DEPTH) || 'startsit_depth'} />
             : null;
     }
     if (so.status === 'loading' || so.status === 'idle') {
-        return <Section title="Season Odds" meta="10,000 season simulations"><div style={{ color: SILVER, fontSize: '0.78rem', ...mono }}>{so.status === 'idle' ? 'Loading season data…' : 'Simulating the rest of the season…'}</div></Section>;
+        return <Section title="Season Odds"><div style={{ color: SILVER, fontSize: '0.78rem', ...mono }}>{so.status === 'idle' ? 'Loading season data…' : 'Simulating the rest of the season…'}</div></Section>;
     }
     if (so.status === 'error' || so.status === 'unavailable') {
-        return <Section title="Season Odds"><div style={{ color: SILVER, fontSize: '0.78rem' }}>Season odds are unavailable right now — weekly scores could not be loaded.</div></Section>;
+        return <Section title="Season Odds"><div style={{ color: SILVER, fontSize: '0.78rem' }}>Season data unavailable.</div></Section>;
     }
 
     const { ledger, sim, playedWeeks } = so;
     if (!playedWeeks) {
-        return <Section title="Season Odds"><div style={{ color: SILVER, fontSize: '0.78rem', lineHeight: 1.5 }}>Completed-week history is not available yet. Live scores stay in This week; the luck ledger updates after a week closes. Playoff odds need at least two completed weeks.</div></Section>;
+        return <Section title="Season Odds"><div style={{ color: SILVER, fontSize: '0.78rem', lineHeight: 1.5 }}>{so.reason || 'Two completed weeks are needed.'}</div></Section>;
     }
 
     const luckRows = ledger?.rows || [];
     const myLuck = luckRows.find(r => String(r.rosterId) === myId);
-    const AV = window.AlexVoice;
-
-    // Deterministic (non-AI) read: the buy-low seller is the unluckiest team
-    // that is nonetheless out-scoring half the league.
-    let alexRead = null;
-    if (AV && luckRows.length) {
-        const seller = [...luckRows].filter(r => r.luck < -0.8 && r.allPlayPct >= 0.5).sort((a, b) => a.luck - b.luck)[0];
-        const seed = leagueId + ':' + playedWeeks;
-        if (seller && String(seller.rosterId) !== myId) {
-            alexRead = AV.pick(seed, [
-                seller.name + ' is ' + seller.wins + '-' + seller.losses + ' but would be ~' + Math.round(seller.expWins) + '-' + Math.round(playedWeeks - seller.expWins) + ' against an average schedule. Their record says sell — their roster says contender. Buy from them before they look at this table.',
-                'Watch ' + seller.name + ': ' + Math.abs(seller.luck).toFixed(1) + ' wins BELOW what their scoring earned, hiding a top-half roster. That is your trade-deadline seller — move before the market reads the same number.',
-                seller.name + ' has been robbed by the schedule — ' + Math.abs(seller.luck).toFixed(1) + ' wins short of what their points deserved. Frustrated managers sell low. Be the buyer.',
-            ]);
-        } else if (myLuck && myLuck.luck >= 1) {
-            alexRead = AV.pick(seed, [
-                'You are ' + myLuck.wins + '-' + myLuck.losses + ' with ' + myLuck.expWins.toFixed(1) + ' expected wins — the schedule has been kind. Bank the standings cushion, but plan like a ' + Math.round(myLuck.expWins) + '-win roster.',
-                'Your record is running ' + myLuck.luck.toFixed(1) + ' wins hot of your scoring. Nothing wrong with luck — just don’t pay contender prices at the deadline because of it.',
-            ]);
-        }
-    }
-
     const tagColor = t => t === 'EASY' ? GREEN : t === 'HARD' ? RED : SILVER;
     const oddsGrid = { display: 'grid', gridTemplateColumns: 'minmax(0,1.6fr) 0.7fr 0.8fr 0.7fr 0.7fr 0.9fr', gap: '8px', alignItems: 'center', padding: '6px 10px', minWidth: 0 };
     const luckGrid = { display: 'grid', gridTemplateColumns: 'minmax(0,1.6fr) 0.7fr 0.9fr 0.8fr 0.7fr', gap: '8px', alignItems: 'center', padding: '6px 10px', minWidth: 0 };
     const rowLine = { borderBottom: `1px solid ${LINE}`, color: SILVER, fontSize: '0.75rem', ...mono };
     const myRowStyle = { background: 'var(--acc-fill1, rgba(212,175,55,0.07))', boxShadow: `inset 3px 0 0 ${GOLD}`, color: TEXT };
-    const swing = sim && sim.leverage ? Math.abs((sim.leverage.ifWin ?? 0) - (sim.leverage.ifLose ?? 0)) : 0;
+
 
     return (
         <div className="gd-odds-stack" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             {sim ? (
-                <Section title="Playoff Odds" meta={sim.simCount.toLocaleString() + ' simulations · record then points-for' + (sim.usedDivisions ? ' · division winners seeded' : '')}>
+                <Section title="Playoff Odds" meta={sim.simCount.toLocaleString() + ' simulations · Through Week ' + sim.snapshot.throughWeek}>
                     {mine ? (
                         <div className="gd-season-odds-kpis" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
-                            <Kpi label="Make playoffs" value={mine.playoffPct + '%'} color={GOLD} />
-                            {sim.byeSlots ? <Kpi label="First-round bye" value={(mine.byePct ?? 0) + '%'} /> : null}
-                            <Kpi label="Win title" value={mine.titlePct + '%'} />
+                            <Kpi label="Make playoffs" value={percent(mine.playoffPct)} color={GOLD} />
+                            {sim.byeSlots ? <Kpi label="First-round bye" value={percent(mine.byePct)} /> : null}
+                            {mine.titlePct!=null && <Kpi label="Win title" value={percent(mine.titlePct)} />}
                             <Kpi label="Proj record" value={mine.projWins + '-' + mine.projLosses} sub={mine.avgSeed ? 'avg seed ' + mine.avgSeed : null} />
                         </div>
                     ) : null}
+                    {sim.snapshot?.bracket?.titleHold && <p role="status">Title odds unavailable. {sim.snapshot.bracket.titleHold}</p>}
                     <div className="gd-season-odds-table" style={{ overflowX: 'auto' }}>
                         <div className="gd-season-odds-table-inner" style={{ minWidth: '520px' }}>
                             <div className="gd-season-odds-table-row gd-season-odds-table-head" style={{ ...oddsGrid, ...microHdr, borderBottom: `1px solid ${LINE}` }}>
@@ -207,46 +140,50 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
                                 {sim.byeSlots ? <span className="gd-season-odds-bye" style={{ textAlign: 'right' }}>Bye</span> : <span className="gd-season-odds-bye" />}
                                 <span className="gd-season-odds-title-col" style={{ textAlign: 'right' }}>Title</span><span className="gd-season-odds-proj" style={{ textAlign: 'right' }}>Proj W-L</span>
                             </div>
-                            {sim.rows.map(r => (
+                            {[...sim.rows].sort((a,b)=>b.playoffPct-a.playoffPct ||
+                                (b.titlePct || 0)-(a.titlePct || 0) || a.name.localeCompare(b.name)).map(r => (
                                 <div key={r.rosterId} className="gd-season-odds-table-row" style={{ ...oddsGrid, ...rowLine, ...(String(r.rosterId) === myId ? myRowStyle : {}) }}>
                                     <span className="gd-season-odds-team" style={{ fontFamily: 'var(--font-body)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
                                     <span className="gd-season-odds-rec" style={{ textAlign: 'right' }}>{r.record}</span>
-                                    <span className="gd-season-odds-playoff" style={{ textAlign: 'right', color: String(r.rosterId) === myId ? GOLD : undefined }}>{r.playoffPct}%</span>
-                                    {sim.byeSlots ? <span className="gd-season-odds-bye" style={{ textAlign: 'right' }}>{r.byePct != null ? r.byePct + '%' : '—'}</span> : <span className="gd-season-odds-bye" />}
-                                    <span className="gd-season-odds-title-col" style={{ textAlign: 'right' }}>{r.titlePct}%</span>
+                                    <span className="gd-season-odds-playoff" style={{ textAlign: 'right', color: String(r.rosterId) === myId ? GOLD : undefined }}>{percent(r.playoffPct)}</span>
+                                    {sim.byeSlots ? <span className="gd-season-odds-bye" style={{ textAlign: 'right' }}>{percent(r.byePct)}</span> : <span className="gd-season-odds-bye" />}
+                                    <span className="gd-season-odds-title-col" style={{ textAlign: 'right' }}>{percent(r.titlePct)}</span>
                                     <span className="gd-season-odds-proj" style={{ textAlign: 'right', opacity: 0.8 }}>{r.projWins}-{r.projLosses}</span>
                                 </div>
                             ))}
                         </div>
                     </div>
+                    {window.WrScoreReconciliation && <window.WrScoreReconciliation forecast={sim}/>}
+                    {sim.snapshot?.priorGames>0 && <details className="wr-score-reconciliation"><summary>Score model</summary>
+                        <p>Last four scores weighted 1.5×. Four games at the league average temper each team’s scoring estimate.</p>
+                    </details>}
                 </Section>
             ) : (
                 <Section title="Playoff Odds">
                     <div style={{ color: SILVER, fontSize: '0.78rem' }}>
-                        {playedWeeks < 2 ? 'Playoff odds unlock once two weeks of scores are in the books.' : 'The regular season is decided — playoff odds retire until next year.'}
+                        {so.reason || 'Playoff odds unavailable.'}
                     </div>
                 </Section>
             )}
 
+            {sim && window.WrRemainingSchedule && <window.WrRemainingSchedule rows={sim.rows} />}
+            {window.WrWireAccuracy && <window.WrWireAccuracy league={currentLeague} sim={sim}/>}
             {sim && sim.leverage ? (
-                <Section title="This Week's Leverage" meta={'your playoff odds conditioned on the Week ' + sim.leverage.week + ' result'}>
+                <Section title="This Week's Leverage" meta={'Week ' + sim.leverage.week + ' · Playoff odds'}>
                     {[['If you win', sim.leverage.ifWin, GREEN], ['Current', sim.leverage.current, GOLD], ['If you lose', sim.leverage.ifLose, RED]].map(([lb, v, c]) => (
                         <div className="gd-odds-leverage-row" key={lb} style={{ display: 'grid', gridTemplateColumns: '92px 1fr 48px', gap: '10px', alignItems: 'center', padding: '4px 0' }}>
                             <span className="gd-odds-label" style={{ ...microHdr }}>{lb}</span>
                             <div className="gd-odds-leverage-track" style={{ height: '6px', background: '#0C0E13', border: `1px solid ${LINE}`, borderRadius: '3px', overflow: 'hidden' }}>
                                 <i style={{ display: 'block', height: '100%', width: (v ?? 0) + '%', background: c }} />
                             </div>
-                            <b className="gd-odds-number" style={{ ...mono, fontSize: '0.75rem', textAlign: 'right', color: TEXT }}>{v != null ? v + '%' : '—'}</b>
+                            <b className="gd-odds-number" style={{ ...mono, fontSize: '0.75rem', textAlign: 'right', color: TEXT }}>{percent(v)}</b>
                         </div>
                     ))}
-                    <div className="gd-odds-note" style={{ color: SILVER, fontSize: '0.76rem', marginTop: '8px', lineHeight: 1.5 }}>
-                        A {swing}-point playoff-odds swing rides on this week{swing >= 20 ? ' — high leverage favors the ceiling lineup over the safe one' : ''}.
-                    </div>
                 </Section>
             ) : null}
 
             {sos && sos.coverage > 0 ? (
-                <Section title="Playoff-Weeks Strength of Schedule" meta={'your starters vs Wk ' + so.playoffWeeks[0] + '–' + so.playoffWeeks[so.playoffWeeks.length - 1] + ' defenses'}>
+                <Section title="Playoff NFL defenses" meta={'your starters vs Wk ' + so.playoffWeeks[0] + '–' + so.playoffWeeks[so.playoffWeeks.length - 1] + ' defenses'}>
                     <div className="gd-odds-sos-grid" style={{ display: 'grid', gridTemplateColumns: '52px repeat(' + so.playoffWeeks.length + ', 1fr)', gap: '6px', maxWidth: '460px' }}>
                         <span />
                         {so.playoffWeeks.map(w => <span className="gd-odds-label" key={w} style={{ ...microHdr, textAlign: 'center' }}>WK {w}</span>)}
@@ -267,13 +204,7 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
                 </Section>
             ) : null}
 
-            <Section title="Luck Ledger" meta={'all-play · expected wins · through ' + playedWeeks + ' week' + (playedWeeks === 1 ? '' : 's')}>
-                {alexRead ? (
-                    <div className="gd-odds-alex" style={{ background: 'var(--black, #121217)', border: `1px solid ${LINE}`, borderLeft: `3px solid ${GOLD}`, borderRadius: '0 6px 6px 0', padding: '10px 12px', marginBottom: '12px' }}>
-                        <div style={{ ...microHdr, color: GOLD, marginBottom: '4px' }}>Alex Ingram</div>
-                        <div style={{ fontSize: '0.8rem', color: '#C9C9D2', lineHeight: 1.5 }}>{alexRead}</div>
-                    </div>
-                ) : null}
+            <Section title="Luck Ledger" meta={'Head-to-head · Through Week ' + ledger.weeks.at(-1)}>
                 <div id="wr-export-luck" className="gd-odds-luck-table" style={{ overflowX: 'auto', background: 'var(--black, #121217)' }}>
                     <div className="gd-odds-luck-inner" style={{ minWidth: '460px' }}>
                         <div className="gd-odds-luck-row gd-odds-luck-head" style={{ ...luckGrid, ...microHdr, borderBottom: `1px solid ${LINE}` }}>
@@ -284,7 +215,7 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
                             <div className={'gd-odds-luck-row' + (String(r.rosterId) === myId ? ' is-mine' : '')} key={r.rosterId} style={{ ...luckGrid, ...rowLine, ...(String(r.rosterId) === myId ? myRowStyle : {}) }}>
                                 <span style={{ fontFamily: 'var(--font-body)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
                                 <span style={{ textAlign: 'right' }}>{r.wins}-{r.losses}{r.ties ? '-' + r.ties : ''}</span>
-                                <span style={{ textAlign: 'right' }}>{r.allPlayW}-{r.allPlayL}</span>
+                                <span style={{ textAlign: 'right' }}>{r.allPlayW}-{r.allPlayL}{r.allPlayT ? '-' + r.allPlayT : ''}</span>
                                 {/* toFixed(1) on both — tabular mono columns, and a bare 3
                                     beside a 3.4 breaks digit alignment. */}
                                 <span style={{ textAlign: 'right' }}>{r.expWins.toFixed(1)}</span>
@@ -312,10 +243,10 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
                             {myLuck.weekly.map(g => (
                                 <div className="gd-odds-weekly-row" key={g.week} style={{ display: 'grid', gridTemplateColumns: '44px 1fr 1fr 1fr 1fr', gap: '8px', padding: '5px 10px', ...rowLine }}>
                                     <span>{g.week}</span>
-                                    <span style={{ textAlign: 'right', color: TEXT }}>{g.pts.toFixed(1)}</span>
-                                    <span style={{ textAlign: 'right', opacity: 0.7 }}>{g.median.toFixed(1)}</span>
+                                    <span style={{ textAlign: 'right', color: TEXT }}>{g.pts.toFixed(2)}</span>
+                                    <span style={{ textAlign: 'right', opacity: 0.7 }}>{g.median.toFixed(3).replace(/(\.\d{2})0$/, '$1')}</span>
                                     <span style={{ textAlign: 'right', fontWeight: 700, color: g.result === 'W' ? GREEN : g.result === 'L' ? RED : SILVER }}>{g.result || '—'}</span>
-                                    <span style={{ textAlign: 'right', opacity: 0.8 }}>{g.allPlayW}-{g.allPlayL}</span>
+                                    <span style={{ textAlign: 'right', opacity: 0.8 }}>{g.allPlayW}-{g.allPlayL}{g.allPlayT ? '-' + g.allPlayT : ''}</span>
                                 </div>
                             ))}
                         </div>

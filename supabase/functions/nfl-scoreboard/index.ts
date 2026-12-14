@@ -20,6 +20,7 @@
 // blocked every deployed browser from reading the response (the 2026-08-22
 // "scoreboard 404" storm's server half). Per-IP rate limiting below is the
 // abuse control.
+import { readInjuries } from '../_shared/wire-status.mjs';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const CACHE_TTL_MS = 3 * 60 * 60 * 1000;
@@ -99,6 +100,10 @@ Deno.serve(async (req: Request) => {
   if (rateLimited(clientIp(req))) return json({ error: 'Rate limit exceeded. Try again shortly.' }, 429);
 
   const u = new URL(req.url);
+  if (u.searchParams.get('feed') === 'injuries') {
+    try { return json(await readInjuries()); }
+    catch { return json({error:'ESPN status unavailable'},502); }
+  }
   const week = parseInt(u.searchParams.get('week') || '0', 10) || 0;
   const season = parseInt(u.searchParams.get('season') || '0', 10) || 0;
   const seasontype = parseInt(u.searchParams.get('seasontype') || '2', 10) || 2;

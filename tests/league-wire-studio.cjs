@@ -14,6 +14,7 @@ function harness(name, props, load = async () => ({ status: 'empty', rounds: [],
     const slots = [], pending = [], timers = new Map(), focusedIds = [], scrollCalls = [];
     const dialog = { showModal: () => shown++ };
     const React = {
+        useMemo: fn => fn(),
         createElement: (type, attributes, ...children) => {
             if (type === 'dialog' && attributes.ref) attributes.ref.current = dialog;
             if (type === 'section' && attributes?.ref) attributes.ref.current = { scrollTo: options => scrollCalls.push(options) };
@@ -96,6 +97,14 @@ const model = { kind: 'comparison', headline: 'A rivalry with context', eyebrow:
     tree.props.onCancel({ stopPropagation: () => stopped++, preventDefault: () => prevented++ });
     assert.equal(stopped, 1); assert.equal(prevented, 1); assert.equal(app.closed(), 1, 'Escape closes only Studio');
     app.unmount(); assert.equal(app.focused(), 1, 'close restores the connected opener');
+    let restored=0;
+    const launcher={isConnected:true,focus:()=>restored++};
+    const direct=harness('WrWireStudio', {league,story:{id:'story',broadcast:model},returnFocus:launcher});
+    const root=direct.render(); direct.effects();
+    root.props.onCancel({stopPropagation(){},preventDefault(){}});
+    direct.unmount();
+    assert.equal(restored,1,'the explicit launcher wins when touch leaves focus on another element');
+    assert.equal(direct.focused(),0);
 
     const retries = [];
     const errors = harness('WrWireStudio', { league }, async args => { retries.push(args.force); return retries.length === 1 ? { league, status: 'error', message: 'Scores unavailable' } : { league, status: 'ready', rounds: [], paths: [] }; });
@@ -106,7 +115,7 @@ const model = { kind: 'comparison', headline: 'A rivalry with context', eyebrow:
     assert.deepEqual(retries, [false, true]); assert.doesNotMatch(text(tree), /Scores unavailable/);
     const slow = harness('WrWireStudio', { league }, () => new Promise(() => {}));
     slow.render(); slow.effects(); await settle(); slow.timeout(); tree = slow.render();
-    assert.match(text(tree), /took too long/); slow.unmount();
+    assert.match(text(tree), /Playoff data timed out/); slow.unmount();
     const historical = harness('WrWireStudio', { league, story: { documentary: true, eventSeason: 2020 } });
     tree = historical.render(); assert.match(text(tree), /2020.*whose playoff bracket/);
     const historicalModel = { ...model, playoffSeasons: [{ league_id: 'verified-2024', season: 2024 }] };
@@ -168,6 +177,10 @@ const model = { kind: 'comparison', headline: 'A rivalry with context', eyebrow:
         limitedView.render(); limitedView.effects(); await settle(); const limitedTree = limitedView.render();
         assert(nodes(limitedTree).some(n => n.props.className === 'wr-studio-notice' && text(n) === issue.message), 'a provisional field must not hide calendar or unsupported-format limitations inside its disclosure');
         assert(nodes(limitedTree).some(n => n.type?.name === 'WrWireStudioSources' && n.props.notes.includes(issue.message)), 'the visible limitation also remains part of the edition provenance');
+        if (issue.status==='unsupported') {
+            assert.doesNotMatch(text(limitedTree), /Official bracket|Provisional field/);
+            assert(!nodes(limitedTree).some(n=>n.type?.name==='WrWireStudioBracket'));
+        }
         limitedView.unmount();
     }
 
@@ -181,17 +194,41 @@ const model = { kind: 'comparison', headline: 'A rivalry with context', eyebrow:
     tree = comparison.render(); assert.match(text(tree), /0.00/); assert.match(text(tree), /—/); assert(!nodes(tree).some(n => n.props.className === 'wr-studio-result-track'), 'missing result never becomes a score graphic');
     assert.doesNotMatch(text(tree), /128.73|164.02/, 'switching scopes never carries the title-game score over');
 
+    const aggregate = {id: 1,status:'final',winnerId:1,teams:[{id:1,name:'A',points:201},{id:2,name:'B',points:180}],
+        legs:[{week:16,points:[101,50]},{week:17,points:[100,130]}]};
+    const twoWeek = (game, provisional=false)=>text(harness('WrWireStudioBracket',{data:{provisional,
+        rounds:[{label:'Championship',weeks:[16,17],games:[game]}]}}).render());
+    assert.match(twoWeek(aggregate),/Weeks 16–17.*201.00.*180.00.*Weekly scores.*Wk 16 Wk 17.*101.00.*100.00.*50.00.*130.00/);
+    assert.doesNotMatch(twoWeek(aggregate,true),/Weekly scores|130.00|201.00/);
+    assert.doesNotMatch(twoWeek({...aggregate,status:'pending'}),/Weekly scores/);
     const bracket = harness('WrWireStudioBracket', { data: { rounds: [{ label: 'First round', weeks: [15], byes: [{ id: 1, name: 'Steve' }], games: [{ id: 1, status: 'pending', winnerId: 2, note: 'Score not verified', teams: [{ id: 2, name: 'A', points: null }, { id: 3, name: 'B', points: null }] }] }] } });
     tree = bracket.render(); assert.match(text(tree), /First-round byes.*Steve/); assert.match(text(tree), /Awaiting verification/); assert.doesNotMatch(text(tree), /Final|0.00/);
     assert.match(text(tree), /Advanced/, 'verified advancement remains distinct from an unavailable final score');
     tree = bracket.render({ data: { provisional: true, rounds: [{ label: 'First round', weeks: [15], byes: [{ id: 1, name: 'Steve' }], games: [{ id: 1, status: 'scheduled', winnerId: 2, teams: [{ id: 2, name: 'A', points: 100 }, { id: 3, name: 'B', points: 90 }] }] }] } });
     assert.match(text(tree), /Current byes.*Would enter.*Steve/); assert.doesNotMatch(text(tree), /Scheduled|Bracket winner|Advanced|Through to|100.00|90.00/);
     assert(!nodes(tree).some(n => n.props.className?.includes('is-winner')), 'a provisional provider winner cannot become advancement styling');
+    // The round selector owns the visible label. Retain the heading for assistive technology.
+    const roundHeaders = root => visibleNodes(root).filter(n => n.type === 'header' && n.children.some(child => child?.type === 'h4'));
+    const visibleHeaders = root => roundHeaders(root).filter(n => n.props.className !== 'wr-wire-sr-only').map(text);
+    assert.deepEqual(visibleHeaders(tree), ['First round Week 15'], 'no selector for a single round');
+    const focusRounds = [{ label: 'First round', weeks: [15] }, { label: 'Championship', weeks: [16, 17] }];
+    const focus = harness('WrWireStudioBracket', { data: { rounds: focusRounds } });
+    tree = focus.render();
+    assert.deepEqual(visibleHeaders(tree), []);
+    assert.deepEqual(roundHeaders(tree).map(text), ['First round Week 15']);
+    nodes(tree).find(n => n.type === 'button' && text(n) === 'All rounds').props.onClick();
+    assert.deepEqual(visibleHeaders(focus.render()), ['First round Week 15', 'Championship Weeks 16–17']);
+    const singlePath = harness('WrWireStudioPath', { data: { paths: [{ team: { id: 1, name: 'Steve' }, rounds: [focusRounds[1]] }] } });
+    assert.deepEqual(visibleHeaders(singlePath.render()), ['Championship Weeks 16–17']);
     const pathData = { season: '2025', paths: [{ champion: true, team: { id: 1, name: 'Steve' }, rounds: [{ label: 'First round', weeks: [15], bye: true }, { label: 'Semifinal', weeks: [16], status: 'final', opponent: { name: 'A Kupp of STFU' }, points: [134.98, 102.57] }, { label: 'Championship', weeks: [17], status: 'final', opponent: { name: 'Ivan' }, points: [133.37, 92.4] }] }] };
     const path = harness('WrWireStudioPath', { data: pathData });
     tree = path.render(); assert.match(text(tree), /2025 champion/); assert.match(text(tree), /133.37/); assert.match(text(tree), /92.40/);
+    assert.deepEqual(visibleHeaders(tree), []);
+    assert.deepEqual(roundHeaders(tree).map(text), ['Championship Week 17']);
     nodes(tree).find(n => n.type === 'button' && text(n).includes('Semifinal')).props.onClick(); tree = path.render(); assert.match(text(tree), /134.98/); assert.match(text(tree), /102.57/);
     nodes(tree).find(n => n.type === 'button' && text(n).includes('First round')).props.onClick(); tree = path.render(); assert.match(text(tree), /First-round bye/); assert.doesNotMatch(text(tree), /133.37|134.98/);
+    const selectedStep = nodes(tree).find(n => n.type === 'button' && n.props['aria-pressed']);
+    assert(nodes(selectedStep).some(n => n.props.className === 'wr-wire-sr-only' && text(n).includes('Bye')));
     tree = path.render({ data: { ...pathData, provisional: true } });
     assert.match(text(tree), /Bye in this snapshot/); assert.doesNotMatch(text(tree), /2025 champion|First-round bye/);
     nodes(tree).find(n => n.type === 'button' && text(n).includes('Semifinal')).props.onClick(); tree = path.render();
@@ -206,7 +243,8 @@ const model = { kind: 'comparison', headline: 'A rivalry with context', eyebrow:
     let conditionalTree = conditionalPath.render();
     assert.match(text(conditionalTree), /Known opponent/); assert.doesNotMatch(text(conditionalTree), /Unconfirmed opponent|999|888/, 'the path opens at the latest known round, not a conditional destination');
     nodes(conditionalTree).find(n => n.props.className === 'wr-studio-path-next').props.onClick(); conditionalTree = conditionalPath.render();
-    assert.match(text(conditionalTree), /If .*advances/); assert.doesNotMatch(text(conditionalTree), /Unconfirmed opponent|999|888/, 'a conditional route cannot imply the next opponent or score');
+    assert.match(text(conditionalTree), /With a win by Current team/);
+    assert.doesNotMatch(text(conditionalTree), /This round depends on advancing/); assert.doesNotMatch(text(conditionalTree), /Unconfirmed opponent|999|888/, 'a conditional route cannot imply the next opponent or score');
     nodes(conditionalTree).find(n => n.props['aria-label'] === 'Playoff path team').props.onChange({ target: { value: 'two' } }); conditionalTree = conditionalPath.render();
     assert.match(text(conditionalTree), /Earlier opponent/); assert.match(text(conditionalTree), /0\.00/); assert.match(text(conditionalTree), /-1\.00/);
     assert.doesNotMatch(text(conditionalTree), /Known opponent|If .*advances/, 'choosing another team resets its selected round and retains valid signed scores');
@@ -215,7 +253,8 @@ const model = { kind: 'comparison', headline: 'A rivalry with context', eyebrow:
     assert.doesNotMatch(text(tree), /Week 0|Clinched|Record range|Possible final wins|Includes median wins/);
     assert(nodes(tree).some(n => n.type?.name === 'WrWireStudioSources' && n.props.notes.includes('Division rules need confirmation')), 'the full rule limitation remains available in the source disclosure');
     nodes(tree).find(n => n.props['aria-label'] === 'Explore A’s finish').props.onClick(); tree = race.render();
-    assert.match(text(tree), /Possible final wins: 0–28/); assert.match(text(tree), /Includes median wins/);
+    assert.match(text(tree), /Possible final wins · 0–28/);
+    assert.doesNotMatch(text(tree), /Includes median wins/, 'unsupported decisions cannot produce a qualification claim');
     assert(!nodes(tree).some(n => n.props['aria-label'] === 'Additional wins'), 'missing future decisions never become zero or fabricated scenario controls');
     const timeline = harness('WrWireStudioComparison', { model });
     let timelineTree = timeline.render();
@@ -242,7 +281,10 @@ const model = { kind: 'comparison', headline: 'A rivalry with context', eyebrow:
     assert.match(text(mainResultTeams[1]), /Ivan Hartung 117.85/, 'the main comparison retains its established team order');
     assert.equal(JSON.stringify(timelineModel), originalTimelineData, 'timeline ordering never mutates source scores');
     const trajectory = harness('WrWireStudioTrajectory', { model: { ...model, trajectory: { season: 2026, startWeek: 1, throughWeek: 2, recordScope: 'Includes median', weeks: [{ week: 1, teams: [{ points: 0, record: '0–2', h2hRecord: '0–1' }, { points: 100, record: '2–0', h2hRecord: '1–0' }] }, { week: 2, teams: [{ points: 90, record: '2–2', h2hRecord: '1–1' }, { points: 80, record: '2–2', h2hRecord: '1–1' }] }] } } });
-    let trajectoryTree = trajectory.render(); assert.match(text(trajectoryTree), /After Week 2/);
+    let trajectoryTree = trajectory.render(); assert.doesNotMatch(text(trajectoryTree), /After Week/, 'no duplicate default score');
+    const selectWeekTwo = () => nodes(trajectoryTree).find(n => n.type === 'button' && text(n) === 'Week 2').props.onClick();
+    selectWeekTwo(); trajectoryTree = trajectory.render(); assert.match(text(trajectoryTree), /After Week 2/);
+    selectWeekTwo(); trajectoryTree = trajectory.render(); assert.doesNotMatch(text(trajectoryTree), /After Week/);
     nodes(trajectoryTree).find(n => n.type === 'button' && text(n) === 'Week 1').props.onClick(); trajectoryTree = trajectory.render();
     assert.match(text(trajectoryTree), /After Week 1/); assert.match(text(trajectoryTree), /0.00 pts/); assert.match(text(trajectoryTree), /0–2 · H2H 0–1/);
     const scenarioRace = { supported: true, slots: 1, remainingWeeks: 1, futureDecisions: 1, decisionsPerWeek: 1, throughWeek: 3, rows: [{ id: '1', name: 'Alpha', record: '2–1', wins: 2, losses: 1, ties: 0 }, { id: '2', name: 'Bravo', record: '1–2', wins: 1, losses: 2, ties: 0 }] };
@@ -252,6 +294,8 @@ const model = { kind: 'comparison', headline: 'A rivalry with context', eyebrow:
     const scenarioToggle = nodes(scenarioTree).find(n => n.type === 'button' && text(n) === 'Explore a team’s finish');
     assert.equal(scenarioToggle.props['aria-expanded'], false); scenarioToggle.props.onClick(); scenarioTree = scenarioView.render(); scenarioView.effects();
     assert.match(text(scenarioTree), /Still depends on the field/);
+    assert.match(text(scenarioTree), /Scenario record · no new ties/);
+    assert.doesNotMatch(text(scenarioTree), /Select a team|Head-to-head results/);
     const detailPanel = nodes(scenarioTree).find(n => n.props['aria-label'] === 'Selected team finish');
     assert.equal(scenarioView.focusedIds().at(-1), detailPanel.props.id, 'opening a scenario moves focus to its mounted panel');
     assert(nodes(scenarioTree).findIndex(n => n.type === 'table') < nodes(scenarioTree).indexOf(detailPanel), 'the standings stay before the optional controls');
@@ -262,7 +306,7 @@ const model = { kind: 'comparison', headline: 'A rivalry with context', eyebrow:
     assert.equal(nodes(scenarioTree).find(n => n.props['aria-label'] === 'Additional wins').props.value, 0, 'selecting a table row resets added wins');
     assert.match(text(scenarioTree), /1–3/); assert.match(text(scenarioTree), /Outside by record/);
     scenarioTree = scenarioView.render({ race: { ...scenarioRace, supported: false, reason: 'Custom seeding', rows: scenarioRace.rows.map(row => ({ ...row, status: 'Clinched' })) } });
-    assert.match(text(scenarioTree), /Record only/); assert.doesNotMatch(text(scenarioTree), /Record-based finish bounds|Top record secured|Clinched/, 'unsupported rules suppress stale finish bounds and row qualification claims');
+    assert.match(text(scenarioTree), /Record only/); assert.doesNotMatch(text(scenarioTree), /Record rank|Top record secured|Clinched/, 'unsupported rules suppress stale finish bounds and row qualification claims');
     nodes(scenarioTree).find(n => n.type === 'button' && text(n) === 'Close details').props.onClick(); scenarioTree = scenarioView.render();
     assert(!nodes(scenarioTree).some(n => n.props['aria-label'] === 'Race scenario team'));
     assert.equal(scenarioView.focusedIds().at(-1), nodes(scenarioTree).find(n => n.props['aria-label'] === 'Explore Bravo’s finish').props.id, 'closing details restores focus to the selected team');
@@ -273,7 +317,7 @@ const model = { kind: 'comparison', headline: 'A rivalry with context', eyebrow:
     scenarioTree = scenarioView.render({ season: 2027 });
     assert(!nodes(scenarioTree).some(n => n.props['aria-label'] === 'Additional wins'), 'a new season closes the old finish scenario synchronously');
     const medianScenario = harness('WrWireStudioRace', { race: { ...scenarioRace, futureDecisions: 2, decisionsPerWeek: 2 }, season: 2026 });
-    let medianTree = medianScenario.render(); assert.match(text(medianTree), /1 regular-season week left/); assert.match(text(medianTree), /2 decisions left, two per week/);
+    let medianTree = medianScenario.render(); assert.match(text(medianTree), /1 regular-season week left/); assert.match(text(medianTree), /Head-to-head \+ median · 2 decisions left/);
     nodes(medianTree).find(n => n.props['aria-label'] === 'Explore Alpha’s finish').props.onClick(); medianTree = medianScenario.render();
     const medianSlider = nodes(medianTree).find(n => n.props['aria-label'] === 'Additional wins');
     assert.equal(medianSlider.props.max, 2); assert.match(text(medianTree), /remaining head-to-head \+ median decisions/);

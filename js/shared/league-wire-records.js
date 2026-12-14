@@ -18,8 +18,12 @@
             }) });
         };
         add('season-high', 'Season scoring high', edition?.high, edition?.records, `${league.season} · through Week ${edition?.completedThrough || 0}`);
-        add('archive-high', 'Archive scoring high', archive.high, archive.records, `${(archive.seasons || []).join(', ')} · matching scoring rules`);
-        add('archive-margin', 'Largest archived win', archive.margin, archive.margins, `${(archive.seasons || []).join(', ')} · matching scoring rules`);
+        const older = year => Number(year) < Number(league.season);
+        if (archive.seasons?.some(older)) {
+            const scope = `${archive.seasons.join(', ')} · matching scoring rules and starting positions`;
+            if (valid(edition.priorHigh) || archive.records?.some(r => older(r.season))) add('archive-high', 'Archive scoring high', archive.high, archive.records, scope);
+            if (valid(archive.priorMargin) || archive.margins?.some(r => older(r.season))) add('archive-margin', 'Largest archived win', archive.margin, archive.margins, scope);
+        }
         if (archive.rulesChanged) add('original-high', 'High across scoring eras', archive.historicalHigh, archive.historicalRecords, `${(archive.allSeasons || []).join(', ')} · original-era points`);
         return { cards, complete, seasons: archive.allSeasons || [], rulesChanged: !!archive.rulesChanged, throughWeek: edition?.completedThrough || 0 };
     }

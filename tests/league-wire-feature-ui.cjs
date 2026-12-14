@@ -35,18 +35,13 @@ function harness() {
     app.open(); app.render(); app.effects(); await settle(); assert.equal(app.calls.length, 4, 'timeout is retryable'); app.unmount(); assert(app.calls[3].signal.aborted);
     const people = app.ctx.window.WrWirePeople({ participants: [{ ownerId: 'a', ownerName: 'Malcolm Wohler', teamName: 'Agamemnonmaxxing' }, { ownerId: 'a', ownerName: 'Malcolm Wohler', teamName: 'Agamemnonmaxxing' }, { ownerId: 'b', ownerName: null, teamName: 'Unknown owner team' }] });
     assert.match(text(people), /Malcolm Wohler Agamemnonmaxxing/); assert.equal(nodes(people).filter(n => n.type === 'li').length, 1);
-    let failed = [];
-    app.ctx.React.useState = () => [failed, value => { failed = value(failed); }];
-    const logoProps = { sources: ['https://sleepercdn.com/uploads/team.jpg', 'https://sleepercdn.com/avatars/thumbs/owner'], initials: 'AA', label: 'Alice' };
-    let logo = app.ctx.window.WrWireLogo(logoProps);
-    let picture = nodes(logo).find(n => n.type === 'img');
-    assert.equal(picture.props.src, logoProps.sources[0]);
-    assert.equal(picture.props.alt, '', 'logos are decorative beside the existing identity text');
-    picture.props.onError(); logo = app.ctx.window.WrWireLogo(logoProps);
-    picture = nodes(logo).find(n => n.type === 'img');
-    assert.equal(picture.props.src, logoProps.sources[1], 'failed custom logo falls back to the account avatar');
-    picture.props.onError(); logo = app.ctx.window.WrWireLogo(logoProps);
-    assert(!nodes(logo).some(n => n.type === 'img')); assert.equal(text(logo).trim(), 'AA', 'failed images leave readable initials');
+    const logoProps = { sources:['https://sleepercdn.com/uploads/team.jpg','https://sleepercdn.com/avatars/thumbs/owner'], initials:'AA', label:'Alice' };
+    for (const sources of [undefined, [], logoProps.sources, ['https://offline.invalid/expired.jpg']]) {
+        const logo = app.ctx.window.WrWireLogo({...logoProps,sources});
+        assert(!nodes(logo).some(n=>n.type==='img'), 'no image request, including when an ungranted URL is supplied');
+        assert.equal(text(logo).trim(),'AA');
+        assert.equal(logo.props['aria-hidden'],'true');
+    }
     let phone = false, resolved = 0;
     app.ctx.window.WR = { useViewport: () => ({ isPhone: phone }) };
     app.ctx.window.WrWireIdentity = { storyMarks: () => { resolved++; return [{ key: 'a', ...logoProps }]; } };

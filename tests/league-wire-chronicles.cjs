@@ -83,7 +83,7 @@ const contextualRematch = make(one, {
 });
 assert.equal(contextualRematch.previews.length, 1, 'current rivalry and historical final produce one story, not two headlines for the same matchup');
 assert.match(contextualRematch.previews[0].text, /^The Finals Feud:/, 'championship enrichment preserves a personally named rivalry');
-assert.match(contextualRematch.previews[0].body.split('\n\n')[0], /Through Week 2, the records are 0–2 for Current 1 and 2–0 for Current 2/);
+assert.match(contextualRematch.previews[0].body.split('\n\n')[0], /Through Week 2 · Matchup scoring\nCurrent 1 · 0–2 .*\nCurrent 2 · 2–0 /);
 assert.equal(contextualRematch.previews[0].formThrough, 2);
 assert(contextualRematch.previews[0].related.some(r => r.label === 'Championship history' && /2024 final/.test(r.text)));
 assert.match(titleWatch.body.split('\n\n')[0], /Current 1 lost to Current 2, 90.00–100.00/);
@@ -125,8 +125,8 @@ const medianThird = make({ ...loneChampion, settings: { ...one.settings, league_
 assert.match(medianThird.body, /head-to-head wins/);
 assert.match(medianThird.body, /6–0, including median results/);
 const repeatFinal = book.stories.find(s => s.text.includes('Malcolm Wohler’s 2023–2024 back-to-back'));
-assert.match(repeatFinal.body, /2023: 128.73–114.20/);
-assert.match(repeatFinal.body, /2024: 164.02–107.07/);
+assert.match(repeatFinal.body, /2023 · 14\.53-point win over Brooks Farris/);
+assert.match(repeatFinal.body, /2024 · 56\.95-point win over Brooks Farris/);
 assert(!repeatFinal.body.includes('The same opponent reached both finals'), 'the second paragraph contributes score evidence instead of repeating the premise');
 const brady = book.stories.find(s => s.category === 'Player legacy' && s.text.includes('Tom Brady'));
 assert.match(brady.body, /Ivan Hartung in 2020 and Blake Hudson in 2021/);

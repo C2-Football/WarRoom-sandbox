@@ -221,3 +221,8 @@
  .wr-studio-race-table .wr-studio-race-team{padding:7px 6px}
  .wr-studio-race-table td,.wr-studio-race-table thead th{padding-left:6px;padding-right:6px}
 }
+
+.wr-studio-draw-diff{margin:10px 0;border-block:1px solid currentColor;font-size:.94rem;line-height:1.45;overflow-wrap:anywhere}
+.wr-studio-draw-diff summary{cursor:pointer;min-height:44px;padding:12px 2px;box-sizing:border-box;font-weight:700}
+.wr-studio-draw-diff>div{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.wr-studio-draw-diff :is(h4,p){margin:0 0 10px;color:inherit}

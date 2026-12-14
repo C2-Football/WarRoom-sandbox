@@ -10,7 +10,9 @@ function setup() {
     const app = { LeagueLiveScores: { rosterPoints: row => row.custom_points ?? row.points, supported: () => true }, AccountStorage: {
         owner: () => owner, get: k => revisions.get(owner + k), set: (k, v) => revisions.set(owner + k, v),
     } };
-    const ctx = { App: app, crypto: { randomUUID }, CustomEvent, dispatchEvent: e => events.push(e), OD: {
+    const ctx = { App: app, crypto: { randomUUID }, CustomEvent, AbortController, setTimeout, clearTimeout,
+        WrWireNfl: { loadWeek: async () => ({ fixturesVerified: true, firstKickoff: 2000, completionVerified: false }) },
+        dispatchEvent: e => events.push(e), OD: {
         getClient: () => ({ from: () => {
             const query = { select() { return this; }, eq(_, id) { this.id = id; return this; }, order() { return this; }, abortSignal() { return this; },
                 range(start, end) { this.data = rows.filter(r => r.owner === owner && r.league_id === this.id).slice(start, end + 1); return this; } };
@@ -23,7 +25,7 @@ function setup() {
         deleteLeagueDoc: async (id, key) => { const i = rows.findIndex(r => r.owner === owner && r.league_id === id && r.doc_name === key); if (i >= 0) rows.splice(i, 1); return true; },
     } };
     ctx.window = ctx; vm.createContext(ctx);
-    for (const file of ['commish-bylaws', 'league-wire-bylaws', 'league-wire-features', 'league-wire-seventh-seed', 'wire-field-seeding', 'league-wire-journal', 'league-wire-playoffs', 'league-wire-portfolio'])
+    for (const file of ['league-live-scores', 'commish-bylaws', 'league-wire-bylaws', 'league-wire-features', 'league-wire-seventh-seed', 'wire-field-seeding', 'league-wire-journal', 'league-wire-playoffs', 'league-wire-calendar', 'league-wire-reading', 'league-wire-portfolio'])
         vm.runInContext(fs.readFileSync('js/shared/' + file + '.js', 'utf8'), ctx);
     return { ...ctx, rows, events, owner(id) { owner = id; }, fail(value) { fail = value; } };
 }
@@ -106,6 +108,17 @@ test('the final week spells out exact seventh-seed paths only with the first six
     assert.equal(app.WrWireSeventhSeed.build(args).finalWeek, null, 'a team above the group could still fall into the tie');
 });
 
+test('an old playoff rule or missing format cannot authorize a new season’s forecast coverage', () => {
+    const app = setup(), args = cutoff(app);
+    const league = { ...args.league, league_id: 'renewal', season: '2027', previous_league_id: args.league.league_id };
+    const next = app.WrWireStories.build({ ...args, league });
+    assert(next.forecastHold); assert(!next.seedReport && !next.seedingRule);
+    assert(!next.stories.some(s => s.category === 'Playoff race'));
+    const ordinary = { ...league, previous_league_id: null, settings: { playoff_week_start: 5, playoff_teams: 2 } };
+    const missing = app.WrWireStories.build({ ...args, league: ordinary });
+    assert(missing.forecastHold); assert(!missing.stories.some(s => s.category === 'Playoff race'));
+});
+
 test('commissioner documents and Wire imports share storage, with scoped retry and removal', async () => {
     const app = setup(), api = app.WrWireBylaws, league = { league_id: 'one' }, other = { league_id: 'two' };
     app.rows.push(...['# Playoffs\nThe final ', 'seed is awarded by points.'].map((text, index) =>
@@ -129,6 +142,33 @@ test('commissioner documents and Wire imports share storage, with scoped retry a
     assert.equal((await api.load(league)).length, 1);
     assert.equal(app.events.length, 2);
     assert.equal(api.validText('  '), false); assert.equal(api.validText('zip\0data'), false);
+});
+
+test('verified absence, cancellation, stale rules, failed reads and identity changes are distinct', async () => {
+    const app = setup(), api = app.WrWireBylaws, { league } = cutoff(app);
+    const state = await api.loadState(league);
+    assert.equal(state.status, 'ready'); assert.equal(api.forecastHold(league, state), '');
+    assert.equal(state.docs.length, 0); assert(!state.revision.includes('account:a'));
+    assert(api.forecastHold(league, undefined)); assert(api.forecastHold(league, { status: 'loading' }));
+    assert(api.forecastHold({ ...league, season: '2025' }, state));
+    assert(api.forecastHold({ ...league, league_id: 'another' }, state));
+    const pending = api.loadState(league); app.owner('account:b');
+    assert.equal((await pending).status, 'error'); assert(api.forecastHold(league, state));
+    app.owner(null); assert.equal((await api.loadState(league)).status, 'error');
+    app.owner('account:a');
+    const controller = new AbortController(); controller.abort();
+    assert.equal((await api.loadState(league, controller.signal)).status, 'error');
+    app.App.AccountStorage.set('wire_bylaws_revision:' + league.league_id, 'other-tab');
+    assert(api.forecastHold(league, state));
+    await api.save(league, 'Roster note', 'Friday is red shirt day.', 'general');
+    assert.equal(api.forecastHold(league, await api.loadState(league)), '');
+    await api.save(league, 'Revised terms', 'The final playoff berth goes to the points leader.', 'bylaws');
+    assert(api.forecastHold(league, await api.loadState(league)));
+    app.App.Commish.Bylaws.loadDocuments = async () => [{ name: 'Missing text' }];
+    assert.equal((await api.loadState(league)).status, 'error');
+    app.App.Commish.Bylaws.loadDocuments = async () => { throw Error('Unavailable'); };
+    const failed = await api.loadState(league);
+    assert.equal(failed.status, 'error'); assert(api.forecastHold(league, failed)); assert.equal(failed.docs.length, 0);
 });
 
 test('the actual edition cites relevant clauses, publishes plain text and scopes seed reporting', () => {
@@ -202,4 +242,71 @@ test('the portfolio refreshes saved sources per account and per league even with
     app.owner('account:a');
     await app.WrWireBylaws.remove(league, doc.key);
     assert(!(await read()).get(league.league_id).stories.some(s => s.text === 'Test notebook'));
+});
+
+test('portfolio retains recaps and standings while withholding stale, pending, failed and overridden forecasts', async () => {
+    const app = setup(), { league, weeks } = cutoff(app), api = app.WrWirePortfolio;
+    app.App.LeagueLiveTable = { loadHistory: async () => ({ priorWeeks: weeks }) };
+    app.WrWireStories.loadArchive = async () => ({ seasons: [], complete: true });
+    const fetcher = async url => ({ ok: true, json: async () => url.endsWith('/state/nfl') ? { season: '2026', season_type: 'regular', week: 4 } : weeks[0].rows });
+    const read = async (force = false, onUpdate = () => {}) => {
+        let last;
+        await api.load({ leagues: [league], fetcher, force, now: () => 1000, onUpdate: entry => { last = entry; onUpdate(entry); } });
+        return last;
+    };
+    const held = entry => {
+        assert(entry.stories.some(s => s.kind === 'recap'));
+        assert(!entry.stories.some(s => s.category === 'Playoff race'));
+        assert(entry.race?.forecastHold); assert(!entry.seedReport); assert(!entry.race.seedingRule); assert(!entry.race.calendar);
+        assert.equal(entry.race.rows.length, 10); assert(entry.race.rows.every(r => r.status === 'Record range'));
+    };
+    const verified = await read();
+    assert.equal(verified.race.forecastHold, ''); assert.equal(verified.race.calendar.firstKickoff, 2000);
+    assert(verified.seedReport); assert.equal(verified.race.ruleRevision, verified.documentState.revision);
+    held(api.retained(verified, true));
+    const library = app.App.Commish.Bylaws, original = library.loadDocuments;
+    library.loadDocuments = async () => { throw Error('Synthetic outage'); };
+    const failed = await read();
+    assert.equal(failed.status, 'partial'); assert.equal(failed.documentState.status, 'error'); held(failed);
+    const stale = app.WrWireReading.retain(verified, { league, week: 5, documentRevision: verified.documentRevision,
+        status: 'error', currentError: 'Calendar outage', stories: [] });
+    held(api.retained(stale));
+    let resume, pending;
+    library.loadDocuments = () => new Promise(resolve => { resume = resolve; });
+    const waiting = read(true, entry => { if (entry.currentReady && entry.documentState.status === 'loading') pending = entry; });
+    await new Promise(resolve => setImmediate(resolve));
+    held(pending); resume([]);
+    assert((await waiting).seedReport);
+    library.loadDocuments = original;
+    await app.WrWireBylaws.save(league, 'Commissioner ruling', 'The last berth remains under review.', 'playoff_ruling');
+    held(api.retained(verified)); held(await read());
+    const [ruling] = await app.WrWireBylaws.load(league);
+    await app.WrWireBylaws.remove(league, ruling.key);
+    assert((await read()).seedReport);
+    app.WrWireNfl.loadWeek = async () => ({ fixturesVerified: true, completionVerified: true });
+    app.App.LeagueLiveTable.loadHistory = async () => ({ priorWeeks: [...weeks, { week: 4, rows: weeks[0].rows }] });
+    const provisional = await read(true);
+    assert(provisional.provisional); held(provisional);
+});
+
+test('rule view shows one comparison and retains unverified or imported decisions', () => {
+    const app = setup(), { league } = cutoff(app);
+    const React = {
+        createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity) }),
+        useState: initial => [initial, () => {}], useRef: current => ({ current }), useEffect() {},
+    };
+    const ctx = { React, window: app };
+    vm.createContext(ctx);
+    vm.runInContext(require('@babel/standalone').transform(fs.readFileSync('js/components/league-wire-bylaws.js', 'utf8'), { presets: ['react'] }).code, ctx);
+    const text = n => n == null || typeof n === 'boolean' ? '' : typeof n !== 'object' ? String(n) : n.children.map(text).join(' ');
+    const state = { status: 'ready', docs: [], owner: app.App.AccountStorage.owner(), revision: app.WrWireBylaws.revision(league) };
+    const render = report => text(app.WrWireBylawsEditor({ league, report, state }));
+    const comparison = [{ id: 'one', name: 'Team One', record: '2–1', pf: '111.01' }];
+    const report = { text: 'Team One leads', body: 'Repeated 111.01', comparison, winnerId: 'one', criterion: 'total points scored', related: [{label:'Week 3'}, {label:'Rule'}] };
+    const shown = render(report);
+    assert.equal(shown.split('111.01').length, 2);
+    assert.match(shown, /Current order by.*total points scored/);
+    assert.match(shown, /64,000 characters/);
+    assert.match(render({ ...report, winnerId: null, body: 'Pending ruling' }), /Pending ruling/);
+    assert.match(render({ text: 'Imported', body: 'Commissioner decision', related: [] }), /Commissioner decision/);
 });

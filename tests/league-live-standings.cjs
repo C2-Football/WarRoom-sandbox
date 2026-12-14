@@ -1,4 +1,5 @@
 const assert=require('node:assert/strict');
+require('../js/shared/league-live-scores.js');
 require('../js/shared/league-live-standings.js');
 const compute=global.App.LeagueLiveStandings.compute;
 const league={league_id:'1',settings:{start_week:1,playoff_week_start:15},rosters:[1,2,3,4].map(roster_id=>({roster_id,settings:{wins:9,losses:4,fpts:999,fpts_decimal:25}}))};
@@ -37,4 +38,23 @@ const input={league,week:2,priorWeeks:[{week:1,rows:scores([10,0,-2,4])}],board:
 const before=JSON.stringify(input);compute(input);assert.equal(JSON.stringify(input),before);
 s=run({priorWeeks:[{week:1,rows:scores([0.1,0,0.3,0])}],board:{week:2,rows:scores([0.2,0,0, -1])}});
 assert.equal(row(s,1).rank,row(s,3).rank,'Equal decimal PF shares a rank after accumulated floating-point sums');
+const tieWeeks = [{week:1,rows:scores([100,90,140,140]).map((r,i)=>({...r,matchup_id:[1,1,2,2][i]}))},
+    {week:2,rows:scores([110,120,130,130])}];
+const credit = run({week:3,priorWeeks:tieWeeks,board:null,started:false});
+assert.equal(row(credit,3).ties,2);
+assert.equal(row(credit,3).rank,1,'two ties carry the same record credit as 1–1, then points decide');
+assert.equal(row(credit,3).rank,row(credit,4).rank,'an exact record/PF tie stays shared');
+const postedLeague = {...league,settings:{...league.settings,last_scored_leg:2},rosters:league.rosters.map(r=>r.roster_id===1
+    ? {...r,settings:{wins:1,losses:1,ties:0,fpts:211,fpts_decimal:25,fpts_against:208,fpts_against_decimal:75}} : r)};
+const corrected = run({league:postedLeague,week:3,priorWeeks:tieWeeks,board:{week:3,rows:scores([20,10,5,9])}});
+const priorOne = corrected.baselineRows.find(r=>r.rosterId===1);
+assert.deepEqual([priorOne.pointsFor,priorOne.pointsAgainst,priorOne.weeklyPF,priorOne.weeklyPA,priorOne.pointsSource], [211.25,208.75,210,210,'posted']);
+assert.deepEqual([row(corrected,1).pointsFor,row(corrected,1).pointsAgainst,row(corrected,1).weeklyPF,row(corrected,1).pointsSource], [231.25,218.75,230,'posted+live']);
+assert.equal(priorOne.weekly.length,2,'adding live results never rewrites the baseline');
+const archived = run({league:postedLeague,week:2,priorWeeks:tieWeeks.slice(0,1),board:tieWeeks[1]});
+assert.equal(row(archived,1).pointsFor,211.25);
+assert.equal(archived.baselineRows.find(r=>r.rosterId===1).pointsFor,100,'posted totals cannot leak into the prior week');
+const invalid = scores([10,9,8,7]).map(r=>({...r,matchup_id:null}));
+assert.equal(run({priorWeeks:[{week:1,rows:invalid}]}).status,'official','an unpaired H2H week is unavailable');
+assert.equal(run({board:{week:2,rows:invalid}}).status,'partial');
 console.log('league-live-standings: all assertions passed');

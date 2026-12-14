@@ -173,11 +173,11 @@ assert.equal(tiedOrder[1].props.className, 'mc-live-standings-cutline');
 assert.deepEqual(tiedOrder.slice(2, 4).map(row => row.props['data-playoff-state']), ['tied', 'tied'], 'the boundary is before the unresolved group and never splits tied teams');
 assert(!find(tree, node => node.props.className === 'mc-live-standings-grouping'), 'a league without divisions needs no extra controls');
 
-tree = render({ teams: raceRows, league: { ...divisionLeague, settings: { ...divisionLeague.settings, playoff_seed_type: 1 } }, week: 8, status: 'live' });
+tree = render({ teams: raceRows, league: { ...divisionLeague, settings: { ...divisionLeague.settings, playoff_seed_type: 9 } }, week: 8, status: 'live' });
 assert(text(cutlines(tree)[0]).includes('Top 3 by record'));
 assert(text(find(tree, node => node.props.className === 'mc-live-standings-playoff-note')).includes('Custom or unverified'));
 assert.equal(find(tree, node => node.props.className === 'mc-live-standings-qualification'), undefined, 'unverified seeding never fabricates division or wildcard qualification');
-tree = render({ teams: tiedRows, league: { ...tiedLeague, settings: { ...tiedLeague.settings, playoff_seed_type: 1 } }, week: 8, status: 'live' });
+tree = render({ teams: tiedRows, league: { ...tiedLeague, settings: { ...tiedLeague.settings, playoff_seed_type: 9 } }, week: 8, status: 'live' });
 assert.equal(text(cutlines(tree)[0]), 'Tied at record cutoff');
 tree = render({ teams: raceRows, league: { ...divisionLeague, settings: { ...divisionLeague.settings, playoff_teams: 0 } }, week: 8, status: 'live' });
 assert.equal(cutlines(tree).length, 0, 'no-playoff leagues never get a fabricated line');

@@ -30,6 +30,8 @@ const flush = () => { while (effects.length) effects.shift()(); };
 (async () => {
     render(); flush(); await settle(); assert.equal(calls.length, 1);
     calls[0].resolve(build()); await settle(); assert.match(text(render()), /Real Player/);
+    assert.match(text(render()), /Only one game per period/);
+    assert.doesNotMatch(text(render()), /THE FORM CHECK|Who’s moving now|rolling comparison/);
     const traded = { ...league, rosters: [{ roster_id: 1, players: [] }, { roster_id: 2, players: ['p'] }] };
     assert.doesNotMatch(text(render({ league: traded, teamFilter: '1' })), /Real Player/, 'same-week ownership change hides old compiled rows before effects'); flush(); await settle(); assert.equal(calls.length, 2);
     calls[1].resolve(build({ league: traded })); await settle(); assert.doesNotMatch(text(render()), /Real Player/);

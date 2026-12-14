@@ -1,26 +1,6 @@
-// ══════════════════════════════════════════════════════════════════
-// js/shared/luck-engine.js — window.App.Luck
-// All-play records, expected wins, and schedule luck for every roster in a
-// league, from the weekly matchup scores the platform already exposes.
-//
-//   fetchWeeklyScores({ league, throughWeek })
-//     → Promise<{ [week]: [{ rosterId, points, matchupId }] }>
-//     (Sleeper via the cached window.fetchMatchups; a pre-loaded
-//      S.weeklyScores map covers anything else. Weeks with no real scores
-//      — all zeros — are dropped, so mid-fetch current weeks don't count.)
-//
-//   buildLedger({ league, weeklyScores })
-//     → { rows: [{ rosterId, name, wins, losses, ties, allPlayW, allPlayL,
-//                  allPlayPct, expWins, luck, pf, weekly: [{week, pts, result,
-//                  allPlayW, allPlayL, median}] }],   // sorted by record
-//         weeks: [numbers actually counted] }
-//
-// All-play: each week, a team "beats" every team it outscored that week.
-// Expected wins = all-play win rate × games played — the record a team would
-// hold against an average schedule. Luck = actual wins − expected wins.
-// Pure compute + a small fetch helper, Node-testable (buildLedger is pure).
-// Warroom-local (direct <script> tag), no vendored mirror.
-// ══════════════════════════════════════════════════════════════════
+// All-play records, expected wins and schedule luck. The actual record here
+// is head-to-head. A separate median decision belongs in the standings once.
+// Weekly scores and opponents stay at provider precision for simulations.
 (function (root) {
     'use strict';
     const App = root.App = root.App || {};
@@ -36,121 +16,171 @@
             || ('Team ' + roster.roster_id);
     }
 
-    // ── Data ─────────────────────────────────────────────────────────
-    // Weekly scores for every roster. Sleeper: one cached matchups call per
-    // completed week. A week only counts once at least two rosters have real
-    // (non-zero) points — an unplayed or in-progress week must not hand
-    // everyone an 0-11 all-play line.
-    async function fetchWeeklyScores(opts) {
-        const league = (opts && opts.league) || {};
-        const lid = league.league_id || league.id;
-        const cur = (App.WeeklyProj && App.WeeklyProj.currentWeek && App.WeeklyProj.currentWeek()) || 1;
-        const through = Math.min(Number((opts && opts.throughWeek) || (cur - 1)), 18);
-        const out = {};
-        if (!lid || through < 1) return out;
+    function range({ league = {}, throughWeek } = {}) {
+        const settings = league.settings || {};
+        const current = App.WeeklyProj?.currentWeek?.() || root.S?.nflState?.week || 1;
+        const requested = Number(throughWeek ?? current - 1);
+        return { start: Math.max(1, Number(settings.start_week) || 1),
+            through: Math.min(18, (Number(settings.playoff_week_start) || 19) - 1, Number.isInteger(requested) ? requested : 0) };
+    }
+    const chopped = league => App.Chopped?.isChopped?.(league) || league.type === 'chopped' || league.leagueSkin?.type === 'chopped';
+    const result = (points, other) => points > other ? 'W' : points < other ? 'L' : 'T';
+    const rounded = value => Math.round(value * 1e6) / 1e6;
 
-        // Pre-loaded map (MFL/ESPN/Yahoo adapters, tests): { week: [{rosterId, points}] }
-        const pre = (root.S && root.S.weeklyScores) || league.weeklyScores;
-        if (pre && typeof pre === 'object' && !Array.isArray(pre)) {
-            for (const k of Object.keys(pre)) {
-                const w = Number(k);
-                if (w >= 1 && w <= through && Array.isArray(pre[k])) out[w] = pre[k];
+    // Both Sleeper rows and preloaded adapter rows use this validation. A
+    // partial field cannot establish percentiles, opponents or a league median.
+    function scoredWeek(league, raw, requireGames = false) {
+        if (!Array.isArray(raw) || raw.length < 2 || [league.total_rosters,league.settings?.num_teams].some(n =>
+            n != null && Number(n) !== raw.length)) return null;
+        const ids = new Set(), counts = new Map(), rows = [];
+        for (const r of raw) {
+            const rosterId = r?.rosterId ?? r?.roster_id;
+            if (rosterId == null || ids.has(String(rosterId))) return null;
+            ids.add(String(rosterId));
+            const points = App.LeagueLiveScores?.rosterPoints ? App.LeagueLiveScores.rosterPoints(r) : r.custom_points ?? r.points;
+            if (!Number.isFinite(points)) return null;
+            const matchupId = r.matchupId !== undefined ? r.matchupId : r.matchup_id;
+            if (matchupId != null) {
+                if (!Number.isFinite(matchupId) && !(typeof matchupId === 'string' && matchupId.trim())) return null;
+                const key = String(matchupId).trim();
+                counts.set(key, (counts.get(key) || 0) + 1);
             }
-            if (Object.keys(out).length) return out;
+            rows.push({ rosterId, points, matchupId });
         }
-
-        if (typeof root.fetchMatchups !== 'function') return out;
-        const weeks = [];
-        for (let w = 1; w <= through; w++) weeks.push(w);
-        await Promise.all(weeks.map(async w => {
-            try {
-                const rows = await root.fetchMatchups(lid, w);
-                const mapped = (rows || []).map(r => ({
-                    rosterId: r.roster_id,
-                    points: Number(r.points) || 0,
-                    matchupId: r.matchup_id != null ? r.matchup_id : null,
-                }));
-                if (mapped.filter(r => r.points > 0).length >= 2) out[w] = mapped;
-            } catch (e) { /* skip week */ }
-        }));
-        return out;
+        if (league.rosters?.length && (ids.size !== league.rosters.length ||
+            new Set(league.rosters.map(r => String(r.roster_id))).size !== ids.size ||
+            league.rosters.some(r => !ids.has(String(r.roster_id))))) return null;
+        // Non-H2H adapters can supply scoring-only weeks. An explicit null is
+        // a bye when other teams have actual games. Missing pairings are not.
+        if (chopped(league)) return rows.map(row => ({...row, matchupId:null}));
+        if ((requireGames && !counts.size) || (counts.size && rows.some(r => r.matchupId === undefined))
+            || [...counts.values()].some(n => n !== 2)) return null;
+        return rows;
     }
 
-    // ── Compute ──────────────────────────────────────────────────────
-    function buildLedger(opts) {
-        const league = (opts && opts.league) || {};
-        const weekly = (opts && opts.weeklyScores) || {};
+    async function loadScores(opts = {}) {
+        const league = opts.league || {}, lid = league.league_id || league.id;
+        const { start, through } = range(opts);
+        const weeklyScores = {}, data = { weeklyScores, throughWeek: through, updatedAt: null };
+        if (!lid || through < start) return data;
+        const add = (week, raw, connected) => {
+            const rows = scoredWeek(league, raw, connected);
+            if (!rows) return;
+            // Preserve signed scores and a verified 0–0. An unplayed scheduled
+            // week can also contain all zeroes, without any evidence of play.
+            if (connected && !rows.some(r => r.points !== 0) && !(Number(league.settings?.last_scored_leg) >= week)
+                && !raw.some(r => Number.isFinite(r.custom_points))) return;
+            weeklyScores[week] = rows;
+        };
+        const active = root.S?.currentLeague;
+        const connected = App.LeagueLiveScores?.supported?.(league);
+        const pre = league.weeklyScores || (!connected && active && String(active.league_id || active.id) === String(lid)
+            && String(active.season) === String(league.season) ? root.S?.weeklyScores : null);
+        if (pre && typeof pre === 'object' && !Array.isArray(pre)) {
+            for (let w = start; w <= through; w++) if (pre[w]) add(w, pre[w], false);
+            return data;
+        }
+        if (App.LeagueLiveTable?.loadHistory && connected) {
+            try {
+                const history = await App.LeagueLiveTable.loadHistory({ league, week: through + 1, signal: opts.signal,
+                    force: opts.force, fetcher: opts.fetcher, now: opts.now });
+                for (const w of history.priorWeeks) add(w.week, w.rows, true);
+                data.updatedAt = history.updatedAt;
+            } catch (error) {
+                if (opts.signal?.aborted || error?.name === 'AbortError') throw error;
+                data.reason = 'Completed weekly scores could not be verified.';
+            }
+            return data;
+        }
+        if (typeof root.fetchMatchups !== 'function' || connected === false) return data;
+        const weeks = Array.from({ length: through - start + 1 }, (_, i) => start + i);
+        await Promise.all(weeks.map(async w => {
+            try { add(w, await root.fetchMatchups(lid, w), true); }
+            catch (_) { /* Missing weeks remain absent. */ }
+        }));
+        return data;
+    }
+    async function fetchWeeklyScores(opts) { return (await loadScores(opts)).weeklyScores; }
+
+    // Pure compute also supports counterfactual scoring in Rule Lab. Never
+    // substitute an official total for the scores in a hypothetical league.
+    function buildLedger({ league = {}, weeklyScores = {}, throughWeek } = {}) {
         const rosters = league.rosters || [];
-        const weeks = Object.keys(weekly).map(Number).filter(w => w > 0).sort((a, b) => a - b);
-
-        const byId = {};
-        rosters.forEach(r => {
-            byId[String(r.roster_id)] = {
-                rosterId: r.roster_id,
-                name: rosterName(r, league),
-                wins: 0, losses: 0, ties: 0,
-                allPlayW: 0, allPlayL: 0, allPlayT: 0,
-                pf: 0,
-                weekly: [],
-            };
-        });
-
-        for (const w of weeks) {
-            const rows = (weekly[w] || []).filter(r => byId[String(r.rosterId)]);
-            if (rows.length < 2) continue;
-            const pts = rows.map(r => Number(r.points) || 0).sort((a, b) => a - b);
-            const median = pts.length % 2
-                ? pts[(pts.length - 1) / 2]
-                : (pts[pts.length / 2 - 1] + pts[pts.length / 2]) / 2;
-
+        const { start, through } = range({league, throughWeek:throughWeek ?? 18});
+        const weeks = [];
+        const byId = new Map(rosters.map(r => [String(r.roster_id), {
+            rosterId: r.roster_id, name: rosterName(r, league), wins: 0, losses: 0, ties: 0,
+            allPlayW: 0, allPlayL: 0, allPlayT: 0, pf: 0, pa: 0, weekly: [],
+        }]));
+        for (let w = start; w <= through; w++) {
+            const rows = scoredWeek(league, weeklyScores[w]);
+            if (!rows || !byId.size) {
+                if (throughWeek != null) break;
+                continue;
+            }
+            weeks.push(w);
+            const pts = rows.map(r => r.points).sort((a, b) => a - b);
+            const mid = Math.floor(pts.length / 2);
+            const median = pts.length % 2 ? pts[mid] : rounded((pts[mid - 1] + pts[mid]) / 2);
             for (const r of rows) {
-                const me = byId[String(r.rosterId)];
-                const myPts = Number(r.points) || 0;
+                const me = byId.get(String(r.rosterId));
                 let apW = 0, apL = 0, apT = 0;
                 for (const o of rows) {
-                    if (String(o.rosterId) === String(r.rosterId)) continue;
-                    const op = Number(o.points) || 0;
-                    if (myPts > op) apW++; else if (myPts < op) apL++; else apT++;
+                    if (o === r) continue;
+                    if (r.points > o.points) apW++; else if (r.points < o.points) apL++; else apT++;
                 }
                 me.allPlayW += apW; me.allPlayL += apL; me.allPlayT += apT;
-                me.pf += myPts;
-
-                // Head-to-head result from the matchup pairing when present.
-                let result = null;
-                if (r.matchupId != null) {
-                    const opp = rows.find(o => String(o.rosterId) !== String(r.rosterId) && String(o.matchupId) === String(r.matchupId));
-                    if (opp) {
-                        const op = Number(opp.points) || 0;
-                        result = myPts > op ? 'W' : myPts < op ? 'L' : 'T';
-                        if (result === 'W') me.wins++; else if (result === 'L') me.losses++; else me.ties++;
-                    }
+                me.pf += r.points;
+                const opp = r.matchupId == null ? null : rows.find(o => o !== r && o.matchupId != null && String(o.matchupId).trim() === String(r.matchupId).trim());
+                const outcome = opp ? result(r.points, opp.points) : null;
+                if (opp) {
+                    me.pa += opp.points;
+                    me[outcome === 'W' ? 'wins' : outcome === 'L' ? 'losses' : 'ties']++;
                 }
-                me.weekly.push({ week: w, pts: Math.round(myPts * 10) / 10, result, allPlayW: apW, allPlayL: apL, median: Math.round(median * 10) / 10 });
+                me.weekly.push({ week: w, pts: r.points, result: outcome, opponentId: opp ? String(opp.rosterId) : null,
+                    opponentPoints: opp?.points ?? null, allPlayW: apW, allPlayL: apL, allPlayT: apT, median, medianResult: result(r.points, median) });
             }
         }
-
-        const rows = Object.values(byId).map(t => {
+        const rows = [...byId.values()].map(t => {
             const apGames = t.allPlayW + t.allPlayL + t.allPlayT;
-            const gp = t.weekly.length;
             const allPlayPct = apGames ? (t.allPlayW + t.allPlayT / 2) / apGames : 0;
-            const expWins = allPlayPct * gp;
+            const expWins = allPlayPct * (t.wins + t.losses + t.ties);
             return {
-                ...t,
-                pf: Math.round(t.pf * 10) / 10,
+                ...t, pf: rounded(t.pf), pa: rounded(t.pa), weeklyPF: rounded(t.pf), weeklyPA: rounded(t.pa),
+                pointsSource: 'matchups', paSource: 'matchups', pointsThroughWeek: weeks.at(-1) ?? start - 1,
                 allPlayPct: Math.round(allPlayPct * 1000) / 1000,
                 expWins: Math.round(expWins * 10) / 10,
-                // Ties count half in "actual" so a tie-heavy record isn't read as luck.
                 luck: Math.round(((t.wins + t.ties / 2) - expWins) * 10) / 10,
             };
-        }).sort((a, b) => (b.wins + b.ties / 2) - (a.wins + a.ties / 2) || b.pf - a.pf);
-
-        return { rows, weeks };
+        }).sort(byRecord);
+        return { scope:{league_id:league.league_id || league.id, season:league.season}, rows, weeks, complete: weeks.length === Math.max(0, (throughWeek ?? weeks.at(-1) ?? start - 1) - start + 1) };
     }
-
-    // Convenience: fetch + build in one call.
-    async function build(opts) {
-        const weeklyScores = await fetchWeeklyScores(opts);
-        return { ...buildLedger({ league: (opts && opts.league) || {}, weeklyScores }), weeklyScores };
+    function byRecord(a, b) {
+        return (App.LeagueLiveScores?.compareRecord?.(a,b) ?? (b.wins + b.ties / 2) - (a.wins + a.ties / 2)) || b.pf - a.pf;
+    }
+    async function build(opts = {}) {
+        const data = await loadScores(opts);
+        const league = opts.league || {};
+        const ledger = buildLedger({league, weeklyScores:data.weeklyScores, throughWeek:data.throughWeek});
+        if (ledger.complete && ledger.weeks.length && App.LeagueLiveScores?.standingTotals) {
+            for (const row of ledger.rows) {
+                const roster = league.rosters.find(r => String(r.roster_id) === String(row.rosterId));
+                const record = {...row};
+                if (Number(league.settings?.league_average_match) === 1) {
+                    for (const g of row.weekly) record[g.medianResult === 'W' ? 'wins' : g.medianResult === 'L' ? 'losses' : 'ties']++;
+                }
+                const totals = App.LeagueLiveScores.standingTotals(league, record, roster, data.throughWeek);
+                if (totals.source === 'posted') {
+                    row.pf = totals.pf / 100;
+                    row.pa = totals.pa / 100;
+                    row.pointsSource = totals.source;
+                    row.paSource = totals.paSource;
+                }
+            }
+            ledger.rows.sort(byRecord);
+        }
+        if (!ledger.complete) data.reason ||= 'A complete run of scored weeks is required.';
+        return { ...ledger, ...data };
     }
 
     App.Luck = App.Luck || { fetchWeeklyScores, buildLedger, build, rosterName };

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 const root = { fetch: async () => { throw Error('Unexpected network call'); }, setTimeout, clearTimeout, setInterval, clearInterval, AbortController };
 const context = { window: root, AbortController, console };
 vm.createContext(context);
-for (const file of ['js/shared/league-live-scores.js', 'js/shared/league-live-table.js']) vm.runInContext(fs.readFileSync(file, 'utf8'), context);
+for (const file of ['js/shared/league-live-scores.js', 'js/shared/league-live-table.js', 'js/shared/luck-engine.js']) vm.runInContext(fs.readFileSync(file, 'utf8'), context);
 const E = root.App.LeagueLiveTable;
 const fixture = suffix => ({ league_id: '123456789012' + suffix, season: '2026', rosters: [{ roster_id: 1 }, { roster_id: 2 }], settings: {} });
 const rows = [{ roster_id: 1, points: 0 }, { roster_id: 2, points: -3.5 }];
@@ -27,6 +27,57 @@ const plain = value => JSON.parse(JSON.stringify(value));
     const delayed = fixture('03'); delayed.settings.start_week = 3; const delayedWeeks = [];
     await E.loadHistory({ league: delayed, week: 5, fetcher: async url => { delayedWeeks.push(Number(url.split('/').at(-1))); return response(rows); } });
     assert.deepEqual(delayedWeeks.sort(), [3, 4], 'Respect late league start');
+    const replay = fixture('replay');
+    replay.settings = { start_week: 2, playoff_week_start: 4 };
+    const results = {
+        2: [{ roster_id: 1, matchup_id: 1, points: 100, custom_points: 80.04 }, { roster_id: 2, matchup_id: 1, points: 90 }],
+        3: [{ roster_id: 1, matchup_id: 1, points: 110 }, { roster_id: 2, matchup_id: 1, points: 120 }],
+    };
+    const requested = [];
+    const read = async url => {
+        const week = Number(url.split('/').pop());
+        requested.push(week);
+        return response(structuredClone(results[week]));
+    };
+    const own = ledger => ledger.rows.find(t => t.rosterId === 1);
+    const build = extra => root.App.Luck.build({ league:replay, throughWeek:4, fetcher:read, ...extra });
+    assert.deepEqual(plain((await build({throughWeek:0})).weeks), [], 'an explicit preseason cutoff requests no scores');
+    const first = await build();
+    assert(first.complete);
+    assert.deepEqual(plain(first.weeks), [2,3], 'only the configured regular season is used');
+    assert.deepEqual([own(first).wins, own(first).losses, own(first).pf], [0,2,190.04]);
+    assert.deepEqual(plain(own(first).weekly.map(g => [g.week,g.pts,g.opponentId,g.opponentPoints,g.median])), [[2,80.04,'2',90,85.02],[3,110,'2',120,115]]);
+    await E.loadHistory({league:replay,week:4,fetcher:read});
+    assert.deepEqual(requested, [2,3], 'Luck and the newsroom share one successful history read');
+    results[2][0].custom_points = 0;
+    results[2][1].points = -0.01;
+    const adjusted = await build({force:true});
+    assert.deepEqual([own(adjusted).wins,own(adjusted).losses,own(adjusted).pf], [1,1,110], 'zero and signed scores survive a correction');
+    assert.equal((await E.loadHistory({league:replay,week:4,fetcher:read})).priorWeeks[0].rows[0].custom_points, 0);
+    results[2][0].custom_points = null;
+    results[2][0].points = null;
+    const missing = await build({force:true});
+    assert.equal(missing.complete, false);
+    assert.equal(own(missing).weekly.length, 0, 'a missing score never becomes a loss or a zero');
+    const invalid = root.App.Luck.buildLedger({league:replay,weeklyScores:{2:results[2],3:results[3]},throughWeek:3});
+    assert.equal(invalid.complete, false);
+    assert.equal(invalid.weeks.length, 0, 'no advance past a gap');
+    results[2][0].points = 100;
+    let lastCount = requested.length;
+    for (const change of [() => replay.rosters[0].owner_id = 'replacement', () => replay.rosters[0].settings = {division:0},
+        () => replay.rosters[0].settings.fpts = 81, () => replay.scoring_settings = {rec:1}, () => replay.settings.playoff_teams = 2,
+        () => replay.settings.playoff_round_type = 0, () => replay.settings.leg = 3, () => replay.status = 'complete']) {
+        change();
+        await build();
+        assert.equal(requested.length, lastCount += 2, 'a changed league input invalidates cached evidence');
+    }
+    const parallel = fixture('parallel');
+    let finish;
+    const slow = E.loadHistory({league:parallel, week:2, fetcher:()=>new Promise(resolve=>{finish=resolve;})});
+    const latest = await E.loadHistory({league:parallel, week:2, force:true, fetcher:async()=>response(results[3])});
+    finish(response(results[2]));
+    await slow;
+    assert.equal(await E.loadHistory({league:parallel,week:2}), latest, 'a late response cannot replace the refreshed cache');
 
     const badPayloads = [null, {}, [], [null], [{ points: 10 }], [{ roster_id: 1, points: 5 }], [{ roster_id: 1 }, { roster_id: 2, points: 5 }]];
     for (let i = 0; i < badPayloads.length; i++) {

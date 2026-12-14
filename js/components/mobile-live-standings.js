@@ -25,10 +25,11 @@
             .slice().sort((left, right) => left.week - right.week).slice(-5).map(game => game.result);
     }
     const formResultLabel = value => ({ W: 'Win', L: 'Loss', T: 'Tie' })[value];
-    function MobileLiveStandings({ teams = [], baselineRows = [], myRosterId, week, status = 'baseline', stale = false, updatedAt = null, league, grouping = 'overall', onGroupingChange, onOpenLeague, onOpenTeam, onRefresh }) {
+    function MobileLiveStandings({ teams = [], baselineRows = [], myRosterId, week, status = 'baseline', stale = false, updatedAt = null, league, grouping = 'overall', onGroupingChange, onOpenLeague, onOpenTeam, onRefresh,
+        ledger, forecastHold, seedingRule, seedReport }) {
         const live = status === 'live', official = status === 'official', loading = status === 'loading';
         const rows = teams.length ? teams : baselineRows;
-        const picture = league && root.App?.LeagueLiveStandings?.playoffPicture?.({ league, rows, baselineRows });
+        const picture = league && root.App?.LeagueLiveStandings?.playoffPicture?.({ league, rows, baselineRows, ledger, forecastHold, seedingRule, seedReport });
         const divisionView = !!picture?.hasDivisions && grouping === 'division';
         const groups = divisionView ? picture.divisions || [] : [{ key: 'overall', rows: picture?.leagueRows || rows }];
         const seeded = picture?.mode === 'standard' && !divisionView;
@@ -98,7 +99,7 @@
             rows.length ? h('table', { className: 'mc-live-standings-table' + (seeded ? ' has-playoff-seeds' : '') },
                 h('caption', { className: 'mc-live-standings-sr' }, live ? 'Provisional records if this week ended at the current scores. All teams.' : official || loading ? 'Reported league records. All teams.' : 'Records entering this week. All teams.'),
                 h('colgroup', null, h('col', { className: 'mc-live-standings-rank-col' }), h('col'), h('col', { className: 'mc-live-standings-record-col' }), h('col', { className: 'mc-live-standings-points-col' })),
-                h('thead', null, h('tr', null, h('th', { scope: 'col', 'aria-label': seeded ? 'Provisional playoff seed' : divisionView ? 'Division rank' : 'Rank', title: seeded ? 'Division leaders first, then league-wide wildcards' : undefined }, seeded ? 'Seed' : '#'), h('th', { scope: 'col' }, 'Team'), h('th', { scope: 'col', title: live ? 'Provisional record as it stands' : 'Record' }, 'Record'), h('th', { scope: 'col', title: weekLabel + ' actual points' }, validWeek ? 'W' + week : 'Week'))),
+                h('thead', null, h('tr', null, h('th', { scope: 'col', 'aria-label': seeded ? 'Provisional playoff seed' : divisionView ? 'Division rank' : 'Rank' }, seeded ? 'Seed' : '#'), h('th', { scope: 'col' }, 'Team'), h('th', { scope: 'col', title: live ? 'Provisional record as it stands' : 'Record' }, 'Record'), h('th', { scope: 'col', title: weekLabel + ' actual points' }, validWeek ? 'W' + week : 'Week'))),
                 groups.map(renderGroup)) : h('p', { className: 'mc-live-standings-empty', role: 'status' }, loading ? 'Standings are loading…' : 'Standings are unavailable. Open League for the latest records.'),
             picture?.note ? h('p', { className: 'mc-live-standings-playoff-note' }, picture.note) : null,
             h('div', { className: 'mc-live-standings-footer' },

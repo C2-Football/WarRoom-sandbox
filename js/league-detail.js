@@ -1179,6 +1179,8 @@
         const [expandedPid, setExpandedPid] = useState(null);
         const [avatarKey, setAvatarKey] = useState(0); // force re-render when avatar changes
         const [transactions, setTransactions] = useState([]);
+        const [wireMoves, setWireMoves] = useState(null);
+        const wireMoveScope = JSON.stringify([sleeperUserId, currentLeague?.league_id || currentLeague?.id, currentLeague?.season]);
         const [rankedTeams, setRankedTeams] = useState([]);
         const [dhqStatus, setDhqStatus] = useState({ loading: false, step: '', progress: 0 });
         const [loadStage, setLoadStage] = useState('');
@@ -2374,6 +2376,9 @@
                 });
                 window.S.transactions = txnsByWeek;
             }
+            // The Wire ranks a week of completed moves independently of the dashboard limit.
+            const wireCutoff = Date.now() - 7 * 86400000;
+            setWireMoves({ scope: wireMoveScope, items: allTxns.filter(t => t.status === 'complete' && Number(t.status_updated || t.created) >= wireCutoff) });
             let visibleTxns = allTxns.slice(0, 50);
             if (!visibleTxns.some(t => t.type === 'trade')) {
                 const firstTrade = allTxns.find(t => t.type === 'trade');
@@ -3645,7 +3650,7 @@
                         forceOpen={viewTab === 'wire'}
                         currentLeague={currentLeague}
                         standings={standings}
-                        transactions={transactions}
+                        transactions={wireMoves?.scope === wireMoveScope ? wireMoves.items : []}
                         playersData={playersData}
                         getOwnerName={getOwnerName}
                         getPlayerName={getPlayerName}
@@ -3832,7 +3837,7 @@
                     standardLeague,
                     key: String(currentLeague?.league_id || currentLeague?.id) + ':' + currentLeague?.season,
                     currentLeague, myRoster, playersData, getOwnerName, getPlayerName, setActiveTab,
-                }) : viewTab === 'central' ? renderCompetition() : viewTab === 'wire' ? <section className="mc-wire-destination"><h2>The Wire</h2><p>Your league’s stories, records, rivalries and weekly editions.</p><button type="button" className="gd-primary" onClick={() => window.dispatchEvent(new CustomEvent('wr:wire-open'))}>Open The Wire</button></section> : viewTab === 'lenses' ? dashboardEl(selectedWidgets) : standardLeague ? dashboardEl(overviewWidgets, true, weeklyOverview) : weeklyOverview?.() || dashboardEl(overviewWidgets, true)}
+                }) : viewTab === 'central' ? renderCompetition() : viewTab === 'wire' ? <section className="mc-wire-destination"><button type="button" className="gd-primary" onClick={() => window.dispatchEvent(new CustomEvent('wr:wire-open'))}>Open The Wire</button></section> : viewTab === 'lenses' ? dashboardEl(selectedWidgets) : standardLeague ? dashboardEl(overviewWidgets, true, weeklyOverview) : weeklyOverview?.() || dashboardEl(overviewWidgets, true)}
                 </div>
                 </div>{/* end marginLeft wrapper */}
 

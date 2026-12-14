@@ -53,7 +53,9 @@ assert.equal(series(recap, 'regular-season').meetings.length, 2, 'a later curren
 const freshPair = build({ priorSeasons: [], board: { week: 3, rows: [row(1, 0), row(3, 0), row(2, 0, 2), row(4, 0, 2)] } }).previews.find(s => s.rosterIds.includes(1)).broadcast;
 assert(freshPair && freshPair.series.length === 0, 'a first matchup can show verified form without inventing a 0–0 series');
 assert(freshPair.sources.some(source => /matchups\/2$/.test(source.url)), 'standalone form retains result sources');
-const followed = build({ rivalries: [{ owners: ['a', 'c'], name: 'Across Town' }] }).rivals.find(r => r.followed);
+const selected = [{ owners: ['a', 'c'], name: 'Across Town' }];
+assert(!build({rivalries:selected}).rivals.some(r=>r.followed),'no rivalry graphic before the first game');
+const followed = build({ weeks: [weeks[0],{week:2,rows:[row(1,80),row(3,90),row(2,100,2),row(4,70,2)]}], rivalries:selected }).rivals.find(r => r.followed);
 assert(followed && !followed.scheduled && followed.broadcast);
 assert.equal(followed.broadcast.headline, 'Across Town');
 assert.equal(followed.broadcast.eyebrow, 'Rivalry profile');
@@ -75,7 +77,7 @@ const currentResult = build({ league: namedLeague, priorSeasons: [] }).stories.f
 assert.equal(currentResult.ownerFirst, false, 'a current-only result can retain its team-first treatment');
 assert.deepEqual(serial(currentResult.teams.map(t => t.name)), ['Alpha', 'Bravo']);
 assert.deepEqual(serial(currentResult.teams.map(t => t.ownerName)), ['AliceAccount', 'BlakeAccount']);
-assert(followed.broadcast.ownerFirst, 'a rivalry profile defaults to owners even before meetings exist');
+assert(followed.broadcast.ownerFirst, 'a verified rivalry profile defaults to owners');
 const unrelatedHistory = build({ league: namedLeague, priorSeasons: [{ ...namedPrior, league: { ...namedPrior.league, league_id: 'unrelated-old', previous_league_id: null } }] }).previews.find(s => s.rosterIds.includes(1)).broadcast;
 assert.equal(series(unrelatedHistory, 'regular-season').meetings.length, 2, 'the same accounts playing another league do not add meetings to this rivalry');
 const replacementLeague = { ...league, rosters: league.rosters.map(r => r.roster_id === 1 ? { ...r, owner_id: 'replacement' } : r) };

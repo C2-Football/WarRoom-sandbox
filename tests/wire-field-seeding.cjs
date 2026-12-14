@@ -1,6 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+require('../js/shared/league-live-scores');
 require('../js/shared/league-wire-journal');
 require('../js/shared/league-wire-seventh-seed');
 require('../js/shared/wire-field-seeding');
@@ -65,8 +66,9 @@ test('general division estimates respect their source and preserve an unresolved
     assert.equal(current.current.seeds.at(-1),'7');
     const level=input.race.rows.map(t=>t.id==='9'?{...t,pointsFor:180}:t);
     assert(current.resolve(level).unresolved);
-    input.league.settings.playoff_seed_type=1;
-    assert.equal(model.prepare(input).mode,'assumed');
+    input.league.settings.playoff_seed_type=9;
+    assert.equal(model.prepare(input).available,false);
+    input.league.settings.playoff_seed_type=0;
     input.league.settings.divisions=0;
     const plain=model.prepare(input);
     assert.deepEqual(plain.current.divisionWinners,[]);
@@ -113,7 +115,7 @@ test('CTB qualifies the top six across divisions, with PF as the only confirmed 
     delete input.race.seedingRule;
     input.league.season='2025';
     assert.equal(model.isCtb(input.league),false);
-    assert.equal(model.prepare(input).mode,'standard');
+    assert.equal(model.prepare(input).mode,'unavailable');
 });
 
 test('standard exact PF ties require aligned points against for everyone still tied', () => {
@@ -148,8 +150,72 @@ test('division and wildcard guarantees leave reachable cutoff ties open', () => 
     input.race.futureDecisions=2;
     assert(!model.prepare(input).statusById['3']);
     assert(!model.prepare(input).statusById['2']);
-    input.league.settings.playoff_seed_type=1;
+    input.league.settings.playoff_seed_type=9;
     assert.deepEqual(model.prepare(input).statusById,{});
     input.race.seedingRule={label:'Override', text:'Manual seeding'};
     assert.deepEqual(model.prepare(input).statusById,{});
+});
+test('a changed CTB median setting or incomplete provider roster list cannot establish the field',()=>{
+    const input=fixture();
+    input.league.league_id='1356311207652360192';
+    input.race.slots=input.league.settings.playoff_teams=6;
+    for (const setting of [undefined,0]) {
+        input.league.settings.league_average_match=setting;
+        assert.equal(model.prepare(input).available,false);
+    }
+    input.league.settings.league_average_match=1;
+    input.league.total_rosters=input.league.rosters.length+2;
+    assert.equal(model.prepare(input).available,false);
+});
+
+test('a failed portfolio refresh invalidates the cached field until recovery', () => {
+    const input = fixture(true), scope = () => global.App.LeagueLiveScores.scoreScope(input.league);
+    const fresh = scope();
+    assert.equal(model.prepare(input).available, true);
+    input.league._portfolioStale = true;
+    assert.notEqual(scope(), fresh);
+    assert.match(model.formatHold(input.league), /refresh failed/);
+    assert.equal(model.prepare(input).available, false);
+    delete input.league._portfolioStale;
+    assert.equal(scope(), fresh);
+    assert.equal(model.prepare(input).available, true);
+});
+
+test('a frozen regular season verifies points against independently of points for', () => {
+    const settings = {playoff_week_start:15,last_scored_leg:17};
+    const record = {wins:7,losses:7,ties:0};
+    const row = {...record,pf:1900,pa:2946.63};
+    const roster = {settings:{...record,fpts:1900,fpts_against:2949,fpts_against_decimal:63}};
+    const totals = () => global.App.LeagueLiveScores.standingTotals({settings},row,roster,14);
+    assert.equal(totals().pa,294663);
+    assert.equal(totals().paSource,'matchups');
+    settings.last_scored_leg = 14;
+    assert.equal(totals().pa,294963);
+    assert.equal(totals().paSource,'posted');
+    const groups = model.prepare(fixture(true)).divisions;
+    for (const division of groups) assert.deepEqual(division.rankGroups.flat(),division.ids);
+});
+
+test('compare opening pairs only for a complete and current provisional bracket',()=>{
+    const input=fixture(), {league,race}=input;
+    league.settings.last_scored_leg=race.throughWeek;
+    race.rows.forEach(t=>{t.name='Team '+t.id;});
+    const team=id=>({id:String(id)});
+    const round={byes:[team(1)],games:[[7,2],[6,3],[5,4]].map(ids=>({teams:ids.map(team)}))};
+    const plan={available:true,mode:'standard',bracket:{byes:1},current:{seeds:[1,2,3,4,5,6,7].map(String)}};
+    const data={status:'ready',provisional:true,league:structuredClone(league),rounds:[round]};
+    const compare=()=>model.compareOpening({...input,plan,data});
+    assert.equal(compare(),null);
+    round.games[1].teams[1]=team(4);
+    round.games[2].teams[1]=team(3);
+    assert.deepEqual(compare().hq,['Team 3 vs. Team 6','Team 4 vs. Team 5']);
+    assert.deepEqual(compare().sleeper,['Team 6 vs. Team 4','Team 5 vs. Team 3']);
+    data.league.rosters[0].settings.fpts=99;
+    assert.equal(compare(),null);
+    data.league=structuredClone(league);
+    data.provisional=false;
+    assert.equal(compare(),null);
+    data.provisional=true;
+    round.games[0]=null;
+    assert.equal(compare(),null);
 });

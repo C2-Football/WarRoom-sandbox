@@ -38,6 +38,7 @@ const result = { status: 'ready', message: '', stories: [makeStory('Alice now', 
 (async () => {
     const app = harness({ league, throughWeek: 4 }); let tree = app.render(); app.effects(); await settle();
     assert.equal(app.requests.length, 0, 'opening League Life never automatically downloads drafts');
+    assert.doesNotMatch(text(tree), /HINDSIGHT HAS ENTERED|The picks that paid off/);
     app.click('Open draft receipts'); app.render(); app.effects(); await settle();
     assert.equal(app.requests.length, 1); assert.equal(app.requests[0].maxSeasons, 8);
     app.requests[0].onProgress({ ...result, status: 'loading' }); tree = app.render();
@@ -81,12 +82,12 @@ const result = { status: 'ready', message: '', stories: [makeStory('Alice now', 
     const opinionApp = harness({ league, throughWeek: 4, opinionOnly: true });
     tree = opinionApp.render(); opinionApp.effects(); await settle();
     assert.equal(opinionApp.requests.length, 0, 'the analyst desk preserves explicit draft loading');
-    assert.match(text(tree), /Ask the draft desk/); assert.equal(nodes(tree).some(node => node.type === 'article'), false);
-    opinionApp.click('Ask the draft desk'); opinionApp.render(); opinionApp.effects(); await settle();
+    assert.match(text(tree), /Open draft opinions/); assert.equal(nodes(tree).some(node => node.type === 'article'), false);
+    opinionApp.click('Open draft opinions'); opinionApp.render(); opinionApp.effects(); await settle();
     assert.equal(opinionApp.requests.length, 1);
     opinionApp.requests[0].onProgress({ ...columns, status: 'loading' }); tree = opinionApp.render();
     assert.equal(nodes(tree).filter(node => node.type === 'article').length, 3);
-    assert.match(text(tree), /The Wire’s analyst.*2025–2026 retrospective/);
+    assert.match(text(tree), /DRAFT DESK · OPINION.*2025–2026 retrospective/);
     assert.match(text(tree), /2025 retrospective · Weeks 1–4/);
     assert.doesNotMatch(text(tree), /Receipt Alice|Receipt Bob|Alice\s*’s draft notebook/);
     assert.equal(nodes(tree).some(node => node.props['aria-label'] === 'Draft receipt type'), false, 'factual receipt categories are absent in opinion mode');
@@ -114,13 +115,30 @@ const result = { status: 'ready', message: '', stories: [makeStory('Alice now', 
     assert.equal(nodes(tree).filter(node => node.type === 'article').length, 2); assert.match(text(tree), /Previously checked columns remain below/);
     tree = opinionApp.render({ throughWeek: 5 });
     assert.equal(nodes(tree).filter(node => node.type === 'article').length, 0, 'edition changes hide every old opinion synchronously');
-    assert.match(text(tree), /Ask the draft desk/); opinionApp.effects(); await settle();
-    opinionApp.click('Ask the draft desk'); opinionApp.render(); opinionApp.effects(); await settle();
+    assert.match(text(tree), /Open draft opinions/); opinionApp.effects(); await settle();
+    opinionApp.click('Open draft opinions'); opinionApp.render(); opinionApp.effects(); await settle();
     assert.equal(opinionApp.requests[2].throughWeek, 5);
     opinionApp.account('account-b'); tree = opinionApp.render(); opinionApp.effects(); await settle();
     assert(opinionApp.requests[2].signal.aborted);
     opinionApp.requests[2].onProgress(columns); opinionApp.requests[2].resolve(columns); await settle(); tree = opinionApp.render();
     assert.equal(nodes(tree).filter(node => node.type === 'article').length, 0, 'late opinion results cannot escape account scope');
-    assert.match(text(tree), /Ask the draft desk/); opinionApp.unmount();
+    assert.match(text(tree), /Open draft opinions/); opinionApp.unmount();
+    assert.equal(opinionApp.requests[0].includeFollowups,false,'columns never add the game or transfer desk');
+    const followups = harness({league,throughWeek:1,weeks:[{week:1,rows:[{roster_id:1,matchup_id:1,points:10}]}]});
+    followups.render(); followups.click('Open draft receipts'); followups.render(); followups.effects(); await settle();
+    assert.equal(followups.requests[0].includeFollowups,true);
+    const impact = {...makeStory('Starter',2026,'a',1,'starter'), draftFollowup:true};
+    const transfer = {...makeStory('Transfer',2026,'b',2,'traded'),draftFollowup:true,
+        sources:[{url:'https://api.sleeper.app/v1/draft/123/traded_picks',label:'Ledger'},{url:'https://example.org/redirect',label:'Unexpected'}]};
+    followups.requests[0].resolve({...result,stories:[impact,transfer],ownerHistories:[]}); await settle();
+    tree=followups.render(); assert.match(text(tree),/Starter impact/); assert.match(text(tree),/Traded picks/);
+    followups.select('Draft receipt type','traded'); tree=followups.render();
+    assert.match(text(tree),/Receipt Transfer/);assert.doesNotMatch(text(tree),/Receipt Starter|Unexpected/);
+    assert.equal(nodes(tree).filter(n=>n.type==='a').length,1);
+    followups.select('Draft receipt type','starter'); tree=followups.render();
+    assert.match(text(tree),/Receipt Starter/);assert.doesNotMatch(text(tree),/Receipt Transfer/);
+    tree=followups.render({weeks:[{week:1,rows:[{roster_id:1,matchup_id:2,points:10}]}]});
+    assert.doesNotMatch(text(tree),/Receipt Starter/,'a corrected matchup immediately revokes the previous contribution');
+    followups.unmount();
     console.log('PASS draft receipt UI: lazy/progressive loading, immediate search/owner scopes, historical identity, local controls, evidence refresh, timeout retention and account cancellation');
 })().catch(error => { console.error(error); process.exitCode = 1; });

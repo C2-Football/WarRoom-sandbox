@@ -44,7 +44,7 @@
             const item = { id: 'chronicle:' + facts.map(f => f.id).join(':'), kind: 'story', category,
                 text, body, season: str(league.season), eventSeason, week: end, documentary: true, classification: facts.length > 1 ? 'derived' : facts[0].classification,
                 label: `${eventSeason} · ${category.toUpperCase()}`, rosterIds: rosterIds(facts), participants: historicalPeople(facts, eventSeason), weight, sources,
-                related: facts.filter(f => f.reconciliation === 'score-correction').map(f => ({ label: `${f.season} source reconciliation`, text: `The workbook recorded ${f.original}. The score shown here uses Sleeper's checked title-game result. Original-era scoring; these playoff results are separate from regular-season records.` })) };
+                related: facts.filter(f => facts.length === 1 && f.reconciliation === 'score-correction').map(f => ({ label: `${f.season} source reconciliation`, text: `The workbook recorded ${f.original}. The score shown here uses Sleeper's checked title-game result. Original-era scoring; these playoff results are separate from regular-season records.` })) };
             facts.filter(f => f.reconciliation === 'award-snapshot-differs').forEach(f => item.related.push({ label: 'Scoring comparison', text: `The award entry is preserved as written. Sleeper's checked ${f.season} ${f.observed.week ? `Week ${f.observed.week} high` : `regular-season total through Week ${f.observed.throughWeek}`} is ${score(f.observed.value)} for ${f.observed.holder}. These are original-era points; the snapshot difference does not establish a new record.` }));
             stories.push(item);
             return item;
@@ -58,21 +58,22 @@
         finals.forEach(f => {
             const earlierTitles = finals.filter(p => p.season < f.season && f.owners[0] && p.owners[0] === f.owners[0]);
             const earlierFinal = finals.find(p => p.season === f.season - 1 && f.owners[0] && p.owners[1] === f.owners[0]);
-            const result = f.loser ? `${f.winner} defeated ${f.loser}${hasScore(f) ? ` ${score(f.scores[0])}–${score(f.scores[1])}` : ''} in the ${f.season} championship.` : `The league history lists ${f.winner} as the ${f.season} champion.`;
-            const detail = earlierFinal ? `A year earlier, ${f.winner} had lost the final to ${earlierFinal.winner}. This time, the title was theirs.`
-                : earlierTitles.length ? `That brought ${f.winner} to ${earlierTitles.length + 1} titles in the documented archive through ${f.season}, after ${earlierTitles.map(p => p.season).sort().join(' and ')}.`
-                : hasScore(f) && f.scores[0] > f.scores[1] ? `${score(f.scores[0] - f.scores[1])} points separated champion and runner-up.` : '';
-            const item = withEvidence(story([f], 'Championship history', `Looking back: ${f.winner}’s ${f.season} title`, result + (detail ? `\n\n${detail}` : '')), earlierFinal ? [earlierFinal] : earlierTitles);
+            const result = f.loser ? `${f.winner} defeated ${f.loser}${hasScore(f) ? ` ${score(f.scores[0])}–${score(f.scores[1])}` : ''}.` : '';
+            const detail = earlierFinal ? `A year earlier, ${f.winner} had lost the final to ${earlierFinal.winner}.`
+                : earlierTitles.length ? `That brought ${f.winner} to ${earlierTitles.length + 1} documented titles, after ${earlierTitles.map(p => p.season).sort().join(' and ')}.` : '';
+            const item = withEvidence(story([f], 'Championship history', `${f.winner}’s ${f.season} title`, [result, detail].filter(Boolean).join('\n\n')), earlierFinal ? [earlierFinal] : earlierTitles);
             item.lookbackEligible = !!detail;
             if (!f.loser) item.related.push({ label: 'Archive coverage', text: 'The opponent and final score were not recorded.' });
             if (f.reconciliation === 'sleeper-supplement') item.related.push({ label: 'Archive coverage', text: 'This final fills a gap in the supplied chronicles using Sleeper’s checked championship bracket.' });
             const earlier = finals.find(p => p.season === f.season - 1 && f.owners[0] && p.owners[0] === f.owners[0]);
             if (earlier) {
-                const repeatOpponent = earlier.owners[1] && earlier.owners[1] === f.owners[1];
-                const opening = repeatOpponent ? `${f.loser} reached the final in ${earlier.season} and again in ${f.season}. Both titles went to ${f.winner}.`
-                    : earlier.loser && f.loser ? `${f.winner} beat ${earlier.loser} for the ${earlier.season} title, then ${f.loser} for the ${f.season} title.` : `${f.winner} won consecutive titles in ${earlier.season} and ${f.season}.`;
-                const scores = [earlier, f].filter(hasScore).map(final => `${final.season}: ${score(final.scores[0])}–${score(final.scores[1])}${final.loser ? ` over ${final.loser}` : ''}`).join('; ');
-                story([earlier, f], 'Dynasty watch', `Looking back: ${f.winner}’s ${earlier.season}–${f.season} back-to-back titles`, opening + (scores ? `\n\nThe winning scores: ${scores}.` : ''), 58);
+                const margins = [earlier, f].map(final => {
+                    const opponent = final.loser ? ` over ${final.loser}` : '';
+                    if (!hasScore(final)) return final.loser ? `${final.season} · Beat ${final.loser}` : '';
+                    const margin = Math.round(final.scores[0]*100) - Math.round(final.scores[1]*100);
+                    return margin > 0 ? `${final.season} · ${score(margin/100)}-point win${opponent}` : `${final.season} · Level on points`;
+                }).filter(Boolean);
+                story([earlier, f], 'Dynasty watch', `${f.winner}’s ${earlier.season}–${f.season} back-to-back titles`, margins.join('\n\n'), 58);
             }
         });
         const players = new Map();
@@ -82,20 +83,22 @@
             if (years.length < 2) return;
             const linkedTitles = finals.filter(final => facts.some(f => Number(f.season) === Number(final.season) && final.owners[0] && f.owners.includes(final.owners[0]))).sort((a, b) => a.season - b.season);
             const managers = new Set(linkedTitles.map(f => f.owners[0]));
-            const context = managers.size >= 2 ? `That includes championship teams managed by ${linkedTitles.map(f => `${f.winner} in ${f.season}`).join(' and ')}.`
-                : linkedTitles.length >= 2 ? `Those appearances include ${linkedTitles[0].winner}’s ${linkedTitles.map(f => f.season).join(' and ')} championship teams.` : '';
-            const item = withEvidence(story(facts, 'Player legacy', `Looking back: ${player} on ${years.length} championship teams`,
-                `${player} was part of the league’s championship teams in ${years.join(', ')}.` + (context ? `\n\n${context}` : ''), 42), linkedTitles);
+            const context = managers.size >= 2 ? `The championship rosters of ${linkedTitles.map(f => `${f.winner} in ${f.season}`).join(' and ')} included ${player}.`
+                : linkedTitles.length >= 2 ? `${linkedTitles[0].winner}’s ${linkedTitles.map(f => f.season).join(' and ')} championship teams included ${player}.` : '';
+            const remaining = years.filter(year => !context || !linkedTitles.some(f => Number(f.season) === year));
+            const otherTitles = remaining.length ? `The ${remaining.join(' and ')} title ${remaining.length > 1 ? 'rosters' : 'roster'} ${context ? 'also ' : ''}included ${player}.` : '';
+            const item = withEvidence(story(facts, 'Player legacy', `${player} on ${years.length} championship teams`,
+                [context, otherTitles].filter(Boolean).join(' '), 42), linkedTitles);
             item.lookbackEligible = !!context;
             item.related.push({ label: 'About these appearances', text: 'The Hall of Fame documents championship-team appearances, not current roster membership, starting-lineup use or individual championship-game production.' });
         });
         eligible.filter(f => f.type === 'award').forEach(f => {
             const previous = eligible.find(p => p.type === 'award' && p.award === f.award && Number(p.season) === Number(f.season) - 1 && f.owners[0] && p.owners[0] === f.owners[0]);
-            const repeat = previous ? `\n\nThe honor stayed with the same owner: ${previous.holder} also earned it in ${previous.season}.` : '';
+            const repeat = previous ? `\n\n${previous.holder} also earned it in ${previous.season}.` : '';
             const item = withEvidence(story([f], 'League honors', `${f.season} ${f.award.toLowerCase()}: ${f.holder}`,
-                `${f.holder} earned ${f.award.toLowerCase()} for ${f.season}${f.stat != null ? `: ${f.stat}` : ''}.${repeat}`, 38), previous ? [previous] : []);
+                (String(f.stat ?? '').trim() + repeat).trim(), 38), previous ? [previous] : []);
             item.lookbackEligible = !!previous;
-            item.related.push({ label: 'Original-era scoring', text: 'Award statistics retain that season’s scoring rules; they are not a comparison with today’s scoring.' });
+
         });
         // A title pedigree supplies context, not a standing invitation to publish.
         // Require a new completed-result development and choose one per edition.
@@ -143,7 +146,8 @@
             const lead = candidates.sort((a, b) => b.weight - a.weight || str(a.rid).localeCompare(str(b.rid)))[0];
             if (lead) {
                 const item = story(lead.titles, 'Title watch', lead.headline, lead.body, lead.weight);
-                item.id = `title-watch:${year}:${end}:${lead.rid}`;
+                item.id = `title-watch:${league.league_id || league.id}:${year}:${end}:${lead.rid}`;
+                item.eventId = edition.stories.find(s => s.kind === 'recap' && s.week === end && s.rosterIds.some(rid => str(rid) === str(lead.rid)))?.eventId;
                 item.documentary = false; item.contextual = true; item.development = lead.development;
                 item.label = `WK ${end} · TITLE WATCH`; item.rosterIds = [lead.rid]; item.participants = [person(lead.rid)];
                 item.related.push({ label: 'History & current form', text: `Historical titles are documented results from the listed seasons. The ${year} record is through Week ${end}${Number(league.settings?.league_average_match) === 1 ? ', including median games' : ''}. Streaks count head-to-head games only. The Wire’s standings use record, then points scored; they are not official playoff seeds or a championship forecast.` });
@@ -153,7 +157,7 @@
             if (ids.length !== 2) return [];
             const a = league.rosters?.find(r => str(r.roster_id) === str(ids[0]))?.owner_id;
             const b = league.rosters?.find(r => str(r.roster_id) === str(ids[1]))?.owner_id;
-            if (!a || !b || a === b) return [];
+            if (!a || !b || a === b || [a,b].some(o=>league.rosters.filter(r=>r.owner_id===o).length!==1)) return [];
             return finals.filter(f => f.owners.length === 2 && f.owners.includes(a) && f.owners.includes(b));
         };
         const context = facts => facts.map(f => `${f.winner} beat ${f.loser}${f.scores ? `, ${score(f.scores[0])}–${score(f.scores[1])},` : ''} in the ${f.season} final.`).join('\n\n');

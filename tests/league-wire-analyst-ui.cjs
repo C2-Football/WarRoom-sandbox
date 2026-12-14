@@ -40,13 +40,14 @@ const analysis = { stories, coverage: ['Settings examples use explicit rules. No
 const draft = { type: 'section', props: { 'aria-label': 'Lazy draft opinions' }, children: ['Open draft opinions'] };
 const app = harness({ league, analysis, scope: 'account-a|one|2026|2', draft });
 let tree = app.render();
+assert.doesNotMatch(text(tree), /A league worth arguing|A closer look|The Wire’s analyst/);
 assert.equal(nodes(tree).filter(node => node.type === 'article').length, 4, 'the opinion desk opens with four concise columns');
 assert(nodes(tree).some(node => node.props['aria-label'] === 'Lazy draft opinions'), 'the draft desk remains available without pretending receipts already loaded');
 app.click('More opinions · 3 remaining'); tree = app.render();
 assert.equal(nodes(tree).filter(node => node.type === 'article').length, 7);
 tree = app.render({ ownerFilter: { ownerId: 'alice', rosterId: 1 } });
 assert.match(text(tree), /Alice depth/); assert.match(text(tree), /Alice then/, 'a known owner follows a different archived roster slot');
-assert.match(text(tree), /League scoring/); assert.match(text(tree), /league-wide rules that affect every team/);
+assert.match(text(tree), /League scoring/); assert.match(text(tree), /Includes league-wide rules/);
 assert.doesNotMatch(text(tree), /Bob depth|Unknown old slot/);
 tree = app.render({ ownerFilter: { ownerId: null, rosterId: 1 } });
 assert.match(text(tree), /Alice depth/); assert.doesNotMatch(text(tree), /Alice then|Unknown old slot/, 'unknown ownership cannot inherit a past roster slot');
@@ -66,8 +67,8 @@ assert.equal(nodes(tree).find(node => node.type === 'button' && text(node) === '
 tree = app.render({ scope: 'account-b|two|2025|14', league: { ...league, league_id: 'two', season: '2025' }, analysis: { stories: [story('Other league opinion', 'scoring', { season: '2025' })] }, draft: null });
 assert.match(text(tree), /Other league opinion/); assert.doesNotMatch(text(tree), /Alice depth|League scoring|Open draft opinions/);
 assert(!nodes(tree).some(node => node.type === 'button' && text(node) === 'Drafts'), 'a missing draft integration does not advertise an empty subject');
-tree = app.render({ search: 'unmatched' }); assert.match(text(tree), /No columns match this view/);
-tree = app.render({ search: '', analysis: { stories: [], coverage: ['Only verified evidence.'] } }); assert.match(text(tree), /need a fuller picture/);
+tree = app.render({ search: 'unmatched' }); assert.match(text(tree), /No matching columns/);
+tree = app.render({ search: '', analysis: { stories: [], coverage: ['Only verified evidence.'] } }); assert.match(text(tree), /No columns this edition/);
 
 const receipt = story('An opinion with evidence', 'scoring', {
     related: [{ label: 'The arithmetic', text: 'A six-point touchdown.\n\nA three-point penalty.' }],
@@ -81,6 +82,7 @@ assert(evidence); assert.match(text(evidence), /The arithmetic.*six-point touchd
 assert.equal(nodes(tree).filter(node => node.type === 'a').length, 1, 'receipts render only usable web source links');
 assert.equal(nodes(tree).find(node => node.type === 'a').props.rel, 'noreferrer');
 tree = app.card(receipt, true);
+assert.equal(text(tree).split('Our take has a clear first paragraph.').length, 2, 'opening the full column does not repeat the lead');
 assert(nodes(tree).some(node => node.type === 'details' && text(node).startsWith('Read the column')), 'the front-page card offers the complete column on demand');
 assert(!nodes(tree).some(node => ['img', 'svg', 'canvas', 'video', 'picture'].includes(node.type)), 'opinion cards stay text-only for the multi-league Wire');
 console.log('PASS analyst UI: clear opinion labels, narrative receipts, immediate search/owner scopes, historical identity, bounded pagination, optional lazy drafts, scope reset and text-only cards');

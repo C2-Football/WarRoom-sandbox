@@ -188,7 +188,7 @@ test('median leagues draw one score per team and add the second standings decisi
 });
 
 test('divisions, custom seeding and zero playoff slots suppress only qualification odds', async () => {
-    for (const edit of [f => f.league.settings.divisions = 2, f => f.league.settings.playoff_seed_type = 1,
+    for (const edit of [f => f.league.settings.divisions = 2, f => f.league.settings.playoff_seed_type = 9,
         f => delete f.league.settings.playoff_seed_type, f => f.league.settings.playoff_teams = 0]) {
         const f = fixture(edit), { result } = await analyze(f);
         assert.equal(result.playoffs.available, false);

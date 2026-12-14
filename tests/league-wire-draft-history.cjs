@@ -60,8 +60,8 @@ const load = (service, f, options = {}) => service.load({ league: f.league, week
     assert.equal(opinion.opinion, true); assert.equal(opinion.desk, 'draft'); assert.equal(opinion.featureType, 'opinion');
     assert.equal(opinion.label, 'DRAFT DESK · OPINION'); assert.match(opinion.timingLabel, /2026 retrospective.*Weeks 1–4/);
     assert.match(opinion.body, /Later Receiver was the better value/);
-    assert.match(opinion.body, /Similar usage makes the scoring advantage/); assert.match(opinion.body, /including after trades/);
-    assert.match(opinion.body, /what was knowable on draft night/);
+    assert.match(opinion.body, /over 4 starts.*over 4 for/); assert.match(opinion.body, /including after trades/);
+    assert.match(opinion.body, /outscored Early Receiver by 9\.00 points per fantasy start/);
     assert.doesNotMatch(opinion.body, /My read:|The takeaway:|Keep a real shortlist|victory lap/, 'the opinion voice interprets the specific comparison without template markers or generic reader homework');
     assert.notEqual(opinion.body, story.body, 'a column must add a judgment and takeaway rather than relabel a receipt');
     assert.deepEqual(plain(opinion.evidence), plain(story.evidence));
@@ -175,12 +175,12 @@ const load = (service, f, options = {}) => service.load({ league: f.league, week
     const volume = await load(api(), workload, { throughWeek: 14 });
     assert.equal(volume.stories.length, 1); assert.equal(volume.stories[0].featureType, 'workload');
     assert.match(volume.stories[0].body, /14 fantasy starts against 4/);
-    assert.match(volume.stories[0].body, /different numbers of lineup appearances as well as scoring/);
+    assert.match(volume.stories[0].body, /Per fantasy start: [0-9.]+ for .* [0-9.]+ for/);
     assert.match(volume.stories[0].related[0].text, /No injury cause, owner skill/);
     assert(!volume.stories.some(story => ['value', 'doover'].includes(story.featureType)), '13 versus 4 starts cannot receive a comparable-workload value award');
     assert.deepEqual(plain(volume.opinions.map(story => story.opinionAngle)), ['workload']);
-    assert.match(volume.opinions[0].body, /complicates any verdict on the earlier pick/);
-    assert.match(volume.opinions[0].body, /do not explain that/);
+    assert.match(volume.opinions[0].body, /14 fantasy starts.*4.*judge the two picks on points per start/);
+    assert.match(volume.opinions[0].body, /don’t say why .* started less often/);
 
     const variety = fixture();
     const add = (pid, position, pickNo, rid, points) => {
@@ -219,7 +219,7 @@ const load = (service, f, options = {}) => service.load({ league: f.league, week
     assert.equal(notebookColumn.timingLabel, '2025–2026 retrospective · Completed regular seasons');
     assert.deepEqual(plain(notebookColumn.eventSeasons), ['2026', '2025']);
     assert.deepEqual(plain(notebookColumn.evidence.seasons.map(row => [row.season, row.average, row.median])), [['2026', 20, 2.5], ['2025', 6, 2.5]], 'cross-season opinion compares original-season benchmarks rather than pooling scoring');
-    assert.match(notebookColumn.body, /rest of the owner’s picks could tell a different story/i);
+    assert(notebookColumn.related.some(item => /do not describe every pick or prove a repeatable drafting edge/.test(item.text)));
     assert.match(notebookColumn.body, /including any made after a trade/);
     assert.match(diverse.opinions.find(story => story.opinionAngle === 'late').body, /including any made after a trade/, 'scoring scope does not assert that a trade actually happened');
     assert(notebookColumn.body.split(/\s+/).length <= 115, 'owner notebook commentary keeps its central numbers without repeating the methodology');
@@ -264,3 +264,121 @@ const load = (service, f, options = {}) => service.load({ league: f.league, week
     assert.equal(expanded.stories.filter(story => broadApi.matches(story, { season: '2025', category: 'value', search: 'Later Receiver' })).length, 1);
     console.log('league-wire-draft-history: evidence, ownership, cutoff, cache, bounds and cancellation passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+// Synthetic two-round snake. The transfer's previous holder differs from
+// both the slot's original team and the roster exercising the selection.
+function draftCase() {
+    const draftId = '1234567890123456789';
+    const {league, draft} = fixture('2026','2345678901234567890',draftId);
+    league.settings.last_scored_leg = 1;
+    draft.settings.rounds = 2;
+    draft.slot_to_roster_id = {1:1,2:2,3:3,4:4};
+    draft.draft_order = Object.fromEntries([1,2,3,4].map(i=>['owner-'+i,i]));
+    const picks = [1,2,3,4,4,3,2,1].map((slot,i)=>{
+        const recipient = i===7 ? 3 : slot;
+        return {draft_id:draftId,player_id:String(i+1),pick_no:i+1,draft_slot:slot,round:1+(i>=4),roster_id:recipient,
+            picked_by:'owner-'+recipient,metadata:{player_id:String(i+1),first_name:'Verified',last_name:'Receiver',position:'WR'}};
+    });
+    const moves=[{draft_id:draftId,season:'2026',round:2,roster_id:1,previous_owner_id:2,owner_id:3}];
+    const row=(roster_id,entries)=>({roster_id,matchup_id:roster_id<=2?1:2,points:Object.values(entries).reduce((a,b)=>a+b,0),
+        starters:Object.keys(entries),starters_points:Object.values(entries),players_points:{...entries,'5':999}});
+    const weeks=[{week:1,rows:[row(1,{'1':99,'8':11.01}),row(2,{'20':100}),row(3,{'30':89}),row(4,{'40':89})]}];
+    const calls=[];
+    const fetcher=async (url,options)=>{
+        calls.push(url);
+        assert.equal(options.credentials,'omit');
+        const data=url.endsWith('/traded_picks')?moves:url.endsWith('/picks')?picks:url.endsWith('/drafts')?[draft]:draft;
+        return {ok:true,json:async()=>plain(data),text:async()=>JSON.stringify(data).replaceAll('"'+draftId+'"',draftId)};
+    };
+    return {league,draft,picks,moves,weeks,fetcher,calls,throughWeek:1,includeTrades:true};
+}
+(async()=>{
+    const service=api(), f=draftCase();
+    const result=await service.loadFollowups(f), [starter,moved]=result.stories;
+    assert.equal(result.status,'ready');
+    assert.equal(starter.featureType,'starter');
+    assert.equal(starter.eventId,'sleeper:'+f.league.league_id+':2026:game:1:1:2');
+    assert.equal(starter.draftEventId,moved.eventId);
+    assert.equal(starter.evidence.margin,10.01);
+    assert.equal(starter.evidence.emptySlotScore,99);
+    assert.match(starter.body,/drafted No. 8 by Team 3.*11.01 for Team 1.*1.00 more/);
+    assert.match(starter.related[0].text,/spot empty.*99\.00–100\.00\.$/);
+    assert.equal(moved.featureType,'traded');
+    assert.equal(moved.evidence.draftId,f.league.draft_id,'raw numeric 19-digit IDs retain every digit');
+    assert.equal(moved.evidence.previousRosterId,'2');
+    assert.equal(moved.evidence.originalRosterId,'1');
+    assert.equal(moved.evidence.recipientRosterId,'3');
+    assert.equal(moved.evidence.slot,1);
+    assert.equal(moved.evidence.round,2);
+    assert.match(moved.text,/Team 3 used No. 8/);
+    assert.match(moved.body,/acquired slot 1 in Round 2 from Team 2.*originally belonged to Team 1/);
+    assert.equal(moved.sources.length,3);
+    assert(!f.calls.some(url=>url.includes('/matchups/')));
+    assert(service.matches(moved,{category:'traded',season:'2026',search:'receiver round 2',ownerFilter:{ownerId:'owner-2'}}));
+    const desk=await service.load({...f,includeFollowups:true});
+    assert.equal(desk.stories.length,2,'one verified week can support a single-game story');
+    assert.equal(desk.opinions.length,0,'a single game cannot justify comparative draft grades');
+    assert.equal(f.calls.length,3,'the optional desk reuses the completed draft inputs');
+    const early=await service.loadFollowups({...f,throughWeek:0});
+    assert.deepEqual(plain(early.stories.map(s=>s.featureType)),['traded'],'a verified draft selection precedes a game');
+    f.weeks[0].rows.reverse();
+    f.league.users[0].metadata.team_name='Renamed';
+    const renamed=(await service.loadFollowups(f)).stories[0];
+    assert.equal(renamed.eventId,starter.eventId);
+    assert.match(renamed.body,/Renamed/);
+    f.weeks[0].rows.find(r=>r.roster_id===1).custom_points=109;
+    assert(!(await service.loadFollowups(f)).stories.some(s=>s.featureType==='starter'),'a disputed team adjustment invalidates the empty-slot arithmetic');
+    for(const alter of [
+        x=>x.draft.draft_id='1234567890123456788', x=>x.draft.league_id='999', x=>x.draft.season='2025',
+        x=>x.draft.status='drafting',x=>x.draft.type='auction',x=>x.draft.settings.reversal_round=3,
+        x=>x.draft.slot_to_roster_id[3]=1, x=>x.picks[7].pick_no=7, x=>x.picks[7].draft_slot=2,
+        x=>x.picks[7].round=1, x=>x.picks[0].player_id='8',x=>x.picks.pop(),
+        x=>x.league.provider='foreign',
+        x=>x.league.draft_id=Number(x.league.draft_id),
+    ]) {
+        const changed=draftCase(); alter(changed);
+        assert.equal((await api().loadFollowups(changed)).stories.length,0,String(alter));
+    }
+    for(const alter of [
+        x=>x.moves.push({...x.moves[0]}),x=>x.moves[0].season='2024',x=>x.moves[0].draft_id='1234567890123456788',
+        x=>x.moves[0].round=1,x=>x.moves[0].owner_id=1,x=>x.moves[0].previous_owner_id=3,x=>x.moves.pop(),
+        x=>{const read=x.fetcher;x.fetcher=async url=>url.endsWith('/traded_picks')?{ok:false}:read(url,{credentials:'omit'});},
+    ]) {
+        const changed=draftCase();alter(changed);
+        const outcome=await api().loadFollowups(changed);
+        assert.equal(outcome.status,'partial',String(alter));
+        assert.deepEqual(plain(outcome.stories.map(s=>s.featureType)),['starter'],'transfer errors do not erase independently verified starts');
+    }
+    for (const alter of [
+        x=>x.picks[7].metadata.first_name='<img>',x=>x.picks[7].metadata.player_id='bad',
+        x=>x.picks[7].is_keeper=true,x=>x.picks[7].picked_by='replacement',x=>x.league.rosters[2].owner_id='replacement',
+    ]) {
+        const changed=draftCase();alter(changed);
+        assert(!(await api().loadFollowups(changed)).stories.some(s=>s.evidence.pick===8),String(alter));
+    }
+    for (const alter of [
+        x=>x.weeks[0].rows[0].starters_points[0]=100,x=>x.weeks[0].rows[0].players_points['8']=null,
+        x=>x.weeks[0].rows[0].points=NaN,x=>x.weeks[0].rows[0].matchup_id=null,
+        x=>x.weeks[0].rows[0].starters.push('8'),x=>x.weeks.push(x.weeks[0]),x=>x.league.settings.last_scored_leg=0,
+        x=>{const r=x.weeks[0].rows[0]; r.starters=['10','8'];r.players_points={'10':100,'8':11.01}; r.starters_points=[100,11.01];r.points=111.01;},
+    ]) {
+        const changed=draftCase();alter(changed);
+        const outcome=await api().loadFollowups(changed);
+        assert.deepEqual(plain(outcome.stories.map(s=>s.featureType)),['traded'],'lineup gap or exact margin cannot substantiate a scoring reversal');
+    }
+    const defense=draftCase(), lineup=defense.weeks[0].rows[0];
+    defense.picks[7].player_id='SF';
+    defense.picks[7].metadata={position:'DEF',team:'SF',first_name:'San Francisco',last_name:'49ers',player_id:'SF'};
+    lineup.starters[1]='SF'; lineup.players_points.SF=lineup.players_points['8'];
+    const sf=(await api().loadFollowups(defense)).stories[0];
+    assert.equal(sf.evidence.pick,8);
+    assert.match(sf.body,/San Francisco 49ers/);
+    defense.picks[7].metadata.team='DAL';
+    assert(!(await api().loadFollowups(defense)).stories.some(s=>s.evidence.pick===8),'a defense requires its own team identifier');
+    const reacquired=draftCase();reacquired.moves[0].owner_id=1;
+    Object.assign(reacquired.picks[7],{roster_id:1,picked_by:'owner-1'});
+    assert.match((await api().loadFollowups(reacquired)).stories[1].body,/reacquired slot 1 in Round 2 from Team 2/);
+    const ctrl=new AbortController();ctrl.abort();
+    await assert.rejects(service.loadFollowups({...f,signal:ctrl.signal}),{name:'AbortError'});
+    console.log('PASS exact draft slots, transferred picks, source isolation, score correction and empty-slot arithmetic');
+})().catch(error=>{console.error(error);process.exitCode=1;});

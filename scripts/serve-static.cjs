@@ -543,6 +543,12 @@ async function handleMflProxy(req, res) {
 async function handleNflScoreboard(req, res) {
   try {
     const u = new URL(req.url, `http://${host}:${port}`);
+    if (u.searchParams.get('feed') === 'injuries') {
+      if (req.method !== 'GET') return sendJson(res,405,{ error: 'GET only' });
+      const { readInjuries } = await import('../supabase/functions/_shared/wire-status.mjs');
+      try { return sendJson(res,200,await readInjuries()); }
+      catch { return sendJson(res,502,{ error: 'ESPN status unavailable' }); }
+    }
     const week = parseInt(u.searchParams.get('week') || '0', 10);
     const season = parseInt(u.searchParams.get('season') || '0', 10);
     const seasontype = parseInt(u.searchParams.get('seasontype') || '2', 10);

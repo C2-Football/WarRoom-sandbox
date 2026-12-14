@@ -77,10 +77,48 @@ assert.equal(api.recap({ ...game, homeScore: 25 }, box).spotlight.length, 0, 'mi
     const phase = { season: '2026', week: 3, seasontype: 2 };
     const finalStatus = { type: { completed: true, state: 'post', name: 'STATUS_FINAL' } };
     const event = (id, teams, date) => ({ id, date, season: { year: 2026, type: 2 }, week: { number: 3 }, status: clone(finalStatus), competitions: [{ id, date, status: clone(finalStatus), competitors: teams.map(([teamId, abbreviation], i) => ({ id: teamId, homeAway: i ? 'away' : 'home', score: i ? '0' : '21', team: { id: teamId, abbreviation } })) }] });
-    const schedule = { season: { year: 2026, type: 2 }, week: { number: 3 }, events: [event('401872001', [['1', 'BUF'], ['2', 'NE']], '2026-09-28T23:00Z'), event('401872002', [['3', 'DAL'], ['4', 'PHI']], '2026-09-29T00:30Z')] };
-    const verify = async data => (await evidence.WrWireNfl.loadWeek({ phase, fetcher: async () => ({ ok: true, json: async () => data }) })).completionVerified;
-    assert.equal(await verify(schedule), true, 'all games in a Monday doubleheader must be final; zero scores remain valid');
+    // Public Week 3 event IDs and opponents, synthetic times and scores.
+    const fixtures = '401872948:1-ATL@9-GB 401872949:29-CAR@5-CLE 401872950:4-CIN@23-PIT 401872951:34-HOU@11-IND 401872952:12-KC@15-MIA 401872953:24-LAC@2-BUF 401872954:20-NYJ@8-DET 401872955:26-SEA@28-WAS 401872956:10-TEN@19-NYG 401872957:17-NE@30-JAX 401872958:22-ARI@25-SF 401872959:16-MIN@27-TB 401872960:33-BAL@6-DAL 401872961:13-LV@18-NO 401872962:14-LAR@7-DEN 401872963:21-PHI@3-CHI';
+    const schedule = { season: { year: 2026, type: 2 }, week: { number: 3 }, events: fixtures.split(' ').map((row, i) => {
+        const [id, away, home] = row.split(/[:@]/);
+        return event(id, [home.split('-'), away.split('-')], i === 0 ? '2026-09-25T00:15Z' : '2026-09-29T00:30Z');
+    }) };
+    const after = Date.parse('2026-09-29T06:00Z'), before = Date.parse('2026-09-23T09:00Z');
+    const check = async (data, when = after) => evidence.WrWireNfl.loadWeek({ phase, now: () => when, fetcher: async () => ({ ok: true, json: async () => data }) });
+    const verify = async data => (await check(data)).completionVerified;
+    assert.equal(await verify(schedule), true, 'the complete final slate permits rollover, including zero scores');
+    assert.equal(await verify({ ...schedule, events: [...schedule.events].reverse() }), true);
+    assert.equal((await check(schedule, before)).completionVerified, false, 'a future kickoff cannot be final');
+    const archiveTime = Date.parse('2026-10-05T06:00Z');
+    const archived = await check({...schedule,_wire:{fetchedAt:'2026-10-05T04:00Z'}},archiveTime);
+    assert.equal(archived.completionVerified,false,'two-hour cached evidence never advances the current edition');
+    assert.equal(archived.historicalFinalVerified,true,'the same complete slate can verify kickoff for past forecasts');
+    assert.equal((await check({...schedule,_wire:{fetchedAt:'2026-10-05T02:00Z'}},archiveTime)).historicalFinalVerified,false);
+    assert.equal((await check({...schedule,_wire:{fetchedAt:'2026-09-29T04:00Z'}})).historicalFinalVerified,false);
+    assert.equal((await check({...schedule,events:schedule.events.slice(1)},archiveTime)).historicalFinalVerified,false);
+    assert.equal(week.historicalFinalVerified,false,'a prior season without a verified fixture manifest stays held');
+    const future = clone(schedule), scheduledStatus = { type: { completed: false, state: 'pre', name: 'STATUS_SCHEDULED' } };
+    future.events.forEach(e => {
+        e.status = e.competitions[0].status = scheduledStatus;
+        e.competitions[0].competitors.forEach(c => { c.score = '0'; });
+    });
+    assert.equal((await check(future, before)).firstKickoff, Date.parse(future.events[0].date));
+    assert.equal((await check(future, after)).firstKickoff, null);
+    assert.equal((await check(future,archiveTime)).historicalFinalVerified,false);
+    assert.equal((await check({ ...future, events: future.events.slice(1) }, before)).firstKickoff, null);
+    assert.equal((await check({ ...future, events: future.events.slice(1) }, before)).fixturesVerified, false);
+    future.events[0].competitions[0].timeValid = false;
+    assert.equal((await check(future, before)).firstKickoff, null);
     for (const [label, mutate] of [
+        ['one omitted game', d => d.events.pop()],
+        ['one final returned', d => d.events.splice(1)],
+        ['different fixture ID', d => { d.events[0].id = d.events[0].competitions[0].id = '401872499'; }],
+        ['same teams, changed opponents', d => { const a = d.events[0].competitions[0], b = d.events[1].competitions[0]; [a.competitors[0],b.competitors[0]] = [b.competitors[0],a.competitors[0]]; }],
+        ['changed team ID', d => { const c = d.events[1].competitions[0].competitors[1]; c.id = c.team.id = '9000'; }],
+        ['conflicting kickoffs', d => { d.events[0].date = '2026-09-25T00:17Z'; }],
+        ['out-of-week kickoff', d => { d.events[0].date = d.events[0].competitions[0].date = '2025-09-25T00:17Z'; }],
+        ['stale relay', d => { d._wire = { fetchedAt: '2026-09-28T11:00Z' }; }],
+        ['future relay', d => { d._wire = { fetchedAt: '2026-10-11T11:00Z' }; }],
         ['empty schedule', d => { d.events = []; }],
         ['unfinished second game', d => { d.events[1].competitions[0].status.type = { completed: false, state: 'in', name: 'STATUS_IN_PROGRESS' }; }],
         ['future game', d => { d.events[1].competitions[0].status.type = { completed: false, state: 'pre', name: 'STATUS_SCHEDULED' }; }],
@@ -111,7 +149,7 @@ assert.equal(api.recap({ ...game, homeScore: 25 }, box).spotlight.length, 0, 'mi
     ]) { const data = clone(schedule); mutate(data); assert.equal(await verify(data), false, label + ' cannot advance an edition'); }
     const tie = clone(schedule); tie.events[1].competitions[0].competitors.forEach(team => { team.score = '21'; });
     assert.equal(await verify(tie), true, 'a final tied game is complete');
-    let source = clone(schedule), checks = 0, clock = 100000;
+    let source = clone(schedule), checks = 0, clock = after;
     const reusableFetcher = async () => { checks++; return { ok: true, json: async () => clone(source) }; };
     const initial = await evidence.WrWireNfl.loadWeek({ phase, fetcher: reusableFetcher, now: () => clock });
     source.events[0].competitions[0].competitors[0].score = '24'; clock += 1000;
@@ -119,5 +157,10 @@ assert.equal(api.recap({ ...game, homeScore: 25 }, box).spotlight.length, 0, 'mi
     assert.equal(cached.games[0].homeScore, 21); assert.equal(cached.checkedAt, initial.checkedAt); assert.equal(checks, 1);
     const corrected = await evidence.WrWireNfl.loadWeek({ phase, fetcher: reusableFetcher, now: () => clock, force: true });
     assert.equal(corrected.games[0].homeScore, 24); assert.equal(corrected.completionVerified, true); assert.equal(checks, 2, 'refresh picks up corrections without waiting for the client cache');
+    source = { error: 'Synthetic outage' };
+    await assert.rejects(evidence.WrWireNfl.loadWeek({ phase, fetcher: reusableFetcher, now: () => clock, force: true }));
+    source = clone(schedule); source.events.pop();
+    const partial = await evidence.WrWireNfl.loadWeek({ phase, fetcher: reusableFetcher, now: () => clock });
+    assert.equal(partial.completionVerified, false, 'an outage followed by a partial feed cannot resurrect a previous final');
     console.log('PASS NFL reporting: verified event/team/date/phase joins, original player teams, missing/zero stats, substantive recaps, lazy caching, cancellation, retry and source freshness');
 })().catch(error => { console.error(error); process.exitCode = 1; });

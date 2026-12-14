@@ -206,5 +206,6 @@
         }
         return pending('Three eligible wildcards are needed after the four division winners.');
     }
-    root.WrWireSeventhSeed = { applies, qualification, tiebreakers, incompleteSchedule, rule, source, pairKey: key, rankTied, build };
+    const App = root.App = root.App || {};
+    App.PsychoSeeding = root.WrWireSeventhSeed = { applies, qualification, tiebreakers, incompleteSchedule, rule, source, pairKey: key, rankTied, build };
 })(typeof window !== 'undefined' ? window : globalThis);

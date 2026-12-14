@@ -36,3 +36,26 @@ assert.match(trends.build({ league, throughWeek: 4, weeks: weeks.slice(1), playe
     await assert.rejects(() => trends.load({ league, throughWeek: 4, players, calculate, signal: abort.signal, getWeekStats: () => { throw Error('Should not fetch'); } }), { name: 'AbortError' });
     console.log('PASS Wire desks: standing records, owner scope, historical sources, recent weekly windows, league scoring, missing evidence and bounded loading');
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+// Presentation may combine one result across scopes, but must retain holders,
+// season boundaries, verification links and unrelated records with equal values.
+{
+    const babel = require('@babel/standalone');
+    ctx.React = { createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity) }) };
+    vm.runInContext(babel.transform(fs.readFileSync('js/components/league-wire-records.js', 'utf8'), { presets: ['react'] }).code, ctx);
+    const nodes = n => n && typeof n === 'object' ? [n, ...n.children.flatMap(nodes)] : [];
+    const text = n => n == null || typeof n === 'boolean' ? '' : typeof n !== 'object' ? String(n) : n.children.map(text).join(' ');
+    const season = book.cards[0], same = { ...season.holders[0], rosterId: undefined };
+    const archive = { ...book.cards[1], value: 0, holders: [same] };
+    const margin = { ...book.cards[2], value: 0, holders: [same] };
+    const render = (cards, search = '') => ctx.WrWireRecordBook({ league, book: { ...book, cards }, search });
+    const rows = tree => nodes(tree).filter(n => n.type === 'article');
+    const tree = render([season, archive, margin]);
+    assert.equal(rows(tree).length, 2);
+    assert.equal(nodes(rows(tree)[0]).filter(n => n.type === 'a').length, 1);
+    assert.match(text(tree), /Season scoring high.*Archive scoring high.*Largest archived win/);
+    assert.match(text(tree), /Partial archive/);
+    assert.equal(rows(render([season, { ...archive, holders: [same, ...book.cards[1].holders] }])).length, 2);
+    assert.match(text(render([season, archive], 'Archive')), /Archive scoring high/);
+    assert.doesNotMatch(text(tree), /MARKS TO BEAT|Standing records from/);
+}

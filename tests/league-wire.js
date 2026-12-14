@@ -34,7 +34,7 @@ tree = app.render(); app.rotate(); assert.equal(app.intervals(), 1, 'pause preve
 find(n => n.props['aria-label'] === 'Next update').props.onClick();
 tree = app.render(); assert.doesNotMatch(text(find(n => n.props.className === 'wr-wire-headline')), /CCC 7/, 'manual navigation works while paused');
 find(n => n.type === 'select').props.onChange({ target: { value: 'trends' } });
-tree = app.render(); assert.match(text(tree), /Open The Wire for league stories and the season archive/);
+tree = app.render(); assert.equal(text(find(n => n.props.className === 'wr-wire-headline')), 'Open The Wire');
 assert.doesNotMatch(text(tree), /won on|BIGGEST WIN|UGLIEST WIN/, 'unfinished scores are not called wins');
 const accessible = harness({ reduced: true }); accessible.render(); accessible.rotate(); assert.equal(accessible.intervals(), 0, 'reduced motion disables rotation');
 const phoneTree = harness({ phone: true }).render();
@@ -56,7 +56,7 @@ assert.equal(edition.high, 140);
 assert.equal(edition.stories.filter(s => s.kind === 'recap').length, 6);
 assert(!edition.stories.some(s => s.week === 1 && s.kind === 'record'), 'opening baseline is not a broken record');
 assert(edition.stories.some(s => /3 straight/.test(s.text)));
-assert(edition.stories.some(s => s.category === 'Hard luck' && /139\.00.*loss/.test(s.text)));
+assert(edition.stories.some(s => s.category === 'Hard luck' && /Team 2 lost despite ranking No\. 2 in Week 3 scoring/.test(s.text) && /140\.00–139\.00/.test(s.body)));
 assert(edition.stories.some(s => /Amon-Ra St\. Brown.*30\.00/.test(s.body)));
 assert(!build(weeks, 3, { playerName: id => 'Player ' + id }).stories.some(s => /Player (?:p1|bench|unused)/.test(s.body)), 'unresolved player names cannot become starter contributions');
 assert(!edition.stories.some(s => /unused/.test(s.body)), 'bench players cannot earn winning-starter credit');
@@ -75,7 +75,7 @@ archiveApp.setArchive({ key: 'test|2026|1|0', status: 'ready', weeks: [] });
 let archiveTree = archiveApp.render();
 nodes(archiveTree).find(n => n.props.className === 'wr-wire-brand').props.onClick();
 archiveTree = archiveApp.render();
-assert.match(text(archiveTree), /first chapter is still being written/);
+assert.match(text(archiveTree), /Opening week/);
 assert(nodes(archiveTree).some(n => n.props['aria-label'] === 'Story week'));
 console.log('PASS league stories: recaps, record ties, custom totals, streaks, missing weeks, format boundaries, archive controls');
 
@@ -128,7 +128,10 @@ const upcoming = { ...game, id: 'upcoming', completed: false, state: 'pre', stat
 const nflDesk = { phase: { season: '2026', week: 3, seasontype: 2 }, previousPhase: { season: '2026', week: 2, seasontype: 2 }, current: { status: 'ready', games: [upcoming] }, previous: { status: 'ready', games: [game] } };
 const nflTree = renderDesk({ desk: nflDesk });
 assert.match(text(nflTree), /This week/); assert.match(text(nflTree), /Last week’s results/);
-assert.match(text(nflTree), /Sample Quarterback/); assert.match(text(nflTree), /24–21/);
+assert.match(text(nflTree), /Sample Quarterback/);
+const finalTeams = nodes(nflTree).filter(n => n.props.className === 'wr-nfl-teams').at(-1);
+assert.match(text(finalTeams), /Jacksonville Jaguars\s+21\s+Washington Commanders\s+24/);
+assert.doesNotMatch(text(nflTree), /24–21/, 'the recap does not repeat the final on the scoreboard');
 assert(nodes(nflTree).some(n => n.type === 'th' && text(n) === 'OT'));
 const thisWeekTree = nodes(nflTree).find(n => n.props['aria-label'] === 'This week');
 assert(!nodes(thisWeekTree).some(n => n.type === 'details'), 'scheduled games have no fabricated box score');
@@ -171,10 +174,8 @@ editorialApp.setArchive({ key: 'test|2026|1|2', status: 'ready', weeks: weeks.sl
 let editorialTree = editorialApp.render();
 nodes(editorialTree).find(n => n.props.className === 'wr-wire-brand').props.onClick();
 editorialTree = editorialApp.render();
-const sidebar = nodes(editorialTree).find(n => n.props.className === 'wr-journal-headlines');
-assert(sidebar && !text(sidebar).includes('old champion'), 'current headline rail excludes documentary facts');
-const retrospective = nodes(editorialTree).find(n => n.props['aria-label'] === 'This week’s lookback');
-assert(retrospective && text(retrospective).includes('old champion'), 'documentary feature has a separate labeled slot');
+assert(!nodes(editorialTree).some(n => n.props.className === 'wr-journal-headlines'), 'no repeated list of visible headlines');
+assert.doesNotMatch(text(editorialTree), /Looking back: old champion/, 'a rotating anniversary cannot occupy the front page');
 const historyTab = nodes(editorialTree).find(n => n.type === 'button' && text(n) === 'History');
 assert(historyTab, 'generic documentary stories expose History even without a curated chronicle');
 historyTab.props.onClick(); editorialTree = editorialApp.render();
@@ -182,21 +183,23 @@ assert.match(text(editorialTree), /Looking back: old champion/, 'History navigat
 nodes(editorialTree).find(n => n.type === 'button' && text(n) === 'Stories').props.onClick();
 editorialTree = editorialApp.render();
 assert(!text(editorialTree).includes('Looking back: old champion'), 'stories section remains current');
-console.log('PASS current-news UI: separate lookback, current-only headline rail and Stories section');
+console.log('PASS current-news UI: current-only news and Stories section');
 
 // A same-season archive cannot inherit this week's transactions or live records.
 const archiveCutoff = harness({ week: 4 });
-archiveCutoff.props.transactions = [{type:'waiver',status:'complete',created:Date.now(),settings:{waiver_bid:99},adds:{p1:1},roster_ids:[1]}];
+archiveCutoff.props.currentLeague.rosters = [1,2,3,4].map(roster_id => ({roster_id}));
+archiveCutoff.props.playersData = {p1:{full_name:'Test Receiver'}};
+archiveCutoff.props.transactions = [{transaction_id:'waiver-99',type:'waiver',status:'complete',created:Date.now(),settings:{waiver_bid:99},adds:{p1:1},roster_ids:[1]}];
 archiveCutoff.setArchive({ key:'test|2026|1|3', status:'ready', weeks });
 let cutoffTree = archiveCutoff.render();
 nodes(cutoffTree).find(n => n.props.className === 'wr-wire-brand').props.onClick();
 cutoffTree = archiveCutoff.render();
 nodes(cutoffTree).find(n => n.props['aria-label'] === 'Wire topic').props.onChange({target:{value:'stories'}});
 cutoffTree = archiveCutoff.render();
-assert.match(text(cutoffTree), /spends \$99 on Player p1/);
+assert.match(text(cutoffTree), /Test Receiver to .* for \$99/);
 nodes(cutoffTree).find(n => n.props['aria-label'] === 'Story week').props.onChange({target:{value:'1'}});
 cutoffTree = archiveCutoff.render();
-assert.doesNotMatch(text(cutoffTree), /spends \$99|LAST 7 DAYS|RECORD WATCH/);
+assert.doesNotMatch(text(cutoffTree), /\$99|LAST 7 DAYS|RECORD WATCH/);
 nodes(cutoffTree).find(n => n.props['aria-label'] === 'Search this Wire').props.onChange({target:{value:'not-a-real-story'}});
 cutoffTree = archiveCutoff.render();
 assert.match(text(cutoffTree),/No matching stories/);
@@ -255,8 +258,7 @@ const baseLifeBuild = life.engine.build;
 life.engine.build = args => { const value = baseLifeBuild(args), feature = { id: 'fun', kind: 'story', text: 'The Cardiac Club', body: 'Close games require comfortable seating.', feature: true, rosterIds: [], label: 'LEAGUE LIFE' }; return { ...value, features: [feature], weeklyFeature: feature }; };
 life.context.window.WrWireDraftReceipts = function DraftReceipts() {};
 let lifeTree = life.render(); nodes(lifeTree).find(n => n.props.className === 'wr-wire-brand').props.onClick(); lifeTree = life.render();
-assert(nodes(lifeTree).some(n => n.props['aria-label'] === 'The lighter side'));
-assert.doesNotMatch(text(nodes(lifeTree).find(n => n.props.className === 'wr-journal-headlines')), /Cardiac Club/, 'feature is separate from current headlines');
+assert.doesNotMatch(text(lifeTree), /Cardiac Club/);
 nodes(lifeTree).find(n => n.type === 'button' && text(n) === 'League life').props.onClick(); lifeTree = life.render();
 assert.match(text(lifeTree), /The Cardiac Club/);
 assert(nodes(lifeTree).some(n => n.type === life.context.window.WrWireDraftReceipts && n.props.throughWeek === 3));
@@ -274,9 +276,8 @@ analystWindow.WrWireDraftReceipts = function DraftOpinions() {};
 let analystTree = analystApp.render();
 nodes(analystTree).find(n => n.props.className === 'wr-wire-brand').props.onClick(); analystTree = analystApp.render();
 assert.equal(analystCalls.at(-1).rosterScope, 'current');
-assert(nodes(analystTree).some(n => n.props['aria-label'] === 'This edition’s opinion'));
-assert(nodes(analystTree).some(n => n.type === analystWindow.WrWireOpinionCard && n.props.compact));
-assert.doesNotMatch(text(nodes(analystTree).find(n => n.props.className === 'wr-journal-headlines')), /every seat a decision/, 'opinions are kept separate from news headlines');
+assert(!nodes(analystTree).some(n => n.props['aria-label'] === 'This edition’s opinion'));
+assert(!nodes(analystTree).some(n => n.type === analystWindow.WrWireOpinionCard && n.props.compact));
 nodes(analystTree).find(n => n.type === 'button' && text(n) === 'Opinion').props.onClick(); analystTree = analystApp.render();
 let analystDesk = nodes(analystTree).find(n => n.type === analystWindow.WrWireAnalystDesk);
 assert(analystDesk); assert.equal(analystDesk.props.analysis.stories[0].id, 'opinion-one');
@@ -291,4 +292,52 @@ const editionOpinionScope = analystDesk.props.scope;
 analystWindow.App.AccountStorage = { owner: () => 'account:other' };
 analystDesk = nodes(analystApp.render()).find(n => n.type === analystWindow.WrWireAnalystDesk);
 assert.notEqual(analystDesk.props.scope, editionOpinionScope, 'opinion and draft scopes include the app account');
-console.log('PASS single-league opinion: separate front-page column, dedicated desk, draft scope, current roster boundary and account isolation');
+console.log('PASS single-league opinion: opinion removed from front page, dedicated desk, draft scope, current roster boundary and account isolation');
+
+// A tie, a hundredth of a point and two deals between the same two managers.
+const feed = harness({ week: 3 });
+feed.props.currentLeague.settings = { playoff_teams: 2, divisions: 2, playoff_week_start: 5 };
+feed.props.currentLeague.rosters = [1,2,3,4].map(roster_id => ({ roster_id, owner_id: String(roster_id) }));
+feed.props.standings = ['Alpha','Bravo','Charlie','Delta'].map((teamName,i) => ({ rosterId: i+1, teamName, wins: [2,1,1,0][i], losses: [0,1,1,2][i] }));
+const deals = [1,2,3].map(round => ({ transaction_id: 't'+round, created: Date.now()-round*1000, status: round === 3 ? undefined : 'complete', type: 'trade', roster_ids: [1,2], draft_picks: [{ season:'2027', round, owner_id: 2 }] }));
+feed.props.transactions = [...deals, deals[0]];
+feed.context.window.App.LeagueLiveScores.useScores = () => ({ week: 3, rows: [row(1,100),row(2,100),row(3,99.99,2),row(4,99.98,2)] });
+let feedTree = feed.render();
+const update = () => nodes(feedTree).find(n => n.props.className === 'wr-wire-headline');
+const updates = [];
+for (let step = 0; step < 20; step++) {
+    updates.push(text(update()));
+    nodes(feedTree).find(n => n.props['aria-label'] === 'Next update').props.onClick();
+    feedTree = feed.render();
+}
+assert.match(updates.join('|'), /Alpha 100\.00 tied with Bravo 100\.00/);
+assert.match(updates.join('|'), /Charlie 99\.99 — Delta 99\.98/);
+assert.doesNotMatch(updates.join('|'), /seed|\+0\.0 over/i);
+nodes(feedTree).find(n => n.props.className === 'wr-wire-brand').props.onClick();
+feedTree = feed.render();
+nodes(feedTree).find(n => n.type === 'button' && text(n) === 'League feed').props.onClick();
+feedTree = feed.render();
+const feedText = text(nodes(feedTree).find(n => n.props.className === 'wr-journal-main'));
+assert.match(feedText, /TIED HIGH SCORE Alpha & Bravo/);
+assert.match(feedText, /2 moves · 2 trades/);
+assert.match(feedText, /2027 round 1 pick to Bravo from Alpha/);
+assert.match(feedText, /2027 round 2 pick to Bravo from Alpha/);
+assert.doesNotMatch(feedText, /round 3 pick/);
+console.log('PASS Wire ticker and league feed: score precision, tied highs, confirmed transaction identity');
+for (const rows of [
+    [row(1,100,''),row(2,100,' '),row(3,50,2),row(4,40,2)],
+    [row(1,100),row(1,100),row(3,50,2),row(4,40,2)],
+]) {
+    feed.context.window.App.LeagueLiveScores.useScores = () => ({week:3,rows});
+    feedTree = feed.render();
+    assert(!nodes(feedTree).some(n => n.props.className === 'wr-journal-scorestrip'));
+    assert.doesNotMatch(text(feedTree), /HIGH SCORE|Alpha & Alpha/);
+}
+const partial = harness({week:3});
+partial.setArchive({key:'test|2026|1|2', status:'ready', weeks:[{week:1,rows:[row(1,60),row(2,80)]},{week:2,rows:[row(1,null),row(2,20)]}]});
+nodes(partial.render()).find(n => n.props.className === 'wr-wire-brand').props.onClick();
+for (const [week, status] of [['2','Provisional'],['1','Final']]) {
+    nodes(partial.render()).find(n => n.props['aria-label'] === 'Story week').props.onChange({target:{value:week}});
+    const strip = nodes(partial.render()).find(n => n.props.className === 'wr-journal-scorestrip-label');
+    assert.equal(text(strip).replace(/\s+/g, ' '), 'WEEK '+week+' '+status);
+}

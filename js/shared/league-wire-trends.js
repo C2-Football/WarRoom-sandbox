@@ -14,10 +14,10 @@
         const empty = { rows: [], range, priorWeeks: [], recentWeeks: [], reason: '' };
         if (!range.length) return { ...empty, reason: 'Two completed weeks are needed before comparing recent form.' };
         const scoring = league.scoring_settings;
-        if (typeof calculate !== 'function' || !scoring || Array.isArray(scoring) || !Object.keys(scoring).length || !Object.values(scoring).every(valid)) return { ...empty, reason: 'This league’s scoring is unavailable. Refresh to try again.' };
+        if (typeof calculate !== 'function' || !scoring || Array.isArray(scoring) || !Object.keys(scoring).length || !Object.values(scoring).every(valid)) return { ...empty, reason: 'This league’s scoring is unavailable.' };
         const width = range.length / 2, priorWeeks = range.slice(0, width), recentWeeks = range.slice(width);
         const byWeek = new Map((weeks || []).filter(entry => range.includes(entry.week)).map(entry => [entry.week, entry.stats]));
-        if (range.some(week => !byWeek.get(week) || !Object.keys(byWeek.get(week)).length)) return { ...empty, reason: 'Some recent weekly statistics could not load. Retry to complete the comparison.' };
+        if (range.some(week => !byWeek.get(week) || !Object.keys(byWeek.get(week)).length)) return { ...empty, reason: 'Some recent weekly statistics could not load.' };
         const owned = new Map();
         (league.rosters || []).forEach(roster => (roster.players || []).forEach(pid => {
             if (!owned.has(String(pid))) owned.set(String(pid), []);
@@ -48,7 +48,7 @@
     async function load({ league, throughWeek, players, getWeekStats, calculate, signal }) {
         const range = windowFor(throughWeek, Math.max(1, Number(league.settings?.start_week) || 1)), weeks = [];
         if (!range.length) return build({ league, throughWeek, weeks, players, calculate });
-        if (typeof getWeekStats !== 'function') throw Error('Weekly player statistics are unavailable. Try again shortly.');
+        if (typeof getWeekStats !== 'function') throw Error('Weekly player statistics unavailable.');
         let cursor = 0;
         const check = () => { if (signal?.aborted) { const error = Error('Interrupted'); error.name = 'AbortError'; throw error; } };
         async function worker() { while (cursor < range.length) { check(); const week = range[cursor++]; const stats = await getWeekStats(league.season, week, 'regular'); check(); weeks.push({ week, stats }); } }

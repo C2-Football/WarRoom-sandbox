@@ -12,9 +12,73 @@
         const value = row?.custom_points == null ? row?.points : row.custom_points;
         return typeof value === 'number' && Number.isFinite(value) ? value : null;
     };
+    // Each leg must contain precisely this pair. A different matchup ID in
+    // the second week is fine, but a substituted opponent is not.
+    function scoredLegs(weeks, scores, ids) {
+        const legs = [];
+        for (const week of weeks) {
+            const field = scores.get(week);
+            const [a,b] = ids.map(id=>field?.get(id));
+            const matchup = rosterId(a?.matchup_id);
+            if (!matchup || rosterId(b?.matchup_id)!==matchup ||
+                [...field.values()].filter(row=>rosterId(row.matchup_id)===matchup).length!==2) return null;
+            const points = [score(a),score(b)];
+            if (!points.every(Number.isFinite)) return null;
+            legs.push({week,points});
+        }
+        return {legs,totals:ids.map((_,i)=>legs.reduce((n,leg)=>n+Math.round(1e6*leg.points[i]),0)/1e6)};
+    }
     const copy = value => JSON.parse(JSON.stringify(value));
     const roundLabel = (round, count, slots) => round === count ? 'Championship' : round === count - 1 ? 'Semifinals' : slots === 8 && round === 1 ? 'Quarterfinals' : round === 1 ? 'First round' : `Round ${round}`;
     const reference = (game, side) => game[side + '_from'] || (game[side] && typeof game[side] === 'object' ? game[side] : null);
+    // Sleeper can publish an unlabeled third game in round two that feeds
+    // fifth place. Follow the championship's two winner references rather
+    // than game numbers. Re-seeded opponents must come from the bracket.
+    function oddField(raw, candidates, final, teams, slots) {
+        const sides = ['t1', 't2'];
+        const feeders = new Set(sides.map(side => rosterId(reference(final, side)?.w)));
+        const placement = new Set(raw.filter(g => Number(g.p) > 1).flatMap(g => sides.map(side => rosterId(reference(g, side)?.w))).filter(Boolean));
+        const openers = candidates.filter(g => Number(g.r) === 1);
+        const semis = candidates.filter(g => Number(g.r) === 2 && feeders.has(str(g.m)));
+        const title = [...openers, ...semis, final];
+        if (openers.length !== slots-4 || semis.length !== 2 || title.some(g => placement.has(str(g.m))) ||
+            candidates.some(g => !title.includes(g) && !(Number(g.r) === 2 && placement.has(str(g.m))))) return null;
+        const entrants = new Set(), byes = new Set();
+        for (const round of [openers, semis, [final]]) {
+            const assigned = new Set(), used = new Set();
+            for (const game of round) {
+                const ids = [];
+                for (const side of sides) {
+                    const direct = rosterId(game[side]), ref = reference(game, side);
+                    if (game[side] != null && !direct && typeof game[side] !== 'object') return null;
+                    let id = direct;
+                    if (ref) {
+                        const previous = title.find(g => str(g.m) === rosterId(ref.w) && Number(g.r) + 1 === Number(game.r));
+                        if (!previous || ref.l != null || used.has(previous)) return null;
+                        used.add(previous);
+                        id = rosterId(previous.w);
+                        if (direct && direct !== id) return null;
+                    } else if (round === openers) {
+                        if (!id) return null;
+                        entrants.add(id);
+                    } else if (round === semis && id) {
+                        if (!entrants.has(id)) byes.add(id);
+                        else {
+                            const previous = openers.find(g => rosterId(g.w) === id);
+                            if (!previous || used.has(previous)) return null;
+                            used.add(previous);
+                        }
+                    }
+                    if (!id) continue;
+                    if (!teams.has(id) || assigned.has(id)) return null;
+                    assigned.add(id); ids.push(id);
+                }
+                if (game.w != null && (ids.length !== 2 || !ids.includes(rosterId(game.w)))) return null;
+                if (game.l != null && (game.w == null || !ids.includes(rosterId(game.l)) || str(game.l) === str(game.w))) return null;
+            }
+        }
+        return entrants.size === 2*(slots-4) && byes.size === 8-slots ? title : null;
+    }
     const teamName = (league, id) => {
         const roster = league.rosters?.find(r => str(r.roster_id) === str(id));
         const user = league.users?.find(u => str(u.user_id) === str(roster?.owner_id));
@@ -25,7 +89,9 @@
         const leagueId = rosterId(league?.league_id || league?.id), season = str(league?.season || '');
         const initial = { league, season, checkedAt: null, status: 'error', message: '', provisional: false, rounds: [], paths: [], sources: [], notes: [] };
         if (!leagueId || !/^\d{4}$/.test(season)) return { ...initial, message: 'Choose a Sleeper league and season to see its playoff bracket.' };
-        const key = `${leagueId}|${season}`, saved = cache.get(key);
+        const key = JSON.stringify([leagueId,season,league.settings?.playoff_week_start,league.settings?.playoff_round_type,
+            league.settings?.playoff_teams,league.settings?.playoff_seed_type,league.bracket_overrides_id,league.status]);
+        const saved = cache.get(key);
         if (!force && saved && now() - saved.at >= 0 && now() - saved.at < saved.ttl) return copy(saved.value);
         const sources = [], notes = [];
         const jsonAt = async (url, label) => {
@@ -79,33 +145,70 @@
                 nodes.set(str(row.m), row);
             }
             // Placement games and loser-fed games are not part of a title path.
-            const main = raw.filter(row => (row.p == null || Number(row.p) === 1) && !['t1', 't2'].some(side => reference(row, side)?.l != null));
+            let main = raw.filter(row => (row.p == null || Number(row.p) === 1) && !['t1', 't2'].some(side => reference(row, side)?.l != null));
             if (!main.length) return { ...result, status: 'unsupported', checkedAt: now(), message: 'A championship path could not be separated from placement games.' };
             const finals = main.filter(row => Number(row.p) === 1);
             if (finals.length !== 1) return { ...result, status: 'unsupported', checkedAt: now(), message: 'Sleeper has not identified a single championship final for this bracket.' };
             const final = finals[0], count = Number(final.r), slots = Number(info.settings?.playoff_teams);
-            if (main.some(row => Number(row.r) > count) || ![2, 4, 6, 8].includes(slots) || count !== Math.ceil(Math.log2(slots))) return { ...result, status: 'unsupported', checkedAt: now(), message: 'This playoff structure is not yet verified for bracket coverage.' };
+            if (main.some(row => Number(row.r) > count) || ![2, 4, 5, 6, 7, 8].includes(slots) || count !== Math.ceil(Math.log2(slots))) return { ...result, status: 'unsupported', checkedAt: now(), message: 'This playoff structure is not yet verified for bracket coverage.' };
+            if (slots === 7 || slots === 5) {
+                main = oddField(raw, main, final, teams, slots);
+                if (!main) return { ...result, status: 'unsupported', checkedAt: now(), message: 'The ' + (slots === 7 ? 'seven' : 'five') + '-team championship path could not be verified.' };
+            }
+            const weeks = root.App?.PlayoffSeeding?.roundWeeks?.(info.settings);
+            const durationKnown = weeks?.length === count;
+            const tooEarly = row => durationKnown && nfl?.season_type==='regular' && str(nfl.season)===season &&
+                weeks[Number(row.r)-1].at(-1)>Number(nfl.week);
+            const openingTeams = new Set(main.filter(g => Number(g.r) === 1).flatMap(g => [rosterId(g.t1), rosterId(g.t2)]));
+            // Reseeded six-team draws can omit winner references. Reconstruct those
+            // edges from recorded winners only, never from a later appearance alone.
+            const implicit = new Map();
+            if (slots === 6) {
+                const byRound = r => main.filter(game => Number(game.r) === r);
+                const byes = new Set();
+                let valid = byRound(1).length === 2 && byRound(2).length === 2 && byRound(3).length === 1
+                    && openingTeams.size === 4 && [...openingTeams].every(id => id && teams.has(id));
+                for (const round of [2, 3]) {
+                    const previous = byRound(round - 1), used = new Set();
+                    for (const game of byRound(round)) for (const side of ['t1', 't2']) {
+                        const direct = rosterId(game[side]), ref = reference(game, side);
+                        if (!ref && !direct) continue;
+                        if (round === 2 && !ref && !openingTeams.has(direct)) {
+                            if (!teams.has(direct) || byes.has(direct)) valid = false;
+                            byes.add(direct);
+                            continue;
+                        }
+                        const source = previous.find(g => ref ? str(g.m) === str(ref.w) : rosterId(g.w) === direct);
+                        if (!source || used.has(source)) { valid = false; continue; }
+                        used.add(source);
+                        if (!ref) implicit.set(game.m + side, {w:source.m});
+                    }
+                }
+                if (!valid || byes.size !== 2) return { ...result, status: 'unsupported', checkedAt: now(), message: 'The six-team championship path could not be verified.' };
+            }
             const inconsistentNodes = new Set();
             const resolve = (node, side) => {
-                const direct = rosterId(node[side]), ref = reference(node, side);
-                if (provisional) return direct && teams.has(direct) ? direct : null;
+                const direct = rosterId(node[side]), ref = reference(node, side) || implicit.get(node.m + side);
+                if (provisional) {
+                    const firstOrBye = Number(node.r) === 1 || Number(node.r) === 2 && !ref && !openingTeams.has(direct);
+                    return firstOrBye && direct && teams.has(direct) ? direct : null;
+                }
                 if (!ref) return direct && teams.has(direct) ? direct : null;
                 const previous = ref.w != null ? nodes.get(str(ref.w)) : null;
                 if (!previous || Number(previous.r) >= Number(node.r)) { inconsistentNodes.add(str(node.m)); return null; }
+                if (tooEarly(previous)) return null;
                 const winner = rosterId(previous.w);
-                if (!winner) return direct && teams.has(direct) ? direct : null;
+                if (!winner) return slots !== 6 && direct && teams.has(direct) ? direct : null;
                 const entrants = ['t1', 't2'].map(priorSide => resolve(previous, priorSide));
                 if (!entrants.every(Boolean) || entrants[0] === entrants[1] || !entrants.includes(winner) || (direct && direct !== winner)) {
                     inconsistentNodes.add(str(node.m)); return null;
                 }
                 return winner;
             };
-            const start = Number(info.settings?.playoff_week_start);
-            const durationKnown = info.settings?.playoff_round_type === 0 && Number.isInteger(start) && start >= 1 && start + count - 1 <= 18;
-            if (!durationKnown) notes.push('This league uses a multiweek or unverified round format. Official advancement is shown, but week assignments and aggregate scores are unavailable.');
+            if (!durationKnown) notes.push('The round dates could not be verified. Only official advancement is available.');
             notes.push('Advancement comes from Sleeper’s championship bracket. Placement and consolation games are excluded; roster IDs are not seeds.');
-            const weeksByRound = new Map(Array.from({ length: count }, (_, i) => [i + 1, durationKnown ? [start + i] : []]));
-            const scoreWeeks = [...new Set(main.filter(row => !provisional && rosterId(row.w)).flatMap(row => weeksByRound.get(Number(row.r)) || []))];
+            const weeksByRound = new Map(Array.from({ length: count }, (_, i) => [i + 1, durationKnown ? weeks[i] : []]));
+            const scoreWeeks = [...new Set(main.filter(row => !provisional && !tooEarly(row) && rosterId(row.w)).flatMap(row => weeksByRound.get(Number(row.r)) || []))];
             const loadedWeeks = new Map();
             await Promise.all(scoreWeeks.map(async week => {
                 try {
@@ -123,24 +226,22 @@
                 const ids = ['t1', 't2'].map(side => resolve(node, side));
                 ids.filter(Boolean).forEach(id => participating.add(id));
                 const known = ids.every(Boolean) && ids[0] !== ids[1];
-                const officialWinner = provisional ? null : rosterId(node.w), winnerId = known && ids.includes(officialWinner) ? officialWinner : null;
+                const officialWinner = provisional || tooEarly(node) ? null : rosterId(node.w), winnerId = known && ids.includes(officialWinner) ? officialWinner : null;
                 const weeks = weeksByRound.get(Number(node.r));
-                let values = [null, null], status = known && !officialWinner ? 'scheduled' : 'pending', note = '';
+                let values = [null, null], legs = [], status = known && !officialWinner ? 'scheduled' : 'pending', note = '';
                 if (inconsistentNodes.has(str(node.m))) { incomplete = true; note = 'Sleeper’s matchup assignment conflicts with its recorded advancement. This round is withheld pending verification.'; }
                 else if (known && winnerId && durationKnown) {
-                    const rows = ids.map(id => loadedWeeks.get(weeks[0])?.get(id));
-                    const matched = rows.every(Boolean) && rows[0].matchup_id != null && str(rows[0].matchup_id) === str(rows[1].matchup_id);
-                    const totals = rows.map(score), valid = matched && totals.every(value => value != null);
+                    const verified = scoredLegs(weeks,loadedWeeks,ids), totals=verified?.totals;
                     const winnerIndex = ids.indexOf(winnerId);
-                    if (valid && totals[winnerIndex] >= totals[1 - winnerIndex]) {
-                        values = totals; status = 'final';
+                    if (verified && totals[winnerIndex] >= totals[1 - winnerIndex]) {
+                        values = totals; legs = verified.legs; status = 'final';
                         if (totals[0] === totals[1]) note = 'Level on points; Sleeper’s bracket records the advancing team. No tiebreak rule is inferred.';
-                    } else { incomplete = true; note = valid ? 'The posted scores and official advancement disagree. The final score is withheld pending verification.' : 'Official advancement is available; the complete final score could not be verified.'; }
+                    } else { incomplete = true; note = verified ? 'The posted scores and official advancement disagree. The final score is withheld pending verification.' : 'Official advancement is available; the complete final score could not be verified.'; }
                 } else if (officialWinner && !winnerId) { incomplete = true; note = 'The reported winner does not match the verified participants.'; }
                 else if (winnerId && !durationKnown) note = 'Official advancement is available; this round’s scoring duration is not verified.';
                 else if (!known) note = provisional ? 'A provisional field; later-round participants have not been decided.' : 'Waiting for the previous round or an official matchup assignment.';
                 else if (provisional) note = 'A current-field matchup; playoff qualification and this assignment are not final.';
-                const game = { id: str(node.m), teams: ids.map((id, i) => id ? { ...teams.get(id), points: values[i] } : { id: null, name: 'To be decided', ownerId: null, points: null }), winnerId, status, note };
+                const game = { id: str(node.m), teams: ids.map((id, i) => id ? { ...teams.get(id), points: values[i] } : { id: null, name: 'To be decided', ownerId: null, points: null }), winnerId, status, note, legs };
                 games.set(str(node.m), game);
             }
             if (inconsistentNodes.size) notes.push('Some bracket entries disagree with their previous-round winner references. Inconsistent paths and championship claims are withheld.');
@@ -172,15 +273,15 @@
                     source.nextGames.push({ id: game.id, label: game.roundLabel });
                 });
             });
-            // A standard six-team bracket documents two direct semifinal entries.
+            // Byes require direct semifinal entries absent from the opening games.
             const firstIds = new Set(main.filter(node => Number(node.r) === 1).flatMap(node => ['t1', 't2'].map(side => resolve(node, side))).filter(Boolean));
-            if (slots === 6 && firstIds.size === 4 && main.filter(node => Number(node.r) === 1).length === 2) {
+            if ([5, 6, 7].includes(slots) && firstIds.size === 2 * (slots - 4) && main.filter(node => Number(node.r) === 1).length === slots - 4) {
                 const byes = new Set();
                 main.filter(node => Number(node.r) === 2).forEach(node => ['t1', 't2'].forEach(side => {
                     const id = resolve(node, side);
                     if (id && !firstIds.has(id) && !reference(node, side)) byes.add(id);
                 }));
-                if (byes.size === 2) rounds[0].byes = [...byes].map(id => ({ ...teams.get(id) }));
+                if (byes.size === 8 - slots) rounds[0].byes = [...byes].map(id => ({ ...teams.get(id) }));
             }
             const championId = games.get(str(final.m))?.winnerId;
             const paths = [...participating].map(id => {
@@ -209,21 +310,22 @@
             return remember({ ...result, status: incomplete ? 'partial' : 'ready', message: provisionalMessage || (incomplete ? 'Official bracket available; some score details are not verified.' : ''), rounds, paths });
         } catch (error) {
             aborted(signal);
-            return { ...initial, sources, notes, message: error.message || 'The playoff bracket could not load. Refresh to retry.' };
+            return { ...initial, sources, notes, message: error.message || 'The playoff bracket could not load.' };
         }
     }
     function race({ league, edition, remainingWeeks }) {
         const settings = league?.settings || {}, start = Math.max(1, Number(settings.start_week) || 1), end = Number(settings.playoff_week_start) - 1;
         const throughWeek = Number(edition?.completedThrough), slots = Number(settings.playoff_teams), table = edition?.table;
         const baseResult = { supported: false, reason: '', throughWeek: Number.isInteger(throughWeek) ? throughWeek : null, remainingWeeks: null, slots: Number.isInteger(slots) ? slots : 0, rows: [], notes: [] };
-        const no = reason => ({ ...baseResult, reason });
+        const no = reason => ({ ...baseResult, reason, forecastHold: edition?.forecastHold || reason, calendar: null });
+        if (league?._portfolioStale) return no(root.WrWireFieldSeeding?.formatHold?.(league) || 'League refresh failed.');
         if (root.App?.Chopped?.isChopped?.(league) || league?.type === 'chopped' || league?.leagueSkin?.type === 'chopped') return no('This format does not use a verified head-to-head playoff race.');
         if (!Number.isInteger(end) || end < start || end > 18 || !Number.isInteger(slots) || slots < 1) return no('A regular-season playoff cutoff has not been verified.');
         const median = Number(settings.league_average_match || 0);
         if (![0, 1].includes(median)) return no('The number of weekly standings decisions has not been verified.');
         if (!Number.isInteger(throughWeek) || throughWeek < start || throughWeek > end || !Array.isArray(table) || !table.length) return no('Complete regular-season results are needed before showing the playoff race.');
         const expectedThrough = edition?.expectedThrough ?? edition?.end;
-        if (expectedThrough != null && Number(expectedThrough) !== throughWeek) return no('Some completed regular-season weeks are unavailable. Refresh the scores to update the race.');
+        if (expectedThrough != null && Number(expectedThrough) !== throughWeek) return no('Some completed regular-season weeks are unavailable.');
         const left = end - throughWeek;
         if (remainingWeeks != null && (!integer(remainingWeeks) || Number(remainingWeeks) !== left)) return no('The remaining schedule does not match the verified regular-season cutoff.');
         const decisions = (throughWeek - start + 1) * (median + 1), rosterIds = (league.rosters || []).map(r => str(r.roster_id));
@@ -231,12 +333,12 @@
         if (!rosterIds.length || new Set(rosterIds).size !== rosterIds.length || tableIds.length !== rosterIds.length || new Set(tableIds).size !== tableIds.length || rosterIds.some(id => !tableIds.includes(id))
             || table.some(row => ![row.wins, row.losses, row.ties].every(integer) || Number(row.wins) + Number(row.losses) + Number(row.ties) !== decisions)) return no('Every team needs a complete, comparable regular-season record.');
         if (slots >= table.length) return no('This league does not have a competitive playoff cutline.');
-        const divisions = Number(settings.divisions || 0), custom = settings.playoff_seed_type !== 0 || (league.bracket_overrides_id != null && str(league.bracket_overrides_id) !== '0');
-        const seedingRule = edition.seedingRule;
+        const divisions = Number(settings.divisions || 0), custom = ![0,1].includes(settings.playoff_seed_type) || (league.bracket_overrides_id != null && str(league.bracket_overrides_id) !== '0');
+        const seedingRule = edition.forecastHold ? null : edition.seedingRule;
         const fieldRules = root.WrWireFieldSeeding;
         const ctbOverall = fieldRules?.isCtb?.(league) && slots === 6 && (!seedingRule || seedingRule.label === fieldRules.ctbRule.label && seedingRule.text === fieldRules.ctbRule.text)
             && !edition.seedReport && (league.bracket_overrides_id == null || str(league.bracket_overrides_id) === '0');
-        const supported = ctbOverall || !seedingRule && divisions === 0 && !custom, futureDecisions = left * (median + 1);
+        const supported = !edition.forecastHold && !fieldRules?.formatHold?.(league) && (ctbOverall || !seedingRule && divisions === 0 && !custom), futureDecisions = left * (median + 1);
         const rows = table.map(row => {
             const id = str(row.rid ?? row.id), wins = Number(row.wins), ties = Number(row.ties);
             const minimum = wins + ties / 2, maximum = minimum + futureDecisions;
@@ -248,11 +350,11 @@
             const sufficient = Math.max(0, Math.floor(rivalCeilings[slots - 1] - minimum) + 1);
             const ceiling = `${wins + futureDecisions} wins${ties ? ` and ${ties} tie${ties === 1 ? '' : 's'}` : ''}`;
             const winUnit = median ? `head-to-head or median win${sufficient === 1 ? '' : 's'}` : `win${sufficient === 1 ? '' : 's'}`;
-            const needed = !supported ? `Winning out reaches ${ceiling}. Qualification still follows the league’s division and seeding rules.`
-                : status === 'Clinched' ? `A playoff place is safe by record even without another win, under the current seeding rules.`
-                    : status === 'Eliminated' ? `Even winning every remaining decision reaches only ${ceiling}; at least ${slots} other teams are already beyond that record.`
-                        : sufficient <= futureDecisions ? `${sufficient} more ${winUnit} guarantee a top-${slots} record regardless of other results. Other routes may clinch with fewer.`
-                            : futureDecisions ? `Winning out reaches ${ceiling}; results elsewhere or tiebreaks still decide the cutoff.` : 'No regular-season decisions remain. The cutoff depends on the official tiebreak rules.';
+            const needed = !supported ? `Winning out reaches ${ceiling}.`
+                : status === 'Clinched' ? ''
+                    : status === 'Eliminated' ? `Even winning every remaining decision reaches only ${ceiling}. At least ${slots} other teams are already beyond that record.`
+                        : sufficient <= futureDecisions ? `${sufficient} more ${winUnit} guarantee${sufficient === 1 ? 's' : ''} a top-${slots} record.`
+                            : futureDecisions ? `Winning out reaches ${ceiling}. Results elsewhere or tiebreaks still decide the cutoff.` : 'No regular-season decisions remain. The cutoff depends on the official tiebreak rules.';
             const roster = league.rosters.find(r => str(r.roster_id) === id);
             const totals = root.WrWireStories?.standingTotals?.(league, row, roster, throughWeek);
             const pointsFor = totals?.pf != null ? totals.pf / 100 : Number.isFinite(row.pf) ? row.pf : null;
@@ -260,8 +362,8 @@
         });
         rows.sort((a, b) => (b.wins + b.ties / 2) - (a.wins + a.ties / 2) ||
             (a.pointsFor != null && b.pointsFor != null ? b.pointsFor - a.pointsFor : 0));
-        return { ...baseResult, supported, seedingRule, seedReport: edition.seedReport, reason: supported ? '' : seedingRule ? seedingRule.text : divisions > 0 ? 'Division qualification rules can change the playoff field. These are record ranges, not clinch or elimination calls.' : 'Custom or unverified seeding can change the playoff field. These are record ranges, not clinch or elimination calls.', remainingWeeks: left, futureDecisions, decisionsPerWeek: median + 1, rows,
-            notes: [`Based on complete results through Week ${throughWeek}. Win ranges include ${median ? 'a head-to-head and median decision' : 'one head-to-head decision'} per remaining week.`, 'Clinch calls survive a winless finish; elimination calls survive winning every remaining decision. Ties at the cutoff remain unresolved; official seeding and commissioner changes still apply.'] };
+        return { ...baseResult, supported, calendar: edition.forecastHold ? null : edition.calendar || null, forecastHold:edition.forecastHold || '', ruleRevision:edition.ruleRevision || '', seedingRule, seedReport: edition.forecastHold ? null : edition.seedReport, reason: edition.forecastHold || (supported ? '' : seedingRule ? seedingRule.text : divisions > 0 ? 'Division qualification rules can change the playoff field. These are record ranges, not clinch or elimination calls.' : 'Custom or unverified seeding can change the playoff field. These are record ranges, not clinch or elimination calls.'), remainingWeeks: left, futureDecisions, decisionsPerWeek: median + 1, rows,
+            notes: [`Based on complete results through Week ${throughWeek}. Win ranges include ${median ? 'a head-to-head and median decision' : 'one head-to-head decision'} per remaining week.`, ...(supported ? ['Clinch calls survive a winless finish. Elimination calls survive winning every remaining decision. Ties at the cutoff remain unresolved.'] : [])] };
     }
     function scenario({ race, teamId, wins }) {
         const future = Number(race?.futureDecisions), selected = race?.rows?.find(row => str(row.id) === str(teamId));

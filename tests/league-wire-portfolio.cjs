@@ -4,8 +4,13 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const leagues = ['a', 'b', 'c'].map(id => ({ id, season: '2026', name: 'League ' + id, settings: { playoff_week_start: 15 }, rosters: [{ roster_id: 1, owner_id: id + '1' }, { roster_id: 2, owner_id: id + '2' }], users: [] }));
 const root = { console, AbortController, setTimeout, clearTimeout, S: {} }; root.window = root; vm.createContext(root);
-for (const f of ['league-live-scores', 'league-live-table', 'league-wire-journal', 'league-wire-portfolio']) vm.runInContext(fs.readFileSync(`js/shared/${f}.js`, 'utf8'), root);
+for (const f of ['league-live-scores', 'league-live-table', 'league-wire-journal', 'league-wire-reading', 'league-wire-portfolio']) vm.runInContext(fs.readFileSync(`js/shared/${f}.js`, 'utf8'), root);
 const api = root.WrWirePortfolio;
+root.WrWireBylaws = {
+    revision: () => 'verified', loadState: async () => ({ status: 'ready', docs: [], revision: 'verified' }),
+    forecastHold: (_, state) => state.status === 'ready' ? '' : 'Checking rules', clausesOf: () => [],
+    playoffClause: () => null, annotate: story => story,
+};
 const calls = []; const timeline = [];
 const fetcher = async url => { calls.push(url); if (url.includes('/state/')) return { ok: true, json: async () => ({ season: '2026', season_type: 'regular', week: 2 }) }; const id = url.split('/league/')[1]?.split('/')[0]; if (url.endsWith('/' + id)) return { ok: true, json: async () => ({ previous_league_id: null }) }; return { ok: true, json: async () => [{ roster_id: 1, points: id === 'a' ? 120 : id === 'b' ? 100 : 90, matchup_id: 1 }, { roster_id: 2, points: 80, matchup_id: 1 }] }; };
 (async () => {
@@ -18,6 +23,32 @@ const fetcher = async url => { calls.push(url); if (url.includes('/state/')) ret
     assert.equal(new Set(headlines.slice(0, 3).map(s => s.league.id)).size, 3, 'front page gives each league a turn');
     const recaps = api.headlines(Object.values(state), 'recaps', 'b');
     assert(recaps.length); assert(recaps.every(s => s.league.id === 'b' && s.kind === 'recap'));
+    const edition = {...state.a,stories:[recaps[0], {...recaps[0],kind:'story',stage:'fallout',category:'Record book',text:'Scoring record'}]};
+    assert.equal(api.headlines([edition],'stories').length,1,'one game gets one story');
+    assert.equal(api.headlines([edition],'all','all','scoring record')[0].text,'Scoring record','search includes facts beyond the front page');
+    assert.equal(api.headlines([edition],'all','all','another story').length,0);
+    assert.equal(root.WrWireReading.period({week:12,completedThrough:0,league:state.a.league,scheduleReady:false}),'Results unavailable');
+    const opinionEntries=leagues.slice(0,2).map(league=>({league,analysis:{stories:[
+        {desk:'scoring',text:'An identical column',body:'Scoring evidence',sources:[{url:league.id}]},
+        {desk:'rosters',text:'A club column',body:'Team evidence',rosterIds:[1]},
+    ]}}));
+    const merged=api.opinions(opinionEntries);
+    assert.equal(merged.flatMap(e=>e.analysis.stories).length,3);
+    assert.equal(merged[0].analysis.stories[0].sharedLeagues,'League a · League b');
+    assert.equal(merged[0].analysis.stories[0].sources.length,2);
+    assert.equal(opinionEntries[0].analysis.stories[0].sources.length,1,'filtered league keeps its original source');
+    assert.equal(api.opinions(opinionEntries.slice(1))[0].analysis.stories.length,2);
+    const move={created:Date.now()-1000,status:'complete',transaction_id:'top',type:'waiver',adds:{'444':1},settings:{waiver_bid:241}};
+    let transactionEdition;
+    const loadMoves=fail=>api.load({ leagues: [leagues[0]],accountId:'moves', force:true,
+        fetcher:async url=>url.includes('/transactions/') ? {ok:!fail || !url.endsWith('/1'),json:async()=>[move]} : fetcher(url),
+        onUpdate:e=>{transactionEdition=e;} });
+    await loadMoves(false);
+    assert.equal(api.headlines([transactionEdition],'stories','all','waiver claim').length,1,'a transaction repeated in two legs is reported once');
+    await loadMoves(true);
+    assert(transactionEdition.transactionError);
+    assert(!transactionEdition.stories.some(s=>s.stage==='transaction'),'a partial window cannot establish a top bid');
+    assert(transactionEdition.stories.some(s=>s.kind==='recap'),'an unavailable activity log cannot hide results');
     const archived = { ...state.a, stories: state.a.stories.concat({ id: 'old-title', text: 'Old title', documentary: true, eventSeason: 2024, weight: 999 }) };
     assert(!api.headlines([archived]).some(s => s.documentary), 'archive facts cannot compete for current multi-league headlines');
     assert(api.headlines([archived], 'history').some(s => s.id === 'old-title'));
@@ -42,7 +73,7 @@ const fetcher = async url => { calls.push(url); if (url.includes('/state/')) ret
     await api.load({ leagues, accountId: 'user1', fetcher, onUpdate: e => selected[e.league.id] = e });
     assert(selected.a.stories.some(s => s.followedRivalry && s.text.startsWith('Local derby:')), 'saved selections invalidate a warm edition');
     const rivalryDesk = api.headlines(Object.values(selected), 'rivalries', 'a');
-    assert(rivalryDesk.length > 0 && rivalryDesk.every(s => s.category === 'Rivalry watch' || s.category === 'Revenge game'));
+    assert(rivalryDesk.length > 0 && rivalryDesk.every(s => s.category === 'Rivalry watch' || s.category === 'Rematch'));
     delete root.WrWireRivalries;
     const next = calls.length;
     await api.load({ leagues, accountId: 'user2', fetcher, onUpdate() {} });
@@ -163,7 +194,7 @@ const fetcher = async url => { calls.push(url); if (url.includes('/state/')) ret
     assert.equal(restoredRules.analysis.weeklyOpinion.text, 'Passing touchdowns: 6', 'a mid-load source change cannot cache the new opinion under the old rule fingerprint');
     delete root.WrWireAnalyst;
     vm.runInContext(fs.readFileSync('js/shared/league-wire-calendar.js', 'utf8'), root);
-    root.WrWireNfl = { loadWeek: async () => ({ completionVerified: true }) };
+    root.WrWireNfl = { loadWeek: async () => ({ completionVerified: true, fixturesVerified: true }) };
     const earlyFetch = async url => url.includes('/state/') ? { ok: true, json: async () => ({ season: '2026', season_type: 'regular', week: 4, display_week: 3 }) } : fetcher(url);
     let early;
     await api.load({ leagues: [leagues[0]], force: true, fetcher: earlyFetch, onUpdate: entry => { early = entry; } });
@@ -179,6 +210,21 @@ const fetcher = async url => { calls.push(url); if (url.includes('/state/')) ret
     await api.load({ leagues: [leagues[0]], force: true, fetcher: async url => url.endsWith('/matchups/3') ? { ok: true, json: async () => [{ roster_id: 1, points: 79, matchup_id: 1 }, { roster_id: 2, points: 80, matchup_id: 1 }] } : earlyFetch(url), onUpdate: entry => { corrected = entry; } });
     assert.notEqual(corrected.stories.find(s => s.kind === 'recap' && s.week === 3).text, early.stories.find(s => s.kind === 'recap' && s.week === 3).text, 'a scoring correction rebuilds the current recap');
     delete root.WrWireCalendar; delete root.WrWireNfl;
+    // Cold hub and per-league views must use the same name and eligibility evidence.
+    delete root.S.players;
+    const seenCatalogs = [];
+    root.WrWireAnalyst = {
+        sourceKey: (_, players) => players.p?.full_name || '',
+        build: ({ players }) => { seenCatalogs.push(players.p?.full_name); return { stories: [] }; },
+    };
+    const coldLoad = name => api.load({ leagues: [leagues[0]], accountId: 'cold', fetcher,
+        players: { p: { full_name: name } }, onUpdate() {} });
+    await coldLoad('First name');
+    assert.equal(seenCatalogs.at(-1), 'First name');
+    await coldLoad('Corrected name');
+    assert.equal(seenCatalogs.at(-1), 'Corrected name', 'a changed catalog invalidates the old analysis');
+    assert.equal(root.S.players, undefined, 'the reader does not write to the active league');
+    delete root.WrWireAnalyst;
     const ui = fs.readFileSync('js/components/league-wire-portfolio.js', 'utf8');
     assert(ui.includes('showModal()') && ui.includes('onCancel={onClose}') && ui.includes('opener.current?.isConnected'));
     assert(fs.readFileSync('js/app.js', 'utf8').includes('onOpenAllWire={() => setAllWireOpen(true)}'));

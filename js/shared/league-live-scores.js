@@ -23,7 +23,50 @@
         return clamp(nfl.display_week || nfl.week || state.currentWeek || league?.settings?.leg || 1);
     }
     function rosterPoints(row) {
-        return number(row?.custom_points) ?? number(row?.points);
+        // An explicit replacement is the scored result, including zero and
+        // penalties. A malformed replacement cannot verify the original score.
+        return number(row?.custom_points ?? row?.points);
+    }
+    function compareRecord(a, b) {
+        const games = t => (t.wins + t.losses + (t.ties || 0)) || 1;
+        const credits = t => 2 * t.wins + (t.ties || 0);
+        return credits(b) * games(a) - credits(a) * games(b);
+    }
+    // All amounts returned here are integer hundredths. Never rewrite a game
+    // from a season total, or use today's totals in an earlier standings table.
+    function standingTotals(league, row, roster, week) {
+        const stats = roster?.settings, settings = league.settings || {};
+        const cents = field => {
+            const whole = stats?.[field], fraction = stats?.[field + '_decimal'] ?? 0;
+            return Number.isInteger(whole) && Number.isInteger(fraction) && fraction >= 0 && fraction < 100 ? whole * 100 + fraction : null;
+        };
+        const amount = value => Number.isFinite(value) ? Math.round(100 * value) : null;
+        const weeklyPF = amount(row.weeklyPF ?? row.pf ?? row.pointsFor);
+        const weeklyPA = amount(row.weeklyPA ?? row.pa ?? row.pointsAgainst);
+        const officialPF = cents('fpts'), last = Number(settings.last_scored_leg);
+        // A later snapshot is only evidence for a frozen regular season.
+        const frozen = week === Number(settings.playoff_week_start) - 1 && last > week && officialPF === weeklyPF;
+        const posted = Number.isInteger(week) && week >= (Number(settings.start_week) || 1)
+            && (last === week || frozen) && officialPF !== null && weeklyPF !== null
+            && ['wins', 'losses', 'ties'].every(key => Number.isInteger(row[key]) && stats[key] === row[key]);
+        // A matching points-for total cannot date a later points-against correction.
+        const officialPA = cents('fpts_against');
+        const postedPA = posted && (!frozen || officialPA === weeklyPA) ? officialPA : null;
+        return { pf: posted ? officialPF : weeklyPF, pa: postedPA ?? weeklyPA, possible: posted ? cents('ppts') : null,
+            weeklyPF, weeklyPA, throughWeek: week, source: posted ? 'posted' : 'matchups', paSource: postedPA !== null ? 'posted' : 'matchups' };
+    }
+    function scoreScope(league) {
+        const settings = league?.settings || {};
+        const rosters = (league?.rosters || []).map(r => {
+            const s = r.settings || {};
+            return [String(r.roster_id), r.owner_id, s.division ?? r.division, s.wins, s.losses, s.ties,
+                s.fpts, s.fpts_decimal, s.fpts_against, s.fpts_against_decimal, s.ppts, s.ppts_decimal];
+        }).sort(([a],[b]) => a.localeCompare(b));
+        return JSON.stringify([league?.platform || league?.provider || 'sleeper', league?.league_id || league?.id, league?.season,
+            league?.total_rosters, settings.num_teams, settings.start_week, settings.playoff_week_start, settings.league_average_match, settings.last_scored_leg,
+            settings.divisions, settings.playoff_seed_type, settings.playoff_teams, settings.playoff_round_type,
+            settings.leg, league?.status, league?.bracket_overrides_id,
+            Object.entries(league?.scoring_settings || {}).sort(([a],[b]) => a.localeCompare(b)), league?.roster_positions, rosters, ...(league?._portfolioStale ? ['stale'] : [])]);
     }
     function playerPoints(row, pid) {
         return number(row?.players_points?.[String(pid)]);
@@ -111,7 +154,11 @@
         const doc = env.document === undefined ? root.document : env.document;
         const entries = new Map();
         function entry(league, week) {
-            const id = String(league.league_id || league.id), key = id + '|' + week;
+            const id = String(league.league_id || league.id), key = scoreScope(league) + '|' + week;
+            if (entries.size >= 100 && !entries.has(key)) {
+                const idle = [...entries].find(([, value]) => !value.listeners.size && !value.pending);
+                if (idle) entries.delete(idle[0]);
+            }
             if (!entries.has(key)) entries.set(key, { id, week, state: empty(week, true), listeners: new Set(), pending: null, timer: null, controller: null });
             return entries.get(key);
         }
@@ -131,7 +178,8 @@
             e.pending = Promise.resolve().then(() => fetcher('https://api.sleeper.app/v1/league/' + encodeURIComponent(e.id) + '/matchups/' + e.week, { cache: 'no-store', ...(e.controller ? { signal: e.controller.signal } : {}) }))
                 .then(response => { if (!response.ok) throw new Error('Scores could not be refreshed.'); return response.json(); })
                 .then(rows => {
-                    if (!Array.isArray(rows) || rows.some(row => !row || row.roster_id == null)) throw new Error('Score data is unavailable.');
+                    if (!Array.isArray(rows) || rows.some(row => !row || row.roster_id == null)
+                        || new Set(rows.map(row => String(row.roster_id))).size !== rows.length) throw new Error('Score data is unavailable.');
                     e.state = { ...e.state, status: 'ready', rows, groups: groupRows(rows), updatedAt: now(), error: null };
                 })
                 .catch(() => { e.state = { ...e.state, status: e.state.updatedAt !== null ? 'stale' : 'error', error: 'Could not refresh Sleeper scores. Try again shortly.' }; })
@@ -169,8 +217,8 @@
     function useScores(opts) {
         const { league, enabled = true } = opts || {};
         const week = Math.max(1, Math.min(18, Math.floor(Number(opts?.week) || currentWeek(league))));
-        const isSupported = supported(league), id = league?.league_id || league?.id || '';
-        const key = id + '|' + week + '|' + isSupported + '|' + enabled;
+        const isSupported = supported(league);
+        const key = scoreScope(league) + '|' + week + '|' + isSupported + '|' + enabled;
         const React = root.React;
         const [result, setResult] = React.useState(() => ({ key, state: empty(week, isSupported) }));
         React.useEffect(() => {
@@ -187,5 +235,6 @@
         }, [key]);
         return { ...(result.key === key ? result.state : empty(week, isSupported)), refresh };
     }
-    App.LeagueLiveScores = { INTERVAL, supported, currentWeek, rosterPoints, playerPoints, starterProgress, projectedFinish, finishAssumption, groupRows, createClient, useScores };
+    App.LeagueLiveScores = { INTERVAL, supported, currentWeek, rosterPoints, compareRecord, standingTotals, scoreScope,
+        playerPoints, starterProgress, projectedFinish, finishAssumption, groupRows, createClient, useScores };
 })(typeof window !== 'undefined' ? window : globalThis);

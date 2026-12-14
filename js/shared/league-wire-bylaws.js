@@ -6,12 +6,36 @@
     const account = () => root.App?.AccountStorage?.owner?.();
     const revisionKey = league => 'wire_bylaws_revision:' + leagueId(league);
     const sessionRevisions = new Map();
-    const scope = league => JSON.stringify([account(), leagueId(league)]);
-    const revision = league => [sessionRevisions.get(scope(league)), root.App?.AccountStorage?.get?.(revisionKey(league), '')].join('|');
+    const scope = league => JSON.stringify([account(), leagueId(league), league?.season]);
+    const revision = league => JSON.stringify([leagueId(league), league?.season, sessionRevisions.get(scope(league)), root.App?.AccountStorage?.get?.(revisionKey(league), '')]);
     const parser = () => root.App.Commish.Bylaws;
     const validText = text => typeof text === 'string' && !!text.trim() && text.length <= MAX_TEXT && !/[\u0000-\u0008\u000e-\u001f\ufffd]/.test(text);
 
     const load = (league, signal) => parser().loadDocuments(leagueId(league), signal);
+
+    // Only a successful, scoped read can establish that no ruling exists.
+    // The underlying commissioner reader also returns [] after an account
+    // switch, when signed out, or on cancellation.
+    async function loadState(league, signal) {
+        const stamp = revision(league), owner = account();
+        const failed = error => ({ status: 'error', docs: [], revision: stamp, error });
+        if (!account() || !leagueId(league)) return failed('Sign in and choose a league to verify its rules.');
+        try {
+            const docs = await load(league, signal);
+            if (signal?.aborted || account() !== owner || stamp !== revision(league)) return failed('League rules changed. Verification pending.');
+            if (!Array.isArray(docs) || docs.some(d => !d?.name || !d?.text?.trim() || !Array.isArray(d.clauses) || !d.clauses.length))
+                return failed('League documents are incomplete.');
+            return { status: 'ready', docs, revision: stamp, owner };
+        } catch (_) { return failed('League documents could not load.'); }
+    }
+    function forecastHold(league, state) {
+        if (!state || state.status === 'loading') return 'Checking league rules…';
+        if (state.status !== 'ready' || !account() || !leagueId(league) || !Array.isArray(state.docs)) return 'League rules could not be verified.';
+        if (state.owner !== account() || state.revision !== revision(league)) return 'League rules changed. Verification pending.';
+        if (state.docs.some(doc => doc.category === 'playoff_ruling') || playoffClause(clausesOf(state.docs)))
+            return 'Forecast unavailable for the saved playoff rule.';
+        return '';
+    }
 
     function changed(league) {
         const stamp = root.crypto.randomUUID();
@@ -41,11 +65,11 @@
     }
     async function remove(league, key) {
         const id = leagueId(league), owner = account();
-        if (!id || !owner || !parser().isWireImport(key) || !await root.OD?.deleteLeagueDoc?.(id, key)) throw Error('The source could not be removed. Try again.');
+        if (!id || !owner || !parser().isWireImport(key) || !await root.OD?.deleteLeagueDoc?.(id, key)) throw Error('The source could not be removed.');
         if (owner === account()) changed(league);
     }
 
-    const playoffTerms = 'playoff postseason seed seeding wildcard wild-card tiebreak tiebreaker tie-break cutline';
+    const playoffTerms = 'playoff postseason seed seeding wildcard wild-card tiebreak tiebreaker tie-break cutline berth bracket reseed bye';
     const topicTerms = [
         [/trade/i, 'trade trading veto deadline'],
         [/waiver|faab/i, 'waiver waivers FAAB bidding free agency'],
@@ -80,10 +104,12 @@
             const text = c.heading + ' ' + c.body;
             const playoff = /\b(?:playoffs?|postseason)\b/i.test(text);
             const seeding = /\b(?:seeds?|seeding|seeded|wild[\s-]?cards?|tie[\s-]?break(?:er)?s?|cutline)\b/i.test(text);
+            if (/\b(?:berths?|re[\s-]?seed(?:s|ed|ing)?|championship bracket|first[\s-]round byes?)\b/i.test(text)) return true;
+            if (/\b(?:divisions?|conference|regular[\s-]season)\b/i.test(text) && /\b(?:qualif\w*|byes?|advance\w*)\b/i.test(text)) return true;
             if (seeding && (playoff || !/\b(?:draft|lottery|waivers?)\b/i.test(text))) return true;
-            return playoff && /\b(?:qualif\w*|field|spots?|berths?|teams?|make|reach|advance|top)\b/i.test(text);
+            return playoff && /\b(?:qualif\w*|field|spots?|bracket|byes?|teams?|make|reach|advance|top)\b/i.test(text);
         });
-        return quote(matches, playoffTerms + ' qualify qualification berth');
+        return quote(matches, playoffTerms + ' qualify qualification advance');
     }
-    root.WrWireBylaws = { load, save, remove, revision, clausesOf, annotate, playoffClause, validText, MAX_TEXT };
+    root.WrWireBylaws = { load, loadState, forecastHold, save, remove, revision, clausesOf, annotate, playoffClause, validText, MAX_TEXT };
 })(typeof window !== 'undefined' ? window : globalThis);

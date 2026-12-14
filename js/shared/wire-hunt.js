@@ -21,17 +21,10 @@
                 });
             }
         }
-        return { rows };
+        return { scope:{league_id:league.league_id || league.id, season:league.season}, rows };
     }
     function fullSchedule(pairs, race) {
-        const ids = new Set(race.rows.map(r => r.id));
-        for (let offset = 1; offset <= race.remainingWeeks; offset++) {
-            const games = pairs?.[race.throughWeek + offset];
-            if (!Array.isArray(games) || games.some(g => !Array.isArray(g) || g.length !== 2)) return false;
-            const entrants = games.flat().map(String);
-            if (entrants.length !== ids.size || new Set(entrants).size !== ids.size || entrants.some(id => !ids.has(id))) return false;
-        }
-        return true;
+        return root.App?.PlayoffOdds?.fullSchedule(pairs, race) === true;
     }
     function advantage(a, b) {
         if (!a?.weekly.length || !b?.weekly.length) return null;

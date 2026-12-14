@@ -185,7 +185,7 @@
         const s = ctx.league.settings || {}, teams = Number(s.playoff_teams);
         if (!Number.isInteger(teams) || teams < 1 || teams >= ctx.league.rosters.length) return 'A competitive playoff field has not been verified.';
         if (Number(s.divisions || 0) > 0) return 'Division qualification rules are not modeled; playoff odds are unavailable.';
-        if (s.playoff_seed_type == null || Number(s.playoff_seed_type) !== 0 || (ctx.league.bracket_overrides_id != null && str(ctx.league.bracket_overrides_id) !== '0'))
+        if (![0,1].includes(s.playoff_seed_type) || (ctx.league.bracket_overrides_id != null && str(ctx.league.bracket_overrides_id) !== '0'))
             return 'Standard record and points-for seeding has not been verified.';
         return null;
     }

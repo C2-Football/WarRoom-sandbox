@@ -224,6 +224,24 @@ async function build() {
     .flatMap(entry => entry.isDirectory() ? duatFiles(directory + '/' + entry.name) : entry.isFile() ? [directory + '/' + entry.name] : []);
   const duatStyles = fs.readdirSync(ROOT).filter(name => /^duat(?:-[a-z-]+)?\.css$/.test(name));
   const dashboardStyles = ['dashboard-lenses.css', 'dashboard-builder.css', 'dashboard-views.css', 'dashboard-reminders.css', 'lens-composition.css'];
+  // The Pages sandbox shares the live scoreboard service. Keep status reads
+  // independent until the relay supports them. Only this public parser ships.
+  if (process.env.GITHUB_REPOSITORY === 'C2-Football/WarRoom-sandbox') {
+    const file = 'js/shared/wire-status.js';
+    const source = fs.readFileSync(path.join(ROOT, 'supabase/functions/_shared/wire-status.mjs'), 'utf8');
+    const hash = contentHash(source);
+    const script = '<script src="js/shared/league-wire-updates.js';
+    const policy = "connect-src 'self'";
+    const endpoint = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries';
+    const page = htmlByEntry['index.html'];
+    if (!page.includes(script) || !page.includes(policy) || !source.includes(endpoint)) {
+      throw new Error('Check the sandbox Wire status source and policy');
+    }
+    fs.writeFileSync(path.join(OUT_DIR, file), source);
+    assetHash.set(file, hash);
+    htmlByEntry['index.html'] = page.replace(policy, policy + ' ' + endpoint)
+      .replace(script, `<script data-wire-status="${hash}" src="js/shared/league-wire-updates.js`);
+  }
   for (const name of [...duatStyles, ...dashboardStyles, ...duatFiles('images/duat'), 'data/duat/lore-catalog.json']) {
     assetHash.set(name, contentHash(fs.readFileSync(path.join(ROOT, name))));
   }
@@ -232,7 +250,7 @@ async function build() {
   const revision = process.env.GITHUB_SHA || execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
   fs.writeFileSync(path.join(OUT_DIR, 'release.json'), JSON.stringify({
     revision, builtAt: new Date().toISOString(), environment: process.env.GITHUB_REPOSITORY || 'local-preview',
-    assets: Object.fromEntries([...assetHash].filter(([name]) => name.includes('time-league') || name.includes('duat') || name.includes('dashboard-') || name.includes('lens-') || WORKERS.includes(name) || name === 'js/shared/reminder-unsubscribe.js')),
+    assets: Object.fromEntries([...assetHash].filter(([name]) => name.includes('time-league') || name.includes('duat') || name.includes('dashboard-') || name.includes('lens-') || WORKERS.includes(name) || name === 'js/shared/reminder-unsubscribe.js' || name === 'js/shared/wire-status.js')),
   }, null, 2) + '\n');
 
   const pct = rawBytes ? Math.round((1 - outBytes / rawBytes) * 100) : 0;

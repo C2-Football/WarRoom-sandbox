@@ -1709,7 +1709,7 @@
             return (
                 <main className="hub-franchise-picker experience-hub">
                     <div className={'hub-welcome' + (playoffLeagues.length ? ' hub-playoff-lead' : '')}>
-                        {playoffLeagues.length > 0 ? <h1><button type="button" onClick={() => { cancelLinkedLeagueRoute(true); setAllWireOpen('playoffs'); }}>
+                        {playoffLeagues.length > 0 ? <h1><button type="button" onClick={event => { event?.currentTarget?.focus?.({preventScroll:true}); cancelLinkedLeagueRoute(true); setAllWireOpen('playoffs'); }}>
                             <small>The Wire · Playoff edition</small>
                             <strong>{playoffLeagues.every(l => window.WrWirePortfolio.playoffPhase(l) === 'Postseason') ? 'The postseason' : 'The playoff race'}</strong>
                             <span>{playoffLeagues.length} {playoffLeagues.length === 1 ? 'league' : 'leagues'} in focus <b aria-hidden="true">→</b></span>
@@ -1731,7 +1731,7 @@
                         <div id="hub-league-results" className="hub-league-grid">{leagueCards}</div>
                         {!query && leagueCards.length > 3 && <button type="button" className="hub-more-leagues" aria-expanded={hubAllLeagues} aria-controls="hub-league-results" onClick={() => setHubAllLeagues(!hubAllLeagues)}><span>{hubAllLeagues ? 'Show fewer leagues' : 'Show all ' + leagues.length + ' leagues'}</span><span aria-hidden="true">{hubAllLeagues ? '⌃' : '⌄'}</span></button>}
                         {!filtered.length && <div className="hub-empty" role="status"><strong>{query ? 'No matching leagues' : hubSyncing ? 'Bringing your leagues together…' : incomplete ? 'Your league data is unavailable.' : 'Your first league starts here.'}</strong><p>{query ? 'Try another team name, league, or format.' : hubSyncing ? 'You can explore Games while your leagues sync.' : incomplete ? 'Retry the sync above to load your teams.' : 'Connect your fantasy account to see your teams in one place.'}</p>{query ? <button type="button" className="hub-add-button" onClick={() => setLeagueQuery('')}>Clear search</button> : !hubSyncing && !incomplete && <button type="button" className="hub-add-button" onClick={() => { cancelLinkedLeagueRoute(true); setShowConnect(true); }}>Connect a league</button>}</div>}
-                        {sleeperLeagues.length > 0 && <button type="button" className="hub-wire-entry wr-all-wire-launch" onClick={() => { cancelLinkedLeagueRoute(true); setAllWireOpen(true); }}><span className="hub-wire-icon" aria-hidden="true">W</span><span><strong>The Wire</strong><span>One front page for your leagues</span></span><b aria-hidden="true">→</b></button>}
+                        {sleeperLeagues.length > 0 && <button type="button" className="hub-wire-entry wr-all-wire-launch" onClick={event => { event?.currentTarget?.focus?.({preventScroll:true}); cancelLinkedLeagueRoute(true); setAllWireOpen(true); }}><span className="hub-wire-icon" aria-hidden="true">W</span><span><strong>The Wire</strong><span>All leagues</span></span><b aria-hidden="true">→</b></button>}
                     </section>
                     <div className="hub-experience-grid">
                         {(EMPIRE_ENABLED || COMMISH_ENABLED) && <section id="hub-management" className="hub-management" aria-labelledby="hub-management-title">

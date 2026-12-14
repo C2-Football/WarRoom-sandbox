@@ -13,6 +13,7 @@ globalThis.fetch = () => Promise.resolve({ ok: false });
 
 const StartSit = require('../js/shared/startsit-engine.js');
 const WeeklyProj = require('../js/shared/weekly-proj.js');
+for (const module of ['league-live-scores','matchup','league-wire-seventh-seed','wire-field-seeding']) require('../js/shared/'+module);
 const Luck = require('../js/shared/luck-engine.js');
 const Odds = require('../js/shared/playoff-odds.js');
 const Faab = require('../js/shared/faab-engine.js');
@@ -26,7 +27,9 @@ function test(name, fn) {
 
 // ── Luck ledger ─────────────────────────────────────────────────────
 // 4 teams, 3 weeks, hand-checkable scores. Matchups: (1v2), (3v4) each week.
+const standard = {playoff_week_start:6, playoff_seed_type:0, playoff_round_type:0};
 const luckLeague = {
+  league_id:'synthetic', season:'2026',
   rosters: [1, 2, 3, 4].map(id => ({ roster_id: id, owner_id: 'u' + id })),
   users: [1, 2, 3, 4].map(id => ({ user_id: 'u' + id, display_name: 'Team ' + id })),
 };
@@ -63,7 +66,7 @@ test('luck: expected wins and luck are consistent', () => {
 });
 
 test('luck: unplayed weeks are dropped by the fetch gate, zero-score rows still count in compute', () => {
-  const withDead = { ...weeklyScores, 4: [{ rosterId: 1, points: 0, matchupId: 'a' }, { rosterId: 2, points: 0, matchupId: 'a' }] };
+  const withDead = { ...weeklyScores, 4: [{ rosterId: 1, points: 0, matchupId: 'a' }, { rosterId: 2, points: 0, matchupId: 'a' }, {rosterId:3,points:0,matchupId:'b'}, {rosterId:4,points:0,matchupId:'b'}] };
   // buildLedger trusts its input; the "≥2 real scores" gate lives in fetchWeeklyScores.
   const { weeks } = Luck.buildLedger({ league: luckLeague, weeklyScores: withDead });
   assert.deepStrictEqual(weeks, [1, 2, 3, 4]);
@@ -77,13 +80,16 @@ function oddsFixture() {
     if (r.rosterId === 1) r.weekly = r.weekly.map(g => ({ ...g, pts: 150 }));
     if (r.rosterId === 4) r.weekly = r.weekly.map(g => ({ ...g, pts: 70 }));
   });
+  for (const t of ledger.rows) for (const g of t.weekly) {
+    g.opponentPoints = ledger.rows.find(other=>String(other.rosterId)===g.opponentId).weekly.find(opp=>opp.week===g.week).pts;
+  }
   const futurePairs = { 4: [[1, 3], [2, 4]], 5: [[1, 4], [2, 3]] };
   return { ledger, futurePairs };
 }
 
 test('odds: deterministic for a fixed seed', () => {
   const { ledger, futurePairs } = oddsFixture();
-  const league = { ...luckLeague, settings: { playoff_teams: 2 } };
+  const league = { ...luckLeague, settings: { ...standard, playoff_teams: 2 } };
   const a = Odds.simulate({ league, ledger, futurePairs, myRosterId: 1, sims: 2000, seed: 7 });
   const b = Odds.simulate({ league, ledger, futurePairs, myRosterId: 1, sims: 2000, seed: 7 });
   assert.deepStrictEqual(a.rows, b.rows, 'same seed → same odds');
@@ -91,7 +97,7 @@ test('odds: deterministic for a fixed seed', () => {
 
 test('odds: dominant team clears the field; probabilities are coherent', () => {
   const { ledger, futurePairs } = oddsFixture();
-  const league = { ...luckLeague, settings: { playoff_teams: 2 } };
+  const league = { ...luckLeague, settings: { ...standard, playoff_teams: 2 } };
   const r = Odds.simulate({ league, ledger, futurePairs, myRosterId: 1, sims: 4000, seed: 11 });
   const t1 = r.rows.find(x => x.rosterId === 1);
   const t4 = r.rows.find(x => x.rosterId === 4);
@@ -105,7 +111,7 @@ test('odds: dominant team clears the field; probabilities are coherent', () => {
 
 test('odds: leverage brackets the unconditional probability', () => {
   const { ledger, futurePairs } = oddsFixture();
-  const league = { ...luckLeague, settings: { playoff_teams: 2 } };
+  const league = { ...luckLeague, settings: { ...standard, playoff_teams: 2 } };
   const r = Odds.simulate({ league, ledger, futurePairs, myRosterId: 2, sims: 4000, seed: 3 });
   assert.ok(r.leverage, 'leverage computed for a team with a current-week game');
   assert.ok(r.leverage.ifWin >= r.leverage.current, 'winning cannot hurt');
@@ -117,7 +123,7 @@ test('odds: division winners are seeded when rosters carry divisions', () => {
   const { ledger, futurePairs } = oddsFixture();
   const league = {
     ...luckLeague,
-    settings: { playoff_teams: 2, divisions: 2 },
+    settings: { ...standard, playoff_teams: 2, divisions: 2 },
     rosters: luckLeague.rosters.map(r => ({ ...r, settings: { division: r.roster_id <= 2 ? 1 : 2 } })),
   };
   const r = Odds.simulate({ league, ledger, futurePairs, sims: 2000, seed: 5 });
@@ -130,12 +136,13 @@ test('odds: division winners are seeded when rosters carry divisions', () => {
 
 test('odds: median leagues count historical and future median decisions exactly once', () => {
   const ledger = Luck.buildLedger({ league: luckLeague, weeklyScores });
-  const league = { ...luckLeague, settings: { playoff_teams: 2, league_average_match: 1 } };
+  const league = { ...luckLeague, settings: { ...standard, playoff_teams: 2, league_average_match: 1 } };
   const before = JSON.stringify(ledger);
-  const past = Odds.simulate({ league, ledger, futurePairs: {}, sims: 500 });
-  assert.equal(past.medianEnabled, true);
-  assert.equal(past.rows.find(r=>r.rosterId===1).projWins,4,'Two H2H and two median wins');
-  assert.equal(past.rows.find(r=>r.rosterId===1).projLosses,2);
+  assert.equal(Odds.simulate({league,ledger,futurePairs:{}}),null,'missing schedules withhold odds');
+  const past = {rows:Odds.standings(league,ledger,3)};
+  league.settings.playoff_week_start=5;
+  assert.equal(past.rows.find(r=>r.id==='1').wins,4,'Two H2H and two median wins');
+  assert.equal(past.rows.find(r=>r.id==='1').losses,2);
   const future = Odds.simulate({ league, ledger, futurePairs: {4:[[1,2],[3,4]]}, myRosterId:1, sims:1000 });
   assert(future.leverage);
   for(const row of future.rows) assert(Math.abs(row.projWins+row.projLosses-8)<0.11,'Four weeks create eight decisions');
@@ -145,17 +152,17 @@ test('odds: median leagues count historical and future median decisions exactly 
   const preciseScores={1:[{rosterId:1,matchupId:1,points:100.01},{rosterId:2,matchupId:1,points:100.02}]};
   const preciseLeague={rosters:luckLeague.rosters.slice(0,2),settings:league.settings};
   const preciseLedger={...Luck.buildLedger({league:preciseLeague,weeklyScores:preciseScores}),weeklyScores:preciseScores};
-  const precise=Odds.simulate({league:preciseLeague,ledger:preciseLedger,sims:500});
-  assert.equal(precise.rows.find(r=>r.rosterId===1).projWins,0,'Rounded display scores do not manufacture a median tie');
-  assert.equal(precise.rows.find(r=>r.rosterId===2).projWins,2);
+  const precise={rows:Odds.standings(preciseLeague,preciseLedger,1)};
+  assert.equal(precise.rows.find(r=>r.id==='1').wins,0,'Rounded display scores do not manufacture a median tie');
+  assert.equal(precise.rows.find(r=>r.id==='2').wins,2);
 });
 
 test('odds: zero-based division IDs participate in division-winner seeding', () => {
   const {ledger,futurePairs}=oddsFixture();
-  const league={...luckLeague,settings:{playoff_teams:2,divisions:2},rosters:luckLeague.rosters.map(r=>({...r,settings:{division:r.roster_id<=2?0:1}}))};
+  const league={...luckLeague,settings:{...standard,playoff_teams:2,divisions:2},rosters:luckLeague.rosters.map(r=>({...r,settings:{division:r.roster_id<=2?0:1}}))};
   assert.equal(Odds.simulate({league,ledger,futurePairs,sims:500}).usedDivisions,true);
   league.rosters[0].settings.division=null;
-  assert.equal(Odds.simulate({league,ledger,futurePairs,sims:500}).usedDivisions,false);
+  assert.equal(Odds.simulate({league,ledger,futurePairs,sims:500}),null,'incomplete divisions cannot fall back to overall standings');
 });
 
 // ── FAAB ────────────────────────────────────────────────────────────
@@ -299,7 +306,7 @@ async function testAsync(name, fn) {
       // Weeks 1–3 played; 4–5 all zeros (unplayed) → must be dropped, so an
       // in-progress or future week can't hand everyone an 0-11 all-play line.
       if (w >= 4) return Promise.resolve([{ roster_id: 1, points: 0, matchup_id: 'a' }, { roster_id: 2, points: 0, matchup_id: 'a' }]);
-      return Promise.resolve([{ roster_id: 1, points: 100 + w, matchup_id: 'a' }, { roster_id: 2, points: 90, matchup_id: 'a' }]);
+      return Promise.resolve([{ roster_id: 1, points: 100 + w, matchup_id: 'a' }, { roster_id: 2, points: 90, matchup_id: 'a' }, {roster_id:3,points:65,matchup_id:'b'}, {roster_id:4,points:60,matchup_id:'b'}]);
     };
     try {
       const league = { league_id: 'L1', rosters: luckLeague.rosters, users: luckLeague.users };

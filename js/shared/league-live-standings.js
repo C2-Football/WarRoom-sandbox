@@ -1,23 +1,28 @@
-// A standings snapshot reconstructed from completed matchup weeks. Official
-// records are display-only: their posting time must never decide the baseline.
+// Results come from games. Matching posted totals can correct the completed
+// points baseline, but can never add a game or replace a live score.
 (function (root) {
     'use strict';
     const App = root.App = root.App || {};
     const num = v => typeof v === 'number' && Number.isFinite(v) ? v : null;
     const id = v => String(v);
-    const points = r => num(r?.custom_points) ?? num(r?.points);
+    const points = r => App.LeagueLiveScores?.rosterPoints ? App.LeagueLiveScores.rosterPoints(r) : num(r?.custom_points ?? r?.points);
+    const compareRecord = (a,b) => App.LeagueLiveScores?.compareRecord
+        ? App.LeagueLiveScores.compareRecord(a,b)
+        : (2*b.wins+(b.ties||0))*(a.wins+a.losses+(a.ties||0)||1) - (2*a.wins+(a.ties||0))*(b.wins+b.losses+(b.ties||0)||1);
     const result = (a, b) => a > b ? 'W' : a < b ? 'L' : 'T';
     function add(row, outcome) {
         row[outcome === 'W' ? 'wins' : outcome === 'L' ? 'losses' : 'ties']++;
     }
     function rank(rows) {
         // Remove addition noise before PF breaks record ties (e.g. 0.1 + 0.2).
-        rows.forEach(r => { r.pointsFor = Math.round(r.pointsFor * 1e6) / 1e6; if (r.pointsAgainst != null) r.pointsAgainst = Math.round(r.pointsAgainst * 1e6) / 1e6; });
-        const sorted = rows.slice().sort((a,b) => b.wins-a.wins || a.losses-b.losses || b.pointsFor-a.pointsFor || id(a.rosterId).localeCompare(id(b.rosterId)));
+        rows.forEach(r => {
+            for (const key of ['pointsFor','pointsAgainst','weeklyPF','weeklyPA']) if (r[key] != null) r[key] = Math.round(r[key] * 1e6) / 1e6;
+        });
+        const sorted = rows.slice().sort((a,b) => compareRecord(a,b) || b.pointsFor-a.pointsFor || id(a.rosterId).localeCompare(id(b.rosterId)));
         const played = sorted.some(r => r.wins+r.losses+r.ties > 0);
         sorted.forEach((r,i) => {
             const prev = sorted[i-1];
-            r.rank = !played ? null : prev && prev.wins === r.wins && prev.losses === r.losses && prev.pointsFor === r.pointsFor ? prev.rank : i+1;
+            r.rank = !played ? null : prev && compareRecord(prev,r) === 0 && prev.pointsFor === r.pointsFor ? prev.rank : i+1;
             r.streak = r.form.length ? (() => { const last=r.form[r.form.length-1]; let n=0; for(let j=r.form.length-1;j>=0 && r.form[j]===last;j--) n++; return last+n; })() : null;
         });
         return sorted;
@@ -42,7 +47,7 @@
         const playoff = Number(league.settings?.playoff_week_start) || 19;
         if (!Number.isInteger(week) || week < start || week > 18 || week >= playoff) return fallback('Official standings · outside the regular-season schedule.');
         const medianEnabled = Number(league.settings?.league_average_match) === 1;
-        const rows = officialRows.map(r => ({...r,wins:0,losses:0,ties:0,pointsFor:0,pointsAgainst:0,form:[]}));
+        const rows = officialRows.map(r => ({...r,wins:0,losses:0,ties:0,pointsFor:0,pointsAgainst:0,weeklyPF:0,weeklyPA:0,pointsSource:'matchups',paSource:'matchups',pointsThroughWeek:start-1,form:[],weekly:[]}));
         const byId = new Map(rows.map(r => [id(r.rosterId),r]));
         if (byId.size !== rows.length || !rows.length) return fallback('The league roster list is unavailable.');
         const history = new Map(Array.isArray(priorWeeks) ? priorWeeks.map(w => [Number(w.week),w.rows]) : Object.entries(priorWeeks).map(([w,v]) => [Number(w),v]));
@@ -52,14 +57,17 @@
             for (const r of raw) {
                 if (!r || !byId.has(id(r.roster_id)) || seen.has(id(r.roster_id))) return null;
                 seen.add(id(r.roster_id));
-                const key = r.matchup_id == null ? 'bye:'+r.roster_id : 'match:'+r.matchup_id;
+                const matchup = r.matchup_id;
+                if (matchup !== null && !Number.isFinite(matchup) && !(typeof matchup === 'string' && matchup.trim())) return null;
+                const key = matchup === null ? 'bye:'+r.roster_id : 'match:'+id(matchup).trim();
                 if (!groups.has(key)) groups.set(key,[]);
                 groups.get(key).push(r);
             }
-            if (seen.size !== rows.length || [...groups.values()].some(g => g.length > 2 || (g.length === 1 && g[0].matchup_id != null))) return null;
+            if (seen.size !== rows.length || ![...groups.values()].some(g=>g.length===2)
+                || [...groups.values()].some(g => g.length > 2 || (g.length === 1 && g[0].matchup_id != null))) return null;
             return [...groups.values()];
         }
-        function apply(groups, historical) {
+        function apply(groups, historical, gameWeek = week) {
             const startSet = startedRosterIds == null ? null : new Set(Array.from(startedRosterIds,id));
             let applied = false, pending = false;
             const all = groups.flat();
@@ -75,8 +83,16 @@
                 g.forEach(r => {
                     const target=byId.get(id(r.roster_id)), opponent=g.find(x => x!==r);
                     target.pointsFor+=points(r);
+                    target.weeklyPF+=points(r);
+                    if (!historical) {
+                        target.pointsSource += '+live';
+                        target.paSource += '+live';
+                        target.pointsThroughWeek = week;
+                    }
                     if (opponent) {
                         const outcome=result(points(r),points(opponent));
+                        target.weekly.push({week:gameWeek, pts:points(r), opponentId:id(opponent.roster_id), opponentPoints:points(opponent)});
+                        target.weeklyPA+=points(opponent);
                         target.pointsAgainst+=points(opponent); add(target,outcome); target.form.push(outcome);
                         if (!historical) target.currentResult=outcome;
                     }
@@ -96,9 +112,23 @@
         for (let w=start;w<week;w++) {
             const groups=inspect(history.get(w));
             if (!groups || groups.flat().some(r => points(r)===null)) return fallback('Complete scores before Week '+week+' are needed to calculate live standings.');
-            apply(groups,true);
+            apply(groups,true,w);
         }
-        const baselineRows=rank(rows.map(r=>({...r,form:r.form.slice()})));
+        function reconcile(through) {
+            if (through < start) return;
+            rows.forEach(row => {
+                const roster = source.find(r => id(r.roster_id) === id(row.rosterId));
+                const totals = App.LeagueLiveScores?.standingTotals?.(league, row, roster, through);
+                row.pointsThroughWeek = through;
+                if (totals?.source !== 'posted') return;
+                row.pointsFor = totals.pf / 100;
+                row.pointsSource = totals.source;
+                row.postedThroughWeek = through;
+                if (totals.paSource === 'posted') { row.pointsAgainst = totals.pa / 100; row.paSource = totals.paSource; }
+            });
+        }
+        reconcile(week-1);
+        const baselineRows=rank(rows.map(r=>({...r,form:r.form.slice(),weekly:r.weekly.slice()})));
         const baselineRanks=new Map(baselineRows.map(r=>[id(r.rosterId),r.rank]));
         rows.forEach(r=>{r.baselineRank=baselineRanks.get(id(r.rosterId));});
         const groups=inspect(board?.rows ?? board?.groups?.flatMap(g=>g.teams));
@@ -106,6 +136,7 @@
         const future=Number.isFinite(Number(currentWeek)) && week>Number(currentWeek);
         if (groups && !future && (board?.week == null || Number(board.week) === week)) state=apply(groups,false);
         else if (!future && (started || startedRosterIds?.length)) state.pending=true;
+        if (state.applied && !state.pending && rows.every(r => r.pointsThroughWeek === week)) reconcile(week);
         const sorted=rank(rows);
         sorted.forEach(r=>{r.rankChange=r.rank!==null && r.baselineRank!==null ? r.baselineRank-r.rank : null;});
         const status=state.pending ? 'partial' : state.applied ? 'live' : 'baseline';
@@ -149,24 +180,21 @@
     // seeding uses record percentage, PF, then higher PA; division winners take
     // the first seeds. A stable roster ID orders unresolved ties for display
     // only, and must never decide who is inside the field.
-    function playoffPicture({ league, rows = [], baselineRows = [] } = {}) {
+    function playoffPicture({ league, rows = [], baselineRows = [], ledger, forecastHold, seedingRule, seedReport } = {}) {
         const settings = league?.settings || {};
         const rowId = row => row?.rosterId ?? row?.roster_id;
-        const numeric = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
+        const numeric = value => Number.isFinite(value) ? Math.round(value * 100) : null;
         const record = row => {
             const values = [row?.wins, row?.losses, row?.ties ?? 0];
             if (!values.every(value => Number.isInteger(value) && value >= 0)) return null;
             const [wins, losses, ties] = values;
             return { credits: 2 * wins + ties, games: wins + losses + ties };
         };
-        const compareRecord = (left, right) => {
-            const a = record(left), b = record(right);
-            return b.credits * (a.games || 1) - a.credits * (b.games || 1);
-        };
         const stable = (left, right) => String(rowId(left)).localeCompare(String(rowId(right)));
         // Build whole tie groups before PA ordering. If any PA is missing, the
         // whole equal-record/PF group remains unresolved, avoiding a non-
         // transitive comparator that treats A = missing = B but A != B.
+        let breakByPA = true;
         const ordered = source => {
             const sorted = source.slice().sort((a, b) => compareRecord(a, b) || stable(a, b));
             const groups = [];
@@ -176,17 +204,17 @@
                 const sameRecord = sorted.slice(index, end);
                 if (sameRecord.some(row => numeric(row.pointsFor) === null)) groups.push(sameRecord.sort(stable));
                 else {
-                    sameRecord.sort((a, b) => b.pointsFor - a.pointsFor || stable(a, b));
+                    sameRecord.sort((a, b) => numeric(b.pointsFor) - numeric(a.pointsFor) || stable(a, b));
                     for (let cursor = 0; cursor < sameRecord.length;) {
                         let stop = cursor + 1;
-                        while (stop < sameRecord.length && sameRecord[cursor].pointsFor === sameRecord[stop].pointsFor) stop++;
+                        while (stop < sameRecord.length && numeric(sameRecord[cursor].pointsFor) === numeric(sameRecord[stop].pointsFor)) stop++;
                         const samePoints = sameRecord.slice(cursor, stop);
-                        if (samePoints.some(row => numeric(row.pointsAgainst) === null)) groups.push(samePoints.sort(stable));
+                        if (!breakByPA || samePoints.some(row => numeric(row.pointsAgainst) === null)) groups.push(samePoints.sort(stable));
                         else {
-                            samePoints.sort((a, b) => b.pointsAgainst - a.pointsAgainst || stable(a, b));
+                            samePoints.sort((a, b) => numeric(b.pointsAgainst) - numeric(a.pointsAgainst) || stable(a, b));
                             for (let pa = 0; pa < samePoints.length;) {
                                 let next = pa + 1;
-                                while (next < samePoints.length && samePoints[pa].pointsAgainst === samePoints[next].pointsAgainst) next++;
+                                while (next < samePoints.length && numeric(samePoints[pa].pointsAgainst) === numeric(samePoints[next].pointsAgainst)) next++;
                                 groups.push(samePoints.slice(pa, next));
                                 pa = next;
                             }
@@ -206,8 +234,8 @@
             && new Set(rosterIds.map(String)).size === rosterIds.length && rows.length === rosterIds.length
             && rows.every(row => rosterMap.has(String(rowId(row)))));
         const divisionOf = row => {
-            const roster = rosterMap.get(String(rowId(row))), value = roster?.settings?.division;
-            if (value == null || (typeof value !== 'number' && typeof value !== 'string') || String(value).trim() === '' || !Object.prototype.hasOwnProperty.call(roster.settings, 'division')) return null;
+            const roster = rosterMap.get(String(rowId(row))), value = roster?.settings?.division ?? roster?.division;
+            if (value == null || (typeof value !== 'number' && typeof value !== 'string') || String(value).trim() === '') return null;
             const key = Number(value);
             return Number.isInteger(key) && key >= 0 ? String(key) : null;
         };
@@ -258,21 +286,59 @@
         if (rows.length > 0 && slots === rows.length) return no('All teams qualify.');
         if (settings.playoff_teams == null || !Number.isInteger(slots) || slots < 1 || slots >= rows.length) return no('A competitive playoff field has not been verified.');
         if (!completeRecords(rows)) return no('Complete team records are needed to show the playoff cutline.');
+        if (forecastHold) return no(forecastHold);
+        // A provisional table can still display records with incomplete
+        // games. Only pass a common, fully paired cutoff to the HQ resolver.
+        const resolver = App.PlayoffSeeding;
+        if (!resolver && (seedingRule || seedReport || App.PsychoSeeding?.applies?.(league))) return no('League qualification rules are unavailable.');
+        if (resolver && !leagueRosters.length) return no('A complete roster list is required to verify the playoff field.');
+        const resolve = source => {
+            if (!resolver) return null;
+            const start = Number(settings.start_week) || 1;
+            const decisions = Number(settings.league_average_match) === 1 ? 2 : 1;
+            const games = record(source[0]).games;
+            if (!games || games % decisions || source.some(t => record(t).games !== games)) return {available:false, note:'Playoff places require the same completed schedule for every team.'};
+            const throughWeek = start - 1 + games / decisions;
+            if (source.some(t => t.pointsThroughWeek != null && t.pointsThroughWeek !== throughWeek)) return {available:false, note:'The scoring weeks do not match the standings.'};
+            const raceRows = source.map(t => ({...t, id:String(rowId(t)), ties:t.ties ?? 0}));
+            const history = raceRows.map(t => {
+                const weekly = t.weekly || ledger?.rows?.find(r=>String(r.rosterId) === t.id)?.weekly || [];
+                const games = Array.isArray(weekly) ? weekly.filter(g => g?.week <= throughWeek) : [];
+                const wins = games.filter(g => g.pts > g.opponentPoints).length;
+                const ties = games.filter(g => g.pts === g.opponentPoints).length;
+                return {rosterId:t.id, weekly:wins === t.wins && ties === t.ties ? games : []};
+            });
+            return resolver.prepare({league, race:{rows:raceRows, throughWeek, slots, seedingRule, seedReport}, ledger:{rows:history}});
+        };
+        const model = resolve(rows);
+        if (model && !model.available) return no(model.note);
+        if (model && model.mode !== 'standard' && model.current?.unresolved) return no('The available tiebreakers do not establish the playoff field.');
+        breakByPA = !model || model.mode === 'standard';
+        const divisionBerths = model ? model.automaticBerths > 0 : hasDivisions;
         const override = league.bracket_overrides_id;
-        let mode = settings.playoff_seed_type === 0 && (override == null || String(override) === '0') ? 'standard' : 'record';
+        let mode = model?.available || [0,1].includes(settings.playoff_seed_type) && (override == null || String(override) === '0') ? 'standard' : 'record';
         const notes = [];
+        if (model && model.mode !== 'standard') notes.push(model.note);
         if (mode === 'record') notes.push('Custom or unverified seeding rules may change the playoff field.');
-        if (declarations > 0 && !hasDivisions) {
+        if (model?.mode !== 'ctb' && declarations > 0 && !hasDivisions) {
             mode = 'record';
             notes.push('Division data is incomplete; division rules may change the playoff field.');
         }
-        if (hasDivisions && slots < divisionKeys.length) {
+        if (divisionBerths && slots < divisionKeys.length) {
             mode = 'record';
             notes.push('There are fewer playoff places than divisions; division qualification rules need verification.');
         }
-        const seedGroups = source => {
+        const seedGroups = (source, resolved) => {
+            if (resolved?.available === false) return null;
+            if (resolved?.current && !resolved.current.unresolved) {
+                const seeds = resolved.current.seeds;
+                const selected = seeds.map(id => [source.find(row => String(rowId(row)) === id)]);
+                return {groups:selected.concat(ordered(source.filter(row => !seeds.includes(String(rowId(row)))))),
+                    winners:new Set(resolved.current.divisionWinners)};
+            }
+            if (resolved && resolved.mode !== 'standard') return null;
             const groups = ordered(source);
-            if (!hasDivisions) return { groups, winners: new Set() };
+            if (!divisionBerths) return { groups, winners: new Set() };
             const winners = [];
             for (const key of divisionKeys) {
                 const first = ordered(source.filter(row => divisionOf(row) === key))[0];
@@ -282,7 +348,7 @@
             const winnerIds = new Set(winners.map(row => String(rowId(row))));
             return { groups: ordered(winners).concat(ordered(source.filter(row => !winnerIds.has(String(rowId(row)))))), winners: winnerIds };
         };
-        let seeding = mode === 'standard' ? seedGroups(rows) : null;
+        const seeding = mode === 'standard' ? seedGroups(rows, model) : null;
         if (mode === 'standard' && !seeding) {
             mode = 'record';
             notes.push('A division lead is tied on the available tiebreaks; division rules may change the playoff field.');
@@ -295,22 +361,37 @@
         groups.forEach(group => {
             const tied = position < slots && position + group.length > slots;
             group.forEach(row => states.set(String(rowId(row)), tied ? 'tied' : position < slots
-                ? mode === 'standard' && hasDivisions ? seeding.winners.has(String(rowId(row))) ? 'division' : 'wildcard' : 'field'
+                ? mode === 'standard' && divisionBerths ? seeding.winners.has(String(rowId(row))) ? 'division' : 'wildcard' : 'field'
                 : 'outside'));
             position += group.length;
         });
         let baselineRanked = [];
+        const baselineModel = baselineValid && mode === 'standard' ? resolve(baselineRows) : null;
         if (baselineValid) {
-            const before = mode === 'standard' ? seedGroups(baselineRows) : { groups: ordered(baselineRows) };
+            const before = mode === 'standard' ? seedGroups(baselineRows, baselineModel) : { groups: ordered(baselineRows) };
             if (before) baselineRanked = rankGroups(before.groups);
         }
         const baselineRanks = new Map(baselineRanked.map(row => [String(rowId(row)), row.displayRank]));
         const complete = (row, displayBaselineRank) => ({ ...row, displayBaselineRank: displayBaselineRank ?? null, playoffState: states.get(String(rowId(row))) ?? null });
         const leagueRows = ranked.map(row => complete(row, baselineRanks.get(String(rowId(row)))));
+        const localRanks = (source, key, resolved) => {
+            const local = source.filter(row=>divisionOf(row) === key);
+            const groups = resolved?.divisions?.find(group => group.id === key)?.rankGroups;
+            if (groups) {
+                const byId = new Map(local.map(t => [String(rowId(t)), t]));
+                return rankGroups(groups.map(group => group.map(id => byId.get(id))));
+            }
+            const champion = resolved?.current?.divisionWinners.find(id=>local.some(t=>String(rowId(t)) === id));
+            if (!champion) return rankGroups(ordered(local));
+            // A verified head-to-head tiebreak can put a lower-scoring
+            // division winner ahead of its rival in this local table.
+            const first = local.find(t=>String(rowId(t)) === champion);
+            return rankGroups([[first], ...ordered(local.filter(t=>t!==first))]);
+        };
         const divisions = hasDivisions ? divisionKeys.map(key => {
-            const before = baselineValid ? rankGroups(ordered(baselineRows.filter(row => divisionOf(row) === key))) : [];
+            const before = baselineValid ? localRanks(baselineRows, key, baselineModel) : [];
             const beforeRanks = new Map(before.map(row => [String(rowId(row)), row.displayRank]));
-            return { key, name: nameForDivision(key), rows: rankGroups(ordered(rows.filter(row => divisionOf(row) === key)))
+            return { key, name: nameForDivision(key), rows: localRanks(rows, key, model)
                 .map(row => complete(row, beforeRanks.get(String(rowId(row))))) };
         }) : [];
         return { mode, slots, hasDivisions, note: notes.join(' '), leagueRows, divisions,

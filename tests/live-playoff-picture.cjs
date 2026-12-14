@@ -68,7 +68,8 @@ assert.equal(value.cutlineLabel, 'Top 4 by record');
 value = run({ rows: tiedLeader.map(row => row.rosterId === 4 ? { ...row, pointsAgainst: null } : row) });
 assert.equal(value.mode, 'record', 'unknown PA cannot arbitrarily select a division winner');
 
-for (const seedType of [undefined, null, 1, '0']) {
+assert.equal(run({ league: { ...league, settings: { ...league.settings, playoff_seed_type: 1 } } }).mode,'standard');
+for (const seedType of [undefined, null, 9, '0', '1']) {
     value = run({ league: { ...league, settings: { ...league.settings, playoff_seed_type: seedType } } });
     assert.equal(value.mode, 'record', 'only explicit numeric standard seeding qualifies: ' + seedType);
     assert.match(value.note, /[Uu]nverified|[Cc]ustom/);
@@ -139,4 +140,36 @@ assert.equal(value.divisions[0].rows.find(row => row.rosterId === 0).displayBase
 value = run({ league: { ...league, settings: { ...league.settings, playoff_teams: 8 } }, rows: rows.map(row => ({ ...row, rank: row.rosterId + 1 })) });
 assert.equal(find(value, 0).displayRank, 1, 'known source ranks survive a no-cutline view');
 assert.deepEqual(plain(picture({ league: noDiv, rows: [] }).leagueRows), []);
+// Production uses HQ's resolver. CTB retains divisions as a way to browse
+// records but its commissioner confirmed there are no automatic berths.
+for (const file of ['league-live-scores','league-wire-seventh-seed','wire-field-seeding']) {
+    vm.runInContext(fs.readFileSync('js/shared/'+file+'.js','utf8'), context);
+}
+const ctbRows = Array.from({length:12},(_,i)=>team(i+1, 12-i, i, 1500-i, 1000+i));
+const ctb = {league_id:'1356311207652360192',season:'2026',settings:{playoff_teams:6,league_average_match:1,divisions:3,playoff_seed_type:0},
+    rosters:ctbRows.map((t,i)=>({roster_id:t.rosterId, settings:{division:Math.floor(i/4)}}))};
+const renderCtb = extra=>picture({league:ctb,rows:ctbRows,...extra});
+const six = renderCtb();
+assert.deepEqual(identities(six.leagueRows).slice(0,6),[1,2,3,4,5,6]);
+assert.equal(six.divisions.length,3);
+assert.equal(find(six,9).playoffState,'outside','no berth for a division leader outside the top six');
+assert(six.leagueRows.every(t=>!['division','wildcard'].includes(t.playoffState)));
+const tiedCtb = ctbRows.map(t=>t.rosterId===7?{...t,wins:7,losses:5,pointsFor:1495}:t);
+for (const held of [renderCtb({rows:tiedCtb}),renderCtb({forecastHold:'Rules unavailable'}),
+    renderCtb({seedReport:{related:[{label:'Imported playoff ruling'}]}}),renderCtb({seedingRule:{label:'New rule',text:'Custom'}}),
+    renderCtb({league:{...ctb,season:'2025'}}),renderCtb({league:{...ctb,settings:{...ctb.settings,playoff_teams:7}}}),
+    run({league:{...league,settings:{...league.settings,playoff_seed_type:null}}})]) {
+    assert.equal(held.mode,'none','no unsupported seed labels, including a CTB PF tie with different PA');
+    assert.equal(held.cutlineLabel,'');
+    assert(held.leagueRows.every(t=>t.playoffState===null));
+}
+const psycho = {league_id:'1312100327931019264',season:'2026',settings:{playoff_teams:7,divisions:4,playoff_seed_type:0},
+    rosters:ctbRows.map((t,i)=>({roster_id:t.rosterId,settings:{division:i%4+1}}))};
+const noHistory = picture({league:psycho,rows:ctbRows});
+assert.equal(noHistory.mode,'none');
+assert.equal(noHistory.leagueRows.length,ctbRows.length,'missing H2H evidence withholds seeds but keeps records');
+assert.match(noHistory.note,/head-to-head/);
+const fullTie = picture({league:{...noDiv,rosters:tiedRows.map(t=>({roster_id:t.rosterId}))},rows:tiedRows});
+assert.equal(find(fullTie,2).playoffState,'tied');
+assert.equal(find(fullTie,3).playoffState,'tied','the shared resolver cannot break a true tie with roster IDs');
 console.log('PASS live playoff picture: verified standard/division seeding, wildcard concentration, record/PF/PA tiebreaks, unresolved cutoffs, custom/incomplete metadata, zero IDs, baseline scope and pure data.');

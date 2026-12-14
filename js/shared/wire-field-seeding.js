@@ -1,10 +1,39 @@
-// The Wire uses the same seeded field for today's picture and each simulated finish.
+// Dynasty HQ qualification rules. The legacy Wire name points to the same object.
 (function (root) {
     'use strict';
+    const App = root.App = root.App || {};
     const isCtb = league => String(league?.league_id || league?.id) === '1356311207652360192' && String(league?.season) === '2026';
     const ctbRule = {label:'Commissioner-confirmed CTB playoff format', text:'The top six teams by overall record qualify. Total points scored break record ties. Divisions have no automatic berths.'};
     const credits = t => 2 * t.wins + t.ties;
     const cents = value => Number.isFinite(value) ? Math.round(100 * value) : null;
+
+    // Sleeper league settings, Playoff Weeks per Round and Playoff Seeding
+    // Rules. The latter controls advancement, not custom qualification.
+    // https://sleeper.com/blog/how-do-fantasy-playoffs-work/
+    function roundWeeks(settings = {}) {
+        const {playoff_teams:slots, playoff_week_start:start, playoff_round_type:type} = settings;
+        if (![2,4,5,6,7,8].includes(slots) || !Number.isInteger(start) ||
+            start<1 || ![0,1,2].includes(type)) return null;
+        const count = Math.ceil(Math.log2(slots));
+        let week = start;
+        const rounds = Array.from({length:count}, (_,i) =>
+            type===2 || (type===1 && i===count-1) ? [week++,week++] : [week++]);
+        return week<=19 ? rounds : null;
+    }
+
+    function bracketFormat(league, mode, slots) {
+        const settings=league.settings;
+        // Never carry the commissioner's confirmation across a renewal.
+        const confirmed=String(league.season)==='2026' && (mode==='ctb' || mode==='psycho');
+        const byes=confirmed ? (mode==='ctb' ? 2 : 1) : mode==='standard' && slots<=8 ? 2**Math.ceil(Math.log2(slots))-slots : null;
+        const rounds=roundWeeks(settings);
+        const reseed=confirmed ? true : [0,1].includes(settings.playoff_seed_type) ? settings.playoff_seed_type===1 : null;
+        const titleHold=!rounds ? 'The playoff weeks could not be verified.' :
+            byes===null || reseed===null || settings.playoff_teams!==slots ? 'The playoff format could not be verified.' : '';
+        const legs=rounds && rounds.every(r=>r.length===rounds[0].length) ? rounds[0].length : null;
+        return {byes, legs, roundWeeks:rounds, reseed, titleHold,
+            source:confirmed ? '2026 league confirmation · 2026-12-13' : mode==='standard' ? 'Sleeper league settings' : null};
+    }
 
     function groupsBy(teams, value) {
         const groups = new Map();
@@ -54,9 +83,16 @@
     }
 
     function berthStatuses(race, mode, divisions, automaticBerths) {
-        if (mode === 'assumed') return {};
-        if (!automaticBerths) return Object.fromEntries(race.rows
-            .filter(t => t.status === 'Clinched' || t.status === 'Eliminated').map(t => [t.id, t.status]));
+        if (!automaticBerths) {
+            if (!Number.isInteger(race.futureDecisions) || race.futureDecisions < 0) return {};
+            const room = 2 * race.futureDecisions, status = {};
+            for (const t of race.rows) {
+                const rivals = race.rows.filter(r => r.id !== t.id);
+                if (rivals.filter(r => credits(r)+room >= credits(t)).length < race.slots) status[t.id]='Clinched';
+                else if (rivals.filter(r => credits(r) > credits(t)+room).length >= race.slots) status[t.id]='Eliminated';
+            }
+            return status;
+        }
         if (!Number.isInteger(race.futureDecisions) || race.futureDecisions < 0) return {};
         // One full standings win is two credits. A tied finish must remain
         // reachable regardless of the current PF or head-to-head advantage.
@@ -85,6 +121,33 @@
         return statuses;
     }
 
+    function formatHold(league, priorSeasons = []) {
+        if (league?._portfolioStale) return 'League refresh failed. Playoff projections are unavailable.';
+        const settings = league?.settings || {};
+        if (!league || [league.total_rosters, settings.num_teams].some(size =>
+            size != null && Number(size) !== league.rosters?.length)) return 'The league roster list is incomplete.';
+        const seventh = App.PsychoSeeding || root.WrWireSeventhSeed;
+        const psycho = seventh?.applies(league, priorSeasons), ctb = isCtb(league);
+        const lid=String(league.league_id || league.id || '');
+        // A renamed or missing ID on a known chain cannot silently turn
+        // custom berths into standard division qualification.
+        const previous=String(league.previous_league_id || '');
+        if ((previous==='1180557728257867776' && lid!=='1312100327931019264') ||
+            (previous==='1257747955041976320' && lid!=='1356311207652360192') ||
+            ['1312100327931019264','1356311207652360192'].includes(previous) ||
+            (lid==='1356311207652360192' && !ctb) ||
+            (['1180557728257867776','1312100327931019264'].includes(lid) && !psycho) ||
+            (psycho && Number(league.season)>2026)) return 'This season’s qualification rules are unverified.';
+        if (ctb && (settings.playoff_teams !== 6 || settings.league_average_match !== 1))
+            return 'CTB requires six places and weekly median results.';
+        if ((!ctb && !psycho || settings.playoff_seed_type!=null) && ![0,1].includes(settings.playoff_seed_type))
+            return 'Qualification rules are unverified.';
+        if (!ctb && settings.divisions!=null && (!Number.isInteger(settings.divisions) || settings.divisions<0 || settings.divisions===1))
+            return 'Division assignments are unverified.';
+        if (league.bracket_overrides_id != null && String(league.bracket_overrides_id) !== '0') return 'The commissioner has set a bracket override. The recorded bracket governs the field.';
+        return '';
+    }
+
     function prepare({league, race, ledger, priorSeasons = []}) {
         const rows = race?.rows || [], settings = league?.settings || {}, slots = race?.slots;
         const divisions = league ? divisionsOf(league, rows) : [];
@@ -92,13 +155,15 @@
         const ids = new Set(rows.map(t => String(t.id))), rosterIds = (league?.rosters || []).map(r => String(r.roster_id));
         if (!Number.isInteger(slots) || slots < 1 || slots >= rows.length || ids.size !== rows.length || rosterIds.length !== rows.length ||
             new Set(rosterIds).size !== rows.length || rosterIds.some(id => !ids.has(id))) return unavailable('A complete standings table and playoff field size are needed for seed odds.');
-        const seventh = root.WrWireSeventhSeed;
+        if (race.forecastHold) return unavailable(race.forecastHold);
+        const seventh = App.PsychoSeeding || root.WrWireSeventhSeed;
         const psycho = seventh?.applies(league, priorSeasons), ctb = isCtb(league);
+        const reason = formatHold(league, priorSeasons);
+        if (reason) return unavailable(reason);
         const knownRule = ctb ? ctbRule : psycho ? {label:seventh.source, text:seventh.rule} : null;
         const imported = race.seedReport?.related?.some(r => r.label === 'Imported playoff ruling') ||
             (race.seedingRule && !(knownRule && race.seedingRule.label === knownRule.label && race.seedingRule.text === knownRule.text));
         if (imported) return unavailable('The saved playoff rule governs this field. Seed probabilities require a modeled qualification rule.');
-        if (league.bracket_overrides_id != null && String(league.bracket_overrides_id) !== '0') return unavailable('The commissioner has set a bracket override. The recorded bracket governs the field.');
         if (ctb && slots !== 6) return unavailable('The connected field size differs from CTB’s confirmed six places.');
         if (!ctb && ((Number(settings.divisions || 0) >= 2 && !divisions.length) || divisions.length > slots)) return unavailable('The division assignments and playoff places do not establish a complete field.');
         if (psycho && (slots !== 7 || divisions.length !== 4 || Number(settings.league_average_match || 0) !== 0)) return unavailable('The connected format differs from Psycho’s four divisions and three wildcards.');
@@ -107,14 +172,13 @@
         const start = Math.max(1, Number(settings.start_week) || 1);
         const history = psycho ? completedSeries(ledger, ids, start, race.throughWeek, seventh.pairKey) : null;
         if (psycho && !history) return unavailable('The complete head-to-head schedule through Week ' + race.throughWeek + ' is needed for Psycho’s tiebreakers.');
-        const mode = psycho ? 'psycho' : ctb ? 'ctb' : settings.playoff_seed_type === 0 ? 'standard' : 'assumed';
+        const mode = psycho ? 'psycho' : ctb ? 'ctb' : 'standard';
         const automaticBerths = ctb ? 0 : divisions.length;
         let note = psycho
             ? 'Four division winners take seeds 1–4. Three wildcards follow by record. The model uses Psycho’s head-to-head, points scored, efficiency and possible-points tiebreakers. Uneven head-to-head schedules go to points scored.'
             : ctb ? 'CTB’s commissioner confirmed the top six by overall record, with total points scored breaking ties.'
                 : divisions.length ? 'The model seeds each division winner first, then awards the remaining places by record and total points scored.'
                     : 'The model awards playoff places by record and total points scored.';
-        if (mode === 'assumed') note += ' This qualification format is an assumption for the forecast.';
         if (mode === 'standard') note += ' Points against break ties that remain level on points scored.';
         if (Number(settings.league_average_match) === 1) note += ' Each week awards a matchup result and a result against the league median.';
 
@@ -160,7 +224,7 @@
         const rosterById = new Map(league.rosters.map(r => [String(r.roster_id), r]));
         const gamesById = new Map((ledger?.rows || []).map(t => [String(t.rosterId), t.weekly]));
         const currentRows = rows.map(t => {
-            const totals = root.WrWireStories?.standingTotals?.(league, {...t, pf:t.pointsFor}, rosterById.get(String(t.id)), race.throughWeek);
+            const totals = App.LeagueLiveScores?.standingTotals?.(league, {...t, pf:t.pointsFor}, rosterById.get(String(t.id)), race.throughWeek);
             const games = gamesById.get(String(t.id));
             const validScores = games?.length === race.throughWeek - start + 1 && games.every((g,i) => g.week === start + i && Number.isFinite(g.opponentPoints));
             const pa = totals?.pa ?? cents(t.pointsAgainst) ?? (validScores ? games.reduce((sum,g) => sum + cents(g.opponentPoints), 0) : null);
@@ -168,10 +232,65 @@
         });
         const currentById = new Map(currentRows.map(t => [String(t.id), normalize(t)]));
         for (const division of divisions) {
-            division.ids = ranked(division.ids.map(id => currentById.get(id)), history).flat().map(t => t.id);
+            const groups = ranked(division.ids.map(id => currentById.get(id)), history);
+            division.ids = groups.flat().map(t => t.id);
+            if (psycho) division.rankGroups = groups.map(group => group.map(t => t.id));
         }
         const statusById = berthStatuses(race, mode, divisions, automaticBerths);
-        return { available:true, mode, automaticBerths, statusById, note, divisions, baselineRows:currentRows, current:resolve(currentRows), resolve };
+        const source = psycho ? 'Psycho §5 + commissioner amendment (c74ac9a, 2026-12-12)'
+            : ctb ? 'CTB commissioner ruling (ee2d3a5, 2026-12-12)' : 'Sleeper standard seeding';
+        const bracket = bracketFormat(league,mode,slots);
+        return { available:true, mode, source, bracket, automaticBerths, statusById, note, divisions, baselineRows:currentRows, current:resolve(currentRows), resolve };
     }
-    root.WrWireFieldSeeding = {prepare, isCtb, ctbRule};
+    // Compare unordered openings, never use a provisional provider assignment
+    // as a seed or simulate from it. A missing or duplicate entrant is unknown.
+    function compareOpening({league, race, ledger, plan, data}) {
+        const first = data?.rounds?.[0], seeds = plan?.current?.seeds, byes = plan?.bracket?.byes;
+        const provider = data?.league;
+        if (!plan?.available || plan.current?.unresolved || !Number.isInteger(byes) || !Array.isArray(seeds) || !seeds.length ||
+            !Array.isArray(first?.byes) || !Array.isArray(first?.games) ||
+            !Array.isArray(race?.rows) || !race.rows.length || race.rows.some(t=>!t?.id) ||
+            [league,provider].some(l=>!Array.isArray(l?.rosters) || !l.rosters.length || l.rosters.some(t=>!t?.roster_id)) ||
+            !data?.provisional || data.status !== 'ready' || !provider || !league || !race || race.forecastHold ||
+            !race.throughWeek || league.settings?.last_scored_leg !== race.throughWeek ||
+            provider.settings?.last_scored_leg !== race.throughWeek || formatHold(league) || formatHold(provider) ||
+            !App.LeagueLiveScores?.scoreScope ||
+            App.LeagueLiveScores.scoreScope(league) !== App.LeagueLiveScores.scoreScope(provider) ||
+            String(league.league_id || league.id) !== String(provider.league_id || provider.id) ||
+            String(league.season) !== String(provider.season) || seeds.length !== race.slots ||
+            first?.byes?.length !== byes || first?.games?.length * 2 !== seeds.length - byes ||
+            first.games.some(game => !Array.isArray(game?.teams) || game.teams.length !== 2)) return null;
+        const names = new Map(race.rows.map(t => [String(t.id), t.name]));
+        const entries = [...first.byes, ...first.games.flatMap(g => g.teams)];
+        const owners = new Map(league.rosters.map(t => [String(t.roster_id),t.owner_id]));
+        const valid = ids => new Set(ids).size === seeds.length && ids.every(id => names.has(id));
+        if (!valid(seeds) || !valid(entries.map(t => String(t?.id))) ||
+            entries.some(t => !t?.id || (t.ownerId != null && String(owners.get(String(t.id))) !== String(t.ownerId)))) return null;
+        const playing = seeds.slice(byes);
+        const hq = seeds.slice(0,byes).map(id => [id]).concat(
+            playing.slice(0,playing.length / 2).map((id,i) => [id, playing.at(-1-i)]));
+        const sleeper = first.byes.map(t => [String(t.id)]).concat(first.games.map(g => g.teams.map(t => String(t.id))));
+        const diff = (a,b) => a.filter(pair => !b.some(other => pair.length === other.length && pair.every(id => other.includes(id))));
+        const changed = diff(hq, sleeper);
+        if (!changed.length) return null;
+        const involved = new Set(changed.flat());
+        const evidence = [];
+        // Report the league's actual two-way tiebreak, without attributing
+        // an undocumented ordering rule to the provider.
+        for (const d of plan.mode === 'psycho' ? plan.divisions : []) {
+            const [leader, runner] = d.ids;
+            if (!involved.has(leader) || !involved.has(runner)) continue;
+            const tied = race.rows.filter(t => d.ids.includes(t.id) && credits(t) === credits(race.rows.find(v => v.id === leader)));
+            if (tied.length !== 2 || !tied.some(t => t.id === runner)) continue;
+            const meetings = ledger?.rows?.find(t => String(t?.rosterId) === leader)?.weekly?.filter(g =>
+                g.week <= race.throughWeek && String(g.opponentId) === runner);
+            if (meetings?.length !== 1 || !(meetings[0].pts > meetings[0].opponentPoints)) continue;
+            const game = meetings[0];
+            evidence.push({winner:names.get(leader), loser:names.get(runner), week:game.week,
+                score:game.pts.toFixed(2)+'–'+game.opponentPoints.toFixed(2),seed:seeds.indexOf(leader)+1});
+        }
+        const describe = pair => pair.length === 1 ? names.get(pair[0])+' · Bye' : pair.map(id => names.get(id)).join(' vs. ');
+        return {throughWeek:race.throughWeek, hq:changed.map(describe), sleeper:diff(sleeper,hq).map(describe), evidence};
+    }
+    App.PlayoffSeeding = root.WrWireFieldSeeding = {compareOpening, prepare, formatHold, isCtb, ctbRule, roundWeeks};
 })(typeof window !== 'undefined' ? window : globalThis);

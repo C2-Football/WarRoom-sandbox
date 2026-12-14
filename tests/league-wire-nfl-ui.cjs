@@ -21,6 +21,7 @@ function harness() {
 (async () => {
     const h = harness(); let tree = h.render(); h.effects(); await settle(); assert.equal(h.calls.length, 0, 'scores do not auto-fetch player boxes');
     assert.match(text(tree), /verified quarter swing/);
+    assert.doesNotMatch(text(tree), /A verified result/);
     h.toggle(); tree = h.render(); h.effects(); await settle(); assert.equal(h.calls.length, 1); assert.equal(h.calls[0].force, false);
     assert.equal(nodes(tree).find(n => n.props.className === 'wr-nfl-open-box').props['aria-expanded'], true);
     h.calls[0].resolve({ status: 'ready', eventId: game.id, teams: [] }); await settle(); tree = h.render();
@@ -33,6 +34,7 @@ function harness() {
     h.toggle(); h.render(); h.effects(); await settle(); const old = h.calls[3];
     tree = h.render({ game: { ...game, id: '401772511', week: 2 } }); assert(!nodes(tree).some(n => n.type?.name === 'WrNflPlayerBox'), 'scope change hides stale data before effects'); h.effects(); assert(old.signal.aborted); h.unmount();
     const desk = h.ctx.window.WrNflDesk({ desk: { phase: { season: '2025', week: 1, seasontype: 2 }, current: { status: 'ready', games: [game], checkedAt: 1000 }, previousPhase: null, previous: { status: 'ready', games: [] } }, onRefresh() {} });
+    assert.doesNotMatch(text(desk), /The week in football|The numbers behind both/);
     assert.match(text(desk), /Refresh NFL scores/); assert.match(text(desk), /Feed checked/); assert.match(text(desk), /No earlier games/);
     const card = nodes(desk).find(n => n.type?.name === 'WrNflGame'); assert.equal(card.props.game.seasontype, 2); assert.equal(card.props.game.season, '2025');
     console.log('PASS NFL UI: explicit player loading, cancellation, scoped response isolation, retained stale boxes, retry, accessible controls and separate week navigation');

@@ -2254,55 +2254,29 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
     const empireDelta = useMemo(() => (window.WrSnapshots && typeof window.WrSnapshots.empireDelta === 'function') ? window.WrSnapshots.empireDelta(empireLeagueIds) : null, [empireLeagueIds, scoreKey]);
     const bridge = useMemo(() => buildCommandBridge({ model, actionQueue, brief: briefText, empireDelta }), [model, actionQueue, briefText, empireDelta]);
 
-    // ── Season Outlook: playoff/title odds per league ───────────────────
-    // Reuses the exact engine + gating Game Day's single-league panel
-    // (season-odds-panel.js) already established — App.Luck.build for the
-    // weekly-score ledger, App.PlayoffOdds.fetchFuturePairs + .simulate for
-    // the Monte Carlo itself — rather than a second implementation. A
-    // league only gets real odds once it has at least 2 played weeks (a
-    // 0-1-game fitted score distribution is meaningless, same guard the
-    // single-league panel uses); CHOPPED leagues (no bracket) and leagues
-    // with no playoff bracket configured are skipped entirely rather than
-    // shown a fabricated field. Runs once per league id, not on every
-    // model recompute.
-    const outlookRunRef = useRef({});
-    const [seasonOutlook, setSeasonOutlook] = useState({});
+    // Refresh portfolio odds through the same league service as Game Day.
+    const playoffService = window.App?.PlayoffOdds;
+    const tick = playoffService?.useRevision?.(null,!!model?.provinces?.length);
+    const outlookKey = JSON.stringify([tick,(model?.provinces||[]).map(p=>[p.id,p.roster?.roster_id,p.isChopped,p.preDraftEmpty,playoffService?.revision?.(p.league)])]);
+    const [outlookState, setOutlookState] = useState({});
+    const seasonOutlook = outlookState.key===outlookKey ? outlookState.data : {};
     useEffect(() => {
-        const Luck = window.App?.Luck, PO = window.App?.PlayoffOdds, WP = window.App?.WeeklyProj;
-        if (!Luck || !PO || !WP) return;
-        (model?.provinces || []).forEach(p => {
-            const lid = p.id;
-            if (!lid || outlookRunRef.current[lid]) return;
-            if (p.preDraftEmpty || p.isChopped) return;
-            const league = p.league;
-            const playoffTeams = Number(league?.settings?.playoff_teams) || 0;
-            if (playoffTeams <= 0) return;
-            outlookRunRef.current[lid] = true;
-            setSeasonOutlook(prev => ({ ...prev, [lid]: { status: 'loading' } }));
-            (async () => {
-                try {
-                    const ledger = await Luck.build({ league });
-                    const playedWeeks = ledger.weeks.length;
-                    const curWk = WP.currentWeek();
-                    const pws = Number(league.settings?.playoff_week_start) || 15;
-                    const lastReg = Math.max(1, Math.min(18, pws - 1));
-                    // Same load-bearing guard as the single-league panel: fewer
-                    // than 2 games fitted, or the regular season already over
-                    // (curWk past lastReg) — no honest sim to run either way.
-                    if (playedWeeks < 2 || curWk > lastReg) {
-                        setSeasonOutlook(prev => ({ ...prev, [lid]: { status: 'unavailable', playedWeeks } }));
-                        return;
-                    }
-                    const futurePairs = await PO.fetchFuturePairs({ league, fromWeek: curWk, toWeek: lastReg });
-                    const sim = PO.simulate({ league, ledger, futurePairs, myRosterId: p.roster?.roster_id, sims: 10000 });
-                    setSeasonOutlook(prev => ({ ...prev, [lid]: { status: sim ? 'ready' : 'unavailable', sim, playedWeeks } }));
-                } catch (e) {
-                    window.wrLog?.('empire.seasonOutlook', e);
-                    setSeasonOutlook(prev => ({ ...prev, [lid]: { status: 'error' } }));
-                }
-            })();
-        });
-    }, [model]);
+        if (!playoffService?.load) return;
+        const controller=new AbortController();
+        const signal=controller.signal;
+        setOutlookState({key:outlookKey,data:{}});
+        for(const p of model?.provinces || []) {
+            if (!p.id || p.preDraftEmpty || p.isChopped || !(Number(p.league?.settings?.playoff_teams)>0)) continue;
+            const publish=entry=>{
+                if (!signal.aborted) setOutlookState(old=>old.key!==outlookKey ? old :
+                    {key:outlookKey,data:{...old.data,[p.id]:entry}});
+            };
+            playoffService.load({league:p.league,signal})
+                .then(({sim,playedWeeks,reason})=>publish({status:sim?'ready':'unavailable',sim,playedWeeks,reason}))
+                .catch(()=>publish({status:'error'}));
+        }
+        return ()=>controller.abort();
+    },[outlookKey,playoffService]);
 
     // ── Trade Desk: reuses the exact single-league TradeCalcTab component
     // (js/trade-calc.js), not a second trade builder — that module is
@@ -3189,7 +3163,7 @@ const renderOutlookDetail = () => {
         if (o.status === 'error') return { id: p.id, name: p.name, record: p.recordLabel, skip: 'Simulation failed to load — try refreshing.' };
         if (o.status === 'unavailable') {
             const pw = o.playedWeeks || 0;
-            return { id: p.id, name: p.name, record: p.recordLabel, skip: pw < 2 ? 'Opens once 2 weeks are played (' + pw + ' so far).' : 'Regular season is over.' };
+            return { id: p.id, name: p.name, record: p.recordLabel, skip: o.reason || (pw < 2 ? 'Two completed weeks are needed.' : 'Odds unavailable.') };
         }
         const sim = o.sim;
         const mine = sim && sim.rows.find(r => String(r.rosterId) === String(p.roster?.roster_id));
@@ -3221,8 +3195,8 @@ const renderOutlookDetail = () => {
                     <div>
                         <h1>{ready.length} of {rows.length} <span style={{ fontSize: '1rem', color: 'var(--silver)' }}>leagues simulated</span></h1>
                         <p>
-                            {bestOdds ? bestOdds.name + ' leads the empire at ' + bestOdds.playoffPct + '% playoff odds' : 'No leagues have enough games played yet.'}
-                            {bestTitle && bestTitle.titlePct > 0 ? ' · best title shot: ' + bestTitle.name + ' (' + bestTitle.titlePct + '%)' : ''}
+                            {bestOdds ? bestOdds.name + ' leads the empire at ' + window.App.PlayoffOdds.formatPct(bestOdds.playoffPct) + ' playoff odds' : 'No leagues have enough games played yet.'}
+                            {bestTitle && bestTitle.titlePct > 0 ? ' · best title shot: ' + bestTitle.name + ' (' + window.App.PlayoffOdds.formatPct(bestTitle.titlePct) + ')' : ''}
                         </p>
                     </div>
                 </section>
@@ -3238,13 +3212,13 @@ const renderOutlookDetail = () => {
                                         {row.record ? (
                                             <span>{row.record}{row.projRecord ? ' → proj ' + row.projRecord : ''}{row.fieldSize ? ' · ' + row.fieldSize + '-team field' : ''}</span>
                                         ) : null}
-                                        {row.skip ? <em>{row.skip}</em> : row.loading ? <em>Simulating 10,000 seasons…</em> : null}
+                                        {row.skip ? <em>{row.skip}</em> : row.loading ? <em>Simulating…</em> : null}
                                     </EmpireLeagueIdentity>
                                     {row.playoffPct != null ? (
                                         <div style={{ textAlign: 'right' }}>
-                                            <b style={{ color: pctColor(row.playoffPct) }}>{row.playoffPct}% playoffs</b>
+                                            <b style={{ color: pctColor(row.playoffPct) }}>{window.App.PlayoffOdds.formatPct(row.playoffPct)} playoffs</b>
                                             <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)' }}>
-                                                {row.titlePct}% title{row.byePct != null ? ' · ' + row.byePct + '% bye' : ''}{row.avgSeed != null ? ' · avg seed ' + row.avgSeed : ''}
+                                                {row.titlePct!=null && window.App.PlayoffOdds.formatPct(row.titlePct)+' title'}{row.byePct != null ? ' · ' + window.App.PlayoffOdds.formatPct(row.byePct) + ' bye' : ''}{row.avgSeed != null ? ' · avg seed ' + row.avgSeed : ''}
                                             </div>
                                         </div>
                                     ) : null}
@@ -3256,7 +3230,7 @@ const renderOutlookDetail = () => {
                     )}
                 </section>
 
-                <details className="empire-method"><summary>How odds are calculated</summary><p>Simulates 10,000 seasons using weekly scores and scheduled matchups. Opens after two completed weeks. Chopped leagues use survival odds.</p></details>
+                <details className="empire-method"><summary>How odds are calculated</summary><p>Dynasty HQ uses 2,000 finishes per league. Each draw applies that league’s scoring, median and seeding rules.</p></details>
             </main>
         </div>
     );

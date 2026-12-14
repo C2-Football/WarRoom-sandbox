@@ -7,15 +7,36 @@
     const record = value => value ? `${value.wins}–${value.losses}${value.ties ? `–${value.ties}` : ''}` : null;
     const unique = values => [...new Map(values.map(value => [JSON.stringify(value), value])).values()];
     const isH2H = league => !root.App?.Chopped?.isChopped?.(league) && league?.type !== 'chopped' && league?.leagueSkin?.type !== 'chopped';
-    const ownerOf = (league, rid) => {
-        const roster = (league.rosters || []).find(r => str(r.roster_id) === str(rid));
-        return roster?.owner_id ? str(roster.owner_id) : null;
-    };
+    const ownerOf = (league, rid) => root.WrWireStories.owner(league,rid);
     const matchSource = (league, week) => {
         const leagueId = league.league_id || league.id;
         return leagueId ? [{ label: `Sleeper ${league.season} · Week ${week}`, url: `https://api.sleeper.app/v1/league/${encodeURIComponent(leagueId)}/matchups/${week}` }] : [];
     };
-    function enrich(edition, { league, weeks = [], start = 1, end = 0, priorSeasons = [], archiveComplete = false, nameFor = rid => `Team ${rid}` }) {
+    // Show changes in the two actual cutoff tables. Playoff seeds and
+    // division leadership are separate calculations.
+    function movement(edition, league, nameFor) {
+        const { table, previousTable, completedThrough: through } = edition;
+        const rosters = league.rosters || [];
+        const ids = new Set(rosters.map(r=>str(r.roster_id)));
+        if (!Number.isInteger(through) || through <= Number(league.settings?.start_week || 1) ||
+            ids.size < 2 || ids.size !== rosters.length || !isH2H(league) ||
+            [league.total_rosters,league.settings?.num_teams].some(n=>n!=null && Number(n)!==ids.size)) return null;
+        const valid = (rows, week) => Array.isArray(rows) && rows.length===ids.size &&
+            new Set(rows.map(r=>str(r.rid))).size===ids.size && rows.every(r=>ids.has(str(r.rid)) &&
+                r.pointsThroughWeek===week && Number.isInteger(r.rank) && r.rank>0 && r.rank<=ids.size &&
+                [r.wins,r.losses,r.ties].every(n=>Number.isInteger(n) && n>=0));
+        if (!valid(table,through) || !valid(previousTable,through-1)) return null;
+        const tied = (list, rank) => list.filter(r=>r.rank===rank).length>1;
+        const rows = table.map(row=>{
+            const previous = previousTable.find(t=>str(t.rid)===str(row.rid));
+            return {id:str(row.rid), name:nameFor(row.rid), record:record(row), before:previous.rank, after:row.rank,
+                tiedBefore:tied(previousTable,previous.rank), tiedAfter:tied(table,row.rank)};
+        });
+        if (!rows.some(t=>t.before!==t.after || t.tiedBefore!==t.tiedAfter)) return null;
+        return {from:through-1,through,median:league.settings?.league_average_match===1,
+            divisions:Number(league.settings?.divisions)>1,rows};
+    }
+    function enrich(edition, { league, games, weeks = [], start = 1, end = 0, priorSeasons = [], archiveComplete = false, nameFor = rid => `Team ${rid}` }) {
         const journal = root.WrWireStories, scores = root.App?.LeagueLiveScores;
         if (!journal?.inspect || !scores?.rosterPoints) return edition;
         const year = Number(league.season), lastRegular = journal.bounds(league).end;
@@ -44,24 +65,16 @@
         const knownOwner = owner => owner && currentOwners.filter(id => id === owner).length === 1;
         const finals = (root.WrWireChronicles?.select(league)?.facts || []).filter(f => f.type === 'final' && ['documented', 'derived'].includes(f.classification) && Number(f.season) < year);
         const pairKey = owners => owners.slice().sort().join(':');
-        // Archive loading publishes repeatedly. Validate and index old games
-        // once per edition rather than scanning every season for every card.
+        // Use the same provider-linked results as the edition and rivalry editor.
         const historicalByPair = new Map();
-        scopedHistory.filter(entry => isH2H(entry.league)).forEach(entry => {
-            const range = journal.bounds(entry.league), counts = new Map();
-            (entry.league.rosters || []).forEach(r => { if (r.owner_id) { const owner = str(r.owner_id); counts.set(owner, (counts.get(owner) || 0) + 1); } });
-            (entry.weeks || []).filter(w => Number(w.week) >= range.start && Number(w.week) <= range.end).forEach(w => {
-                const pairs = journal.inspect(w.rows, entry.league);
-                if (!pairs) return;
-                pairs.forEach(pair => {
-                    const owners = pair.map(r => ownerOf(entry.league, r.roster_id));
-                    if (owners.some(owner => !owner || counts.get(owner) !== 1) || owners[0] === owners[1]) return;
-                    const key = pairKey(owners);
-                    if (!historicalByPair.has(key)) historicalByPair.set(key, []);
-                    historicalByPair.get(key).push({ entry: { league: entry.league, week: Number(w.week) }, pair });
-                });
-            });
-        });
+        const historicalLeagues = new Map(scopedHistory.map(s => [str(s.league.league_id || s.league.id),s.league]));
+        for (const game of games || journal.meetings(league,weeks,end,priorSeasons)) {
+            const source=historicalLeagues.get(game.leagueId);
+            if (!source) continue;
+            const key=pairKey([game.a,game.b]);
+            if (!historicalByPair.has(key)) historicalByPair.set(key,[]);
+            historicalByPair.get(key).push({entry:{league:source,week:game.week},pair:game.pair});
+        }
         const statsCache = new Map();
         const statsThrough = cutoff => {
             if (statsCache.has(cutoff)) return statsCache.get(cutoff);
@@ -91,7 +104,9 @@
         };
         const regularMeeting = (entry, pair, owners, ids) => {
             const ordered = owners ? owners.map(owner => pair.find(row => ownerOf(entry.league, row.roster_id) === owner)) : ids.map(id => pair.find(row => str(row.roster_id) === str(id)));
-            if (ordered.some(row => !row)) return null;
+            if (ordered.some(row => !row) || (owners && ordered.some((row,i)=>
+                ('owner_id' in row && str(row.owner_id)!==owners[i]) ||
+                (row.league_id!=null && str(row.league_id)!==str(entry.league.league_id || entry.league.id))))) return null;
             const names = ordered.map(row => str(entry.league.season) === str(league.season) ? nameFor(row.roster_id) : journal.oldName(entry.league, row.roster_id));
             const identities = ordered.map((row, index) => identityFor(entry.league, row.roster_id, names[index]));
             const values = ordered.map(points);
@@ -137,7 +152,7 @@
                 if (!Number.isFinite(cutoff) || cutoff >= year) return story;
                 teams = [latest.winner, latest.loser].map((name, index) => ({ name, ...historicalIdentity(owners[index], latest.season), record: null, h2hRecord: null, average: null }));
                 championship = championshipSeries(owners, cutoff, owners.every(Boolean) && owners[0] !== owners[1] ? null : selectedFacts.filter(f => Number(f.season) <= cutoff));
-                notes.push('Historical feature: names and scores belong to the seasons shown. These finals do not change regular-season records.');
+
             } else {
                 const ids = story.rosterIds || [];
                 if ((!profile && !story.preview && story.kind !== 'recap') || ids.length !== 2 || str(ids[0]) === str(ids[1]) || !isH2H(league) || str(story.season) !== str(league.season)) return story;
@@ -150,7 +165,7 @@
                 const linked = owners.every(knownOwner) && owners[0] !== owners[1];
                 teams = ids.map((id, index) => {
                     const team = form.teams.get(str(id));
-                    return { name: nameFor(id), ...identityFor(league, id, nameFor(id)), record: record(team), h2hRecord: team && team.h2h.wins + team.h2h.losses + team.h2h.ties > 0 ? record(team.h2h) : null, average: team?.weeks ? round(team.pf / team.weeks) : null };
+                    return { name: nameFor(id), ...identityFor(league, id, nameFor(id)), record: record(team), h2hRecord: team && team.h2h.wins + team.h2h.losses + team.h2h.ties > 0 ? record(team.h2h) : null, average: team?.weeks ? Math.round(Math.round(team.pf * 100) / team.weeks) / 100 : null };
                 });
                 const meetings = [];
                 const addMeetings = entry => entry.pairs.forEach(pair => {
@@ -174,11 +189,11 @@
                 if (!linked) notes.push('Cross-season comparisons require two distinct verified owner accounts. Only this season’s roster matchups are shown.');
                 if (cutoff < requested) notes.push(`Current form stops at Week ${cutoff}; a later completed week could not be verified.`);
                 if (!form.verified.length) notes.push('No completed current-season results are available for the record or scoring average.');
-                notes.push('Scoring averages describe completed weeks; they are not projections. Historical scores retain their original scoring rules.');
+
             }
             if (championship) series.push(championship);
             if (documentary && !series.length) return story;
-            const ownerFirst = documentary || profile || !!story.followedRivalry || ['Rivalry watch', 'Revenge game'].includes(story.category) || series.some(item => item.meetings.some(meeting => meeting.season < year));
+            const ownerFirst = documentary || profile || !!story.followedRivalry || ['Rivalry watch', 'Rematch'].includes(story.category) || series.some(item => item.meetings.some(meeting => meeting.season < year));
             if (ownerFirst) teams = teams.map(team => ({ ...team, name: team.ownerName || team.name }));
             const sources = unique([...series.flatMap(item => item.meetings.flatMap(meeting => meeting.sources)), ...(form?.verified || []).flatMap(entry => matchSource(entry.league, entry.week))]);
             const playoffSeasons = unique((championship?.meetings || []).flatMap(meeting => meeting.sources.flatMap(source => {
@@ -196,17 +211,17 @@
                         return { points: row ? points(row) : null, record: record(team), h2hRecord: record(team?.h2h) };
                     }), sources: matchSource(league, entry.week) };
                 }),
-                notes: ['Weekly scores use this season’s scoring rules. Lines connect completed weeks only; they are not projections.'],
+                notes: [],
             } : null;
             return { ...story, broadcast: { kind: 'comparison', headline: story.text, eyebrow: documentary ? 'From the championship archive' : profile ? 'Rivalry profile' : story.preview ? 'The matchup file' : 'Inside the result',
                 teams, ownerFirst, recordScope: documentary ? 'Historical championship results' : Number(league.settings?.league_average_match) === 1 ? 'Season record includes head-to-head and median results' : 'Season record is head-to-head',
                 season: documentary ? cutoff : year, throughWeek: documentary || cutoff < start ? null : cutoff, series, trajectory, notes, sources, playoffSeasons } };
         };
-        return { ...edition, stories: (edition.stories || []).map(story => attach(story)), previews: (edition.previews || []).map(story => attach(story)),
+        return { ...edition, movement:movement(edition,league,nameFor), stories: (edition.stories || []).map(story => attach(story)), previews: (edition.previews || []).map(story => attach(story)),
             rivals: (edition.rivals || []).map(rival => {
                 const graphic = attach({ rosterIds: rival.rosterIds, season: league.season, text: rival.name || `${rival.a} vs. ${rival.b}` }, true).broadcast;
                 return graphic ? { ...rival, broadcast: graphic } : rival;
             }) };
     }
-    root.WrWireGraphics = { enrich };
+    root.WrWireGraphics = { enrich, movement };
 })(typeof window !== 'undefined' ? window : globalThis);

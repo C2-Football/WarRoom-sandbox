@@ -345,11 +345,27 @@ function MyLineupTab({
         setGdView('week');
         if (initialView === 'matchup') window.scrollTo?.({ top: 0, left: 0, behavior: 'instant' });
     }, [initialView, leagueScope]);
-    // Projected record from the Season Odds simulation, when it has run. The
-    // rail prefers this over schedule-engine's per-week sum so Game Day never
-    // prints two different projected records on one screen.
-    const [simSummary, setSimSummary] = React.useState(null);
-    const onSimSummary = React.useCallback(s => setSimSummary(s), []);
+    // The rail may be opened before the Odds tab or in its own mobile view.
+    // Load its baseline directly so neither view depends on navigation order.
+    const forecastService = window.App?.PlayoffOdds;
+    const sharedOutlook = !!forecastService?.outlook && Live?.supported?.(currentLeague) &&
+        leagueSkin?.features?.showPlayoffOdds !== false;
+    const railActive = !!(pro && sharedOutlook && myRoster && (seasonView === 'season' ||
+        (!seasonView && !rosterView && !standardLeague && gdView !== 'odds')));
+    const railRevision = forecastService?.useRevision?.(currentLeague, railActive);
+    const railKey = [leagueScope, railRevision, railActive, leagueSkin?.phase].join('|');
+    const [railState, setRailState] = React.useState(null);
+    const outlook = railState?.key === railKey ? railState.outlook : null;
+    React.useEffect(() => {
+        if (!railActive) return;
+        const controller = new AbortController();
+        const {signal} = controller;
+        forecastService.load({league:currentLeague,signal,
+            seasonOver:['complete','offseason'].includes(leagueSkin?.phase)}).then(({sim}) => {
+            if (!signal.aborted) setRailState({key:railKey, outlook:forecastService.outlook(sim,myRoster.roster_id)});
+        }).catch(() => { if (!signal.aborted) setRailState(null); });
+        return () => controller.abort();
+    }, [railKey, forecastService]);
 
     const GOLD = 'var(--gold, #d4af37)', SILVER = 'var(--silver, #9aa0a6)', TEXT = 'var(--text, #e8e8ea)';
     const GREEN = 'var(--k-2ecc71, #2ecc71)', RED = 'var(--k-e74c3c, #e74c3c)', AMBER = 'var(--k-f0a500, #f0a500)';
@@ -598,7 +614,8 @@ function MyLineupTab({
     }, [oppRosterId, currentLeague, playersData, statsData, timeRecomputeTs, ctxTick, planningWeek]);
 
     // ── Game Day Central: DvP, season schedule rail, Alex note, MFL push ──
-    const [seasonData, setSeasonData] = React.useState(null);
+    const [seasonState, setSeasonData] = React.useState(null);
+    const seasonData = seasonState?.scope === leagueScope ? seasonState.data : null;
     const [note, setNote] = React.useState('');
     // Game-plan expansion — one-shot follow-up on the ambient note (replaced
     // the old "ASK" chat handoff). Reuses the same AlexVoice.enhance()
@@ -638,10 +655,10 @@ function MyLineupTab({
         if (!Sch || !Sch.buildSeason || !myRoster || !currentLeague || !_projReady) return;
         let alive = true;
         Sch.buildSeason({ league: currentLeague, myRoster, playersData, statsData, stats2025Data })
-            .then(d => { if (alive && d) setSeasonData(d); })
+            .then(d => { if (alive && d) setSeasonData({scope:leagueScope, data:d}); })
             .catch(() => {});
         return () => { alive = false; };
-    }, [lineupKey, ctxTick, _projReady]);
+    }, [lineupKey, leagueScope, ctxTick, _projReady]);
 
     // Alex's game-day note: a stable weekly briefing off the CURRENT lineup +
     // matchup (not the working edits). Seeded template renders instantly; AI
@@ -1082,7 +1099,7 @@ function MyLineupTab({
             ? window.WrChopBlock && <window.WrChopBlock active phone={isPhone} currentLeague={currentLeague} myRoster={myRoster} />
             : leagueSkin?.features?.showPlayoffOdds !== false && window.WrSeasonOdds && <window.WrSeasonOdds active
                 currentLeague={currentLeague} myRoster={myRoster} playersData={playersData}
-                statsData={statsData} stats2025Data={stats2025Data} leagueSkin={leagueSkin} pro={pro} onSummary={onSimSummary} />;
+                statsData={statsData} stats2025Data={stats2025Data} leagueSkin={leagueSkin} pro={pro} />;
         return <div className={embeddedSeason ? seasonClass : 'gd-standard-workspace'}>
             {!embeddedSeason && gameDayViews()}
             {odds || <p className="gd-muted">Season odds are unavailable.</p>}
@@ -1467,6 +1484,8 @@ function MyLineupTab({
     // ── Season schedule rail: outlook + week-by-week ──
     function renderRail() {
         const d = seasonData;
+        const summary = sharedOutlook ? outlook : d?.summary;
+        const simSummary = outlook?.row;
         const scheduleUnset = !!(d && d.scheduleUnset);
         const byeWatch = _vp.isPhone ? [...((d && d.byeWatch) || [])].sort((a, b) => a.week - b.week) : (d && d.byeWatch) || [];
         const byeLabel = (bw) => {
@@ -1485,7 +1504,7 @@ function MyLineupTab({
                         <React.Fragment>
                             {d && d.summary && d.summary.record ? (
                                 <div className="gd-season-kpis" style={{ display: 'flex', gap: '16px', margin: '8px 0 10px' }}>
-                                    <div><div style={{ fontSize: fz('0.6rem'), color: SILVER, letterSpacing: '0.04em' }}>NOW</div><div style={{ fontWeight: 700, color: TEXT }}>{d.summary.record}</div></div>
+                                    <div><div style={{ fontSize: fz('0.6rem'), color: SILVER, letterSpacing: '0.04em' }}>NOW</div><div style={{ fontWeight: 700, color: TEXT }}>{outlook?.record || d.summary.record}</div></div>
                                 </div>
                             ) : <div style={{ height: '8px' }} />}
                             {GatedRow ? <GatedRow title="Season projection" sub="Projected record, points-for and weekly win odds" feature={STARTSIT_FEAT} /> : null}
@@ -1495,20 +1514,16 @@ function MyLineupTab({
                     ) : d && d.summary ? (
                         <React.Fragment>
                             <div className="gd-season-record" style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginTop: '8px' }}>
-                                {/* Prefer the Season Odds simulation's projected record when it
-                                    has run: schedule-engine sums per-week win probabilities while
-                                    the sim models real scoring distributions and seeding, and two
-                                    different projected records on one screen reads as a bug. */}
                                 <span className="gd-season-projected" style={{ fontSize: '1.5rem', fontWeight: 800, color: GOLD, fontVariantNumeric: 'tabular-nums' }}>
-                                    {simSummary ? simSummary.projWins + '-' + simSummary.projLosses : d.summary.projRecord ?? '—'}
+                                    {summary?.projRecord ?? '—'}
                                 </span>
                                 <span style={{ fontSize: fz('0.64rem'), color: SILVER }}>proj record</span>
-                                {simSummary ? <span style={{ fontSize: fz('0.64rem'), color: GOLD, fontWeight: 700 }}>· {simSummary.playoffPct}% playoffs</span> : null}
+                                {simSummary ? <span style={{ fontSize: fz('0.64rem'), color: GOLD, fontWeight: 700 }}>· {window.App.PlayoffOdds.formatPct(simSummary.playoffPct)} playoffs</span> : null}
                             </div>
                             <div className="gd-season-kpis" style={{ display: 'flex', gap: '16px', marginTop: '9px' }}>
-                                <div><div style={{ fontSize: fz('0.6rem'), color: SILVER, letterSpacing: '0.04em' }}>NOW</div><div style={{ fontWeight: 700, color: TEXT }}>{d.summary.record}</div></div>
-                                <div><div style={{ fontSize: fz('0.6rem'), color: SILVER, letterSpacing: '0.04em' }}>PROJ PF</div><div style={{ fontWeight: 700, color: TEXT, fontVariantNumeric: 'tabular-nums' }}>{d.summary.projPF ?? '—'}</div></div>
-                                {d.summary.winPct != null ? <div><div style={{ fontSize: fz('0.6rem'), color: SILVER, letterSpacing: '0.04em' }}>WIN%</div><div style={{ fontWeight: 700, color: TEXT }}>{d.summary.winPct}%</div></div> : null}
+                                <div><div style={{ fontSize: fz('0.6rem'), color: SILVER, letterSpacing: '0.04em' }}>NOW</div><div style={{ fontWeight: 700, color: TEXT }}>{outlook?.record || d.summary.record}</div></div>
+                                <div><div style={{ fontSize: fz('0.6rem'), color: SILVER, letterSpacing: '0.04em' }}>PROJ PF</div><div style={{ fontWeight: 700, color: TEXT, fontVariantNumeric: 'tabular-nums' }}>{summary?.projPF ?? '—'}</div></div>
+                                {summary?.winPct != null ? <div><div style={{ fontSize: fz('0.6rem'), color: SILVER, letterSpacing: '0.04em' }}>WIN%</div><div style={{ fontWeight: 700, color: TEXT }}>{sharedOutlook ? forecastService.formatPct(summary.winPct) : summary.winPct+'%'}</div></div> : null}
                             </div>
                         </React.Fragment>
                     ) : <div style={{ color: SILVER, fontSize: '0.74rem', marginTop: '8px', opacity: 0.7 }}>Projecting your season…</div>}
@@ -1551,8 +1566,12 @@ function MyLineupTab({
                     {isPhone && d?.weeks?.length > 0 && !scheduleUnset && <div className="gd-season-schedule-columns"><span>Wk</span><span>Opponent</span><span>{pro ? 'Result / win %' : 'Result'}</span></div>}
                     {scheduleUnset ? (
                         <div style={{ padding: '10px 14px', color: SILVER, fontSize: '0.74rem', opacity: 0.8, lineHeight: 1.5 }}>{pro ? 'Opponents + weekly win% appear here once your league posts the schedule.' : 'Opponents appear here once your league posts the schedule.'}</div>
-                    ) : d && d.weeks ? d.weeks.map(w => {
-                        const wp = pro ? w.winPct : null; // weekly win% is a Pro likelihood read
+                    ) : d && d.weeks ? d.weeks.map(week => {
+                        const prior = outlook?.weekly.find(g=>g.week===week.week);
+                        const w = prior ? {...week, myProj:prior.pts,
+                            result:prior.pts > prior.opponentPoints ? 'W' : prior.pts < prior.opponentPoints ? 'L' : 'T'} : week;
+                        const upcoming = simSummary?.games.find(g=>g.week===w.week && g.opponentId===String(w.oppRosterId));
+                        const wp = !pro ? null : sharedOutlook ? upcoming?.winPct : w.winPct;
                         const color = w.result ? (w.result === 'W' ? GREEN : w.result === 'L' ? RED : SILVER) : (wp == null ? SILVER : wp >= 55 ? GREEN : wp <= 45 ? RED : GOLD);
                         const bye = w.byes || {};
                         return (
@@ -1563,7 +1582,7 @@ function MyLineupTab({
                                     {bye.count ? <span title={bye.unfilled ? "You can't field a full lineup this week" : bye.count + ' of your starters on bye'} style={{ flex: '0 0 auto', fontSize: fz('0.56rem'), fontWeight: 700, color: bye.thin ? (bye.unfilled ? RED : AMBER) : SILVER }}>{bye.unfilled ? '⚠' : bye.count + '·b'}</span> : null}
                                 </span>
                                 <span className="gd-season-week-result" style={{ textAlign: 'right', fontSize: '0.68rem', fontWeight: 700, color, fontVariantNumeric: 'tabular-nums' }}>
-                                    {w.result ? (w.result + (w.myProj != null ? ' ' + Math.round(w.myProj) : '')) : (wp != null ? wp + '%' : w.bye ? '—' : '·')}
+                                    {w.result ? (w.result + (w.myProj != null ? ' ' + Math.round(w.myProj) : '')) : (wp != null ? (sharedOutlook ? forecastService.formatPct(wp) : wp + '%') : w.bye ? '—' : '·')}
                                 </span>
                             </div>
                         );
@@ -1857,7 +1876,7 @@ function MyLineupTab({
                     : window.WrSeasonOdds
                     ? <window.WrSeasonOdds active currentLeague={currentLeague} myRoster={myRoster}
                         playersData={playersData} statsData={statsData} stats2025Data={stats2025Data}
-                        leagueSkin={leagueSkin} pro={pro} onSummary={onSimSummary} />
+                        leagueSkin={leagueSkin} pro={pro} />
                     : <div style={{ color: SILVER, fontSize: '0.8rem' }}>Season odds module not loaded.</div>}
             </div>
         );

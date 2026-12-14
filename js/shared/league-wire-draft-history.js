@@ -5,7 +5,7 @@
     const base = 'https://api.sleeper.app/v1/';
     const cache = new Map();
     const string = value => value == null ? '' : String(value);
-    const id = value => /^(?:[1-9]\d*)$/.test(string(value)) ? string(value) : null;
+    const id = value => (typeof value === 'string' || Number.isSafeInteger(value)) && /^[1-9]\d*$/.test(string(value)) ? string(value) : null;
     const positive = value => id(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
     const finite = value => typeof value === 'number' && Number.isFinite(value);
     const copy = value => JSON.parse(JSON.stringify(value));
@@ -13,6 +13,211 @@
     const leagueId = league => id(league?.league_id || league?.id);
     const fmt = value => value.toFixed(2);
     const uniqueSources = sources => [...new Map(sources.map(source => [source.url, source])).values()];
+    // The draft-specific ledger returns draft_id as an unquoted 19-digit
+    // number. Preserve those digits before JSON's numeric conversion. Never
+    // recover an identifier by rounding a Number or guessing a sibling draft.
+    const cents = n => finite(n) && Number.isSafeInteger(Math.round(n * 100)) && Math.abs(n * 100 - Math.round(n * 100)) < 1e-6 ? Math.round(n * 100) : null;
+    const formatCents = n => fmt(n / 100);
+    function reader({ signal, force, now, fetcher }) {
+        return async (url, label, object = false) => {
+            aborted(signal);
+            const saved = cache.get(url), time = now();
+            if (!force && saved && time >= saved.at && time - saved.at < 3600000) return copy(saved.value);
+            const response = await fetcher(url, { signal, cache: 'no-store', credentials: 'omit' });
+            aborted(signal);
+            if (!response.ok) throw Error(label + ' could not load.');
+            const value = url.endsWith('/traded_picks') && typeof response.text === 'function'
+                ? JSON.parse((await response.text()).replace(/("draft_id"\s*:\s*)([1-9]\d{15,})(?=\s*[,}])/g, '$1"$2"'))
+                : await response.json();
+            aborted(signal);
+            if (object ? !value || typeof value !== 'object' || Array.isArray(value) : !Array.isArray(value)) throw Error(label + ' returned an unrecognized response.');
+            cache.set(url, { at: now(), value: copy(value) });
+            while (cache.size > 60) cache.delete(cache.keys().next().value);
+            return value;
+        };
+    }
+    const event = (league, ...parts) => root.WrWireStories?.eventKey?.(league, ...parts) ||
+        ['sleeper',leagueId(league),league.season,...parts].map(encodeURIComponent).join(':');
+    function selectionIndex(league, draft, rows) {
+        const size = positive(draft?.settings?.teams), rounds = positive(draft?.settings?.rounds);
+        const assignments = draft?.slot_to_roster_id;
+        if (!size || size !== league.rosters.length || !rounds || !assignments || Object.keys(assignments).length !== size ||
+            !Array.isArray(rows) || rows.length !== size * rounds || id(draft.draft_id) !== id(league.draft_id) ||
+            id(draft.league_id) !== leagueId(league) || string(draft.season) !== string(league.season) ||
+            draft.status !== 'complete' || draft.season_type !== 'regular' || draft.sport !== 'nfl' ||
+            !['linear','snake'].includes(draft.type) || Number(draft.settings.reversal_round || 0) !== 0) return null;
+        const slots = new Map(), teams = new Map();
+        for (let slot = 1; slot <= size; slot++) {
+            const rid = id(assignments[slot]), roster = league.rosters.find(r => id(r.roster_id) === rid);
+            if (!rid || !roster || teams.has(rid)) return null;
+            slots.set(slot, rid);
+            const account = string(roster.owner_id);
+            // Personal credit requires agreement between the account's draft
+            // slot and the season roster. A replacement inherits neither.
+            const aligned = account && Object.hasOwn(draft.draft_order || {}, account) && positive(draft.draft_order[account]) === slot;
+            teams.set(rid, aligned ? person(league, { roster_id: rid, picked_by: account }) : null);
+        }
+        const byPlayer = new Map(), bySlot = new Map();
+        for (const pick of rows) {
+            const slot = positive(pick?.draft_slot), number = positive(pick?.pick_no), round = positive(pick?.round);
+            const playerId = string(pick?.player_id), rid = id(pick?.roster_id), original = slots.get(slot);
+            if (!original || !teams.has(rid) || !round || round > rounds || !number || id(pick.draft_id) !== id(draft.draft_id) ||
+                !/^[A-Za-z0-9_-]{1,32}$/.test(playerId) || byPlayer.has(playerId) || bySlot.has(round + ':' + original)) return null;
+            const offset = draft.type === 'snake' && round % 2 === 0 ? size + 1 - slot : slot;
+            if (number !== (round - 1) * size + offset) return null;
+            const meta = pick.metadata, receiver = teams.get(rid);
+            const name = [meta?.first_name,meta?.last_name].filter(t => typeof t === 'string').join(' ').trim();
+            const validName = meta?.position === 'DEF'
+                ? /^[A-Z]{2,3}$/.test(playerId) && meta.team === playerId && /^[\p{L}][\p{L}\p{M}\d .’'-]{1,89}$/u.test(name)
+                : /^[\p{L}][\p{L}\p{M} .’'-]{1,89}$/u.test(name);
+            const eligible = receiver && typeof pick.picked_by === 'string' && pick.picked_by === receiver.ownerId &&
+                [null,undefined,0,false,'0','false'].includes(pick.is_keeper) &&
+                string(meta?.player_id) === playerId && (!meta.sport || meta.sport === 'nfl') &&
+                ['QB','RB','WR','TE','K','DEF','DL','LB','DB'].includes(meta.position) &&
+                validName && !/^(?:unknown|player\s)/i.test(name);
+            const entry = { playerId, name, slot, number, round, rid, original, receiver, eligible };
+            byPlayer.set(playerId, entry);
+            bySlot.set(round + ':' + original, entry);
+        }
+        return { byPlayer, bySlot, teams };
+    }
+    function pickTransfers(league, draft, index, ledger) {
+        const transfers = new Map();
+        for (const row of ledger) {
+            const original = id(row?.roster_id), previous = id(row?.previous_owner_id), buyer = id(row?.owner_id);
+            const selected = index.bySlot.get(positive(row?.round) + ':' + original);
+            if (!selected || transfers.has(selected.number) || string(row.season) !== string(league.season) ||
+                (row.league_id != null && id(row.league_id) !== leagueId(league)) ||
+                (row.draft_id != null && id(row.draft_id) !== id(draft.draft_id)) ||
+                !index.teams.has(previous) || previous === buyer || selected.rid !== buyer) return null;
+            transfers.set(selected.number, previous);
+        }
+        // A partial response can never turn a missing transfer into evidence
+        // that the original roster exercised the pick.
+        for (const p of index.bySlot.values()) if (p.original !== p.rid && !transfers.has(p.number)) return null;
+        return transfers;
+    }
+    function verifiedGames(league, weeks, week) {
+        const slice = weeks.filter(w => Number(w?.week) === week);
+        const rows = slice[0]?.rows, seen = new Set(), players = new Set(), pairs = new Map();
+        if (slice.length !== 1 || !Array.isArray(rows) || rows.length !== league.rosters.length) return [];
+        for (const row of rows) {
+            const rid = id(row?.roster_id), match = id(row?.matchup_id);
+            if (!rid || !match || !league.rosters.some(r => id(r.roster_id) === rid) || seen.has(rid) || !Array.isArray(row.starters)) return [];
+            seen.add(rid);
+            const score = cents(row.points), starters = [];
+            let total = 0, verified = score !== null && (row.custom_points == null || cents(row.custom_points) === score);
+            if (row.starters_points != null && (!Array.isArray(row.starters_points) || row.starters_points.length !== row.starters.length)) verified = false;
+            for (const [spot, raw] of row.starters.entries()) {
+                const pid = string(raw);
+                if (pid === '0') {
+                    if (row.starters_points && row.starters_points[spot] !== 0) verified = false;
+                    continue;
+                }
+                if (!pid || players.has(pid)) return [];
+                players.add(pid);
+                const points = cents(row.players_points?.[pid]);
+                if (points === null || row.starters_points && cents(row.starters_points[spot]) !== points) verified = false;
+                total += points;
+                starters.push({ pid, points });
+            }
+            if (!pairs.has(match)) pairs.set(match, []);
+            pairs.get(match).push({ rid, score, starters, verified: verified && total === score });
+        }
+        if ([...pairs.values()].some(pair => pair.length !== 2)) return [];
+        return [...pairs.values()].filter(pair => pair.every(t => t.verified) && pair[0].score !== pair[1].score)
+            .map(pair => pair.sort((a,b) => b.score - a.score));
+    }
+    function followupArticles(league, draft, index, transfers, weeks, start, cutoff, sources, historical) {
+        const season = string(league.season), draftId = id(draft.draft_id), reports = [];
+        const documentary = historical || league.status === 'complete';
+        const team = rid => index.teams.get(rid)?.teamName || 'Roster ' + rid;
+        const common = p => {
+            const draftEventId = event(league, 'draft', draftId, p.number);
+            return { kind: 'story', draftFollowup: true, leagueId: leagueId(league), season, eventSeason: Number(season), draftEventId,
+                evidence: { draftId, pick:p.number, round:p.round, slot:p.slot, playerId:p.playerId, name:p.name,
+                    originalRosterId:p.original, recipientRosterId:p.rid } };
+        };
+        for (let week = cutoff; week >= start; week--) {
+            for (const [winner, loser] of verifiedGames(league, weeks, week)) {
+                const margin = winner.score - loser.score;
+                // One follow-up per game. Favor the latest selection to clear
+                // the margin. Several other starters may clear it as well.
+                const eligible = winner.starters.map(s => ({ ...s, p:index.byPlayer.get(s.pid) }))
+                    .filter(s => s.p?.eligible && s.points > margin).sort((a,b) => b.p.number - a.p.number);
+                if (!eligible.length || !index.teams.get(winner.rid) || !index.teams.get(loser.rid)) continue;
+                const { p, points } = eligible[0], diff = points - margin;
+                const eventId = event(league, 'game', week, ...[winner.rid,loser.rid].sort());
+                const story = common(p);
+                const recipients = [...new Set([winner.rid,loser.rid,p.rid])];
+                reports.push({ ...story, eventId, id: eventId + ':draft', stage: 'fallout', featureType:'starter', category:'Draft impact',
+                    week, documentary, weight:56, rosterIds: recipients, participants: recipients.map(rid => index.teams.get(rid)),
+                    label: season + ' · WEEK ' + week + ' · DRAFT IMPACT',
+                    text: team(winner.rid) + ' over ' + team(loser.rid) + ' by ' + formatCents(margin),
+                    body: p.name + ', drafted No. ' + p.number + ' by ' + team(p.rid) + ', scored ' + formatCents(points) +
+                        (winner.rid === p.rid ? ' points' : ' for ' + team(winner.rid)) + ', ' + formatCents(diff) + ' more than the margin.',
+                    related: [{ label:'Week ' + week + ' score', text: team(winner.rid) + ' beat ' + team(loser.rid) + ' ' +
+                        formatCents(winner.score) + '–' + formatCents(loser.score) + '. With that spot empty, the score would be ' +
+                        formatCents(winner.score - points) + '–' + formatCents(loser.score) + '.' }],
+                    evidence: { ...story.evidence, points:points/100, winnerId:winner.rid, loserId:loser.rid, margin:margin/100,
+                        score:winner.score/100, opponentScore:loser.score/100, emptySlotScore:(winner.score - points)/100 },
+                    sources: [...sources, {label:season + ' Week ' + week + ' lineups',url:base+'league/'+leagueId(league)+'/matchups/'+week}] });
+            }
+        }
+        for (const p of [...index.bySlot.values()].sort((a,b)=>a.number-b.number)) {
+            const previous = transfers?.get(p.number);
+            if (!previous || !p.eligible || !index.teams.get(p.original) || !index.teams.get(previous)) continue;
+            const story = common(p), rosterIds = [...new Set([p.rid,previous,p.original])];
+            const origin = p.original === previous ? '' : ' The slot originally belonged to ' + team(p.original) + '.';
+            reports.push({ ...story, eventId:story.draftEventId, id:story.draftEventId, stage:'draft', featureType:'traded',
+                category:'Traded pick', documentary:true, week:0, rosterIds, participants:rosterIds.map(rid=>index.teams.get(rid)),
+                label:season + ' · TRADED PICK',
+                text:team(p.rid) + ' used No. ' + p.number + ' on ' + p.name,
+                body:team(p.rid) + (p.original === p.rid ? ' reacquired' : ' acquired') + ' slot ' + p.slot + ' in Round ' + p.round +
+                    ' from ' + team(previous) + '.' + (p.original === p.rid ? '' : origin),
+                evidence:{...story.evidence,previousRosterId:previous},
+                sources:[...sources,{label:season+' traded picks',url:base+'draft/'+draftId+'/traded_picks'}] });
+        }
+        return reports;
+    }
+    async function loadFollowups({ league, weeks = [], throughWeek = 0, signal, force = false, fetcher = (...args) => root.fetch(...args),
+        now = Date.now, includeTrades = false, allWeeks = false, historical = false, loadedPicks } = {}) {
+        aborted(signal);
+        const draftId = id(league?.draft_id), lid = id(league?.league_id || league?.id);
+        const start = positive(league?.settings?.start_week) || 1, end = (positive(league?.settings?.playoff_week_start) || 19) - 1;
+        const cutoff = historical ? end : throughWeek;
+        const unavailable = warning => ({ status:'unavailable', stories:[], warning });
+        if (!draftId || !lid || !/^\d{4}$/.test(string(league.season)) || (league.sport && league.sport !== 'nfl') ||
+            [league.provider,league.platform].some(p => p && p !== 'sleeper') || !Array.isArray(league.rosters) || league.rosters.length < 2 ||
+            league.rosters.some(r => !r || r.league_id != null && id(r.league_id) !== lid) ||
+            !Number.isInteger(cutoff) || cutoff < 0 || cutoff > end || end > 18 || !Array.isArray(weeks) ||
+            historical && league.status !== 'complete') return unavailable('A season-specific Sleeper draft is required.');
+        const played = league.settings?.last_scored_leg;
+        const canScore = cutoff >= start && (league.status === 'complete' && played == null || Number.isInteger(played) && played >= cutoff) &&
+            league.type !== 'chopped' && league.leagueSkin?.type !== 'chopped' && !root.App?.Chopped?.isChopped?.(league);
+        if (!includeTrades && (!canScore || !allWeeks && !verifiedGames(league,weeks,cutoff).length)) return unavailable('');
+        const json = reader({signal,force,now,fetcher}), url = base+'draft/'+draftId;
+        try {
+            const draft = await json(url, 'Draft order', true);
+            if (draft.status !== 'complete' || id(draft.league_id) !== lid || id(draft.draft_id) !== draftId) return unavailable('Draft order unverified.');
+            const picks = loadedPicks || await json(url+'/picks', 'Selections');
+            const index = selectionIndex(league,draft,picks);
+            if (!index) return unavailable('Draft slots could not be verified.');
+            const sources = [{label:league.season+' draft order',url},{label:league.season+' selections',url:url+'/picks'}];
+            let transfers, warning='';
+            if (includeTrades) {
+                try { transfers = pickTransfers(league,draft,index,await json(url+'/traded_picks', 'Traded picks')); }
+                catch (_) { aborted(signal); }
+                if (!transfers) warning = league.season + ' traded picks could not be verified.';
+            }
+            const stories = followupArticles(league,draft,index,transfers,weeks,allWeeks ? start : cutoff,canScore ? cutoff : -1,sources,historical);
+            aborted(signal);
+            return { status:warning ? 'partial' : 'ready', stories, warning };
+        } catch (_) {
+            aborted(signal);
+            return { status:'error',stories:[],warning:league.season + ' draft selections could not load.' };
+        }
+    }
     function seasonsFor(league, weeks, priorSeasons) {
         const chosen = [{ league, weeks }], seen = new Set([leagueId(league)]);
         let cursor = league;
@@ -134,7 +339,7 @@
             const first = type === 'value'
                 ? `${owner(late)} selected ${late.name} in Round ${late.round} (No. ${late.pickNo}). Over ${scope}, the ${late.position} averaged ${fmt(late.average)} points per fantasy start, against ${fmt(early.average)} for ${early.name}, taken ${late.pickNo - early.pickNo} picks earlier by ${owner(early)}.`
                 : `${owner(early)} took ${early.name} at No. ${early.pickNo}; ${owner(late)} landed ${late.name} at No. ${late.pickNo}. Across ${scope}, the later ${late.position} pick averaged ${fmt(rateGap)} more points per fantasy start.`;
-            const second = `${late.name}: ${fmt(late.points)} points in ${late.starts} fantasy starts. ${early.name}: ${fmt(early.points)} in ${early.starts}. With similar numbers of starts, the later pick led on both total points and average.`;
+            const second = `${late.name}: ${fmt(late.points)} points in ${late.starts} fantasy starts. ${early.name}: ${fmt(early.points)} in ${early.starts}.`;
             stories.push(storyFor(league, draft, evidence, sources, historical, type, title, `${first}\n\n${second}`, [late, early], 'Same draft and position; at least a round apart. Both have four or more verified fantasy starts, counts differ by at most two and the smaller count is at least 75% of the larger. The later pick leads by at least 3 points per start and 10 total starting-lineup points. These are different NFL weeks, not a head-to-head player simulation.'));
             used.add(late.pid); used.add(early.pid);
         }
@@ -142,7 +347,7 @@
         if (workload) {
             const { early, late, gap } = workload;
             stories.push(storyFor(league, draft, evidence, sources, historical, 'workload', `${late.name} and ${early.name}: mind the lineup gap`,
-                `${owner(late)}’s Round ${late.round} selection ${late.name} supplied ${fmt(late.points)} lineup points in ${scope}; ${owner(early)}’s Round ${early.round} pick ${early.name} supplied ${fmt(early.points)}. The ${fmt(gap)}-point gap has a qualifier: ${late.starts} fantasy starts against ${early.starts}.\n\nPer fantasy start: ${fmt(late.average)} for ${late.name}, ${fmt(early.average)} for ${early.name}. The totals reflect different numbers of lineup appearances as well as scoring.`,
+                `${owner(late)}’s Round ${late.round} selection ${late.name} supplied ${fmt(late.points)} lineup points in ${scope}; ${owner(early)}’s Round ${early.round} pick ${early.name} supplied ${fmt(early.points)}. The ${fmt(gap)}-point gap has a qualifier: ${late.starts} fantasy starts against ${early.starts}.\n\nPer fantasy start: ${fmt(late.average)} for ${late.name}, ${fmt(early.average)} for ${early.name}.`,
                 [late, early], 'Same draft and position, at least one round apart, but more than two fantasy starts separate the players. This is deliberately a workload comparison, not a value award. The source does not explain why either player was started less often.'));
             used.add(late.pid); used.add(early.pid);
         }
@@ -175,7 +380,8 @@
         return { ...receipt, id: `${receipt.id}:opinion:${angle}`, opinion: true, desk: 'draft', category: 'Draft opinion', featureType: 'opinion', opinionAngle: angle,
             label: 'DRAFT DESK · OPINION', timingLabel: `${receipt.season} retrospective · Weeks ${receipt.evidence.startWeek}–${receipt.evidence.throughWeek}`,
             text: title, body: paragraphs.join('\n\n'),
-            related: [{ label: 'The evidence behind this opinion', text: receipt.body }, ...(receipt.related || [])],
+            related: [{ label: 'Draft picks and lineup points', text: receipt.evidence.players.map(p =>
+                'No. ' + p.pick + ' · ' + p.name + ' · ' + fmt(p.points)).join(' / ') }, ...(receipt.related || [])],
         };
     }
     function draftOpinions(records) {
@@ -185,20 +391,20 @@
         for (const record of records) {
             for (const receipt of record.stories) {
                 const [later, earlier] = receipt.evidence.players;
-                if (receipt.featureType === 'value') candidates.push(opinionFor(receipt, 'price', `The case for ${later.name} over ${earlier.name}`, [
-                    `${later.name} was the better value in this pair. Selected ${later.pick - earlier.pick} picks after ${earlier.name} at the same position, ${later.name} averaged ${fmt(later.average - earlier.average)} more points per fantasy start in Weeks ${receipt.evidence.startWeek}–${receipt.evidence.throughWeek}.`,
-                    `The full split was ${fmt(later.average)} over ${later.starts} starts for ${later.name}, against ${fmt(earlier.average)} over ${earlier.starts} for ${earlier.name}. Similar usage makes the scoring advantage especially persuasive.`,
-                    'The figures follow the players wherever they were started, including after trades. This is a win for the later selection in hindsight; it says little about what was knowable on draft night.',
+                if (receipt.featureType === 'value') candidates.push(opinionFor(receipt, 'price', `A ${later.pick - earlier.pick}-pick discount on ${later.name}`, [
+                    `${later.name} was the better value in this pair. The later pick outscored ${earlier.name} by ${fmt(later.points / later.starts - earlier.points / earlier.starts)} points per fantasy start.`,
+                    `The split was ${fmt(later.average)} over ${later.starts} starts for ${later.name}, against ${fmt(earlier.average)} over ${earlier.starts} for ${earlier.name}.`,
+                    'Starts count across the league, including after trades.',
                 ]));
-                if (receipt.featureType === 'workload') candidates.push(opinionFor(receipt, 'workload', `${earlier.name}’s smaller total comes with a large qualifier`, [
-                    `${later.name} had ${later.starts} fantasy starts to ${earlier.name}’s ${earlier.starts} in Weeks ${receipt.evidence.startWeek}–${receipt.evidence.throughWeek}. That is a substantial difference in chances to contribute, and it complicates any verdict on the earlier pick.`,
-                    `Their averages were ${fmt(later.average)} points per start for ${later.name} and ${fmt(earlier.average)} for ${earlier.name}, counting starts anywhere in the league. The totals tell us how much each contributed; the averages give the comparison some balance.`,
-                    `The missing part is why ${earlier.name} appeared less often. These results do not explain that, so a confident “bust” label would be getting ahead of the evidence.`,
+                if (receipt.featureType === 'workload') candidates.push(opinionFor(receipt, 'workload', `Give ${earlier.name} a fair comparison`, [
+                    `${later.name} had ${later.starts} fantasy starts to ${earlier.name}’s ${earlier.starts}. I’d judge the two picks on points per start.`,
+                    `${later.name} averaged ${fmt(later.average)} and ${earlier.name} averaged ${fmt(earlier.average)} across all teams.`,
+                    `The lineup records don’t say why ${earlier.name} started less often.`,
                 ]));
                 if (receipt.featureType === 'late') candidates.push(opinionFor(receipt, 'late', `${later.name} made a late pick count`, [
-                    `${later.name} is one of this draft’s more interesting later selections. Taken at No. ${later.pick}, ${later.name} averaged ${fmt(later.average)} points across ${later.starts} fantasy starts in Weeks ${receipt.evidence.startWeek}–${receipt.evidence.throughWeek}.`,
-                    `That was at least two points above the median for drafted players at the same position with verified results. The ${later.starts} starts matter, too: this pick saw regular lineup use from the second half of the draft.`,
-                    'The totals count starts anywhere in the league, including any made after a trade. The selection deserves credit for the player’s subsequent production; who kept or moved the player is a separate question.',
+                    `At No. ${later.pick}, I’d take ${fmt(later.average)} points per start over ${later.starts} fantasy starts.`,
+                    `That average beat the median for drafted players at the same position by at least two points.`,
+                    'Starts count across the league, including any made after a trade.',
                 ]));
             }
             const rounds = positive(record.draft.settings?.rounds), end = Math.min(18, (positive(record.league.settings?.playoff_week_start) || 19) - 1);
@@ -225,7 +431,7 @@
             const opinion = opinionFor(receipt, 'notebook', `${player.participant.ownerName} found value late in more than one draft`, [
                 `Among ${player.participant.ownerName}’s later picks, these ${selected.length} went on to beat the median for drafted players at their positions. Each came in the second half of its draft.`,
                 selected.map(row => `${row.record.league.season}: ${row.player.name}, Round ${row.player.round} — ${fmt(row.player.average)} points per fantasy start in ${row.player.starts} starts, against the position median of ${fmt(row.median)}.`).join(' '),
-                'That earns these selections some credit. The totals count starts anywhere in the league, including any made after a trade. The rest of the owner’s picks could tell a different story.',
+                'Starts count across the league, including any made after a trade.',
             ]);
             opinion.eventSeasons = selected.map(row => string(row.record.league.season));
             opinion.timingLabel = `${opinion.eventSeasons.at(-1)}–${opinion.eventSeasons[0]} retrospective · Completed regular seasons`;
@@ -241,54 +447,64 @@
             angles.add(story.opinionAngle); return true;
         }).slice(0, 3);
     }
-    async function load({ league, weeks = [], priorSeasons = [], throughWeek, signal, force = false, maxSeasons = 8, onProgress = () => {}, fetcher = (...args) => root.fetch(...args), now = Date.now } = {}) {
+    async function load({ league, weeks = [], priorSeasons = [], throughWeek, signal, force = false, maxSeasons = 8, includeFollowups = false,
+        onProgress = () => {}, fetcher = (...args) => root.fetch(...args), now = Date.now } = {}) {
         aborted(signal);
         const methods = [
             'Value comparisons use the same draft and position, similar fantasy-start counts, and points per fantasy start. Lineup-gap stories explicitly separate different workloads; they are not judgments of owner skill.',
             'Only documented starters’ player scores count. Both players need four verified fantasy starts. Zero and negative scores count; missing scores do not. Bench points and commissioner adjustments to roster totals are not allocated to players.',
             'These are observed season totals, not post-draft return, an ADP grade or a career ranking. Keepers and auction drafts are excluded. No injury, benching or trade cause is inferred.',
-            'The selected edition keeps its completed-week cutoff; linked prior seasons require every regular-season week. Up to eight loaded seasons open first, with older checked history available on request. No additional matchup history is downloaded.',
+            'The selected edition keeps its completed-week cutoff; linked prior seasons require every regular-season week.',
             'Draft Desk opinions are retrospective judgments tied to verified receipts. Cross-season notebooks compare each year within its own scoring and position group; selected successes are not a whole-draft grade or proof of owner skill.',
         ];
         const empty = { status: 'unavailable', message: '', stories: [], opinions: [], ownerHistories: [], sources: [], coverage: methods, checkedSeasons: [], progress: { checked: 0, total: 0, available: 0, remaining: 0 } };
         if (!leagueId(league) || !/^\d{4}$/.test(string(league?.season)) || (league.sport && league.sport !== 'nfl')) return { ...empty, message: 'Choose a Sleeper football league with loaded season results to open draft receipts.' };
         const all = seasonsFor(league, weeks, Array.isArray(priorSeasons) ? priorSeasons : []);
         const selected = all.slice(0, Math.min(25, positive(maxSeasons) || 8));
-        const records = new Map(), outcomes = new Map();
+        if (includeFollowups) methods.unshift(
+            'Starter impact shows the latest pick in each winning lineup whose points exceeded the final margin. The comparison leaves that slot empty.',
+            'Traded picks use the draft’s original slot, last recorded transfer and completed selection. Earlier transfers and other assets may be absent.');
+        const records = new Map(), outcomes = new Map(), additions = new Map();
         const snapshot = loading => {
             const checkedSeasons = selected.map(entry => outcomes.get(leagueId(entry.league))).filter(Boolean);
             const checked = [...records.values()].sort((a, b) => Number(b.league.season) - Number(a.league.season));
-            const stories = checked.flatMap(record => record.stories), opinions = draftOpinions(checked), ownerHistories = ownerNotebooks(checked), failed = checkedSeasons.some(entry => entry.status === 'error');
+            const stories = checkedSeasons.flatMap(entry => {
+                const added = additions.get(entry.leagueId)?.stories || [];
+                const starters = added.filter(s => s.featureType === 'starter'), traded = added.filter(s => s.featureType === 'traded');
+                return [...starters.slice(0,1), ...traded.slice(0,1), ...(records.get(entry.leagueId)?.stories || []), ...starters.slice(1), ...traded.slice(1)];
+            });
+            const opinions = draftOpinions(checked), ownerHistories = ownerNotebooks(checked);
+            const failed = checkedSeasons.some(entry => entry.status === 'error' || ['partial','error'].includes(additions.get(entry.leagueId)?.status));
             const useful = stories.length || ownerHistories.length;
             return { status: loading ? 'loading' : useful ? failed ? 'partial' : 'ready' : failed ? 'error' : 'unavailable',
-                message: loading ? `Checking draft receipts: ${checkedSeasons.length} of ${selected.length} loaded seasons reviewed.` : useful ? failed ? 'Some draft records could not load. Verified receipts and owner notebooks remain available.' : '' : failed ? 'Some draft records could not be checked. Try again.' : 'No draft comparison has enough evidence yet. Four completed weeks and four verified fantasy starts are the minimum; loaded completed seasons can also supply receipts.',
-                stories, opinions, ownerHistories, sources: uniqueSources(checked.flatMap(record => record.sources)), checkedSeasons,
+                message: loading ? `Checking drafts · ${checkedSeasons.length} of ${selected.length}` : useful ? failed ? 'Some draft records could not be verified.' : '' : failed ? 'Draft records unavailable.' : 'No verified draft stories.',
+                stories, opinions, ownerHistories, sources: uniqueSources([...checked.flatMap(record => record.sources), ...stories.flatMap(story => story.sources)]), checkedSeasons,
                 coverage: methods.concat(checkedSeasons.map(entry => `${entry.season}: ${entry.message}`)),
                 progress: { checked: checkedSeasons.length, total: selected.length, available: all.length, remaining: all.length - selected.length },
             };
         };
         const emit = () => { aborted(signal); onProgress(copy(snapshot(true))); };
-        const json = async (url, label) => {
-            aborted(signal);
-            const saved = cache.get(url), time = now();
-            if (!force && saved && time >= saved.at && time - saved.at < 3600000) return copy(saved.value);
-            const response = await fetcher(url, { signal, cache: 'no-store' });
-            aborted(signal);
-            if (!response.ok) throw Error(`${label} could not load.`);
-            const value = await response.json(); aborted(signal);
-            if (!Array.isArray(value)) throw Error(`${label} returned an unrecognized response.`);
-            cache.set(url, { at: now(), value: copy(value) });
-            while (cache.size > 60) cache.delete(cache.keys().next().value);
-            return value;
-        };
+        const json = reader({signal,force,now,fetcher});
         let cursor = 0;
         async function worker() {
             while (cursor < selected.length) {
                 aborted(signal);
                 const entry = selected[cursor++], sourceLeague = entry.league, season = string(sourceLeague.season), historical = leagueId(sourceLeague) !== leagueId(league);
-                const finish = (status, message) => { outcomes.set(leagueId(sourceLeague), { season, leagueId: leagueId(sourceLeague), status, message }); emit(); };
+                const finish = (status, message) => {
+                    const followups = additions.get(leagueId(sourceLeague));
+                    if (status === 'unavailable' && followups?.stories?.length) status = 'checked';
+                    outcomes.set(leagueId(sourceLeague), { season, leagueId: leagueId(sourceLeague), status,
+                        message: [message, followups?.warning].filter(Boolean).join(' ') });
+                    emit();
+                };
                 const evidence = observed(entry, throughWeek, historical);
-                if (evidence.message) { finish('unavailable', evidence.message); continue; }
+                const revisit = async loadedPicks => {
+                    if (!includeFollowups || !sourceLeague.draft_id) return;
+                    const result = await loadFollowups({ league:sourceLeague, weeks:entry.weeks, throughWeek, historical, signal, force,
+                        allWeeks:true, includeTrades:true, now, fetcher, loadedPicks });
+                    additions.set(leagueId(sourceLeague), result);
+                };
+                if (evidence.message) { await revisit(); finish('unavailable', evidence.message); continue; }
                 try {
                     const draftUrl = `${base}league/${leagueId(sourceLeague)}/drafts`;
                     const drafts = await json(draftUrl, `${season} drafts`);
@@ -299,6 +515,7 @@
                     const draft = matches[0], picksUrl = `${base}draft/${draft.draft_id}/picks`;
                     const sources = [{ label: `${season} draft metadata`, url: draftUrl }, { label: `${season} draft picks and receiving rosters`, url: picksUrl }];
                     const picks = await json(picksUrl, `${season} draft picks`);
+                    await revisit(picks);
                     for (let week = evidence.start; week <= evidence.cutoff; week++) sources.push({ label: `${season} Week ${week} loaded lineup scores`, url: `${base}league/${leagueId(sourceLeague)}/matchups/${week}` });
                     const players = draftPlayers(sourceLeague, draft, picks, evidence);
                     const stories = articles(sourceLeague, draft, players, evidence, sources, historical);
@@ -321,8 +538,8 @@
             const ownerId = string(ownerFilter.ownerId), rosterId = string(ownerFilter.rosterId);
             if (!(story.participants || []).some(person => ownerId ? string(person.ownerId) === ownerId : string(story.leagueId) === leagueId(league) && string(person.rosterId) === rosterId)) return false;
         }
-        const text = [story.text, story.body, story.category, ...(story.participants || []).flatMap(person => [person.ownerName, person.teamName]), ...(story.related || []).map(item => item.text)].filter(Boolean).join(' ').toLocaleLowerCase();
+        const text = [story.text, story.body, story.category, story.label, ...(story.participants || []).flatMap(person => [person.ownerName, person.teamName]), ...(story.related || []).map(item => item.text)].filter(Boolean).join(' ').toLocaleLowerCase();
         return string(search).trim().toLocaleLowerCase().split(/\s+/).filter(Boolean).every(term => text.includes(term));
     }
-    root.WrWireDraftHistory = { load, matches };
+    root.WrWireDraftHistory = { load, loadFollowups, matches };
 })(typeof window !== 'undefined' ? window : globalThis);

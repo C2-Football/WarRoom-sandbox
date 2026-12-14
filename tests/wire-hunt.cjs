@@ -1,6 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 require('../js/shared/league-live-scores');
+require('../js/shared/matchup');
 require('../js/shared/league-wire-journal');
 require('../js/shared/league-wire-playoffs');
 require('../js/shared/wire-field-seeding');
@@ -114,16 +115,16 @@ function render(postseason, states, props = {}) {
 }
 const ctbView = render(false,[null,null,null],{league:ctb,race:medianRace,weeks:[]});
 for (const paragraph of [...noSchedule.steps,noSchedule.result]) assert(ctbView.includes(paragraph));
-const schedule = {key:'qa-race|2026|3|1',pairs:futurePairs};
+const schedule = {key:'qa-race|2026|3|1||||'+global.App.LeagueLiveScores.scoreScope(league),pairs:futurePairs};
 const waiting = render(false,[null,null,null]);
 assert.match(waiting,/Checking remaining matchups/);
 assert.equal((waiting.match(/"className":"wr-hunt-standing"/g)||[]).length,4);
 const supported = render(false,[schedule,null,null]);
-assert.match(supported,/% to make playoffs/);
+assert.match(supported,/%"," to make playoffs/);
 const division = {race:{...editionRace,supported:false,rows:editionRace.rows.map(t => ({...t,status:'Record range'}))}};
 const complete = render(false,[schedule,null,null],division);
 assert.match(complete,/All 4 teams by record/);
-assert.match(complete,/games to watch/);
+assert.match(complete,/Games to watch/);
 assert.match(complete,/Points for/);
 assert.match(complete,/wr-hunt-next/);
 assert.doesNotMatch(complete,/The Verdict|Make field|Out W|Where the field stands|Fewer teams/);
@@ -133,9 +134,9 @@ assert.equal((filtered.match(/"className":"wr-hunt-standing"/g)||[]).length,1);
 const stale = render(false,[{...schedule,key:'other|2026|3|1'},null,null],division);
 assert.match(stale,/Checking remaining matchups/);
 assert.match(stale,/wr-hunt-next/, 'show the last scored game while the new schedule loads');
-assert.doesNotMatch(stale,/games to watch/);
+assert.doesNotMatch(stale,/Games to watch/);
 const champion={team:{id:'2',name:'Sunday Drivers'},champion:true,rounds:[]};
-assert.match(render(true,[null,{paths:[champion],rounds:[]},null]),/Sunday Drivers takes the title/);
+assert.match(render(true,[null,{paths:[champion],rounds:[]},null]),/2026 champion · Sunday Drivers/);
 
 global.WrWireFieldDesk = 'playoff-simulator';
 const interactive = render(false,[schedule,null,null],division);
@@ -148,3 +149,15 @@ assert.doesNotMatch(frontPage,/All 4 teams by record|The Verdict/);
 assert.doesNotMatch(interactive,/The Verdict/);
 assert.doesNotMatch(frontPage,/"tag":"playoff-simulator"/);
 assert.doesNotMatch(render(true,[null,{paths:[champion],rounds:[]},null]),/"tag":"playoff-simulator"/);
+
+const postseasonLeague={...league,settings:{...league.settings,playoff_round_type:0}};
+const pendingRound={label:'Championship',byes:[],games:[{teams:[team(1),team(4)],id:'A'}]};
+const historyView=render(true,[null,{paths:[],rounds:[pendingRound]},null],{league:postseasonLeague});
+assert.match(historyView,/Past score comparisons · Team 4 100%/);
+assert.match(historyView,/Ties count half/);
+assert.doesNotMatch(historyView,/% to advance|Round odds/);
+const tiedRace={...editionRace,rows:[1,2,3,4].map(id=>({...team(id),record:id===4?'6–7':'7–6',wins:id===4?6:7,ties:0})),
+    seedReport:{winnerId:'1',comparison:[team(1),team(2),team(3)],rosterIds:['1','2','3'],finalWeek:{paths:[],twoWinners:[]}}};
+const lead=render(false,[null,null,null],{race:tiedRace,openForecast(){},showRuleStory:false});
+assert.match(lead,/Three teams tied at 7–6 for seventh, Team 4 one win back/);
+assert.doesNotMatch(lead,/three-way race/);
