@@ -226,7 +226,7 @@ async function build() {
   const dashboardStyles = ['dashboard-lenses.css', 'dashboard-builder.css', 'dashboard-views.css', 'dashboard-reminders.css', 'lens-composition.css'];
   // The Pages sandbox shares the live scoreboard service. Keep status reads
   // independent until the relay supports them. Only this public parser ships.
-  if (process.env.GITHUB_REPOSITORY === 'C2-Football/WarRoom-sandbox') {
+  if (process.env.GITHUB_REPOSITORY === 'C2-Football/WarRoom-sandbox' && allSrcs.has('js/shared/league-wire-updates.js')) {
     const file = 'js/shared/wire-status.js';
     const source = fs.readFileSync(path.join(ROOT, 'supabase/functions/_shared/wire-status.mjs'), 'utf8');
     const hash = contentHash(source);
