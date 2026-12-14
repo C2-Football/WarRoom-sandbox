@@ -58,6 +58,12 @@ test('full field, division ranks, seed highlighting, conditional team paths and 
     assert.equal(h.find('button','Pick Alpha to win in Week 14').props['aria-pressed'],true);
     assert.match(h.text(h.render()),/Playoffs 60% → 92%/);
     h.click('Team paths'); h.select('Explore a team','1'); assert.match(h.text(h.render()),/Before picks 60%.*32 pts/);
+    const paths=h.nodes(h.render());
+    const picker=paths.find(n=>n.props.className==='wr-field-team-picker');
+    assert.equal(h.text(h.nodes(picker).find(n=>n.type==='h5')),'Alpha');
+    const selects=paths.filter(n=>n.type==='select' && n.children.some(o=>h.text(o)==='Alpha'));
+    assert.equal(selects.length,1);
+    assert(h.nodes(picker).includes(selects[0]),'team selector shares the wrapping heading');
     h.click('Reset picks'); assert.doesNotMatch(h.text(h.render()),/Before picks|Scenario ·/);
 });
 test('CTB keeps division standings separate from the overall cut and displays median paths',()=>{

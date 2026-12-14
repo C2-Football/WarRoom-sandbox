@@ -288,6 +288,12 @@ const model = { kind: 'comparison', headline: 'A rivalry with context', eyebrow:
     nodes(trajectoryTree).find(n => n.type === 'button' && text(n) === 'Week 1').props.onClick(); trajectoryTree = trajectory.render();
     assert.match(text(trajectoryTree), /After Week 1/); assert.match(text(trajectoryTree), /0.00 pts/); assert.match(text(trajectoryTree), /0–2 · H2H 0–1/);
     const scenarioRace = { supported: true, slots: 1, remainingWeeks: 1, futureDecisions: 1, decisionsPerWeek: 1, throughWeek: 3, rows: [{ id: '1', name: 'Alpha', record: '2–1', wins: 2, losses: 1, ties: 0 }, { id: '2', name: 'Bravo', record: '1–2', wins: 1, losses: 2, ties: 0 }] };
+    const cutoffCopy = week => text(harness('WrWireStudioRace', { season: 2026, race: {
+        ...scenarioRace, supported: false, seedReport: { body: 'Through Week ' + week + ', Alpha leads by 12 points.' },
+    } }).render());
+    assert.equal(cutoffCopy(3).match(/Through Week 3/g).length, 1);
+    assert.match(cutoffCopy(3), /Alpha leads by 12 points/);
+    assert.match(cutoffCopy(2), /Through Week 2, Alpha leads/, 'preserve a different report cutoff');
     const scenarioView = harness('WrWireStudioRace', { race: scenarioRace, season: 2026 });
     let scenarioTree = scenarioView.render();
     assert(nodes(scenarioTree).some(n => n.type === 'table')); assert(!nodes(scenarioTree).some(n => n.props['aria-label'] === 'Additional wins'), 'the first view is the compact record table, with scenario controls closed');

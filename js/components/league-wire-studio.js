@@ -309,16 +309,19 @@ function WrWireStudioRace({ race, season }) {
     const showStatus = race.supported && rows.some(row => statuses.has(row.status));
     const weeksKnown = typeof race.remainingWeeks === 'number' && Number.isInteger(race.remainingWeeks) && race.remainingWeeks >= 0;
     const median = race.decisionsPerWeek === 2;
+    const cutoff = race.throughWeek > 0 ? 'Through Week ' + race.throughWeek : '';
+    const report = race.seedReport?.body || race.seedingRule?.text || 'League division or seeding rules decide the field.';
+    const caveat = cutoff && report.startsWith(cutoff + ', ') ? report.slice(cutoff.length + 2) : report;
     const context = [...(race.reason ? [race.reason] : []), ...(race.notes || []), ...(recordOrder ? ['Rows are ordered by wins plus half a tie, with equal records listed alphabetically. This is not official playoff seeding.'] : [])];
     return <div className="wr-studio-race">
-        <header className="wr-studio-race-heading"><h3>The playoff race</h3><div className="wr-studio-eyebrow">{season} · {race.throughWeek > 0 ? 'Through Week ' + race.throughWeek : 'Awaiting completed results'}</div></header>
+        <header className="wr-studio-race-heading"><h3>The playoff race</h3><div className="wr-studio-eyebrow">{season} · {cutoff || 'Awaiting completed results'}</div></header>
         {rows.length > 0 ? <>
             <div className="wr-studio-race-summary">
                 {race.slots > 0 && <div><strong>{race.slots}</strong><span>playoff {race.slots === 1 ? 'place' : 'places'}</span></div>}
                 {weeksKnown && <div><strong>{race.remainingWeeks}</strong><span>regular-season {race.remainingWeeks === 1 ? 'week' : 'weeks'} left</span></div>}
             </div>
             {median && <p className="wr-studio-race-context">Head-to-head + median{futureKnown && ' · '+future+' decisions left'}</p>}
-            {!race.supported && <p className="wr-studio-race-caveat">{race.seedReport?.body || race.seedingRule?.text || 'League division or seeding rules decide the field.'}</p>}
+            {!race.supported && caveat && <p className="wr-studio-race-caveat">{caveat}</p>}
             <table className="wr-studio-race-table">
                 <caption><div><span>{recordOrder ? 'Record order' : 'Team records'} · not playoff seeds</span></div></caption>
                 <thead><tr><th scope="col">Team</th><th scope="col">Record</th>{showStatus && <th scope="col">Race</th>}</tr></thead>

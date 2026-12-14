@@ -81,7 +81,7 @@
             <p>Posted totals set the standings. Match reports and score projections use game results. Sleeper gives no reason for the difference.</p>
         </details>;
     };
-    function TeamPaths({team,row,baseline,teams,onPredict,opts,forecast}) {
+    function TeamPaths({team,row,baseline,teams,onPredict,opts,forecast,picker}) {
         const [week,setWeek]=React.useState(null);
         const active=row?.games.find(g=>g.week===week) || row?.games[0];
         const conditional=game=>game && (root.App?.PlayoffOdds?.conditional?.(opts,forecast,team.id,game) || game);
@@ -91,7 +91,9 @@
         const pathRows = [...(row?.paths || [])].sort((a,b)=>b.wins-a.wins || b.ties-a.ties);
         const distribution=row?.seedPcts.map((value,i)=>({value,seed:i+1})).filter(s=>s.value>0) || [];
         return <div className="wr-field-paths">
-            <div className="wr-field-team-head"><div><h5>{team.name}</h5><p>{team.record}{Number.isFinite(team.pointsFor) && ' · '+points(team.pointsFor)+' points for'}</p></div>
+            <div className="wr-field-team-head">
+                <div className="wr-field-team-picker"><h5>{team.name}</h5>{picker}</div>
+                <p>{team.record}{Number.isFinite(team.pointsFor) && ' · '+points(team.pointsFor)+' points for'}</p>
                 {row && <div className="wr-field-hero-number"><b>{pct(row.playoffPct)}</b><span>{baseline?'With picks':'Playoff odds'}</span></div>}</div>
             {baseline && row && <p className="wr-field-delta">Before picks {pct(baseline.playoffPct)} · {changeText(row.playoffPct-baseline.playoffPct)}</p>}
             {row ? <>
@@ -265,7 +267,9 @@
             {tab==='field' && root.WrWireAccuracy && <root.WrWireAccuracy league={league} sim={count ? null : baseline}/>}
             {tab==='divisions' && <div className="wr-field-standings">{divisions.map(d=>group(d.name,d.ids,'division'))}</div>}
             {tab==='seeds' && forecast?.available && <><div className="wr-field-seed-heading"><h5>Chance to finish at each seed</h5><TeamSelect label="Highlight a team" teams={rows} value={highlight} onChange={setHighlight} allowAll/></div><SeedBoard slots={race.slots} rows={forecast.rows} teams={teams} onTeam={openTeam} highlight={highlight}/></>}
-            {tab==='paths' && <><TeamSelect label="Explore a team" teams={rows} value={selected.id} onChange={setFocused}/><TeamPaths opts={opts} forecast={forecast} team={selected} row={rates.get(selected.id)} baseline={count?baseline?.rows.find(r=>r.id===selected.id):null} teams={teams} onPredict={w=>{setWeek(w);openTab('predict');}}/></>}
+            {tab==='paths' && <TeamPaths opts={opts} forecast={forecast} team={selected} row={rates.get(selected.id)}
+                picker={<TeamSelect label="Explore a team" teams={rows} value={selected.id} onChange={setFocused}/>}
+                baseline={count?baseline?.rows.find(r=>r.id===selected.id):null} teams={teams} onPredict={w=>{setWeek(w);openTab('predict');}}/>}
             {tab==='predict' && <Matchups league={league} rates={rates} statusById={model.statusById} openTeam={openTeam} forecast={forecast} baseline={baseline} rows={rows} teams={teams} picks={activePicks} onPick={pick} week={week} onWeek={setWeek} defaultId={selected.id} ledger={ledger}/>}
             {forecast?.available && <details className="wr-field-method"><summary>How the forecast works</summary><p>{forecast.simCount.toLocaleString('en-US')} simulated {forecast.simCount===1?'finish':'finishes'} · Last four scores weighted 1.5×.{forecast.snapshot?.priorGames>0 && ' Four games at the league average temper each team’s scoring estimate.'} Picks fix winners. A simulated 0% or 100% is still an estimate.</p>
                 {!(model.mode==='ctb' && tab==='field') && model.note && <p>{model.note}</p>}

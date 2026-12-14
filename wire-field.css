@@ -65,9 +65,19 @@
 .wr-field-seed li button { background: transparent; border: 0; padding: 4px 0; min-height: 28px; text-align: left; overflow-wrap: anywhere; }
 .wr-field-seed li button:hover { text-decoration: underline; }
 .wr-field-team-head,.wr-field-matchweek { min-width: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 13px 0 6px; }
-.wr-field-team-head { background: #e6eee5; align-items: center; padding: 13px; border-left: 3px solid #50785c; }
-.wr-field-team-head h5 { font-size: 21px; overflow-wrap: anywhere; }
-.wr-field-team-head p { margin: 3px 0 0; font-size: 12px; }
+.wr-field-team-head { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; background: #e6eee5; align-items: center; padding: 13px; border-left: 3px solid #50785c; }
+.wr-field-team-head p { margin: 0; font-size: 14px; font-variant-numeric: tabular-nums; text-wrap: balance; }
+/* Wrap the selected name while the native control owns input and focus. */
+.wr-field-team-picker { position: relative; grid-column: 1 / -1; min-width: 0; }
+.wr-field-team-picker h5 { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; box-sizing: border-box; border: 1px solid #79917f; border-radius: 4px; background: white; padding: 8px 13px; font-size: 20px; overflow-wrap: anywhere; }
+.wr-field-team-picker h5::after { content: ""; flex: none; width: 8px; height: 8px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+.wr-field-team-picker .wr-field-select { position: absolute; inset: 0; opacity: 0; }
+.wr-field-team-picker .wr-field-select select { position: absolute; inset: 0; height: 100%; cursor: pointer; }
+.wr-field-team-picker:focus-within { outline: 3px solid var(--field-green); outline-offset: 2px; }
+@media print {
+    .wr-field-team-picker .wr-field-select, .wr-field-team-picker h5::after { display: none; }
+    .wr-field-team-picker h5 { padding: 0; border: 0; background: transparent; min-height: 0; }
+}
 .wr-field-hero-number { flex: none; display: grid; text-align: right; color: var(--field-green); }
 .wr-field-hero-number b { font: 700 28px/1 Georgia,serif; }
 .wr-field-hero-number span, .wr-field-delta { font-size: 12px; }
@@ -103,6 +113,7 @@
 .wr-field-game button[aria-pressed="true"] { color: white; background: var(--field-green); }
 .wr-field-game button[aria-pressed="true"] :is(b,small) { color: inherit; }
 @container (max-width: 340px) {
+    .wr-field-team-picker h5 { font-size: clamp(17px, 6cqi, 20px); text-wrap: balance; }
     .wr-field-group .wr-field-row { grid-template-columns: minmax(0,1fr) minmax(5ch,max-content) minmax(86px,24%); gap: 5px; }
     .wr-field-name { gap: 4px; }
     .wr-field-logo { width: 18px; height: 18px; flex-basis: 18px; }
