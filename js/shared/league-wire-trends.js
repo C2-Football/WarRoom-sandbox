@@ -2,7 +2,10 @@
 (function (root) {
     'use strict';
     const valid = value => typeof value === 'number' && Number.isFinite(value);
-    const round = value => Math.round(value * 100) / 100;
+    // Keep weekly scores in hundredths until display. A tie at half a
+    // hundredth rounds away from zero for both gains and declines.
+    const sum = games => games.reduce((total, game) => total + Math.round(game.points * 100), 0);
+    const display = cents => Math.sign(cents) * Math.round(Math.abs(cents)) / 100;
     function windowFor(throughWeek, start = 1) {
         const end = Number(throughWeek), first = Number(start);
         if (!Number.isInteger(end) || !Number.isInteger(first) || end < first + 1 || end > 18 || first < 1) return [];
@@ -15,6 +18,7 @@
         if (!range.length) return { ...empty, reason: 'Two completed weeks are needed before comparing recent form.' };
         const scoring = league.scoring_settings;
         if (typeof calculate !== 'function' || !scoring || Array.isArray(scoring) || !Object.keys(scoring).length || !Object.values(scoring).every(valid)) return { ...empty, reason: 'This league’s scoring is unavailable.' };
+        const score = root.App.LeagueLiveScores.rosterScorer(league, calculate);
         const width = range.length / 2, priorWeeks = range.slice(0, width), recentWeeks = range.slice(width);
         const byWeek = new Map((weeks || []).filter(entry => range.includes(entry.week)).map(entry => [entry.week, entry.stats]));
         if (range.some(week => !byWeek.get(week) || !Object.keys(byWeek.get(week)).length)) return { ...empty, reason: 'Some recent weekly statistics could not load.' };
@@ -32,18 +36,20 @@
                 if (!raw || !Object.values(raw).some(valid) || (valid(raw.gp) && raw.gp <= 0)) return null;
                 const appeared = valid(raw.gp) ? raw.gp > 0 : ['off_snp', 'def_snp', 'st_snp', 'pass_att', 'rush_att', 'rec_tgt', 'fg_att', 'xpa', 'tkl', 'idp_tkl'].some(key => valid(raw[key]) && raw[key] > 0);
                 if (!appeared) return null;
-                const value = calculate(raw, scoring);
-                return valid(value) ? { week, points: round(value) } : null;
+                const value = score(raw, player.position, pid);
+                return valid(value) ? { week, points: display(value * 100) } : null;
             }).filter(Boolean);
             const prior = observations.filter(item => priorWeeks.includes(item.week)), recent = observations.filter(item => recentWeeks.includes(item.week));
             if (prior.length < minGames || recent.length < minGames) return;
-            const avg = list => list.reduce((sum, item) => sum + item.points, 0) / list.length;
-            const before = avg(prior), after = avg(recent), delta = round(after - before);
-            if (Math.abs(delta) < 2) return;
-            rows.push({ pid, name: player.full_name, position: player.position, rosterIds, prior: round(before), recent: round(after), delta, priorGames: prior.length, recentGames: recent.length, observations });
+            const before = sum(prior), after = sum(recent);
+            const change = (after * prior.length - before * recent.length) / (prior.length * recent.length);
+            if (Math.abs(change) < 200) return;
+            rows.push({ pid, name: player.full_name, position: player.position, rosterIds,
+                prior: display(before / prior.length), recent: display(after / recent.length), change,
+                priorGames: prior.length, recentGames: recent.length, observations });
         });
-        rows.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta) || a.name.localeCompare(b.name));
-        return { ...empty, rows, priorWeeks, recentWeeks };
+        rows.sort((a, b) => Math.abs(b.change) - Math.abs(a.change) || a.name.localeCompare(b.name));
+        return { ...empty, rows: rows.map(({ change, ...row }) => ({ ...row, delta: display(change) })), priorWeeks, recentWeeks };
     }
     async function load({ league, throughWeek, players, getWeekStats, calculate, signal }) {
         const range = windowFor(throughWeek, Math.max(1, Number(league.settings?.start_week) || 1)), weeks = [];

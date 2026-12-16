@@ -147,6 +147,50 @@ test('the CTB prior is restricted to the confirmed edition',()=>{
     }
 });
 
+test('final totals retain verified regular season corrections through postseason rollover',async()=>{
+    const {league} = setup();
+    league.status='post_season';
+    league.settings.playoff_week_start=3;
+    const ledger=global.App.Luck.buildLedger({league,weeklyScores:league.weeklyScores,throughWeek:2});
+    for (const t of ledger.rows) {
+        const r=league.rosters.find(r=>r.roster_id===t.rosterId);
+        r.settings={wins:t.wins,losses:t.losses,ties:t.ties,fpts:t.pf,fpts_against:t.pa};
+    }
+    league.rosters[0].settings.fpts=195;
+    league.rosters[0].settings.fpts_decimal=75;
+    league.rosters[1].settings.fpts_against=195;
+    league.rosters[1].settings.fpts_against_decimal=75;
+    const input={league,ledger,throughWeek:2};
+    const score=()=>service.scoreDifferences(service.finalStandings(input));
+    for(const leg of [2,3,4,18]){
+        league.settings.last_scored_leg=leg;
+        const groups=score();
+        assert.deepEqual(groups.map(g=>[g.games,g.posted,g.total,g.differences.map(row=>row.id)]),
+            [[83000,82275,-725,['1']],[83000,82275,-725,['2']]]);
+        assert.equal(ledger.rows.find(t=>t.rosterId===1).weeklyPF,203);
+    }
+    const result=await service.load({league});
+    assert.equal(result.ended,true);
+    assert.equal(result.sim,null);
+    for (const change of [
+        x=>x.league._portfolioStale=true,
+        x=>x.ledger.scope.season='2025',
+        x=>x.ledger.scope.league_id='other',
+        x=>x.ledger.complete=false,
+        x=>x.ledger.rows[0]=null,
+        x=>x.ledger.rows[0].weekly.pop(),
+        x=>x.ledger.throughWeek=3,
+        x=>x.throughWeek=1,
+        x=>x.league.settings.last_scored_leg=1,
+        x=>x.league.status='in_season',
+        x=>x.league.settings.league_average_match=1,
+        x=>x.league.rosters[0].settings.losses++,
+    ]){
+        const edited=structuredClone(input);
+        change(edited);
+        assert.deepEqual(service.scoreDifferences(service.finalStandings(edited)),[],String(change));
+    }
+});
 test('posted and played scores reconcile per side in integer cents',()=>{
     const posted={pointsSource:'posted',againstSource:'posted'};
     const rows=[{...posted,id:'1',pointsFor:200.10,weeklyPF:207.35,pointsAgainst:198.2,weeklyPA:198.2},

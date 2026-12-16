@@ -1,6 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm'), babel = require('@babel/standalone');
-const shared = {}; vm.createContext(shared); vm.runInContext(fs.readFileSync('js/shared/league-wire-trends.js', 'utf8'), shared);
+const shared = {}; vm.createContext(shared);
+for (const script of ['league-live-scores', 'league-wire-trends']) vm.runInContext(fs.readFileSync('js/shared/' + script + '.js', 'utf8'), shared);
 const league = { league_id: 'one', season: '2026', rosters: [{ roster_id: 1, players: ['p'] }, { roster_id: 2, players: [] }], scoring_settings: { rec: 1 } };
 const players = { p: { full_name: 'Real Player', position: 'WR' } };
 const build = (opts = {}) => shared.WrWireTrends.build({ league, throughWeek: 2, weeks: [{ week: 1, stats: { p: { gp: 1, rec: 0 } } }, { week: 2, stats: { p: { gp: 1, rec: 4 } } }], players, calculate: (raw, scoring) => (raw.rec || 0) * scoring.rec, ...opts });
@@ -12,6 +13,25 @@ assert.match(build({ league: { ...league, scoring_settings: {} } }).reason, /sco
 assert.match(build({ league: { ...league, scoring_settings: { rec: '1' } } }).reason, /scoring is unavailable/);
 assert.equal(build({ league: { ...league, scoring_settings: { rec: 0 } } }).reason, '', 'verified zero-point rule remains valid');
 assert.equal(build({ weeks: [{ week: 1, stats: { p: { gp: 0, rec: 0 } } }, { week: 2, stats: { p: { gp: 1, rec: 4 } } }] }).rows.length, 0);
+
+const periods = values => build({
+    throughWeek: values.length,
+    weeks: values.map((points, index) => ({ week: index + 1, stats: { p: { gp: points == null ? 0 : 1, points } } })),
+    calculate: (raw, rules, position) => {
+        assert.equal(position, 'WR');
+        return raw.points * rules.rec;
+    }
+}).rows;
+const defender = periods([13.05, null, 25.50, 0.50, 1.25, 5.50])[0];
+assert.equal(defender.prior, 19.28);
+assert.equal(defender.recent, 2.42);
+assert.equal(defender.delta, -16.86);
+assert.equal(periods([1, 1, 3, 3.01])[0].delta, 2.01);
+assert.equal(periods([3, 3.01, 1, 1])[0].delta, -2.01);
+assert.equal(periods([3, 3, 1, 1])[0].delta, -2);
+assert.equal(periods([1, 1.01, 3, 3]).length, 0, 'a 1.995 increase falls below the threshold');
+assert.equal(periods([3, 3, 1, 1.01]).length, 0, 'a 1.995 decrease falls below the threshold');
+assert.equal(periods([0, 0.01, null, 2, 2.01, 2.02])[0].delta, 2.01, 'unequal windows use unrounded averages');
 
 const source = babel.transform(fs.readFileSync('js/components/league-wire-trends.js', 'utf8'), { presets: ['react'] }).code;
 const text = node => node == null || typeof node === 'boolean' ? '' : typeof node !== 'object' ? String(node) : (node.children || []).map(text).join(' ');

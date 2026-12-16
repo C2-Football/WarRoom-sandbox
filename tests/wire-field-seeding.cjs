@@ -220,6 +220,37 @@ test('compare opening pairs only for a complete and current provisional bracket'
     assert.equal(compare(),null);
 });
 
+test('only a matching official CTB draw supports a division-seeding comparison',()=>{
+    const rows=[14,13,12,11,10,9,7,6].map((wins,i)=>({
+        id:String(i+1),name:'Team '+(i+1),wins,losses:16-wins,ties:0,pointsFor:1200-i,
+    }));
+    const league={league_id:'1356311207652360192',season:'2026',settings:{last_scored_leg:8,
+        playoff_teams:6,divisions:3,league_average_match:1,playoff_week_start:9,playoff_round_type:0,playoff_seed_type:1},
+        rosters:rows.map((t,i)=>({roster_id:i+1,settings:{division:[1,2,1,3,2,1,3,2][i]}}))};
+    const race={rows,throughWeek:8,remainingWeeks:0,slots:6};
+    const team=id=>({id:String(id)});
+    const first={byes:[team(2),team(1)],games:[[5,3],[6,4]].map(pair=>({teams:pair.map(team)}))};
+    const data={status:'ready',provisional:false,league:structuredClone(league),rounds:[first]};
+    const compare=()=>model.compareOpening({league,race,data,plan:model.prepare({league,race})});
+    const plan=model.prepare({league,race});
+    assert.equal(plan.automaticBerths,0);
+    assert.deepEqual(plan.resolve(rows).seeds,['1','2','3','4','5','6']);
+    assert.deepEqual(compare().divisionSwap,{winner:'Team 4',wildcard:'Team 3'});
+    data.provisional=true;
+    assert.equal(compare().divisionSwap,undefined);
+    data.provisional=false;
+    first.games[1].teams[0]=team(7);
+    assert.equal(compare().divisionSwap,undefined);
+    first.games[1].teams[0]=team(6);
+    delete league.rosters[0].settings.division;
+    data.league=structuredClone(league);
+    assert.equal(compare().divisionSwap,undefined);
+    league.rosters[0].settings.division=1;
+    for(const r of league.rosters) if(r.settings.division===2) r.settings.division=0;
+    data.league=structuredClone(league);
+    assert.equal(compare().divisionSwap,undefined);
+});
+
 test('the posted draw remains authoritative when it differs from final standings',()=>{
     const input=fixture(), {league,race}=input;
     race.remainingWeeks=0;

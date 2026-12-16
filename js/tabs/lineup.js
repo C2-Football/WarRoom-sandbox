@@ -1694,11 +1694,10 @@ function MyLineupTab({
                     slots={playerMetricSlots(null)} accent={open ? 'gold' : undefined}
                     onClick={() => setOpenSlot(open ? null : sl.idx)} />;
             }
-            const meta = pmeta(pid), proj = projOf(pid), pts = proj && proj.points;
+            const meta = pmeta(pid), proj = projOf(pid);
             const status = injuryOf(pid);
             const opp = proj && proj.opponent;
             const tag = [slotLabel, meta.team || 'FA', opp && opp.abbr ? (opp.home ? 'vs ' : '@ ') + opp.abbr : null].filter(Boolean).join(' · ');
-            const fs = formOf(pid);
             const atRisk = !!status || (proj && proj.available === false);
             const submitted = platformStarters.map(String).includes(String(pid));
             const actualScore = lineupScorePresentation({ tracking: trackingLineup, submitted,
@@ -1726,7 +1725,6 @@ function MyLineupTab({
             const meta = pmeta(epid), proj = projOf(epid), pts = proj && proj.points;
             const status = injuryOf(epid);
             const opp = proj && proj.opponent;
-            const fs = formOf(epid);
             return <MobilePlayerRow key={epid} pos={meta.positionLabel || meta.pos || '?'} name={meta.name} injuryStatus={status}
                 tag={[isCur ? 'CURRENT STARTER' : suggestedForSlot(openSl) === String(epid) ? 'LINEUP LENS' : 'START', meta.team || 'FA', opp && opp.abbr ? (opp.home ? 'vs ' : '@ ') + opp.abbr : null, pro ? 'Matchup ' + (proj?.matchupGrade || '—') : null].filter(Boolean).join(' · ')}
                 slots={playerMetricSlots(epid)}

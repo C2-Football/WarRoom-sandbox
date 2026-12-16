@@ -61,10 +61,10 @@ function WrNflPlayerBox({ data }) {
 }
 
 function WrNflDesk({ desk, leaders = [], onRefresh }) {
-    const phaseLabel = phase => phase ? `${phase.season || ''} · ${phase.seasontype === 1 ? 'Preseason' : phase.seasontype === 3 ? 'Postseason' : 'Week'} ${phase.week}` : 'Current NFL week';
+    const phaseLabel = phase => `${phase.seasontype === 1 ? 'Preseason' : phase.seasontype === 3 ? 'Postseason' : 'Week'} ${phase.week}`;
     const bothMissing = [desk.current,desk.previous].every(d=>d.status==='error' && !d.games.length);
     const weekSection = (title, phase, data, previous = false) => <section className={'wr-nfl-week ' + (previous ? 'wr-nfl-previous' : 'wr-nfl-current')} aria-label={title} tabIndex={-1}>
-        <header><h3>{title}</h3><span>{phaseLabel(phase)}</span></header>
+        <header><h3>{phase?.week ? phaseLabel(phase) : title}</h3>{phase?.season && <span>{phase.season}</span>}</header>
         {(data.updatedAt || data.checkedAt) && <p className="wr-nfl-freshness">{data.updatedAt ? 'Scores fetched ' : 'Feed checked '}{new Date(data.updatedAt || data.checkedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</p>}
         {data.status === 'loading' && <p role="status">Loading NFL games…</p>}
         {data.status === 'error' && <p className="wr-nfl-notice" role="status">{data.games.length ? 'Refresh failed. Showing the last available scores.' : 'NFL scores unavailable.'}</p>}

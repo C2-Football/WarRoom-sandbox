@@ -8,6 +8,19 @@ assert.equal(L.playerPoints({ players_points: { b: 0 } }, 'b'), 0);
 assert.equal(L.playerPoints({}, 'a'), null);
 assert.equal(L.rosterPoints({ points: null }), null);
 assert.equal(L.supported({ league_id: '123', _espn: true }), false);
+{
+    const settings = Object.freeze({ ff: 1, sack: 1, idp_sack: 5, pass_td: 6 });
+    const trace = (raw, rules, position) => ({ rules, position });
+    const score = L.rosterScorer({ ...league, scoring_settings: settings }, trace);
+    assert.deepEqual(score({ idp_ff: 1 }, 'QB', '7523'), {
+        rules: { idp_sack: 5, pass_td: 6 }, position: 'QB'
+    }, 'a forced fumble by a quarterback cannot earn the team-defense bonus');
+    assert.equal(score({}, 'LB', '123').rules.idp_sack, 5);
+    assert.equal(score({}, 'DEF', 'DEN').rules, settings);
+    assert.deepEqual(score({}, undefined, 'PHI'), { rules: settings, position: 'DEF' });
+    const imported = L.rosterScorer({ ...league, _mfl: true, scoring_settings: settings }, trace);
+    assert.equal(imported({}, 'QB', '7523').rules, settings);
+}
 const rows = [{ roster_id: 1, matchup_id: 1, points: 0 }, { roster_id: 2, matchup_id: '1', points: -1 }, { roster_id: 3, matchup_id: null }, { roster_id: 4, matchup_id: null }];
 assert.deepEqual(L.groupRows(rows).map(g => g.teams.length), [2, 1, 1]);
 globalThis.S = { nflState: { season: '2026', week: 2, display_week: 2, season_type: 'regular' } };

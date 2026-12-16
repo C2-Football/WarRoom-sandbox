@@ -17,7 +17,7 @@
 // ══════════════════════════════════════════════════════════════════
 function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData, stats2025Data, leagueSkin, pro, onSummary }) {
     const GOLD = 'var(--gold, #d4af37)', SILVER = 'var(--silver, #9aa0a6)', TEXT = 'var(--text, #e8e8ea)';
-    const GREEN = 'var(--k-2ecc71, #2ecc71)', RED = 'var(--k-e74c3c, #e74c3c)';
+    const GREEN = '#84ecc0', RED = '#ffb7ae';
     const PANEL = 'var(--panel, #15151b)', LINE = 'var(--ov-4, rgba(255,255,255,0.08))';
     const MONO = 'var(--font-mono, "JetBrains Mono", monospace)';
     const mono = { fontFamily: MONO, fontVariantNumeric: 'tabular-nums' };
@@ -100,7 +100,7 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
             : null;
     }
     if (so.status === 'loading' || so.status === 'idle') {
-        return <Section title="Season Odds"><div style={{ color: SILVER, fontSize: '0.78rem', ...mono }}>{so.status === 'idle' ? 'Loading season data…' : 'Simulating the rest of the season…'}</div></Section>;
+        return <Section title="Season Odds"><div role="status" style={{ color: SILVER, fontSize: '0.78rem', ...mono }}>Loading season data…</div></Section>;
     }
     if (so.status === 'error' || so.status === 'unavailable') {
         return <Section title="Season Odds"><div style={{ color: SILVER, fontSize: '0.78rem' }}>Season data unavailable.</div></Section>;
@@ -118,6 +118,7 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
     const luckGrid = { display: 'grid', gridTemplateColumns: 'minmax(0,1.6fr) 0.7fr 0.9fr 0.8fr 0.7fr', gap: '8px', alignItems: 'center', padding: '6px 10px', minWidth: 0 };
     const rowLine = { borderBottom: `1px solid ${LINE}`, color: SILVER, fontSize: '0.75rem', ...mono };
     const myRowStyle = { background: 'var(--acc-fill1, rgba(212,175,55,0.07))', boxShadow: `inset 3px 0 0 ${GOLD}`, color: TEXT };
+    const teamStyle = { fontFamily: 'var(--font-body)', fontWeight: 600, minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere' };
 
 
     return (
@@ -143,7 +144,7 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
                             {[...sim.rows].sort((a,b)=>b.playoffPct-a.playoffPct ||
                                 (b.titlePct || 0)-(a.titlePct || 0) || a.name.localeCompare(b.name)).map(r => (
                                 <div key={r.rosterId} className="gd-season-odds-table-row" style={{ ...oddsGrid, ...rowLine, ...(String(r.rosterId) === myId ? myRowStyle : {}) }}>
-                                    <span className="gd-season-odds-team" style={{ fontFamily: 'var(--font-body)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
+                                    <span className="gd-season-odds-team" style={teamStyle}>{r.name}</span>
                                     <span className="gd-season-odds-rec" style={{ textAlign: 'right' }}>{r.record}</span>
                                     <span className="gd-season-odds-playoff" style={{ textAlign: 'right', color: String(r.rosterId) === myId ? GOLD : undefined }}>{percent(r.playoffPct)}</span>
                                     {sim.byeSlots ? <span className="gd-season-odds-bye" style={{ textAlign: 'right' }}>{percent(r.byePct)}</span> : <span className="gd-season-odds-bye" />}
@@ -158,7 +159,7 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
                         <p>Last four scores weighted 1.5×. Four games at the league average temper each team’s scoring estimate.</p>
                     </details>}
                 </Section>
-            ) : (
+            ) : so.ended ? null : (
                 <Section title="Playoff Odds">
                     <div style={{ color: SILVER, fontSize: '0.78rem' }}>
                         {so.reason || 'Playoff odds unavailable.'}
@@ -213,7 +214,7 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
                         </div>
                         {luckRows.map(r => (
                             <div className={'gd-odds-luck-row' + (String(r.rosterId) === myId ? ' is-mine' : '')} key={r.rosterId} style={{ ...luckGrid, ...rowLine, ...(String(r.rosterId) === myId ? myRowStyle : {}) }}>
-                                <span style={{ fontFamily: 'var(--font-body)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
+                                <span style={teamStyle}>{r.name}</span>
                                 <span style={{ textAlign: 'right' }}>{r.wins}-{r.losses}{r.ties ? '-' + r.ties : ''}</span>
                                 <span style={{ textAlign: 'right' }}>{r.allPlayW}-{r.allPlayL}{r.allPlayT ? '-' + r.allPlayT : ''}</span>
                                 {/* toFixed(1) on both — tabular mono columns, and a bare 3
@@ -227,7 +228,7 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '10px', flexWrap: 'wrap' }}>
                     {window.wrExport ? (
                         <button className="gd-odds-export" onClick={() => window.wrExport.capture(document.getElementById('wr-export-luck'), 'luck-ledger')}
-                            style={{ padding: '6px 12px', background: 'transparent', color: GOLD, border: '1px solid rgba(212,175,55,0.5)', borderRadius: 'var(--card-radius-xs, 5px)', font: '700 0.66rem ' + MONO, letterSpacing: '0.05em', textTransform: 'uppercase', cursor: 'pointer' }}>
+                            style={{ minHeight: '44px', padding: '6px 12px', background: 'transparent', color: GOLD, border: '1px solid rgba(212,175,55,0.5)', borderRadius: 'var(--card-radius-xs, 5px)', font: '700 0.66rem ' + MONO, letterSpacing: '0.05em', textTransform: 'uppercase', cursor: 'pointer' }}>
                             Export for league chat
                         </button>
                     ) : null}
@@ -244,9 +245,9 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
                                 <div className="gd-odds-weekly-row" key={g.week} style={{ display: 'grid', gridTemplateColumns: '44px 1fr 1fr 1fr 1fr', gap: '8px', padding: '5px 10px', ...rowLine }}>
                                     <span>{g.week}</span>
                                     <span style={{ textAlign: 'right', color: TEXT }}>{g.pts.toFixed(2)}</span>
-                                    <span style={{ textAlign: 'right', opacity: 0.7 }}>{g.median.toFixed(3).replace(/(\.\d{2})0$/, '$1')}</span>
+                                    <span style={{ textAlign: 'right' }}>{g.median.toFixed(3).replace(/(\.\d{2})0$/, '$1')}</span>
                                     <span style={{ textAlign: 'right', fontWeight: 700, color: g.result === 'W' ? GREEN : g.result === 'L' ? RED : SILVER }}>{g.result || '—'}</span>
-                                    <span style={{ textAlign: 'right', opacity: 0.8 }}>{g.allPlayW}-{g.allPlayL}{g.allPlayT ? '-' + g.allPlayT : ''}</span>
+                                    <span style={{ textAlign: 'right' }}>{g.allPlayW}-{g.allPlayL}{g.allPlayT ? '-' + g.allPlayT : ''}</span>
                                 </div>
                             ))}
                         </div>

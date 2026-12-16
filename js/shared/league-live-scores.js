@@ -27,6 +27,21 @@
         // penalties. A malformed replacement cannot verify the original score.
         return number(row?.custom_points ?? row?.points);
     }
+    // Sleeper has separate team-defense and individual defensive weights.
+    // The shared calculator also accepts older stat aliases. Don't let it
+    // award a D/ST point for an individual player's idp_ff, sack, etc.
+    function rosterScorer(league, calculate) {
+        const rules = league?.scoring_settings || {};
+        if (!supported(league)) return (raw, position) => calculate(raw, rules, position);
+        const individual = { ...rules };
+        for (const key of ['ff', 'fum_rec', 'sack', 'int', 'tkl_loss', 'def_td', 'safe', 'blk_kick']) {
+            delete individual[key];
+        }
+        return (raw, position, pid) => {
+            const team = ['DEF', 'DST', 'TEAM'].includes(position) || (!position && /^(?:TEAM_)?[A-Z]{2,3}$/.test(String(pid)));
+            return calculate(raw, team ? rules : individual, team ? 'DEF' : position);
+        };
+    }
     function compareRecord(a, b) {
         const games = t => (t.wins + t.losses + (t.ties || 0)) || 1;
         const credits = t => 2 * t.wins + (t.ties || 0);
@@ -44,10 +59,20 @@
         const weeklyPF = amount(row.weeklyPF ?? row.pf ?? row.pointsFor);
         const weeklyPA = amount(row.weeklyPA ?? row.pa ?? row.pointsAgainst);
         const officialPF = cents('fpts'), last = Number(settings.last_scored_leg);
-        // A later snapshot is only evidence for a frozen regular season.
-        const frozen = week === Number(settings.playoff_week_start) - 1 && last > week && officialPF === weeklyPF;
+        // Sleeper excludes playoff and consolation games from PF, PA and Max PF.
+        // https://support.sleeper.com/en/articles/4121810-do-pf-and-pa-track-the-whole-season
+        // Use that cutoff only for a verified full regular season. Never carry
+        // these totals into an earlier edition or infer a corrected game score.
+        const ended = week === Number(settings.playoff_week_start) - 1 && last > week;
+        const median = settings.league_average_match ?? 0;
+        const decisions = (week - (Number(settings.start_week) || 1) + 1) * (1 + median);
+        const regularOnly = ended && supported(league) && !league._portfolioStale &&
+            ['post_season','complete'].includes(league.status) && Number.isInteger(settings.last_scored_leg) && last <= 18 &&
+            [0,1].includes(median) && row.wins + row.losses + row.ties === decisions &&
+            (roster?.league_id == null || String(roster.league_id) === String(league.league_id || league.id));
+        const frozen = ended && !regularOnly && officialPF === weeklyPF;
         const posted = Number.isInteger(week) && week >= (Number(settings.start_week) || 1)
-            && (last === week || frozen) && officialPF !== null && weeklyPF !== null
+            && (last === week || regularOnly || frozen) && officialPF !== null && weeklyPF !== null
             && ['wins', 'losses', 'ties'].every(key => Number.isInteger(row[key]) && stats[key] === row[key]);
         // A matching points-for total cannot date a later points-against correction.
         const officialPA = cents('fpts_against');
@@ -235,6 +260,6 @@
         }, [key]);
         return { ...(result.key === key ? result.state : empty(week, isSupported)), refresh };
     }
-    App.LeagueLiveScores = { INTERVAL, supported, currentWeek, rosterPoints, compareRecord, standingTotals, scoreScope,
+    App.LeagueLiveScores = { INTERVAL, supported, currentWeek, rosterPoints, rosterScorer, compareRecord, standingTotals, scoreScope,
         playerPoints, starterProgress, projectedFinish, finishAssumption, groupRows, createClient, useScores };
 })(typeof window !== 'undefined' ? window : globalThis);

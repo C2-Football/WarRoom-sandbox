@@ -190,7 +190,7 @@
 
         const normalize = t => ({id:String(t.id), wins:t.wins, ties:t.ties, pf:cents(t.pointsFor), pa:cents(t.pointsAgainst), possible:cents(t.possiblePoints)});
         const unresolved = () => ({seeds:[], divisionWinners:[], unresolved:true});
-        function resolve(standings, extraGames = []) {
+        function resolveField(standings, extraGames, seedDivisions) {
             if (!Array.isArray(standings) || standings.length !== ids.size) return unresolved();
             const byId = new Map(standings.map(t => [String(t.id), normalize(t)]));
             if (byId.size !== ids.size || [...byId.values()].some(t => !ids.has(t.id) || t.pf == null || !Number.isInteger(t.wins) || !Number.isInteger(t.ties))) return unresolved();
@@ -205,7 +205,7 @@
                 }
             }
             const winners = [];
-            for (const division of (automaticBerths ? divisions : [])) {
+            for (const division of (seedDivisions ? divisions : [])) {
                 const members = division.ids.map(id => byId.get(id));
                 const best = Math.max(...members.map(credits)), group = ranked(members.filter(t => credits(t) === best), series)[0];
                 if (group.length > 1) return unresolved();
@@ -221,6 +221,7 @@
             }
             return { seeds, divisionWinners:seeds.filter(id => leaders.has(id)), unresolved:false };
         }
+        const resolve = (standings, extraGames = []) => resolveField(standings, extraGames, automaticBerths);
         const rosterById = new Map(league.rosters.map(r => [String(r.roster_id), r]));
         const gamesById = new Map((ledger?.rows || []).map(t => [String(t.rosterId), t.weekly]));
         const currentRows = rows.map(t => {
@@ -240,7 +241,12 @@
         const source = psycho ? 'Psycho §5 + commissioner amendment (c74ac9a, 2026-12-12)'
             : ctb ? 'CTB commissioner ruling (ee2d3a5, 2026-12-12)' : 'Sleeper standard seeding';
         const bracket = bracketFormat(league,mode,slots);
-        return { available:true, mode, source, bracket, automaticBerths, statusById, note, divisions, baselineRows:currentRows, current:resolve(currentRows), resolve };
+        // A comparison with Sleeper's three-division default is evidence about
+        // an already published draw. It never changes CTB's qualifier model.
+        // https://support.sleeper.com/en/articles/2203518-how-do-playoff-teams-get-determined
+        const divisionDraw = ctb && divisions.length === 3 && divisions.every((d,i) => d.id === String(i+1)) && race.remainingWeeks === 0
+            ? resolveField(currentRows, [], true) : null;
+        return { available:true, mode, source, bracket, automaticBerths, statusById, note, divisions, baselineRows:currentRows, current:resolve(currentRows), divisionDraw, resolve };
     }
     // The provider owns the actual draw. Compare it to the same edition's
     // standings without using a provider assignment to seed a simulation.
@@ -271,9 +277,12 @@
         const valid = ids => new Set(ids).size === seeds.length && ids.every(id => names.has(id));
         if (!valid(seeds) || !valid(entries.map(t => String(t?.id))) ||
             entries.some(t => !t?.id || (t.ownerId != null && String(owners.get(String(t.id))) !== String(t.ownerId)))) return null;
-        const playing = seeds.slice(byes);
-        const hq = seeds.slice(0,byes).map(id => [id]).concat(
-            playing.slice(0,playing.length / 2).map((id,i) => [id, playing.at(-1-i)]));
+        const draw = order => {
+            const playing = order.slice(byes);
+            return order.slice(0,byes).map(id => [id]).concat(
+                playing.slice(0,playing.length / 2).map((id,i) => [id, playing.at(-1-i)]));
+        };
+        const hq = draw(seeds);
         const sleeper = first.byes.map(t => [String(t.id)]).concat(first.games.map(g => g.teams.map(t => String(t.id))));
         const diff = (a,b) => a.filter(pair => !b.some(other => pair.length === other.length && pair.every(id => other.includes(id))));
         const changed = diff(hq, sleeper);
@@ -295,7 +304,19 @@
                 score:game.pts.toFixed(2)+'–'+game.opponentPoints.toFixed(2),seed:seeds.indexOf(leader)+1});
         }
         const describe = pair => pair.length === 1 ? names.get(pair[0])+' · Bye' : pair.map(id => names.get(id)).join(' vs. ');
-        return {throughWeek:race.throughWeek, hq:changed.map(describe), sleeper:diff(sleeper,hq).map(describe), evidence};
+        const comparison = {throughWeek:race.throughWeek, hq:changed.map(describe), sleeper:diff(sleeper,hq).map(describe), evidence};
+        const alt = plan.divisionDraw;
+        if (closed && isCtb(league) && byes === 2 && plan.mode === 'ctb' && alt && !alt.unresolved &&
+            alt.seeds.length === seeds.length && alt.seeds.every(id => seeds.includes(id)) &&
+            alt.divisionWinners.length === 3 && !diff(draw(alt.seeds), sleeper).length) {
+            const winner = alt.seeds[2], other = seeds[2];
+            // Only explain the specific swap if every other place agrees.
+            if (winner !== other && alt.seeds[3] === other && seeds[3] === winner &&
+                seeds.every((id,i) => i === 2 || i === 3 || alt.seeds[i] === id)) {
+                comparison.divisionSwap = {winner:names.get(winner), wildcard:names.get(other)};
+            }
+        }
+        return comparison;
     }
     App.PlayoffSeeding = root.WrWireFieldSeeding = {compareOpening, prepare, formatHold, isCtb, ctbRule, roundWeeks};
 })(typeof window !== 'undefined' ? window : globalThis);

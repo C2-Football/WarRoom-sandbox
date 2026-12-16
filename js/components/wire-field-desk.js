@@ -64,21 +64,28 @@
             </section>;
         })}</div>;
     }
-    // Both products read this disclosure from the same immutable forecast.
-    root.WrScoreReconciliation = function ScoreReconciliation({forecast}) {
-        const groups = root.App?.PlayoffOdds?.scoreDifferences?.(forecast?.snapshot);
+    root.WrScoreReconciliation = function ScoreReconciliation({forecast, league, ledger, throughWeek}) {
+        const service = root.App?.PlayoffOdds;
+        const snapshot = forecast?.snapshot || service?.finalStandings?.({league, ledger, throughWeek});
+        const groups = service?.scoreDifferences?.(snapshot);
         if (!groups?.length) return null;
-        const names = new Map(forecast.rows.map(t => [String(t.id), t.name]));
+        const history = root.WrWireChronicles?.scoringHistory?.(league,snapshot);
+        const names = new Map((forecast?.rows || ledger.rows).map(t => {
+            const id = String(t.id ?? t.rosterId);
+            return [id, (league && root.WrWireIdentity?.resolve?.(league,id)?.teamName) || t.name];
+        }));
         const delta = n => (n<0?'−':n>0?'+':'')+points(Math.abs(n)/100);
         return <details className="wr-score-reconciliation">
-            <summary>Scoring differences · {groups[0].label} {delta(groups[0].total)}</summary>
+            <summary>Scoring differences{groups[0].total !== 0 && <> · {groups[0].label} <span className="wr-wire-score-token">{delta(groups[0].total)}</span></>}</summary>
+            {history ? <p>Revised stats for nine defenders match the gap. They add {history.map((t,i)=>points(t.delta/100)+(i ? '' : ' points')+' in Week '+t.week).join(' and ')} without changing a winner.</p>
+                : <p>Standings use posted totals. Recaps use game scores.</p>}
             {groups.map(group => <table key={group.label}>
-                <caption>{group.label} · Week {forecast.snapshot.throughWeek}</caption>
-                <thead><tr><th scope="col">Team</th><th scope="col">Games</th><th scope="col">Posted</th><th scope="col">Δ</th></tr></thead>
-                <tbody>{group.differences.map(row => <tr key={row.id}><th scope="row">{names.get(String(row.id)) || 'Team '+row.id}</th>
+                <caption>{group.label} · Through Week {snapshot.throughWeek}</caption>
+                <thead><tr><th scope="col">Team</th><th scope="col">Games</th><th scope="col">Posted</th><th scope="col" aria-label="Posted minus games">Gap</th></tr></thead>
+                <tbody><tr><th scope="row">League</th><td>{points(group.games/100)}</td><td>{points(group.posted/100)}</td><td>{delta(group.total)}</td></tr>
+                    {group.differences.map(row => <tr key={row.id}><th scope="row">{names.get(String(row.id)) || 'Team '+row.id}</th>
                     <td>{points(row.games/100)}</td><td>{points(row.posted/100)}</td><td>{delta(row.delta)}</td></tr>)}</tbody>
             </table>)}
-            <p>Posted totals set the standings. Match reports and score projections use game results. Sleeper gives no reason for the difference.</p>
         </details>;
     };
     function TeamPaths({team,row,baseline,teams,onPredict,opts,forecast,picker}) {

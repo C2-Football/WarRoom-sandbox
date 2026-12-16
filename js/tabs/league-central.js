@@ -4,7 +4,7 @@
 //
 //   Standings — W-L / PF / PA / streak plus a soccer-style last-5 form guide,
 //               with a Table <-> Playoff Picture toggle. The playoff view
-//               carries the Monte Carlo odds that used to be a separate slab.
+//               switches from the forecast to the provider's official draw.
 //   Stats     — real position columns (CMP%/YDS/TD/INT for a QB, TGT/REC for
 //               a WR, TKL/SACK for IDP) via App.StatCatalog, week or season.
 //
@@ -496,6 +496,54 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
     </section>;
 }
 
+// Mount only when Playoff Picture is open. Never infer opponents from the
+// order of the standings, particularly after a division berth or reseeding.
+function LeagueCentralBracket({ league, teams, onOpenTeam, revision }) {
+    const [draw, setDraw] = React.useState(null);
+    const [retry, setRetry] = React.useState(0);
+    React.useEffect(() => {
+        const controller = new AbortController();
+        const signal = controller.signal;
+        window.WrWirePlayoffs.load({ league, signal, force: retry > 0 }).then(data => {
+            if (!signal.aborted) setDraw(data);
+        }).catch(() => { if (!signal.aborted) setDraw({ status: 'error' }); });
+        return () => controller.abort();
+    }, [league, revision, retry]);
+    if (!draw) return <p className="lct-note" role="status">Loading bracket…</p>;
+    const scope = window.App.LeagueLiveScores.scoreScope;
+    const official = ['ready', 'partial'].includes(draw.status) && draw.provisional === false &&
+        draw.league && scope && scope(draw.league) === scope(league);
+    const round = official && (draw.rounds?.find(r => r.games.some(g => !g.winnerId)) || draw.rounds?.at(-1));
+    if (!round?.games?.length) {
+        return <div className="lct-draw-status">
+            <span role="status">{draw.status === 'empty' || draw.provisional ? 'Official bracket pending.' : 'Official bracket unavailable.'}</span>
+            <button type="button" onClick={() => { setDraw(null); setRetry(n => n + 1); }}>Retry</button>
+        </div>;
+    }
+    const entrant = (team, winnerId) => {
+        const row = team.id && teams.find(t => String(t.rosterId) === team.id);
+        const winner = team.id && team.id === winnerId;
+        const value = Number.isFinite(team.points) ? team.points.toFixed(2)
+            : row && !winnerId ? row.wins + '–' + row.losses + (row.ties ? '–' + row.ties : '') : null;
+        return <div className="lct-draw-team">
+            {row && onOpenTeam ? <button type="button" aria-label={team.name + ', team profile'}
+                onClick={() => onOpenTeam(row.rosterId, row)}>{team.name}</button> : <strong>{team.name}</strong>}
+            {winner && <span className="lct-draw-result">{round === draw.rounds.at(-1) ? 'Champion' : 'Won'}</span>}
+            {value && <span className="lct-draw-value">{value}</span>}
+        </div>;
+    };
+    return <section className="lct-draw" aria-label="Official bracket">
+        <h3>{round.label}{round.weeks.length > 0 && ' · ' + (round.weeks.length === 1 ? 'Week ' : 'Weeks ') + round.weeks.join('–')} · Official</h3>
+        <ul>{round.games.map(game => <li key={game.id}>
+            {game.teams.map((team, side) => <React.Fragment key={side}>{entrant(team, game.winnerId)}</React.Fragment>)}
+        </li>)}</ul>
+        {round.byes.length > 0 && <>
+            <h3>{round.byes.length === 1 ? 'First-round bye' : 'First-round byes'}</h3>
+            <ul className="lct-draw-byes">{round.byes.map(team => <li key={team.id}>{entrant(team)}</li>)}</ul>
+        </>}
+    </section>;
+}
+
 function LeagueCentralTab({
     standardLeague,
     currentLeague,
@@ -528,7 +576,6 @@ function LeagueCentralTab({
     const MUTED = 'var(--text-muted, #8d887e)';
     const FAINT = 'var(--text-faint, rgba(189,184,173,0.62))';
     const GOOD = 'var(--good, #2ecc71)';
-    const BAD = 'var(--bad, #e74c3c)';
     const INFO = 'var(--info, #5dade2)';
     const PANEL = 'var(--off-black, #1b1b22)';
     const WELL = 'var(--black, #121217)';
@@ -606,7 +653,7 @@ function LeagueCentralTab({
 
     // Shared: raw {pid: statLine} -> scored, sorted rows for every rostered player.
     const buildLeaderRows = React.useCallback((statsByPid) => {
-        const scoring = currentLeague?.scoring_settings || {};
+        const score = window.App.LeagueLiveScores.rosterScorer(currentLeague, window.calcFantasyPts);
         const seen = new Set();
         const rows = [];
         (currentLeague?.rosters || []).forEach(r => {
@@ -615,9 +662,9 @@ function LeagueCentralTab({
                 seen.add(pid);
                 const raw = statsByPid[pid];
                 if (!raw) return;
-                const pts = window.calcFantasyPts(raw, scoring);
-                if (!(pts > 0)) return;
                 const player = playersData?.[pid] || {};
+                const pts = score(raw, player.position, pid);
+                if (!(pts > 0)) return;
                 rows.push({
                     pid, raw, pts: Math.round(pts * 10) / 10,
                     pos: window.App?.normPos?.(player.position) || player.position || '??',
@@ -750,7 +797,8 @@ function LeagueCentralTab({
     const teamCount = currentLeague?.rosters?.length || 0;
     const leaguePositions = (window.getLeaguePositions ? window.getLeaguePositions({ league: currentLeague }) : ['QB', 'RB', 'WR', 'TE']) || ['QB', 'RB', 'WR', 'TE'];
     const [leaderPos, setLeaderPos] = React.useState('Overall');
-    const [stMode, setStMode] = React.useState('table'); // 'table' | 'odds'
+    const [selectedMode, setStMode] = React.useState('table'); // 'table' | 'odds'
+    const stMode = noPlayoffs ? 'table' : selectedMode;
     // Merged-home inner tabs + briefing collapse. The collapse sticks, because
     // the briefing is a once-a-visit read, not something to re-dismiss on every
     // page load. Chopped leagues lead with KPIs (weekly scoring is the whole
@@ -862,7 +910,7 @@ function LeagueCentralTab({
                             display: 'grid', placeItems: 'center', fontFamily: MONO, fontSize: '0.5rem',
                             fontWeight: 800, fontStyle: 'normal',
                             background: g.result === 'W' ? 'rgba(46,204,113,0.16)' : 'rgba(231,76,60,0.14)',
-                            color: g.result === 'W' ? GOOD : BAD,
+                            color: g.result === 'W' ? '#84ecc0' : g.result === 'L' ? '#ffb7ae' : '#f2cd80',
                             border: '1px solid ' + (g.result === 'W' ? 'rgba(46,204,113,0.34)' : 'rgba(231,76,60,0.3)'),
                         }}>{g.result}</i>
                 ))}
@@ -885,7 +933,7 @@ function LeagueCentralTab({
         return (
             <React.Fragment>
                 <td style={{ ...td, ...mono, color: MUTED, width: '22px', boxShadow: isMe ? 'inset 3px 0 0 ' + GOLD : 'none' }}>{rank}</td>
-                <td style={{ ...td, fontWeight: isMe ? 700 : 600, color: isMe ? GOLD : WHITE, maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <td style={{ ...td, fontWeight: isMe ? 700 : 600, color: isMe ? GOLD : WHITE, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
                     {standingsTeam(team)}
                 </td>
             </React.Fragment>
@@ -1047,13 +1095,15 @@ function LeagueCentralTab({
     const segBtn = (on) => ({
         fontFamily: MONO, fontSize: '0.6rem', letterSpacing: '0.05em', textTransform: 'uppercase',
         padding: '5px 9px', borderRadius: 'var(--card-radius-xs, 5px)', border: 'none', cursor: 'pointer',
-        whiteSpace: 'nowrap',
+        whiteSpace: 'nowrap', minHeight: '44px',
         background: on ? 'rgba(212,175,55,0.16)' : 'transparent', color: on ? GOLD : MUTED,
     });
     const segWrap = { display: 'flex', gap: '2px', background: WELL, borderRadius: 'var(--card-radius-sm, 8px)', padding: '2px', border: '1px solid ' + LINE };
 
     const me = enrichedStandings.find(t => sameId(t.rosterId, myRoster?.roster_id));
-    const oddsReady = odds.status === 'ready' && odds.sim?.available && !odds.forecastHold;
+    const playoffStart = Number(currentLeague?.settings?.playoff_week_start);
+    const ended = seasonOver || currentLeague?.status === 'complete' || (playoffStart > 0 && currentWeek >= playoffStart);
+    const oddsReady = !ended && odds.status === 'ready' && odds.sim?.available && !odds.forecastHold;
     const oddsTeams = oddsReady ? [...enrichedStandings].sort((a,b) => b.playoffPct-a.playoffPct ||
         (b.titlePct || 0)-(a.titlePct || 0) || teamName(a).localeCompare(teamName(b))) : enrichedStandings;
     const oddsMeta = oddsReady && Number.isInteger(odds.sim.simCount) && Number.isInteger(odds.sim.snapshot?.throughWeek)
@@ -1116,6 +1166,9 @@ function LeagueCentralTab({
 
     const providerKey = String(currentLeague?._platform || currentLeague?.platform || currentLeague?.provider || window.S?.platform || 'sleeper').toLowerCase();
     const providerName = currentLeague?._mfl || currentLeague?._mflLeagueId ? 'MFL' : ({ sleeper: 'Sleeper', mfl: 'MFL', espn: 'ESPN', yahoo: 'Yahoo' })[providerKey] || 'your league platform';
+    const officialDraw = ended && !isChopped && !currentLeague?._portfolioStale &&
+        providerKey === 'sleeper' && window.App.LeagueLiveScores.supported?.(currentLeague) &&
+        Number(currentLeague.settings?.playoff_teams) >= 2 && !!window.WrWirePlayoffs?.load;
     const standingsWarning = showLive && (['error', 'stale'].includes(board.status) || ['error', 'stale'].includes(liveContext.history.status) || liveTable?.status === 'partial');
     const standingsNotice = showLive ? board.status === 'error' ? 'Weekly scores could not load. Showing official records; refresh scores to retry.'
         : liveContext.history.status === 'error' ? 'Past scores could not load. Showing official records; refresh scores to retry.'
@@ -1126,7 +1179,7 @@ function LeagueCentralTab({
         : liveTable.status === 'official' ? liveTable.message
         : liveContext.historical && liveTable.status === 'live' ? `Weekly results through Week ${board.week}. Movement from the start of that week.`
         : liveTable.message
-        : 'Official record from ' + providerName + '.';
+        : '';
     const phoneStandingsNotice = isPhone && liveReady && !standingsWarning ? liveTable.status === 'baseline'
         ? 'Live results begin when matchups start.' : liveContext.historical ? `Results through Week ${board.week} · movement from the start of that week.` : 'Provisional records · official standings may differ.' : standingsNotice;
 
@@ -1250,7 +1303,7 @@ function LeagueCentralTab({
                             </div>
                             {liveContext?.enabled && <div className="lct-mode-toggle" role="group" aria-label="Standings source"><button type="button" aria-pressed={tableSource === 'live'} onClick={() => setTableSource('live')}>{liveContext.historical ? `Week ${board.week}` : 'Live'}</button><button type="button" aria-pressed={tableSource === 'official'} onClick={() => setTableSource('official')}>Official</button></div>}
                         </div>
-                        <p data-mobile-caption={!standingsWarning || undefined} className={'lct-note mc-league-notice' + (standingsWarning ? ' is-warning' : '')}>{phoneStandingsNotice}</p>
+                        {phoneStandingsNotice && <p data-mobile-caption={!standingsWarning || undefined} className={'lct-note mc-league-notice' + (standingsWarning ? ' is-warning' : '')}>{phoneStandingsNotice}</p>}
                     </>}
                     {/* Your own odds lead the playoff view — the season-odds read,
                         folded into standings instead of a separate slab. */}
@@ -1272,14 +1325,13 @@ function LeagueCentralTab({
                             ))}
                         </div>
                     ))}
-                    {stMode === 'odds' && !oddsReady && (
-                        <div style={{ fontFamily: DM, fontSize: '0.8rem', color: MUTED, marginBottom: '10px' }}>
-                            {odds.status === 'loading' ? 'Simulating the rest of the season…'
-                                : odds.reason || 'Playoff odds unavailable.'}
-                        </div>
-                    )}
-
-                    {!enrichedStandings.length ? (
+                    {stMode === 'odds' && officialDraw ? <>
+                        <LeagueCentralBracket key={leagueId + '|' + season} league={currentLeague} revision={oddsRevision} teams={enrichedStandings} onOpenTeam={onOpenTeam} />
+                        {window.WrScoreReconciliation && odds.ledger && <window.WrScoreReconciliation league={currentLeague} ledger={odds.ledger} throughWeek={odds.lastReg} />}
+                    </> : stMode === 'odds' && !oddsReady ? (
+                        <p className="lct-note" role="status">{ended ? 'Official bracket unavailable.' : odds.status === 'loading' ? 'Loading playoff odds…'
+                            : odds.reason || odds.forecastHold || 'Playoff odds unavailable.'}</p>
+                    ) : !enrichedStandings.length ? (
                         <div style={{ fontFamily: DM, fontSize: '0.8rem', color: MUTED }}>No standings yet.</div>
                     ) : stMode === 'odds' ? (
                         renderOddsTable({ teams: oddsTeams })
@@ -1297,7 +1349,7 @@ function LeagueCentralTab({
                     ) : (
                         renderStandingsTable({ teams: standingsTeams, showCutline: true })
                     )}
-                    {stMode === 'table' && standingsPicture?.note && <p className="lct-note lct-playoff-note">{standingsPicture.note}</p>}
+                    {stMode === 'table' && standingsPicture?.note && !(odds.ended && standingsPicture.note === odds.forecastHold) && <p className="lct-note lct-playoff-note">{standingsPicture.note}</p>}
                     {stMode === 'table' && liveReady && <details style={{ marginTop: 12 }}><summary style={{ fontSize: '.75rem', color: SILVER, cursor: 'pointer', padding: '8px 0' }}>How the live table works</summary><p className="lct-note">Current scores count once as provisional results. Arrows compare {standingsView === 'division' && hasDivisions ? 'division' : 'league'} positions with the start of Week {board.week}. {Number(currentLeague?.settings?.league_average_match) === 1 && 'The median adds a second decision once every matchup has started and all scores are available. Points for count once. Points against include only head-to-head opponents.'}</p></details>}
                     </div>
                 </> })}

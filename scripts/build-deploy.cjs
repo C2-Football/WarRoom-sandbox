@@ -239,6 +239,11 @@ async function build() {
     }
     fs.writeFileSync(path.join(OUT_DIR, file), source);
     assetHash.set(file, hash);
+    // Keep the sandbox's team names, scoring tables and touch targets in
+    // sync with the JavaScript even for returning readers with cached CSS.
+    for (const style of ['league-wire.css', 'league-wire-desks.css', 'league-live-standings.css', 'gameday-mobile.css', 'mission-league-draft.css']) {
+      assetHash.set(style, contentHash(fs.readFileSync(path.join(ROOT, style))));
+    }
     htmlByEntry['index.html'] = page.replace(policy, policy + ' ' + endpoint)
       .replace(script, `<script data-wire-status="${hash}" src="js/shared/league-wire-updates.js`);
   }

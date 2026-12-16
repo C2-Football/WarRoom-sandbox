@@ -22,17 +22,16 @@
   .mc-league .la-tools { margin:0; gap:5px; }
   .mc-league .la-tools select { font-size:12px!important; padding:7px; }
   .mc-league .mc-league-controls { display:flex; width:100%; gap:8px; }
-  .mc-league .mc-league-control { display:grid; flex:1; min-width:0; gap:4px; }
-  .wr-mission-v8 .mc-league-standings .mc-league-controls .mc-league-control select { width:100%; min-height:44px; font-size:16px!important; }
+  .mc-league .mc-league-control { position:relative; display:grid; flex:1; min-width:0; gap:4px; }
+  .mc-league .mc-league-control::after { content:""; position:absolute; right:11px; top:50%; width:6px; height:6px; border:solid currentColor; border-width:0 2px 2px 0; transform:translateY(-70%) rotate(45deg); pointer-events:none; }
+  .mc-league .mc-league-controls .mc-league-control select, .wr-mission-v8 .mc-league-standings .mc-league-controls .mc-league-control select { -webkit-appearance:none; appearance:none; width:100%; min-height:44px; padding-right:26px; font-size:16px!important; }
   .mc-league .la-standings .la-report-row { margin:0; padding:0 5px; background:transparent; border:0; border-bottom:1px solid rgba(255,255,255,.09); border-radius:0; }
   .mc-league .la-standings .la-own { background:rgba(183,206,255,.1); box-shadow:inset 2px 0 var(--cx-accent,var(--gold)); }
   .mc-league .la-standings .la-report-row > summary, .mc-league .la-standings-columns { display:grid; grid-template-columns:26px minmax(0,1fr) 51px 55px; gap:5px; align-items:center; }
   .mc-league .la-standings .la-report-row > summary { min-height:44px; padding:4px 0; }
   .mc-league .la-standing-team { display:grid; gap:2px; min-width:0; }
-  .mc-league-team-line { display:flex; align-items:center; gap:4px; min-width:0; }
-  .mc-league .la-report-row:not([open]) .mc-league-team-line strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .mc-league .la-report-row[open] .mc-league-team-line { flex-wrap:wrap; }
-  .mc-league .la-report-row[open] .mc-league-team-line strong { overflow-wrap:anywhere; }
+  .mc-league-team-line { display:flex; flex-wrap:wrap; align-items:center; gap:2px 5px; min-width:0; }
+  .mc-league .mc-league-team-line strong { min-width:0; overflow-wrap:anywhere; white-space:normal; }
   .mc-league .la-standing-team strong { font-size:13px; font-weight:650; line-height:1.25; }
   .mc-league .la-standing-team small { margin:0; flex-shrink:0; font-size:9px; white-space:nowrap; }
   .mc-league .la-standing-team .mc-league-qualifier { color:var(--good); font-weight:700; }
@@ -76,7 +75,7 @@
   .mc-league-odds-table tr.la-own > td:first-child { box-shadow:inset 2px 0 var(--cx-accent,var(--gold)); }
   .mc-league-odds-table td:nth-child(3) { color:var(--cx-accent,var(--gold)); font-weight:700; }
   .mc-league .mc-league-odds-team { display:flex; flex-direction:column; justify-content:center; gap:1px; width:100%; min-height:44px; min-width:0; margin:0; padding:2px 0; border:0; background:transparent; color:inherit; font-family:var(--font-body); text-align:left; }
-  .mc-league-odds-team strong { display:-webkit-box; width:100%; overflow:hidden; overflow-wrap:anywhere; -webkit-box-orient:vertical; -webkit-line-clamp:2; font-size:13px; font-weight:650; line-height:1.15; }
+  .mc-league-odds-team strong { width:100%; white-space:normal; overflow-wrap:anywhere; font-size:13px; font-weight:650; line-height:1.25; }
   .mc-league-odds-team small { color:var(--silver); font-size:10px; line-height:1.2; }
   .mc-league .mc-league-odds-team:focus-visible { outline:2px solid var(--cx-accent,var(--gold)); outline-offset:-2px; }
   .la-mobile .mc-overview-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); width:100%; gap:6px; padding:10px; margin:0 0 9px; border:1px solid rgba(222,225,232,.15); border-radius:13px; color:var(--white); background:linear-gradient(125deg,rgba(212,175,55,.11),rgba(84,100,140,.1)); text-align:left; }

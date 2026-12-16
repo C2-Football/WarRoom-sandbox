@@ -33,8 +33,6 @@
   .gd-mobile .gd-odds-luck-row { grid-template-columns: minmax(0, 1.6fr) .64fr .8fr .65fr .63fr !important; gap: 4px !important; padding: 7px 3px !important; color: var(--silver, #9aa0a6) !important; font-size: 11px !important; letter-spacing: 0 !important; }
   .gd-mobile .gd-odds-luck-head { font-size: 10px !important; letter-spacing: .02em !important; }
   .gd-mobile .gd-odds-luck-row.is-mine { color: var(--text, #e8e8ea) !important; background: var(--acc-fill2, rgba(212,175,55,.1)) !important; }
-  .gd-mobile .gd-odds-luck-row .is-positive { color: var(--k-2ecc71, #2ecc71) !important; }
-  .gd-mobile .gd-odds-luck-row .is-negative { color: var(--k-e74c3c, #e74c3c) !important; }
   .gd-mobile .gd-odds-weekly { overflow-x: visible !important; }
   .gd-mobile .gd-odds-weekly-inner { min-width: 0 !important; }
   .gd-mobile .gd-odds-weekly-row { grid-template-columns: 24px repeat(4, minmax(0, 1fr)) !important; gap: 4px !important; padding: 6px 3px !important; color: var(--silver, #9aa0a6) !important; font-size: 11px !important; letter-spacing: 0 !important; }

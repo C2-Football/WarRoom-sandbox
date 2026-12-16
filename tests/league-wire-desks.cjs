@@ -1,6 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 const ctx = { console }; ctx.window = ctx; vm.createContext(ctx);
+vm.runInContext(fs.readFileSync('js/shared/league-live-scores.js', 'utf8'), ctx);
 for (const name of ['identity', 'records', 'trends']) vm.runInContext(fs.readFileSync(`js/shared/league-wire-${name}.js`, 'utf8'), ctx);
 const league = { league_id: '100', season: '2026', settings: {}, scoring_settings: { factor: 2 }, rosters: [{ roster_id: 1, owner_id: 'a', players: ['a', 'b', 'c', 'd', 'e'] }], users: [{ user_id: 'a', display_name: 'Owner A', metadata: { team_name: 'Team A' } }] };
 const previous = { league_id: '99', season: '2025', rosters: [{ roster_id: 8, owner_id: 'a' }], users: [{ user_id: 'a', display_name: 'Owner A', metadata: { team_name: 'Old A' } }] };

@@ -1177,7 +1177,7 @@
         const [showColPicker, setShowColPicker] = useState(false);
         const [colPreset, setColPreset] = useState('default');
         const [expandedPid, setExpandedPid] = useState(null);
-        const [avatarKey, setAvatarKey] = useState(0); // force re-render when avatar changes
+        const [, setAvatarKey] = useState(0); // force re-render when avatar changes
         const [transactions, setTransactions] = useState([]);
         const [wireMoves, setWireMoves] = useState(null);
         const wireMoveScope = JSON.stringify([sleeperUserId, currentLeague?.league_id || currentLeague?.id, currentLeague?.season]);

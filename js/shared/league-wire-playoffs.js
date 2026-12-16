@@ -380,5 +380,23 @@
         return { teamId: selected.id, addedWins: Number(wins), finalRecord: `${finalWins}–${finalLosses}${ties ? '–' + ties : ''}`, bestBound: race.supported ? bestBound : null, worstBound: race.supported ? worstBound : null, standing, explanation,
             notes: [`Assumes ${wins} wins and ${future - Number(wins)} losses in the remaining ${future} ${race.decisionsPerWeek === 2 ? 'head-to-head and median decisions' : 'head-to-head games'}, with no additional ties.`, 'Finish bounds are conservative: opponents’ remaining outcomes are considered independently, so every position inside the bounds is not necessarily achievable.'] };
     }
-    root.WrWirePlayoffs = { load, race, scenario };
+    // The first round, including byes, is the field. Later elimination
+    // games never change who qualified at the regular season cutoff.
+    function qualifiers(league, data, race) {
+        const scope = root.App?.LeagueLiveScores?.scoreScope;
+        const first = data?.rounds?.[0], slots = league?.settings?.playoff_teams;
+        if (!scope || !Array.isArray(league?.rosters) || league._portfolioStale || race?.remainingWeeks !== 0 ||
+            race.throughWeek !== league.settings?.playoff_week_start - 1 || race.slots !== slots ||
+            !Number.isInteger(slots) || slots < 2 || !Number.isInteger(league.settings.last_scored_leg) || league.settings.last_scored_leg < race.throughWeek ||
+            data?.status !== 'ready' || data.provisional !== false || !Array.isArray(data.league?.rosters) || scope(league) !== scope(data.league) ||
+            !Array.isArray(first?.byes) || !Array.isArray(first.games) ||
+            first.games.some(g=>!Array.isArray(g?.teams) || g.teams.length !== 2)) return null;
+        const entrants = first.byes.concat(first.games.flatMap(g=>g.teams));
+        const owners = new Map(league.rosters.map(t=>[str(t.roster_id),t.owner_id]));
+        if (entrants.length !== slots || entrants.some(t=>!t?.id || !owners.has(str(t.id)) ||
+            (t.ownerId != null && str(t.ownerId) !== str(owners.get(str(t.id)))))) return null;
+        const field = new Set(entrants.map(t=>str(t.id)));
+        return field.size === slots ? field : null;
+    }
+    root.WrWirePlayoffs = { load, race, scenario, qualifiers };
 })(typeof window !== 'undefined' ? window : globalThis);

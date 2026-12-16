@@ -211,7 +211,7 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
         setLeaders([]);
         Promise.resolve(SOS.getWeekStats(season, statWeek)).then(ws => {
             if (!alive) return;
-            const scoring = currentLeague.scoring_settings || {};
+            const score = window.App.LeagueLiveScores.rosterScorer(currentLeague, window.calcFantasyPts);
             const seen = new Set();
             const rows = [];
             (currentLeague.rosters || []).forEach(r => {
@@ -220,9 +220,9 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
                     seen.add(pid);
                     const raw = (ws || {})[pid];
                     if (!raw) return;
-                    const pts = window.calcFantasyPts(raw, scoring);
-                    if (!(pts > 0)) return;
                     const p = playersData?.[pid] || {};
+                    const pts = score(raw, p.position, pid);
+                    if (!(pts > 0)) return;
                     rows.push({
                         pid, pts: Math.round(pts * 10) / 10, name: _getPlayerName(pid),
                         pos: window.App?.normPos?.(p.position) || p.position || '??',

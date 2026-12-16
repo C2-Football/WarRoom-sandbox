@@ -118,7 +118,8 @@
         const start = Number(league?.settings?.start_week ?? 1);
         const rosters = league?.rosters || [];
         const ids = rosters.map(r => String(r.roster_id)).sort();
-        if (!live?.standingTotals || !Number.isInteger(start) || start < 1 || !Number.isInteger(through) ||
+        if (!live?.standingTotals || !Array.isArray(ledger?.rows) || ledger.rows.some(t => t?.rosterId == null) ||
+            !Number.isInteger(start) || start < 1 || !Number.isInteger(through) ||
             [league?.total_rosters, league?.settings?.num_teams].some(n => n != null && Number(n) !== ids.length) ||
             through < start || through > 18 || ids.length < 2 || ids.length !== ledger?.rows?.length ||
             new Set(ids).size !== ids.length || rosters.some(r => r.roster_id == null || !String(r.roster_id).trim())) return null;
@@ -282,8 +283,19 @@
         const result=forecast(opts);
         return result.available ? result : null;
     }
-    // Audit the exact frozen rows used by this projection. Only a posted,
-    // comparable total can conflict with the corresponding completed games.
+    // Reuse the forecast ledger after simulations stop. Only paired results
+    // from the final regular-season cutoff can be compared to posted totals.
+    function finalStandings({league, ledger, throughWeek} = {}) {
+        const end = Number(league?.settings?.playoff_week_start) - 1;
+        if (throughWeek !== end || league?._portfolioStale || !validHistory(league,ledger,throughWeek,end) ||
+            !Number.isInteger(league.settings.last_scored_leg) ||
+            String(ledger.scope?.league_id) !== keyOf(league) || String(ledger.scope?.season) !== String(league.season) ||
+            (ledger.throughWeek != null && ledger.throughWeek !== throughWeek)) return null;
+        const rows = standings(league,ledger,throughWeek);
+        return rows && {throughWeek, rows};
+    }
+
+    // Compare only a posted total with games from the same cutoff.
     function scoreDifferences(snapshot) {
         const rows = snapshot?.rows;
         if (!Array.isArray(rows) || !rows.length) return [];
@@ -296,7 +308,9 @@
                 return { id:t.id, posted, games, delta:posted-games };
             }).filter(t => t.delta).sort((a,b) => Math.abs(b.delta)-Math.abs(a.delta) || String(a.id).localeCompare(String(b.id)));
             const total = differences.reduce((sum,t) => sum+t.delta,0);
-            return differences.length ? [{ label, differences, total }] : [];
+            if (!differences.length) return [];
+            const games = rows.reduce((sum,t) => sum + cents(t[weekly]),0);
+            return [{ label, differences, total, games, posted:games+total }];
         });
     }
 
@@ -698,7 +712,7 @@
             if (signal?.aborted || revision(league)!==startRevision) return held('League inputs changed.');
             accuracy=App.PlayoffAccuracy.evaluate({league,ledger,throughWeek:through,bracket});
         }
-        if (ended) return {...held('The regular season has ended.'),accuracy};
+        if (ended) return {...held('The regular season has ended.'),ended:true,accuracy};
         const ruleHold=bylaw?.forecastHold?.(league,rules) ?? 'League rules unavailable.';
         if (ruleHold) return held(ruleHold);
         if (!calendar || !calendarService?.period || String(calendar.nfl?.season)!==String(league.season) ||
@@ -769,7 +783,7 @@
         return { byPos, weeks: weekRows, coverage: want ? have / want : 0 };
     }
 
-    App.PlayoffOdds = App.PlayoffOdds || { fetchFuturePairs, fitDists, scoreDifferences, forecast, simulate, matchup, conditional, outlook, standings, fullSchedule, remainingSchedule, formatPct, playoffSos, rng, VERSION, TRIALS, load, revision, useRevision, archiveBaseline };
+    App.PlayoffOdds = App.PlayoffOdds || { fetchFuturePairs, fitDists, scoreDifferences, finalStandings, forecast, simulate, matchup, conditional, outlook, standings, fullSchedule, remainingSchedule, formatPct, playoffSos, rng, VERSION, TRIALS, load, revision, useRevision, archiveBaseline };
     /* global module */
     if (typeof module !== 'undefined' && module.exports) module.exports = App.PlayoffOdds;
 })(typeof window !== 'undefined' ? window : globalThis);

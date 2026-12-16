@@ -8,7 +8,7 @@
 .wr-wire-record-grid li>span,.wr-wire-record-grid li>small{display:block}
 .wr-wire-record-grid li>small{color:#666}
 .wr-wire-record-grid details{margin-top:6px}
-.wr-wire-record-grid summary,.wr-wire-trends summary{cursor:pointer;font-size:13px;color:#555;min-height:36px;align-content:center}
+.wr-wire-record-grid summary,.wr-wire-trends summary{cursor:pointer;font-size:13px;color:#555;min-height:44px;align-content:center}
 .wr-wire-record-grid a{font-size:13px;color:#a41919}
 .wr-wire-trends>header button{padding:10px 14px;background:#fff;border:1px solid #aaa;border-radius:4px;color:#222;cursor:pointer}
 .wr-wire-trends h4{font-size:21px;margin:28px 0 8px}
@@ -18,6 +18,7 @@
 .wr-wire-trend-grid article>strong{font:700 27px/1.2 var(--font-body,system-ui)}
 .wr-wire-trend-grid strong small{font-size:12px;font-weight:500;color:#555}
 .wr-wire-trend-grid p{font-size:15px;line-height:1.5;margin:8px 0}
+.wr-wire-trends h3,.wr-wire-trend-grid p{text-wrap:balance}
 .wr-wire-trend-grid article>small{font-size:12px;color:#666}
 .wr-wire-trend-grid ul{font-size:14px;line-height:1.7;padding-left:20px}
 .wr-wire-record-book :focus-visible,.wr-wire-trends :focus-visible{outline:3px solid #b02626;outline-offset:3px}

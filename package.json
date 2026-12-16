@@ -105,11 +105,11 @@
   "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
     "@babel/standalone": "^7.29.2",
-    "@capacitor/android": "^8.2.0",
-    "@capacitor/cli": "^8.2.0",
-    "@capacitor/core": "^8.2.0",
-    "@capacitor/ios": "^8.2.0",
-    "terser": "^5.48.0",
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/cli": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/ios": "^8.7.1",
+    "terser": "^5.51.4",
     "vega": "6.4.0",
     "vega-interpreter": "2.3.2",
     "vega-lite": "6.5.0"
@@ -121,7 +121,7 @@
     "@supabase/supabase-js": "2.101.1",
     "cheerio": "1.1.2",
     "esbuild": "0.28.2",
-    "eslint": "^10.2.0",
+    "eslint": "^10.17.0",
     "husky": "^9.1.7",
     "jose": "6.2.12",
     "lint-staged": "^16.4.0"
@@ -131,5 +131,10 @@
       "eslint --fix",
       "eslint"
     ]
+  },
+  "overrides": {
+    "cheerio-select": {
+      "css-what": "8.1.0"
+    }
   }
 }

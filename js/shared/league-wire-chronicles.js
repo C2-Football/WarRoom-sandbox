@@ -199,5 +199,45 @@
         return { ...edition, stories: edition.stories.map(decorate).concat(stories), previews,
             chronicle: { name: book.name, coverage: book.coverage, finals, records, sources: [...new Set(eligible.flatMap(f => f.sources).map(citation))], excluded: book.excluded } };
     }
-    root.WrWireChronicles = { select, enrich };
+    // Dated NFL defensive gamebooks vs. Sleeper's later Week 11 and 13
+    // stat lines. These are historical observations, never score overrides.
+    // Each row gives the week, roster, opponent, game score in cents and the
+    // net change in that roster's defensive starter points in cents.
+    const defensiveRevisions = [
+        [11, 4, 7, 30220, 25],     // McCreary
+        [11, 7, 4, 25110, -50],    // Branch and Sherwood
+        [11, 10, 5, 15961, 125],   // Walker
+        [11, 11, 6, 9951, 500],    // Bush
+        [11, 12, 2, 16415, -25],   // Wonnum
+        [11, 14, 13, 22758, 125],  // Anudike-Uzomah
+        [13, 16, 6, 18696, 25],    // Gary and To’oTo’o
+    ];
+    function scoringHistory(league, snapshot) {
+        const rules = league?.scoring_settings;
+        if (str(league?.league_id || league?.id) !== '1312100327931019264' || str(league.season) !== '2026' ||
+            league._portfolioStale || snapshot?.throughWeek !== 14 || snapshot.rows?.length !== 16 ||
+            rules?.idp_tkl_solo !== 0.5 || rules.idp_tkl_ast !== 0.25 || rules.idp_tkl !== 0 ||
+            rules.idp_pass_def !== 5 || rules.idp_qb_hit !== 1.25) return null;
+        const byId = new Map(snapshot.rows.map(t => [Number(t.id),t]));
+        const scored = new Map(), allowed = new Map(), weekly = new Map();
+        const add = (map,key,n) => map.set(key,(map.get(key) || 0) + n);
+        for (const [week, id, opponent, pts, delta] of defensiveRevisions) {
+            const game = byId.get(id)?.weekly?.find(g => g.week === week);
+            if (Number(game?.opponentId) !== opponent || Math.round(game.pts * 100) !== pts ||
+                Math.sign(pts - Math.round(game.opponentPoints * 100)) !== Math.sign(pts - delta - Math.round(game.opponentPoints * 100))) return null;
+            add(scored,id,delta);
+            add(allowed,opponent,delta);
+            add(weekly,week,delta);
+        }
+        // One matching league sum cannot establish the cause. Verify both
+        // sides of every team's ledger, including the unaffected teams.
+        for (let id = 1; id <= 16; id++) {
+            const t = byId.get(id);
+            if (t?.pointsSource !== 'posted' || t.againstSource !== 'posted' ||
+                Math.round(t.weeklyPF * 100) - Math.round(t.pointsFor * 100) !== (scored.get(id) || 0) ||
+                Math.round(t.weeklyPA * 100) - Math.round(t.pointsAgainst * 100) !== (allowed.get(id) || 0)) return null;
+        }
+        return [...weekly].map(([week,delta]) => ({week,delta}));
+    }
+    root.WrWireChronicles = { select, enrich, scoringHistory };
 })(typeof window !== 'undefined' ? window : globalThis);

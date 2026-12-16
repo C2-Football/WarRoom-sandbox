@@ -83,14 +83,17 @@ function WrWireStudio({ league, story = null, seasons = [], race = null, weeks =
         event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus();
     };
     const data = current.data;
+    const qualified = activeTab === 'race' && current.status === 'ready'
+        ? window.WrWirePlayoffs?.qualifiers?.(league, data, race) : null;
+    const ledger = React.useMemo(() => race && weeks?.length && league?.rosters?.length
+        ? window.WrWireHunt?.ledger?.(league,weeks,race.throughWeek) : null, [league, weeks, race?.throughWeek]);
     const disagreement = React.useMemo(() => {
         if (current.status!=='ready' || !needsPlayoffs || !data || !race || race.forecastHold || selectedScope!==keyFor(league) ||
             !weeks?.length || !window.App?.PlayoffSeeding?.prepare) return false;
-        const ledger=window.WrWireHunt?.ledger?.(league,weeks,race.throughWeek);
         if (!ledger) return false;
         const plan=window.App.PlayoffSeeding.prepare({league,race,ledger,priorSeasons:seasons});
         return window.App.PlayoffSeeding.compareOpening?.({league,race,ledger,plan,data});
-    },[current.status,needsPlayoffs,data,race,selectedScope,league,weeks,seasons]);
+    },[current.status,needsPlayoffs,data,race,selectedScope,league,ledger,seasons]);
     const noBracket = ['unsupported', 'empty'].includes(data?.status);
     return <dialog ref={dialog} className="wr-wire-studio" aria-labelledby={id('title')} onCancel={close} onClose={close}>
         <header className="wr-studio-mast"><div><h2 id={id('title')}>The Wire<span>.</span> <small>Studio</small></h2><p>{league?.name || 'Your league'}</p></div><button type="button" onClick={close} aria-label="Close Wire Studio">Close ×</button></header>
@@ -98,15 +101,17 @@ function WrWireStudio({ league, story = null, seasons = [], race = null, weeks =
         <section ref={panel} className="wr-studio-panel" id={id('panel')} role="tabpanel" aria-labelledby={id(activeTab + '-tab')} tabIndex={0}>
             {needsPlayoffs && <><div className="wr-studio-editions"><label>Season<select aria-label="Playoff season" value={selectedScope} onChange={event => setSelectedKey(event.target.value)}>{choices.map(l => <option key={keyFor(l)} value={keyFor(l)}>{l.season}{choices.some(other => other !== l && String(other.season) === String(l.season)) && ' · ' + (l.name || 'League')}</option>)}</select></label><button type="button" onClick={retry} disabled={current.status === 'loading'} aria-label="Refresh playoffs" title="Refresh playoffs">↻</button></div>{unavailableStorySeason && <p className="wr-studio-notice">This story covers {story.eventSeason}, whose playoff bracket is not available in the loaded seasons.</p>}</>}
             {activeTab === 'comparison' && model && <WrWireStudioComparison key={story?.id || model.headline} model={model} />}
-            {activeTab === 'race' && race && <WrWireStudioRace race={race} season={league?.season} />}
+            {activeTab === 'race' && race && <WrWireStudioRace race={race} season={league?.season} league={league} ledger={ledger} qualified={qualified} />}
             {needsPlayoffs && <>
                 {current.status === 'loading' && <p role="status" className="wr-studio-notice">{data ? 'Refreshing playoffs…' : 'Loading playoffs…'}</p>}
                 {current.status === 'error' && <div role="alert" className="wr-studio-notice"><p>{current.message}</p>{data && <p>Showing the last available edition for this season.</p>}<button type="button" onClick={retry}>Try again</button></div>}
                 {data && <>{!noBracket && <div className={'wr-studio-edition-status' + (data.provisional ? ' is-provisional' : '')}><strong>{data.provisional ? 'Sleeper · Provisional field' : 'Official bracket'}</strong>{data.provisional && <span>{disagreement ? 'First round differs from Dynasty HQ through Week '+race.throughWeek+'.' : 'Places and byes can change'}</span>}</div>}
                     {disagreement && <details className="wr-studio-draw-diff">
                         <summary>{data.provisional ? 'Compare opening draws' : 'First round differs from standings order'}</summary>
-                        <div>{[[data.provisional ? 'Dynasty HQ' : 'By standings',disagreement.hq],[data.provisional ? 'Sleeper' : 'Official games',disagreement.sleeper]].map(([source,games])=>
-                            <section key={source}><h4>{source}</h4>{games.map((pair,i)=><p key={i}>{pair}</p>)}</section>)}</div>
+                        {disagreement.divisionSwap
+                            ? <p>The draw matches Sleeper’s division seeding. Division winner {disagreement.divisionSwap.winner} moves ahead of {disagreement.divisionSwap.wildcard} into third.</p>
+                            : <div>{[[data.provisional ? 'Dynasty HQ' : 'By standings',disagreement.hq],[data.provisional ? 'Sleeper' : 'Official games',disagreement.sleeper]].map(([source,games])=>
+                                <section key={source}><h4>{source}</h4>{games.map((pair,i)=><p key={i}>{pair}</p>)}</section>)}</div>}
                         {disagreement.evidence.map((t,i)=><p key={i}>Seed {t.seed} goes to {t.winner} after a <span className="wr-wire-score-token">{t.score}</span> win over {t.loser} in Week {t.week}.</p>)}
                     </details>}
                     {data.message && (!data.provisional || !data.message.startsWith('If the season ended today:')) && <p className="wr-studio-notice">{data.message}</p>}
@@ -281,11 +286,15 @@ function WrWireStudioPath({ data, ownerFirst = false }) {
     </> : <p>No verified playoff paths are available for this season yet.</p>}</div>;
 }
 
-function WrWireStudioRace({ race, season }) {
+function WrWireStudioRace({ race, season, league, ledger, qualified }) {
     const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
-    const rows = [...(race.rows || [])];
+    const official = race.futureDecisions === 0 && qualified;
+    const rows = (race.rows || []).map(row => official
+        ? {...row, status:qualified.has(String(row.id)) ? 'Clinched' : 'Eliminated'} : row);
     const recordOrder = rows.length > 0 && rows.every(row => [row.wins, row.losses, row.ties].every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0));
-    if (recordOrder) rows.sort((a, b) => (b.wins + b.ties / 2) - (a.wins + a.ties / 2) || String(a.name || a.id).localeCompare(String(b.name || b.id)));
+    const finalPoints = race.futureDecisions === 0 && recordOrder && rows.every(t => Number.isFinite(t.pointsFor));
+    if (recordOrder) rows.sort((a, b) => (b.wins + b.ties / 2) - (a.wins + a.ties / 2)
+        || (finalPoints && b.pointsFor - a.pointsFor) || String(a.name || a.id).localeCompare(String(b.name || b.id)));
     const scope = [season, race.throughWeek, race.futureDecisions, rows.map(row => String(row.id)).sort().join(',')].join(':');
     const [tools, setTools] = React.useState({ scope: '', open: false, teamId: '', wins: 0, focus: 0 });
     const state = tools.scope === scope ? tools : { scope, open: false, teamId: '', wins: 0, focus: 0 };
@@ -311,13 +320,13 @@ function WrWireStudioRace({ race, season }) {
         });
     }, [state.open, state.focus, detailId]);
     const statuses = new Set(['Clinched', 'Eliminated', 'In the race']);
-    const showStatus = race.supported && rows.some(row => statuses.has(row.status));
+    const showStatus = (official || race.supported) && rows.some(row => statuses.has(row.status));
     const weeksKnown = typeof race.remainingWeeks === 'number' && Number.isInteger(race.remainingWeeks) && race.remainingWeeks >= 0;
     const median = race.decisionsPerWeek === 2;
     const cutoff = race.throughWeek > 0 ? 'Through Week ' + race.throughWeek : '';
     const report = race.seedReport?.body || race.seedingRule?.text || 'League division or seeding rules decide the field.';
     const caveat = cutoff && report.startsWith(cutoff + ', ') ? report.slice(cutoff.length + 2) : report;
-    const context = [...(race.reason ? [race.reason] : []), ...(finished ? [] : race.notes || []), ...(recordOrder ? ['Rows are ordered by wins plus half a tie, with equal records listed alphabetically. This is not official playoff seeding.'] : [])];
+    const context = [...(race.reason ? [race.reason] : []), ...(finished ? [] : race.notes || []), ...(recordOrder && !finalPoints ? ['Ties count as half a win. Equal records appear alphabetically.'] : [])];
     return <div className="wr-studio-race">
         <header className="wr-studio-race-heading"><h3>{finished ? 'Final records' : 'The playoff race'}</h3><div className="wr-studio-eyebrow">{season} · {cutoff || 'Awaiting completed results'}</div></header>
         {rows.length > 0 ? <>
@@ -326,9 +335,9 @@ function WrWireStudioRace({ race, season }) {
                 {weeksKnown && <div><strong>{race.remainingWeeks}</strong><span>regular-season {race.remainingWeeks === 1 ? 'week' : 'weeks'} left</span></div>}
             </div>}
             {median && <p className="wr-studio-race-context">Head-to-head + median{futureKnown && !finished && ' · '+future+' decisions left'}</p>}
-            {!race.supported && caveat && <p className="wr-studio-race-caveat">{caveat}</p>}
+            {!official && !race.supported && caveat && <p className="wr-studio-race-caveat">{caveat}</p>}
             <table className="wr-studio-race-table">
-                <caption><div>{finished && race.slots > 0 && <span>{race.slots} playoff {race.slots === 1 ? 'place' : 'places'}</span>}<span>{recordOrder ? 'Record order' : 'Team records'} · not playoff seeds</span></div></caption>
+                <caption><div>{finished && race.slots > 0 && <span>{race.slots} playoff {race.slots === 1 ? 'place' : 'places'}</span>}<span>{finalPoints ? 'Record, then points' : recordOrder ? 'Record order' : 'Team records'} · not playoff seeds</span></div></caption>
                 <thead><tr><th scope="col">Team</th><th scope="col">Record</th>{showStatus && <th scope="col">{finished ? 'Status' : 'Race'}</th>}</tr></thead>
                 <tbody>{rows.map(row => <tr key={row.id} className={state.open && String(selected?.id) === String(row.id) ? 'is-selected' : ''}>
                     <th scope="row">{finished
@@ -338,6 +347,7 @@ function WrWireStudioRace({ race, season }) {
                     {showStatus && <td className="wr-studio-race-status">{statuses.has(row.status) && <span className={row.status === 'Clinched' ? 'is-clinched' : row.status === 'Eliminated' ? 'is-eliminated' : 'is-open'}>{row.status === 'In the race' ? (finished ? 'Pending' : 'In race') : row.status}</span>}</td>}
                 </tr>)}</tbody>
             </table>
+            {finished && ledger && window.WrScoreReconciliation && <window.WrScoreReconciliation league={league} ledger={ledger} throughWeek={race.throughWeek} />}
             {!finished && !state.open && <button type="button" className="wr-studio-race-explore" aria-expanded={false} aria-controls={detailId} onClick={() => openTeam(selected.id)}>Explore a team’s finish</button>}
             {!finished && state.open && selected && <section id={detailId} className="wr-studio-scenario" tabIndex={-1} aria-label="Selected team finish">
                 <div className="wr-studio-scenario-heading"><h4>Finish scenario</h4><button type="button" onClick={closeTools}>Close details</button></div>

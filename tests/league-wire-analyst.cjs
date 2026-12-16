@@ -39,6 +39,7 @@ assert.equal(find('bench').week,null);
 const cover = find('roster-cover');
 assert.match(cover.text, /Alice has little room to spare at RB/);
 assert.match(cover.body, /2 RBs among 6 players outside reserve and taxi.*2 required RB slots/);
+assert.doesNotMatch(cover.body, /bye/i, 'a thin depth chart does not establish a scheduled bye');
 assert.equal(cover.participants[0].ownerName, 'Alice');
 assert.equal(cover.participants[0].teamName, "Alice's Team");
 assert.match(cover.related[0].text, /Current roster eligibility.*Injuries and byes/);

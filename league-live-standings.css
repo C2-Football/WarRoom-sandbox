@@ -45,6 +45,17 @@
 .lct-live-dot { display:inline-block; width:6px; height:6px; margin-right:6px; border-radius:50%; background:var(--good,#2ecc71); vertical-align:middle; }
 .lct-form { display:flex; justify-content:flex-end; gap:3px; }
 .lct-live-panel .lct-phone { display:none; }
+.lct-draw h3 { margin:14px 0 6px; color:var(--silver,#bdb8ad); font:600 14px/1.4 var(--font-body,system-ui); }
+.lct-draw ul { list-style:none; margin:0; padding:0; }
+.lct-draw li { border-top:1px solid rgba(189,194,213,.24); }
+.lct-draw li:last-child { border-bottom:1px solid rgba(189,194,213,.24); }
+.lct-draw-team, .lct-draw-status { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; font-size:14px; }
+.lct-draw-team strong, .lct-live-panel .lct-draw-team button { flex:1; min-width:0; text-align:left; white-space:normal; overflow-wrap:anywhere; font:600 14px/1.3 var(--font-body,system-ui); }
+.lct-live-panel :is(.lct-draw-team,.lct-draw-status) button { min-height:44px; padding:6px 0; border:0; background:none; color:var(--cx-accent,var(--gold)); cursor:pointer; }
+.lct-live-panel .lct-draw-status button { min-width:54px; }
+.lct-live-panel .lct-draw-team button:hover { text-decoration:underline; }
+.lct-draw-result { color:var(--good,#8be2b9); font-weight:600; }
+.lct-draw-value { font:500 13px/1.3 var(--font-mono,monospace); white-space:nowrap; }
 @media (max-width:767px) {
     .lct-status { gap:9px; margin-bottom:10px; }
     .lct-status-copy { flex-basis:145px; }

@@ -1,4 +1,4 @@
-function WrWireRecordBook({ book, league, search = '', ownerFilter = null }) {
+function WrWireRecordBook({ book, league, search = '', ownerFilter = null, showLeague = false }) {
     const cards = window.WrWireRecords.filter(book, { search, ownerFilter, season: league.season });
     // A single score can lead several eras. Preserve every scope and tied holder.
     const groups = new Map();
@@ -11,9 +11,9 @@ function WrWireRecordBook({ book, league, search = '', ownerFilter = null }) {
         groups.get(key).scopes.push(card);
     }
     return <section className="wr-wire-record-book" aria-label={league.name + ' record book'}>
-        <header><h3>{league.name} · Regular season</h3></header>
+        <header><h3>{showLeague && league.name + ' · '}Regular season</h3></header>
         <div className="wr-wire-record-grid">{[...groups.values()].map(card => <article className="wr-journal-record" key={card.id}>
-            <span>{card.title}</span><strong>{card.value.toFixed(2)}</strong><small>{card.id === 'archive-margin' ? 'point margin' : 'fantasy points'} · {card.scope}</small>
+            <span>{card.title}</span><strong>{card.value.toFixed(2)}</strong><small>{card.id === 'archive-margin' ? 'point margin' : 'fantasy points'}{(showLeague || card.id !== 'season-high') && ' · ' + card.scope}</small>
             {card.scopes.length > 1 && <details><summary>Other records held</summary>{card.scopes.slice(1).map(scope => <p key={scope.id}>{scope.title} · {scope.scope}</p>)}</details>}
             <ul>{card.holders.map((holder, i) => <li key={i}><b>{holder.ownerName || holder.name || holder.teamName || 'Recorded holder'}</b>{holder.teamName && holder.teamName !== (holder.ownerName || holder.name) && <span>{holder.teamName}</span>}<small>{holder.season} · Week {holder.week}</small>{holder.sourceUrl && <a href={holder.sourceUrl} aria-label={`Matchup · ${holder.season} Week ${holder.week}`} target="_blank" rel="noreferrer">Matchup ↗</a>}</li>)}</ul>
         </article>)}</div>

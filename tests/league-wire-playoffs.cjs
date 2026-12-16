@@ -5,6 +5,7 @@ const vm = require('node:vm');
 function makeApi() {
     const root = { console }; root.window = root;
     vm.createContext(root);
+    vm.runInContext(fs.readFileSync('js/shared/league-live-scores.js', 'utf8'), root);
     vm.runInContext(fs.readFileSync('js/shared/wire-field-seeding.js', 'utf8'), root);
     vm.runInContext(fs.readFileSync('js/shared/league-wire-playoffs.js', 'utf8'), root);
     return root.WrWirePlayoffs;
@@ -44,6 +45,26 @@ const fixture = (id = '123456789', season = '2025') => {
     assert.deepEqual(plain(result.rounds.map(r => [r.label, r.weeks])), [['First round', [15]], ['Semifinals', [16]], ['Championship', [17]]]);
     assert.equal(result.rounds.flatMap(r => r.games).length, 5, 'placement and consolation games cannot enter a title bracket');
     assert.deepEqual(plain(result.rounds[0].byes.map(t => t.id).sort()), ['1', '2']);
+    const posted = plain(result);
+    posted.league.settings.last_scored_leg=14;
+    const current = plain(posted.league);
+    const raceEnd = {throughWeek:14,remainingWeeks:0,slots:6};
+    const qualified = data=>api.qualifiers(current,data,raceEnd);
+    assert.deepEqual([...qualified(posted)].sort(),['1','2','3','4','5','6']);
+    for (const edit of [
+        x=>x.provisional=true,
+        x=>x.league.season='2024',
+        x=>x.rounds[0].byes[0].ownerId='different',
+        x=>x.rounds[0].byes.pop(),
+        x=>x.rounds[0].games[0].teams[0]=x.rounds[0].byes[0],
+        x=>x.rounds[0].games[0]=null,
+        x=>x.status='partial'
+    ]){
+        const copy=plain(posted);
+        edit(copy);
+        assert.equal(qualified(copy),null,String(edit));
+    }
+    assert.equal(api.qualifiers(current,posted,{...raceEnd,throughWeek:13}),null);
     const champion = result.paths[0];
     assert.equal(champion.team.id, '1'); assert.equal(champion.team.ownerId, 'owner-1'); assert.equal(champion.champion, true);
     assert.equal(champion.rounds[0].bye, true); assert.deepEqual(plain(champion.rounds[0].points), [null, null], 'a bye cannot invent a score or victory');

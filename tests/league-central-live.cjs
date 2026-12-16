@@ -12,7 +12,7 @@ const React = {
 };
 const root = { App: { LeagueLiveScores: { currentWeek: () => 2, useScores: opts => { if (opts.enabled === false) return { week: opts.week, rows: [], status: 'idle' }; requestedWeek = opts.week; return currentBoardOverride && opts.week === 2 ? currentBoardOverride : board; } }, LeagueLiveTable: { useContext: opts => opts.enabled === false ? { enabled: false } : liveContext }, DashboardLeagueLayout: { peek: () => null, leagueId: league => String(league.league_id || league.id || "") }, WrStorage: { get: (key, fallback) => storage.has(key) ? storage.get(key) : fallback, set: (key, value) => storage.set(key, value) } }, WR: { useViewport: () => ({ isPhone: true }) }, LeagueLiveScoreboard: boundary };
 let now = Date.parse('2026-10-19T12:00:00Z');
-const context = { window: root, React, console, Date: class extends Date { static now() { return now; } } };
+const context = { window: root, React, console, AbortController, Date: class extends Date { static now() { return now; } } };
 vm.createContext(context);
 vm.runInContext(fs.readFileSync('js/shared/league-live-standings.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('js/components/mobile-live-standings.js', 'utf8'), context);
@@ -122,7 +122,7 @@ props.leagueSkin.features.showPlayoffOdds = true;
 tree = render();
 find(tree, n => n.type === 'select' && n.props['aria-label'] === 'Standings view').props.onChange({ target: { value: 'odds' } });
 tree = assertRefreshKeepsComponentTypes();
-assert(find(tree, n => n.type === 'th' && n.props['aria-label'] === 'First-round bye'), 'The compact playoff table keeps the bye column during refresh');
+assert(!find(tree, n => n.props.className === 'mc-league-odds-table'), 'Unavailable odds must not produce empty columns');
 console.log('PASS League Central standings and playoff views retain component identity on score refresh');
 
 // Chopped Home has a survival outlook, never a meaningless head-to-head record.
@@ -305,6 +305,91 @@ assert(profileLinks.length, 'Wide standings provide a keyboard control for team 
 profileLinks[0].props.onClick();
 assert.equal(teamDrills[0][0], teamDrills[0][1], 'The selected standings team opens its own roster');
 assert.match(text(tree), /Posted by ESPN/);
-assert.match(text(tree), /Official record from ESPN/);
+assert.equal(text(tree).split('ESPN').length, 2, 'The official provider appears once');
 assert.doesNotMatch(text(tree), /Sleeper/);
 console.log('PASS wide official standings preserve the source provider and direct team profile drill-in');
+
+// A closed regular season switches to the same published draw as The Wire.
+// These rows deliberately put the first game out of standings order.
+async function checkPlayoffPicture() {
+    const scores = root.App.LeagueLiveScores;
+    vm.runInContext(fs.readFileSync('js/shared/league-live-scores.js', 'utf8'), context);
+    root.App.LeagueLiveScores = { ...root.App.LeagueLiveScores, ...scores };
+    const rows = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot'].map((teamName, i) => ({
+        rosterId: i + 1, teamName, wins: 13 - i, losses: i + 1, ties: 0
+    }));
+    const current = { ...league, settings: { playoff_week_start: 15, playoff_teams: 6 },
+        rosters: rows.map(t => ({ roster_id: t.rosterId, owner_id: 'manager' + t.rosterId })) };
+    const team = id => ({ id: String(id), name: rows[id - 1].teamName });
+    const round = { label: 'First round', weeks: [15], byes: [team(1), team(2)],
+        games: [[3,5], [6,4]].map(([a,b], i) => ({ id: String(i), teams: [team(a),team(b)] })) };
+    const draw = { status: 'ready', league: current, provisional: false, rounds: [round] };
+    let response = draw;
+    const loads = [];
+    root.WrWirePlayoffs = { load: async options => { loads.push(options); return response; } };
+    props.currentLeague = current;
+    props.standings = rows;
+    props.leagueSkin = { features: { showPlayoffOdds: true } };
+    const effect = name => effects.find(fn => fn.toString().includes(name));
+    const refresh = async name => {
+        const abort = effect(name)();
+        await new Promise(resolve => setImmediate(resolve));
+        abort();
+        return render();
+    };
+    const open = phone => {
+        root.WR.useViewport = () => ({ isPhone: phone });
+        reset();
+        liveContext.enabled = false;
+        const start = render();
+        assert(!effect('WrWirePlayoffs.load'), 'Default standings must not request a bracket');
+        if (phone) find(start, n => n.props['aria-label'] === 'Standings view').props.onChange({ target: { value: 'odds' } });
+        else find(start, n => n.type === 'button' && text(n) === 'Playoff Picture').props.onClick();
+        return render();
+    };
+    root.App.PlayoffOdds = { load: async () => ({ sim: { available: true,
+        rows: rows.map(t => ({ ...t, playoffPct: 50, byePct: 12, titlePct: 5 })) } }) };
+    open(true);
+    tree = await refresh('service.load');
+    assert(find(tree, n => n.type === 'th' && n.props['aria-label'] === 'First-round bye'));
+    assert.match(text(assertRefreshKeepsComponentTypes()), /12%/);
+    assert(!effect('WrWirePlayoffs.load'));
+    root.App.LeagueLiveScores.currentWeek = () => 15;
+    root.App.PlayoffOdds = { load: async () => ({ ended: true, ledger: { rows: [] }, lastReg: 14 }) };
+    for (const phone of [true, false]) {
+        assert.match(text(open(phone)), /Loading bracket/);
+        tree = await refresh('WrWirePlayoffs.load');
+        const field = find(tree, n => n.props.className === 'lct-draw');
+        assert.match(text(field), /First round · Week 15 · Official.*Charlie11–3Echo9–5Foxtrot8–6Delta10–4.*First-round byesAlpha13–1Bravo12–2/);
+        assert.doesNotMatch(text(field), /%|undefined|NaN/);
+        find(field, n => n.type === 'button' && text(n) === 'Echo').props.onClick();
+        assert.deepEqual(teamDrills.at(-1), [5,5]);
+        assert(!find(tree, n => n.props['aria-label'] === 'Rank by playoff chance'));
+    }
+    for (const bad of [{ provisional: true }, { status: 'error' }, { league: { ...current, season: 2025 } },
+        { league: { ...current, league_id: '123' } }, { league: { ...current, rosters: current.rosters.slice(1) } }]) {
+        response = { ...draw, ...bad };
+        open(true);
+        tree = await refresh('WrWirePlayoffs.load');
+        assert.doesNotMatch(text(tree), /Charlie/);
+        const retry = find(tree, n => n.type === 'button' && text(n) === 'Retry');
+        assert(retry);
+        response = draw;
+        retry.props.onClick();
+        render();
+        assert.match(text(await refresh('WrWirePlayoffs.load')), /Charlie/);
+        assert(loads.at(-1).force);
+    }
+    open(true);
+    const cancel = effect('WrWirePlayoffs.load')();
+    cancel();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.doesNotMatch(text(render()), /Charlie/, 'Cancelled loads cannot update the next league');
+    for (const flags of [{ _platform: 'espn' }, { platform: 'yahoo' }, { _mfl: true }, { _portfolioStale: true }]) {
+        props.currentLeague = { ...current, ...flags };
+        assert.match(text(open(true)), /Official bracket unavailable/);
+        assert(!effect('WrWirePlayoffs.load'), 'Only current Sleeper leagues can load championship games');
+    }
+    console.log('PASS regular-season forecast, official phone and desktop pairings, byes, recovery and scope guards');
+}
+checkPlayoffPicture().catch(error => { console.error(error); process.exitCode = 1; });

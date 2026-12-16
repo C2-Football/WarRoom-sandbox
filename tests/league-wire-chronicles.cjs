@@ -8,6 +8,31 @@ for (const file of ['league-live-scores', 'league-live-table', 'league-wire-chro
 const one = { league_id: '1356311207652360192', season: '2026', settings: { playoff_week_start: 15 }, rosters: [{ roster_id: 1, owner_id: '510866780064288768' }, { roster_id: 2, owner_id: '511343705642745856' }] };
 const make = (league = one, extra = {}) => root.WrWireStories.build({ league, weeks: [], end: 0, nameFor: rid => `Current ${rid}`, ...extra });
 const book = make();
+{
+    const league = {league_id:'1312100327931019264',season:'2026',
+        scoring_settings:{idp_tkl_solo:0.5,idp_tkl_ast:0.25,idp_tkl:0,idp_pass_def:5,idp_qb_hit:1.25}};
+    const rows = Array.from({length:16},(_,i)=>({id:String(i+1),pointsSource:'posted',againstSource:'posted',
+        weeklyPF:2000,weeklyPA:2000,pointsFor:2000,pointsAgainst:2000,weekly:[]}));
+    const snapshot = {throughWeek:14,rows};
+    for (const [id,opp,pts,opponentPoints,change] of [[4,7,302.20,251.10,.25],[7,4,251.10,302.20,-.50],
+        [10,5,159.61,107.21,1.25],[11,6,99.51,225.02,5],[12,2,164.15,201,-.25],[14,13,227.58,259.09,1.25],
+        [16,6,186.96,226.53,.25]]) {
+        rows[id-1].weekly.push({week:id===16?13:11,opponentId:String(opp),pts,opponentPoints});
+        rows[id-1].weeklyPF+=change;
+        rows[opp-1].weeklyPA+=change;
+    }
+    const review = ()=>root.WrWireChronicles.scoringHistory(league,snapshot);
+    assert.equal(JSON.stringify(review()),JSON.stringify([{week:11,delta:700},{week:13,delta:25}]));
+    assert.equal(root.WrWireChronicles.scoringHistory(one,snapshot),null);
+    assert.equal(root.WrWireChronicles.scoringHistory(league,{...snapshot,throughWeek:13}),null);
+    rows[0].pointsAgainst+=1;
+    rows[1].pointsAgainst-=1;
+    assert.equal(review(),null,'an identical net discrepancy on different opponents is insufficient evidence');
+    rows[0].pointsAgainst-=1;
+    rows[1].pointsAgainst+=1;
+    rows[10].weekly[0].pts-=0.01;
+    assert.equal(review(),null,'changed game results invalidate the reconstruction');
+}
 assert(book.chronicle);
 assert.equal(book.high, null, 'documentary scores do not change regular-season highs');
 assert.equal(book.rivals.length, 0, 'championships are not regular-season rivalry wins');

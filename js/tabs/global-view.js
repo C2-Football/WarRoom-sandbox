@@ -1687,13 +1687,6 @@ function empirePercent(part, total) {
     return total > 0 ? Math.round((part / total) * 100) : 0;
 }
 
-// Same 0-100 healthScore band League Map's cellColor() already uses — kept
-// identical so a team doesn't read "healthy" in one surface and "shaky" in another.
-function empireHealthColor(hp) {
-    if (hp == null) return 'var(--silver)';
-    return hp >= 90 ? 'var(--gold)' : hp >= 80 ? 'var(--good)' : hp >= 70 ? 'var(--warn)' : 'var(--bad)';
-}
-
 // Same shape/sort League Detail computes for its `standings` prop (wins,
 // then fewest losses, then points-for) — Trade Desk needs it to price
 // contend/rebuild posture the same way it does from inside a single league.
