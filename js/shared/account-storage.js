@@ -32,14 +32,14 @@
         const od = App.OD || root.OD;
         return identityOf({ token: od?.getSessionToken?.(), user: { id: od?.getCurrentUserId?.() } });
     }
-    function clearSecrets() {
-        safe(() => root.DHQAI?.clear());
-        for (const key of SECRET_KEYS) {
-            safe(() => root.sessionStorage.removeItem(key));
-            safe(() => root.localStorage.removeItem(key));
-        }
-        // Older connector versions embedded credentials in saved metadata.
-        for (const storage of [root.localStorage, root.sessionStorage]) {
+    function clearSecrets({ tabOnly = false } = {}) {
+        // A stale tab must not erase credentials saved by the incoming account.
+        if (!tabOnly) safe(() => root.DHQAI?.clear());
+        for (const name of tabOnly ? ['sessionStorage'] : ['sessionStorage', 'localStorage']) {
+            const storage = safe(() => root[name]);
+            if (!storage) continue;
+            for (const key of SECRET_KEYS) safe(() => storage.removeItem(key));
+            // Older connector versions embedded credentials in saved metadata.
             const keys = safe(() => Array.from({ length: storage.length }, (_, i) => storage.key(i))) || [];
             for (const key of keys) {
                 if (/^(?:dhq_ai_session|dhq_personal_ai)/.test(key || '')) safe(() => storage.removeItem(key));
@@ -54,6 +54,10 @@
                 } catch { safe(() => storage.removeItem(key)); }
             }
         }
+    }
+    function clearStaleSecrets() {
+        const incoming = identity();
+        clearSecrets({ tabOnly: !!incoming && safe(() => root.localStorage.getItem(CONTEXT_OWNER)) === incoming });
     }
     function archiveContext() {
         const context = {};
@@ -148,25 +152,49 @@
     let blocked = false;
     const initialOwner = identity();
     const accountElement = () => root.document?.getElementById?.('root') || root.document?.getElementById?.('account-session-root');
-    function hideAccount() {
+    function hideAccount(message) {
         const element = accountElement();
         if (!element) return;
-        safe(() => root.ReactDOM?.unmountComponentAtNode(element));
-        element.replaceChildren();
-        element.textContent = 'Your account changed. Opening a fresh session…';
+        if (!root.ReactDOM?.unmountComponentAtNode) {
+            element.textContent = message;
+            return;
+        }
+        // owner() can detect a change during render. Conceal the page, including
+        // portals, immediately. Only React may remove its children after commit.
+        element.hidden = element.inert = true;
+        const doc = root.document;
+        if (doc.body) {
+            const notice = doc.createElement('p');
+            notice.setAttribute('role', 'status');
+            notice.setAttribute('data-account-status', '');
+            notice.textContent = message;
+            // The player card has its own React root. Keep every other surface
+            // covered until navigation, even if sign-out is still pending.
+            const shield = doc.createElement('style');
+            shield.textContent = 'body > :not([data-account-status]) { display: none !important; }';
+            doc.head.append(shield);
+            doc.body.append(notice);
+        }
+        Promise.resolve().then(() => root.ReactDOM.unmountComponentAtNode(element))
+            .catch(error => root.console?.error('Account view cleanup failed', error));
     }
     function isCurrent() {
         if (blocked) return false;
         if (!watching || identity() === initialOwner) return true;
         blocked = true;
+        hideAccount('Account changed. Reloading…');
         safe(() => root.WR?.DashboardReminders?.clearPushForAccountChange?.(initialOwner))?.catch?.(() => {});
-        clearSecrets();
-        hideAccount();
+        clearStaleSecrets();
         root.location.reload();
         return false;
     }
     async function signOut(destination) {
-        if (blocked) return;
+        if (!isCurrent()) return;
+        const outgoing = watching ? initialOwner : identity();
+        const replaced = () => {
+            const current = identity();
+            return current !== null && current !== outgoing;
+        };
         const od = App.OD || root.OD, client = safe(() => od?.getClient?.());
         let archived = false;
         try { archiveContext(); archived = true; } catch { /* Keep active profile pointers if backup storage is full. */ }
@@ -174,12 +202,17 @@
         // so a network failure never traps a user in a signed-in session.
         const pushCleanup = safe(() => root.WR?.DashboardReminders?.disconnectForSignOut?.());
         blocked = true;
-        hideAccount();
+        hideAccount('Signing out…');
         let pushTimer;
         try {
             if (pushCleanup) await Promise.race([Promise.resolve(pushCleanup).catch(() => {}),
                 new Promise(resolve => { pushTimer = root.setTimeout(resolve, 2000); })]);
         } finally { if (pushTimer) root.clearTimeout(pushTimer); }
+        if (replaced()) {
+            clearSecrets({ tabOnly: true });
+            root.location.reload();
+            return;
+        }
         clearSecrets();
         clearContext(archived);
         safe(() => root.sessionStorage.removeItem(CREDENTIAL_OWNER));
@@ -190,13 +223,16 @@
         let timer;
         try {
             await Promise.race([
-                Promise.resolve().then(() => client?.auth?.signOut({ scope: 'local' })).catch(() => {}),
+                Promise.resolve().then(() => !replaced() && client?.auth?.signOut({ scope: 'local' })).catch(() => {}),
                 new Promise(resolve => { timer = root.setTimeout(resolve, 1500); }),
             ]);
         } finally {
             if (timer) root.clearTimeout(timer);
-            const prefix = /\/dist-preview\//.test(root.location?.pathname || '') ? '../' : '';
-            root.location.href = prefix + (destination === 'login.html?password=changed' ? destination : 'landing.html');
+            if (replaced()) root.location.reload();
+            else {
+                const prefix = /\/dist-preview\//.test(root.location?.pathname || '') ? '../' : '';
+                root.location.href = prefix + (destination === 'login.html?password=changed' ? destination : 'landing.html');
+            }
         }
     }
     // A changed principal invalidates the entire mounted tree, including stale
@@ -205,15 +241,17 @@
     const watching = Boolean(accountElement() && root.addEventListener);
     if (watching) {
         const prior = safe(() => root.sessionStorage.getItem(CREDENTIAL_OWNER));
-        if (prior && prior !== initialOwner) clearSecrets();
+        if (prior && prior !== initialOwner) clearStaleSecrets();
         safe(() => initialOwner ? root.sessionStorage.setItem(CREDENTIAL_OWNER, initialOwner) : root.sessionStorage.removeItem(CREDENTIAL_OWNER));
         root.addEventListener('storage', event => { if (event.key === null || AUTH_KEYS.includes(event.key)) isCurrent(); });
         root.addEventListener('focus', isCurrent);
+        root.addEventListener('pageshow', event => { if (event.persisted) isCurrent(); });
         root.document.addEventListener('visibilitychange', () => { if (root.document.visibilityState === 'visible') isCurrent(); });
         const od = App.OD || root.OD;
         if (od) od.signOut = signOut;
     }
-    const owner = () => isCurrent() ? identity() : null;
+    // Use the identity we just checked, even if another tab signs in mid-read.
+    const owner = () => isCurrent() ? (watching ? initialOwner : identity()) : null;
     const key = name => {
         const id = owner();
         return id ? 'wr_account_v1:' + encodeURIComponent(id) + ':' + name : null;

@@ -27,7 +27,7 @@ function browser({ mounted = true, sdkRejects = false, knownContext = true } = {
         confirm: () => true, App: { SUPABASE_URL: 'https://project.supabase.co', OD: { getClient: () => ({ auth: { signOut: async options => { log.push(['oauth-signout', options]); if (sdkRejects) throw Error('offline'); } } }) } },
         document: { getElementById: () => mounted ? element : null, addEventListener: (name, callback) => { events[name] = callback; }, visibilityState: 'visible' },
         addEventListener: (name, callback) => { events[name] = callback; },
-        ReactDOM: { unmountComponentAtNode: () => { log.push('unmount'); } },
+        ReactDOM: { unmountComponentAtNode: node => { log.push('unmount'); node.replaceChildren(); return true; } },
         DHQAI: { clear: () => { temporary.removeItem('ai-personal'); log.push('ai-clear'); } },
         location: { href: 'index.html', reload: () => { log.push('reload'); } },
     });
@@ -86,11 +86,29 @@ function browser({ mounted = true, sdkRejects = false, knownContext = true } = {
     await redirect.context.App.AccountSession.signOut('https://untrusted.invalid');
     assert.equal(redirect.context.location.href, 'landing.html');
     const b = browser();
+    const notices = [], styles = [];
+    Object.assign(b.context.document, {
+        createElement: tag => ({ tag, setAttribute(key, value) { this[key] = value; }, remove() { this.removed = true; } }),
+        head: { append: style => styles.push(style) },
+        body: { append: notice => notices.push(notice) },
+    });
     b.local.setItem('fw_session_v1', JSON.stringify(session('b')));
     // A delayed callback can run before the browser dispatches `storage`.
     assert.equal(b.context.App.AccountStorage.set('commish_tasks_v1', ['A stale callback']), false);
     assert.equal(b.context.App.AccountStorage.owner(), null);
-    assert(b.log.includes('unmount')); assert(b.log.includes('reload'));
+    assert(b.element.hidden && b.element.inert, 'Hide the previous view synchronously');
+    assert(!b.log.includes('unmount'), 'An owner read during render must not unmount React on the same stack');
+    assert.equal(b.element.textContent, 'A confidential account view', 'Leave mounted children for React to remove');
+    assert(b.log.includes('reload'));
+    await Promise.resolve();
+    assert.equal(b.log.filter(value => value === 'unmount').length, 1);
+    assert.equal(b.element.textContent, '');
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0].role, 'status');
+    assert.match(notices[0].textContent, /Reloading/);
+    assert.equal(styles.length, 1);
+    assert.match(styles[0].textContent, /display:\s*none/);
+    assert(!styles[0].removed, 'Independently mounted player cards stay covered until navigation');
     assert.equal(b.local.getItem('fw_session_v1'), JSON.stringify(session('b')), 'Invalidating A must preserve the newer B session');
     b.events.storage({ key: 'fw_session_v1' });
     assert.equal(b.log.filter(value => value === 'reload').length, 1, 'Only one reload is scheduled');
@@ -102,7 +120,54 @@ function browser({ mounted = true, sdkRejects = false, knownContext = true } = {
     same.local.setItem('od_auth_v1', JSON.stringify({ sleeperUsername: 'different-connected-league-owner' }));
     same.events.storage({ key: 'od_auth_v1' });
     assert(!same.log.includes('reload'), 'Changing league connection does not change the signed app account');
-    const focus = browser(); focus.local.removeItem('fw_session_v1'); focus.events.focus(); assert(focus.log.includes('unmount'));
+    const focus = browser(); focus.local.removeItem('fw_session_v1'); focus.events.focus();
+    await Promise.resolve();
+    assert(focus.log.includes('unmount'));
+    const restored = browser();
+    restored.local.setItem('fw_session_v1', JSON.stringify(session('b')));
+    restored.local.setItem('wr_active_connection_owner_v1', 'account:b');
+    restored.local.setItem('mfl_api_key', 'incoming');
+    restored.events.pageshow({ persisted: true });
+    restored.events.focus();
+    restored.events.visibilitychange();
+    assert.equal(restored.local.getItem('mfl_api_key'), 'incoming');
+    assert.equal(restored.temporary.getItem('mfl_api_key'), null);
+    assert.equal(restored.context.App.AccountStorage.owner(), null);
+    assert.equal(restored.log.filter(value => value === 'reload').length, 1);
+    const denied = browser();
+    Object.defineProperty(denied.context, 'sessionStorage', { get() { throw Error('Storage unavailable'); } });
+    denied.local.removeItem('fw_session_v1');
+    denied.events.storage({ key: 'fw_session_v1' });
+    assert(denied.element.hidden && denied.log.includes('reload'));
+    const midRead = browser();
+    const read = midRead.local.getItem;
+    midRead.local.getItem = key => {
+        const value = read(key);
+        if (key === 'fw_session_v1') midRead.local.setItem(key, JSON.stringify(session('b')));
+        return value;
+    };
+    assert.equal(midRead.context.App.AccountStorage.key('plan'), 'wr_account_v1:account%3Aa:plan');
+    assert.equal(midRead.context.App.AccountStorage.key('plan'), null);
+    for (const phase of ['before logout', 'waiting for push', 'before SDK']) {
+        const race = browser();
+        let resume;
+        if (phase === 'waiting for push') {
+            race.context.WR = { DashboardReminders: { disconnectForSignOut: () => new Promise(resolve => { resume = resolve; }) } };
+        }
+        const pending = phase === 'before logout' ? null : race.context.App.AccountSession.signOut();
+        race.local.setItem('fw_session_v1', JSON.stringify(session('b')));
+        race.local.setItem('od_profile_v1', 'incoming');
+        race.local.setItem('wr_active_connection_owner_v1', 'account:b');
+        race.local.setItem('sb-project-auth-token', 'incoming');
+        resume?.();
+        await (pending || race.context.App.AccountSession.signOut());
+        assert.equal(race.local.getItem('fw_session_v1'), JSON.stringify(session('b')), phase);
+        assert.equal(race.local.getItem('od_profile_v1'), 'incoming', phase);
+        assert.equal(race.local.getItem('sb-project-auth-token'), 'incoming', phase);
+        assert(!race.log.some(entry => Array.isArray(entry) && entry[0] === 'oauth-signout'), phase);
+        assert.equal(race.log.filter(value => value === 'reload').length, 1, phase);
+        assert.equal(race.context.location.href, 'index.html', phase);
+    }
     const login = browser({ mounted: false, knownContext: false });
     login.context.App.AccountStorage.prepareSignIn(session('b'), [['fw_session_v1', JSON.stringify(session('b'))]]);
     assert.equal(login.local.getItem('od_profile_v1'), null); assert.equal(login.local.getItem('od_auth_v1'), null);
