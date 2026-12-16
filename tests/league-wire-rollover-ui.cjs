@@ -92,7 +92,22 @@ function harness(phone = false, rules = false) {
     oldCalendar.resolve({ ...completion, completedWeek: 9 }); await settle(); tree = app.render(); assert.doesNotMatch(text(tree), /Results through Week 9/, 'late calendar response cannot leak across accounts');
     app.unmount(); assert(app.history.at(-1).signal.aborted); assert(app.calendar.at(-1).signal.aborted);
     const phone = harness(true); phone.render(); phone.effects(); await settle(); assert.equal(phone.calendar.length, 0); assert.equal(phone.history.length, 0, 'collapsed phone launcher avoids background edition work');
-    phone.open(); phone.render(); phone.effects(); assert.equal(phone.calendar.length, 1); assert.equal(phone.history.length, 1); phone.unmount();
+    let finishArchive;
+    phone.window.WrWireStories.loadArchive = () => new Promise(resolve => { finishArchive = resolve; });
+    phone.open(); phone.render(); phone.effects(); assert.equal(phone.calendar.length, 1); assert.equal(phone.history.length, 1);
+    nodes(phone.render()).find(n => n.type === 'button' && text(n) === 'Trends').props.onClick();
+    function checkArchiveStatus(expected) {
+        const view = nodes(phone.render());
+        const tools = view.find(n => n.props.className === 'wr-journal-tools');
+        const notes = view.filter(n => n.props.className === 'wr-wire-coverage-note');
+        assert.equal(notes.length, 1);
+        assert.match(text(notes[0]), expected);
+        assert(nodes(tools).includes(notes[0]), 'archive status belongs inside Editions & teams so it cannot move the Trends retry button');
+    }
+    checkArchiveStatus(/Loading history/);
+    finishArchive({ seasons: [], complete: false }); await settle();
+    checkArchiveStatus(/Retry history/);
+    phone.unmount();
     const live = harness(false, true);
     live.render(); live.effects(); await settle();
     live.render(); live.open(); live.render(); live.effects();

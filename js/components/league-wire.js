@@ -506,6 +506,7 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
         edition.archive.historicalRecords.every(t => sameId(t.season,editionLeague.season));
     const recordCard = (title, value, holders, caption) => <article className="wr-journal-record"><span>{title}</span><strong>{value == null ? '—' : Number(value).toFixed(2)}</strong><small>{caption}</small>{holders.slice(0, 3).map((r, i) => <p key={i}>{r.ownerName || r.name || editionName(r.rosterId)}{r.ownerName && r.teamName && r.teamName !== r.ownerName && <small>{r.teamName}</small>} <small>{r.season || editionLeague.season} · Wk {r.week}</small></p>)}{holders.length > 3 && <details><summary>+{holders.length - 3} shared marks</summary>{holders.slice(3).map((r, i) => <p key={i}>{r.name || editionName(r.rosterId)} · {r.season || editionLeague.season} · Wk {r.week}</p>)}</details>}</article>;
     const leadFirst = isPhone && front && !!lead;
+    const historyLoading = past.key === pastKey && past.status === 'loading' && <p className="wr-wire-coverage-note">Loading history…</p>;
     const historyWarning = past.key === pastKey && past.status === 'partial' && <p className="wr-wire-coverage-note">Earlier history is incomplete. <button type="button" onClick={() => setArchiveRevision(n => n + 1)}>Retry history</button></p>;
     const scoreStrip = ['all', 'matchups', 'recaps', 'league'].includes(topic) && scorePairs.length > 0 && <section className="wr-journal-scorestrip" aria-label={'League scoreboard · Week ' + scoreWeek}>
                 <div className="wr-journal-scorestrip-label"><strong>WEEK {scoreWeek}</strong><span>{scoresFinal ? 'Final' : fromArchive ? 'Provisional' : board.error ? 'Last update' : updating ? 'Provisional' : 'Scheduled'}</span></div>
@@ -542,10 +543,10 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
                     <label>Edition<select aria-label="Story week" value={editionWeek} onChange={e => { setEditionWeek(e.target.value); setIndex(0); }}><option value="latest">Latest edition</option><option value="all">Season archive</option>{Array.from({ length: Math.max(0, editionEnd - editionStart + 1) }, (_, i) => editionEnd - i).map(w => <option key={w} value={w}>Week {w}</option>)}</select></label>
                     <label>Team<select aria-label="Stories about team" value={teamFilter} onChange={e => setTeamFilter(e.target.value)}><option value="all">Whole league</option>{(editionLeague.rosters || []).map(r => <option key={r.roster_id} value={r.roster_id}>{teamAndOwner(r.roster_id)}</option>)}</select></label>
                 </div>
+                {topic === 'trends' && (historyLoading || historyWarning)}
                 </details></div>
                 {!window.App.LeagueLiveScores.supported(currentLeague) ? <p className="wr-journal-notice">Season stories are available for connected Sleeper leagues.</p> : !historicalEdition && archive.key === historyKey && archive.status === 'error' ? <p className="wr-journal-notice" role="status">Completed scores could not load.</p> : !historicalEdition && !archiveReady ? <p className="wr-journal-notice" role="status">Loading results…</p> : null}
-                {past.key === pastKey && past.status === 'loading' && <p className="wr-wire-coverage-note">Loading history…</p>}
-                {!leadFirst && historyWarning}
+                {topic !== 'trends' && (historyLoading || (!leadFirst && historyWarning))}
                 {!historicalEdition && archiveReady && archive.status === 'stale' && <p className="wr-journal-notice" role="status">Refresh failed. Showing saved results.</p>}
                 {!historicalEdition && period?.provisional && archiveReady && storyThrough === period.end && <p className="wr-journal-notice">Week {period.end} scores may change with stat corrections.</p>}
                 {!historicalEdition && board.error && <p className="wr-journal-notice" role="status">Live scores could not refresh. {board.updatedAt ? `Last checked ${reading.checked(board.updatedAt)}.` : ''}</p>}
