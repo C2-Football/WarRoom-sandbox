@@ -36,6 +36,7 @@ function harness(phone = false, rules = false) {
     window.WrWireStories.loadArchive = async () => ({ seasons: [], complete: true });
     vm.runInContext(source, ctx);
     const props = { currentLeague: { league_id: 'one', name: 'League One', season: '2026', settings: { playoff_week_start: 15 }, rosters: [{ roster_id: 1, owner_id: 'a' }, { roster_id: 2, owner_id: 'b' }], users: [{ user_id: 'a', display_name: 'Alpha' }, { user_id: 'b', display_name: 'Beta' }] }, transactions: [] };
+    props.standings = [{ rosterId: 1, teamName: '  Alpha ' }, { rosterId: 2, teamName: ' ', displayName: ' Beta ' }];
     if (rules) {
         const { load } = window.WrWireCalendar;
         for (const name of ['league-wire-calendar', 'league-wire-bylaws', 'league-wire-playoffs']) vm.runInContext(fs.readFileSync(`js/shared/${name}.js`, 'utf8'), ctx);
@@ -51,7 +52,14 @@ function harness(phone = false, rules = false) {
         tick() { [...intervals.values()].forEach(fn => fn()); }, visible() { [...listeners].forEach(fn => fn()); }, owner(value) { owner = value; }, unmount() { slots.forEach(slot => slot?.cleanup?.()); } };
 }
 (async () => {
-    const app = harness(); app.render(); app.effects(); await settle();
+    const app = harness();
+    const build = app.window.WrWireStories.build;
+    app.window.WrWireStories.build = opts => {
+        assert.equal(opts.nameFor(1), 'Alpha', 'trim the team name before interpolating punctuation');
+        assert.equal(opts.nameFor(2), 'Beta', 'blank team names fall back to the trimmed display name');
+        return build(opts);
+    };
+    app.render(); app.effects(); await settle();
     assert.equal(app.calendar.length, 1); assert.equal(app.history[0].week, 3, 'initial fallback only reads completed calendar weeks');
     app.history[0].resolve({ priorWeeks: weeks.slice(0, 2), updatedAt: 1000 }); await settle();
     app.render(); app.open(); app.render(); app.effects(); await settle();

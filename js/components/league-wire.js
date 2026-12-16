@@ -132,7 +132,8 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
     const previewBoard = previewWeek === board.week ? board : upcomingBoard.week === previewWeek && !upcomingBoard.error ? upcomingBoard : null;
     const nameForStory = rid => {
         const t = (standings || []).find(x => sameId(x.rosterId, rid));
-        return t?.teamName || t?.displayName || _getOwnerName(rid);
+        return String(t?.teamName ?? '').trim() || String(t?.displayName ?? '').trim() ||
+            String(_getOwnerName(rid) ?? '').trim() || `Team ${rid}`;
     };
     const pastKey = `${accountScope ? accountScope + '|' : ''}${leagueId}|${season}`;
     React.useEffect(() => {
@@ -340,10 +341,7 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
     const items = React.useMemo(() => {
         if (isPhone && !expanded) return [];
         const out = editionStories.slice();
-        const nameFor = rid => {
-            const t = (standings || []).find(x => sameId(x.rosterId, rid));
-            return t ? (t.teamName || t.displayName || _getOwnerName(rid)) : _getOwnerName(rid);
-        };
+        const nameFor = nameForStory;
 
         // Real NFL leads, the way a sports ticker does.
         (nflScores || []).forEach(g => {
