@@ -1,0 +1,114 @@
+--- a/espn-api.js
++++ b/espn-api.js
+@@ -271,91 +271,20 @@
+
+ // ── Player crosswalk ──────────────────────────────────────────────
+
+-/**
+- * Normalize a player name for crosswalk matching.
+- * Strips suffixes (Jr., Sr., II, III, IV), lowercases, collapses spaces.
+- */
+-function _normalizeName(name) {
+-  return (name || '')
+-    .toLowerCase()
+-    .replace(/\s+(jr\.?|sr\.?|ii|iii|iv|v)$/i, '')
+-    .replace(/[^a-z\s]/g, '')
+-    .replace(/\s+/g, ' ')
+-    .trim();
+-}
+-
+-/**
+- * Build ESPN playerId → Sleeper playerId crosswalk.
+- * Matches by normalized full name + NFL team abbreviation.
+- * Falls back to name-only match if team doesn't match.
+- * Result is cached in localStorage per year.
+- */
+ function buildCrosswalk(sleeperPlayers, espnEntries, year) {
+-  const cacheKey = 'espn_crosswalk_' + year;
+-
+-  // Load from cache if available and fresh
+-  try {
+-    const raw = localStorage.getItem(cacheKey);
+-    if (raw) {
+-      const cached = JSON.parse(raw);
+-      if (Date.now() - (cached._ts || 0) < 24 * 60 * 60 * 1000) {
+-        _crosswalk = cached.map;
+-        _crosswalkYear = year;
+-        return cached.map;
+-      }
+-    }
+-  } catch (e) {}
+-
+-  // Build Sleeper name+team index
+-  const nameTeamIndex = {}; // `${normalizedName}|${team}` → sleeperId
+-  const nameOnlyIndex = {}; // `${normalizedName}` → [sleeperId, ...]
+-
+-  Object.entries(sleeperPlayers || {}).forEach(([sid, p]) => {
+-    const name = _normalizeName(p.full_name || (p.first_name + ' ' + p.last_name));
+-    if (!name) return;
+-    const team = (p.team || 'FA').toUpperCase();
+-    nameTeamIndex[name + '|' + team] = sid;
+-    if (!nameOnlyIndex[name]) nameOnlyIndex[name] = [];
+-    nameOnlyIndex[name].push(sid);
++  const rows = (espnEntries || []).map(entry => {
++    const p = entry?.playerPoolEntry?.player;
++    return p && { id:p.id, name:p.fullName, position:POSITION_MAP[p.defaultPositionId], team:PRO_TEAM_MAP[String(p.proTeamId)] };
+   });
+-
+-  // Match ESPN players → Sleeper IDs
+-  const map = {};
+-  (espnEntries || []).forEach(entry => {
+-    const p = entry?.playerPoolEntry?.player;
+-    if (!p || !p.id) return;
+-    const espnId = p.id;
+-    const name = _normalizeName(p.fullName);
+-    const team = (PRO_TEAM_MAP[String(p.proTeamId)] || 'FA').toUpperCase();
+-
+-    // Try exact name + team match first
+-    let sleeperPid = nameTeamIndex[name + '|' + team];
+-
+-    // Fall back to name-only match (takes first candidate)
+-    if (!sleeperPid && nameOnlyIndex[name]) {
+-      sleeperPid = nameOnlyIndex[name][0];
+-    }
+-
+-    if (sleeperPid) map[espnId] = sleeperPid;
+-  });
+-
+-  // Skip caching empty maps — callers sometimes pass an empty sleeperPlayers
+-  // dict. Caching would poison the cache for 24h and prevent rebuild.
+-  try {
+-    if (Object.keys(map).length > 0) {
+-      localStorage.setItem(cacheKey, JSON.stringify({ map, _ts: Date.now() }));
+-    }
+-  } catch (e) {}
+-
+-  _crosswalk = map;
++  _crosswalk = window.App?.Platforms?.playerCrosswalk?.('espn', sleeperPlayers, rows) || Object.create(null);
+   _crosswalkYear = year;
+-  return map;
+-}
+-
+-/**
+- * Look up the Sleeper player ID for a given ESPN player ID.
+- * Returns the Sleeper ID if crosswalk hit, otherwise 'espn_{espnId}'.
+- */
++  return _crosswalk;
++}
++
++function _crosswalkForYear(year) {
++  return String(year) === String(_crosswalkYear) ? _crosswalk : null;
++}
++
+ function lookupSleeperPlayerId(espnId) {
+   if (_crosswalk && _crosswalk[espnId]) return _crosswalk[espnId];
+   return 'espn_' + espnId;
+@@ -368,7 +297,7 @@
+  * crosswalk: { [espnId]: sleeperId } — optional, built from Sleeper player DB.
+  */
+ function mapToSleeperState(raw, leagueId, year, crosswalk) {
+-  const cw = crosswalk || _crosswalk || {};
++  const cw = crosswalk || _crosswalkForYear(year) || {};
+
+   // ── League settings ──
+   const league = mapESPNSettings(raw, leagueId, year);

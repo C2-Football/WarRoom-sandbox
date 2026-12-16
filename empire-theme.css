@@ -394,3 +394,14 @@
     .empire-root .empire-portfolio-heading .empire-portfolio-scope { display: grid; justify-items: end; gap: 0; }
     .empire-root .empire-portfolio-scope .empire-text-action { padding: 0 2px; min-height: 44px; }
 }
+
+.empire-root .empire-league-card.empire-owned-price > b { color: var(--white, #fff); font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) {
+    .empire-root .empire-league-card.empire-owned-price { grid-template-columns: minmax(0,1fr); row-gap: 6px; }
+    .empire-root .empire-league-card.empire-owned-price > b { justify-self: end; }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+    .empire-root .empire-asset-row .empire-phone-asset-meta { display: block; white-space: normal; overflow-wrap: anywhere; margin-top: 3px; color: var(--silver); font-size: 12px; }
+    .empire-root .empire-asset-row .empire-phone-asset-meta > span { display: none; }
+}

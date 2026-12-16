@@ -62,7 +62,7 @@
         // ── Performance ───────────────────────────────────────────
         {
             id: 'winner', tier: 'performance', icon: '📈',
-            label: 'Winner', description: '60%+ all-time win rate',
+            label: 'Winner', description: '60%+ win rate in 10+ games',
             target: 60,
             eval: (s) => ({
                 value: Math.round(s.winPct),
@@ -71,7 +71,7 @@
         },
         {
             id: 'underdog', tier: 'performance', icon: '📉',
-            label: 'Underdog', description: 'Sub-40% all-time win rate (heart of a fighter)',
+            label: 'Underdog', description: 'Below 40% wins in 10+ games',
             target: 40,
             eval: (s) => ({
                 value: Math.round(s.winPct),
@@ -90,14 +90,13 @@
             target: 1,
             eval: (s) => {
                 if (!s.hist || s.hist.length < 2) return { value: 0, progress: 0 };
-                const playoffCutoff = s.playoffCutoff || 6;
+                const playoffCutoff = s.playoffCutoff;
                 let count = 0;
                 for (let i = 1; i < s.hist.length; i++) {
                     const prev = s.hist[i-1];
                     const curr = s.hist[i];
-                    const prevTotal = (prev.wins || 0) + (prev.losses || 0);
-                    const prevLosing = prevTotal && prev.wins / prevTotal < 0.5;
-                    const currPlayoff = curr.place && curr.place <= playoffCutoff;
+                    const prevLosing = prev.wins < prev.losses;
+                    const currPlayoff = curr.madePlayoffs ?? (curr.place && curr.place <= playoffCutoff);
                     if (prevLosing && currPlayoff) count++;
                 }
                 return { value: count, progress: count >= 1 ? 1 : 0 };
@@ -105,7 +104,7 @@
         },
         {
             id: 'undefeated', tier: 'performance', icon: '⚡',
-            label: 'Undefeated', description: 'Won every regular-season game',
+            label: 'Undefeated', description: 'No regular-season losses',
             target: 1,
             eval: (s) => {
                 const won = (s.hist || []).filter(h => h.losses === 0 && h.wins > 0).length;
@@ -114,7 +113,7 @@
         },
         {
             id: 'sub_500_streak', tier: 'performance', icon: '🪦',
-            label: 'In the Hole', description: 'Lost more than half of all games (10+ played)',
+            label: 'In the Hole', description: 'Below 50% wins in 10+ games',
             target: 1,
             eval: (s) => ({
                 value: s.totalGames,
@@ -145,7 +144,7 @@
         // ── Misc / fun ────────────────────────────────────────────
         {
             id: 'climbing', tier: 'misc', icon: '🌱',
-            label: 'Climbing', description: 'Building your legacy from the ground up',
+            label: 'Climbing', description: 'Under 30 games, no titles or Hall of Fame entries',
             target: 1,
             eval: (s) => ({
                 value: 1,
@@ -155,34 +154,48 @@
     ];
 
     // ── Compute common stats from raw inputs ───────────────────────
-    // Prefers historical totals (dhq_hist) when available, falls back to
+    // Prefers scoped owner totals when available, falls back to
     // current-season-only data from myRoster.settings.
     function computeStats({ myRoster, currentLeague, championships }) {
         const myRid = myRoster?.roster_id;
-        const champs = championships || (window.App && window.App.LI && window.App.LI.championships) || {};
+        const leagueId = currentLeague?.league_id || currentLeague?.id;
+        const history = window.WrHistory;
+        const owner = leagueId && history?.getOwnerHistory?.(leagueId)?.[myRid];
+        const belongs = !owner || !myRoster?.owner_id || !owner.ownerId || String(owner.ownerId) === String(myRoster.owner_id);
+        const scoped = String(window.App?.LI?.championshipLeagueId) === String(leagueId)
+            && window.App?.LI?.championshipHistoryScope === history?.historyScope?.(leagueId);
+        const champs = championships || (belongs && leagueId && history?.getChampionships?.(leagueId))
+            || (belongs && scoped && leagueId && window.App?.LI?.championships) || {};
         let titles = 0, runnerUps = 0;
         const champSeasons = [], runnerUpSeasons = [];
         Object.entries(champs).forEach(([season, c]) => {
-            if (c.champion === myRid) { titles++; champSeasons.push(season); }
-            if (c.runnerUp === myRid) { runnerUps++; runnerUpSeasons.push(season); }
+            if (belongs && c.champion === myRid && (!c.championOwnerId || String(c.championOwnerId) === String(myRoster?.owner_id))) { titles++; champSeasons.push(season); }
+            if (belongs && c.runnerUp === myRid && (!c.runnerUpOwnerId || String(c.runnerUpOwnerId) === String(myRoster?.owner_id))) { runnerUps++; runnerUpSeasons.push(season); }
         });
 
-        // History from dhq_hist_<leagueId> (populated by WrHistory)
-        const leagueId = currentLeague?.league_id || currentLeague?.id || (window.S && window.S.leagues && window.S.leagues[0] && window.S.leagues[0].league_id);
+        // Cached owner history is authoritative. Flat data is a legacy
+        // fallback only when it identifies the same roster and owner.
         const hist = (() => {
+            if (!belongs || !leagueId) return [];
+            if (Array.isArray(owner?.seasonHistory)) return owner.seasonHistory;
+            if (!myRoster?.owner_id || currentLeague?._mfl || currentLeague?._espn || currentLeague?._yahoo ||
+                (currentLeague?._platform && currentLeague._platform !== 'sleeper')) return [];
             try {
                 const raw = localStorage.getItem('dhq_hist_' + leagueId);
                 if (!raw) return [];
                 const parsed = JSON.parse(raw);
                 if (!Array.isArray(parsed)) return [];
                 return parsed
-                    .filter(s => s.rosterId === myRid || s.roster_id === myRid)
+                    .filter(s => s && (s.rosterId === myRid || s.roster_id === myRid)
+                        && String(s.ownerId) === String(myRoster.owner_id)
+                        && (!currentLeague?.season || Number(s.season) <= Number(currentLeague.season))
+                        && [s.wins,s.losses,s.ties ?? 0].every(n => Number.isInteger(n) && n >= 0))
                     .map(s => ({
                         season: s.season,
                         wins: s.wins || 0,
                         losses: s.losses || 0,
                         ties: s.ties || 0,
-                        place: s.place || s.finalRank,
+                        place: s.place || s.finalRank, madePlayoffs: s.madePlayoffs,
                         healthScore: s.healthScore,
                     }))
                     .sort((a, b) => (a.season || 0) - (b.season || 0));
@@ -202,7 +215,7 @@
             ties = myRoster?.settings?.ties || 0;
             totalGames = wins + losses + ties;
         }
-        const winPct = totalGames ? (wins / totalGames * 100) : 0;
+        const winPct = totalGames ? 100 * history.recordSummary({wins,losses,ties}).rate : 0;
 
         // HOF inductees
         let teamHof = 0;
@@ -211,9 +224,8 @@
             teamHof = hof.filter(h => h.scope === 'team' && h.teamRosterId === myRid).length;
         } catch { /* swallow */ }
 
-        const totalTeams = (currentLeague?.rosters || []).length || 12;
-        const playoffCutoff = Math.ceil(totalTeams / 2);
-        const playoffs = hist.filter(s => s.place && s.place <= playoffCutoff).length;
+        const playoffCutoff = Number(currentLeague?.settings?.playoff_teams) || 0;
+        const playoffs = hist.filter(s => s.madePlayoffs ?? (s.place && s.place <= playoffCutoff)).length;
 
         const bestSeason = hist.length ? hist.reduce((b, s) => ((s.wins || 0) > (b?.wins || -1) ? s : b), null) : null;
         const worstSeason = hist.length ? hist.reduce((w, s) => ((s.losses || 0) > (w?.losses || -1) ? s : w), null) : null;

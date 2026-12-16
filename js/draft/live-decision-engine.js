@@ -659,8 +659,8 @@
                 tone: tradeWindow.likelihood >= tradeWindow.acceptanceLine ? 'green' : 'amber',
                 player: null,
                 detail: tradeWindow.likelihood >= tradeWindow.acceptanceLine
-                    ? `${tradeWindow.teamName || 'Owner'} · likely to deal (${tradeWindow.likelihood || 0}% to accept)`
-                    : `${tradeWindow.teamName || 'Owner'} · unlikely to deal (${tradeWindow.likelihood || 0}% to accept)`,
+                    ? `${tradeWindow.teamName || 'Owner'} · meets buyer line (${tradeWindow.likelihood || 0}/100)`
+                    : `${tradeWindow.teamName || 'Owner'} · below buyer line (${tradeWindow.likelihood || 0}/100)`,
                 drivers: ['owner_trade_intel', 'board_tier', 'buyer_line'],
                 action: 'trade',
                 meta: { rosterId: tradeWindow.rosterId, tradeWindow },

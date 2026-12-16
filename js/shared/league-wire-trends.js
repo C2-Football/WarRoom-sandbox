@@ -18,7 +18,10 @@
         if (!range.length) return { ...empty, reason: 'Two completed weeks are needed before comparing recent form.' };
         const scoring = league.scoring_settings;
         if (typeof calculate !== 'function' || !scoring || Array.isArray(scoring) || !Object.keys(scoring).length || !Object.values(scoring).every(valid)) return { ...empty, reason: 'This league’s scoring is unavailable.' };
-        const score = root.App.LeagueLiveScores.rosterScorer(league, calculate);
+        const scoreByWeek = new Map(range.map(week => [week, root.App.LeagueLiveScores.rosterScorer(league,
+            (raw, rules, position) => calculate.observed
+                ? calculate.observed(raw, rules, position, { period: 'week', week, season: league.season, nativeOnly: root.App.LeagueStats?.nativeOnly?.(league) }).points
+                : calculate(raw, rules, position, 'week'))]));
         const width = range.length / 2, priorWeeks = range.slice(0, width), recentWeeks = range.slice(width);
         const byWeek = new Map((weeks || []).filter(entry => range.includes(entry.week)).map(entry => [entry.week, entry.stats]));
         if (range.some(week => !byWeek.get(week) || !Object.keys(byWeek.get(week)).length)) return { ...empty, reason: 'Some recent weekly statistics could not load.' };
@@ -36,7 +39,7 @@
                 if (!raw || !Object.values(raw).some(valid) || (valid(raw.gp) && raw.gp <= 0)) return null;
                 const appeared = valid(raw.gp) ? raw.gp > 0 : ['off_snp', 'def_snp', 'st_snp', 'pass_att', 'rush_att', 'rec_tgt', 'fg_att', 'xpa', 'tkl', 'idp_tkl'].some(key => valid(raw[key]) && raw[key] > 0);
                 if (!appeared) return null;
-                const value = score(raw, player.position, pid);
+                const value = scoreByWeek.get(week)(raw, player.position, pid);
                 return valid(value) ? { week, points: display(value * 100) } : null;
             }).filter(Boolean);
             const prior = observations.filter(item => priorWeeks.includes(item.week)), recent = observations.filter(item => recentWeeks.includes(item.week));

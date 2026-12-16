@@ -73,12 +73,13 @@ Deno.serve(async (req) => {
             return json(req, { error: 'Too many attempts. Try again later.' }, 429);
         }
 
-        const { data: userRow } = await admin
+        const { data: userRow, error: lookupError } = await admin
             .from('users')
-            .select('password_hash, is_gifted')
+            .select('password_hash, is_gifted, gift_sleeper_id')
             .eq('sleeper_username', normalizedUsername)
             .maybeSingle();
 
+        if (lookupError) throw lookupError;
         const hasStoredPassword = userRow?.password_hash;
         let isGifted = userRow?.is_gifted ?? false;
 
@@ -121,6 +122,26 @@ Deno.serve(async (req) => {
         if (!passwordMatch) {
             await auditEvent(admin, req, 'get_session_token', 'failure', { username: normalizedUsername }, { reason: 'bad_password' });
             return json(req, { error: 'Incorrect password', isGifted: true }, 401);
+        }
+
+        // A password is required first. Reconfirm the stored ID for new gifts,
+        // so a reassigned username never opens a different owner's leagues.
+        if (userRow.gift_sleeper_id != null) {
+            try {
+                const response = await fetch(
+                    `https://api.sleeper.app/v1/user/${encodeURIComponent(userRow.gift_sleeper_id)}`,
+                    { cache: 'no-store', signal: AbortSignal.timeout(5000) }
+                );
+                if (!response.ok) throw new Error('Provider unavailable');
+                const owner = await response.json();
+                if (owner?.user_id !== userRow.gift_sleeper_id ||
+                    owner?.username?.toLowerCase() !== normalizedUsername.toLowerCase()) {
+                    await auditEvent(admin, req, 'get_session_token', 'blocked', { username: normalizedUsername }, { reason: 'gift_identity_changed' });
+                    return json(req, { error: 'Gift recipient changed. Contact the administrator.' }, 409);
+                }
+            } catch {
+                return json(req, { error: 'Could not confirm the gift recipient. Try again later.' }, 503);
+            }
         }
 
         // ── Issue JWT ──────────────────────────────────────────────────────

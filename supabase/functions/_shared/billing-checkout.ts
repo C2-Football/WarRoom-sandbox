@@ -36,6 +36,20 @@ export async function recoverCheckout(admin: any,stripe: any,userId: string,prod
   if(claimed.error || claimed.data?.outcome!=='claimed') throw new CheckoutRecoveryError('Checkout is being prepared or is temporarily unavailable. Please try again shortly.');
   let attempt=claimed.data;
   const lease=attempt.lease_token;
+  // A saved checkout can outlive a purchase in another session. Validate
+  // the current subscription history before creating or resuming a link.
+  async function checkSubscriptions() {
+    const existing=await listAll(args=>stripe.subscriptions.list(args),{customer:request.customer,status:'all'});
+    for(const subscription of existing) {
+      if(terminalSubscription(subscription.status)) continue;
+      let product=normalizedProduct(subscription.metadata?.product_slug||'');
+      if(!product) {
+        if(subscription.items?.has_more!==false) throw new CheckoutRecoveryError('Incomplete subscription item history needs support review before another payment can be started.');
+        product=productFromPrices(subscription.items?.data||[],request);
+      }
+      if(product===productSlug) throw new CheckoutRecoveryError('A subscription for this product already exists. Use Manage billing to update it.',409,'subscription_exists');
+    }
+  }
   async function checkpoint(sessionId: string,next?: any) {
     const saved=await admin.rpc('checkpoint_billing_checkout',{...base,p_lease_token:lease,p_session_id:sessionId,p_next_request:next||null});
     if(saved.error || saved.data?.outcome!=='saved') throw new CheckoutRecoveryError('Checkout could not be saved. Please retry to recover the same checkout.');
@@ -46,6 +60,7 @@ export async function recoverCheckout(admin: any,stripe: any,userId: string,prod
       const stored=attempt.request;
       if(stored.customer!==request.customer) throw new CheckoutRecoveryError('The billing account changed. Please reopen billing settings.');
       let session;
+      let checkedSubscriptions=false;
       if(attempt.session_id) session=await stripe.checkout.sessions.retrieve(attempt.session_id);
       else {
         // The provider retains idempotency keys for at least 24 hours. After
@@ -73,20 +88,13 @@ export async function recoverCheckout(admin: any,stripe: any,userId: string,prod
             const expired=await stripe.checkout.sessions.expire(previous.id);
             if(expired?.status!=='expired') throw new CheckoutRecoveryError('The earlier checkout is still being updated. Please retry.');
           }
-          const existing=await listAll(args=>stripe.subscriptions.list(args),{customer:stored.customer,status:'all'});
-          for(const subscription of existing) {
-            if(terminalSubscription(subscription.status)) continue;
-            let product=normalizedProduct(subscription.metadata?.product_slug||'');
-            if(!product) {
-              if(subscription.items?.has_more!==false) throw new CheckoutRecoveryError('Incomplete subscription item history needs support review before another payment can be started.');
-              product=productFromPrices(subscription.items?.data||[],request);
-            }
-            if(product===productSlug) throw new CheckoutRecoveryError('A subscription for this product already exists. Use Manage billing to update it.',409,'subscription_exists');
-          }
+          await checkSubscriptions();
+          checkedSubscriptions=true;
           session=await stripe.checkout.sessions.create({
             customer:stored.customer,mode:'subscription',line_items:[{price:stored.price,quantity:1}],
             success_url:stored.success_url,cancel_url:stored.cancel_url,
             metadata:{dhq_checkout_attempt:attempt.attempt_id,user_id:userId,product_slug:productSlug},
+            // Eligible returns after cancellation get the same DHQ trial as first purchases.
             subscription_data:{...(productSlug==='dhq'?{trial_period_days:7}:{}),metadata:{user_id:userId,product_slug:productSlug,billing_period:stored.billing}},
             allow_promotion_codes:true,
           },{idempotencyKey:'dhq-checkout-v1:'+attempt.attempt_id});
@@ -100,6 +108,7 @@ export async function recoverCheckout(admin: any,stripe: any,userId: string,prod
       if(sessionCustomer(session)!==stored.customer || session.metadata?.dhq_checkout_attempt!==attempt.attempt_id || session.mode!=='subscription') throw new CheckoutRecoveryError('Checkout ownership could not be verified. Please reopen billing settings.');
       if(session.status==='open') {
         if(sameRequest(stored,request)) {
+          if(!checkedSubscriptions) await checkSubscriptions();
           if(typeof session.url!=='string' || !session.url.startsWith('https://checkout.stripe.com/')) throw new CheckoutRecoveryError('The checkout link is unavailable. Please retry.');
           return session;
         }

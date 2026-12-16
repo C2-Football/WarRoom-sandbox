@@ -100,6 +100,7 @@ async function fixture({ deferred = false, direct = false, mutate } = {}) {
     vm.runInContext(fs.readFileSync('js/shared/league-live-scores.js', 'utf8'), ctx);
     ctx.window.App.LeagueLiveScores.useScores = options => { calls.scoreUse.push(clone(options)); return board; };
     vm.runInContext(source, ctx);
+    vm.runInContext(fs.readFileSync('js/components/sports-score.js', 'utf8'), ctx);
     vm.runInContext(wrapper, ctx);
     mutate?.({ props, board, ctx });
     async function render() {

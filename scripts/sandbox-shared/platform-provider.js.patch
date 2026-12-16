@@ -1,0 +1,63 @@
+--- a/platform-provider.js
++++ b/platform-provider.js
+@@ -117,8 +117,60 @@
+     return _providers.sleeper || null;
+   }
+
++  // Crosswalk v2 derives a fresh map for each pair of provider catalogs.
++  // A year-only map cannot prove that either input catalog is still current.
++  // Existing provider identifiers take priority. An ambiguous player keeps
++  // their native platform ID instead of borrowing someone else's history.
++  const CROSSWALK_VERSION = 2;
++  function playerCrosswalk(platform, catalog, incoming) {
++    const name = s => String(s || '').normalize('NFD').toLowerCase()
++      .replace(/\s+(jr\.?|sr\.?|ii|iii|iv|v)$/i, '').replace(/[^a-z]/g, '');
++    const team = s => {
++      const key = String(s || '').trim().toUpperCase();
++      return ({ WAS:'WSH', OAK:'LV', SD:'LAC', JAC:'JAX', LA:'LAR', FA:'', NONE:'' })[key] ?? key;
++    };
++    const pos = s => {
++      const key = String(s || '').trim().toUpperCase();
++      return ({ PK:'K', 'D/ST':'DEF', DST:'DEF', CB:'DB', S:'DB', SS:'DB', FS:'DB',
++        DE:'DL', DT:'DL', NT:'DL', EDGE:'DL', OLB:'LB', ILB:'LB' })[key] || key;
++    };
++    const names = new Map(), providerIds = new Map();
++    const add = (index, key, row) => {
++      if (!key) return;
++      if (!index.has(key)) index.set(key, []);
++      index.get(key).push(row);
++    };
++    for (const [sid, p] of Object.entries(catalog || {})) {
++      // A connected provider's extras can be present alongside Sleeper.
++      if (!p || /^(mfl|espn|yahoo)_/.test(sid)) continue;
++      const id = String(p[platform + '_id'] ?? '').trim();
++      const row = { sid, id, team:team(p.team), positions:new Set([p.position, ...(Array.isArray(p.fantasy_positions) ? p.fantasy_positions : [])].map(pos).filter(Boolean)) };
++      add(providerIds, id === '0' ? '' : id, row);
++      add(names, name(p.full_name || [p.first_name, p.last_name].filter(Boolean).join(' ')), row);
++    }
++    const mapped = new Map(), reverse = new Map();
++    for (const src of incoming) {
++      if (!src || src.id == null || src.id === '') continue;
++      const id = String(src.id), role = pos(src.position), club = team(src.team);
++      let choices = providerIds.get(id);
++      if (!choices) {
++        choices = (names.get(name(src.name)) || []).filter(p => (!p.id || p.id === '0') && (!role || p.positions.has(role)));
++        const atClub = club && choices.filter(p => p.team === club);
++        if (atClub?.length) choices = atClub;
++      }
++      const sid = choices.length === 1 ? choices[0].sid : null;
++      if (mapped.has(id) && mapped.get(id) !== sid) mapped.set(id, null);
++      else mapped.set(id, sid);
++      if (sid) reverse.set(sid, reverse.has(sid) && reverse.get(sid) !== id ? null : id);
++    }
++    const out = Object.create(null);
++    for (const [id, sid] of mapped) if (sid && reverse.get(sid) === id) out[id] = sid;
++    return out;
++  }
++
+   // ── Expose the registry on window.App.Platforms ─────────────────
+   window.App.Platforms = {
++    CROSSWALK_VERSION, playerCrosswalk,
+     register,
+     get,
+     getAll,

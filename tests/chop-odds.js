@@ -217,8 +217,27 @@ test('preseason with NO projections: nobody is singled out', () => {
   const alive = sim.rows.filter(r => r.alive);
   alive.forEach(r => {
     assert.strictEqual(r.basis, 'league-average');
-    assert.ok(Math.abs(r.chopThisWeekPct - 25) < 4, 'four identical teams ≈ 25% each, got ' + r.chopThisWeekPct);
+    assert.strictEqual(r.chopThisWeekPct, 25);
+    assert.strictEqual(r.winPct, 25);
+    assert.strictEqual(r.expChopWeek, 2);
+    assert.strictEqual(r.expWeeksLeft, 3); // Four live teams in a six-week league.
+    assert.deepStrictEqual(r.curve.map(w => w.alivePct), [100, 75, 50, 25, 25, 25]);
   });
+});
+
+test('equal field is exact even for one requested draw, incomplete schedules and a closed season', () => {
+  const field = rosters([1,2,3,4,5,6,7]);
+  for (const week of [1, 5, 7]) {
+    const sim = ChopOdds.simulate({league:LEAGUE, rosters:field, week, sims:1});
+    assert.strictEqual(sim.basis,'equal');
+    assert.strictEqual(sim.simCount,0);
+    for (const row of sim.rows) {
+      assert.strictEqual(row.chopThisWeekPct,week===7?0:14.3);
+      assert.strictEqual(row.winPct,week===1?14.3:0);
+      assert.strictEqual(row.survivePct,week===1?14.3:week===5?71.4:100);
+      assert.strictEqual(row.expChopWeek,week===1?3.5:week===5?5.5:null);
+    }
+  }
 });
 
 // ── fitDists ────────────────────────────────────────────────────────
@@ -253,6 +272,7 @@ test('a run without myRosterId does not poison the cache', () => {
 });
 
 // ── FAAB pacing against the survival horizon ────────────────────────
+require('../js/shared/startsit-engine.js');
 require('../js/shared/waiver-roster-read.js');
 const Faab = require('../js/shared/faab-engine.js');
 const bidPlayers = { x: { position: 'RB' }, y: { position: 'RB' } };

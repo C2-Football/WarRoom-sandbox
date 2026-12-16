@@ -1,0 +1,306 @@
+--- a/player-value.js
++++ b/player-value.js
+@@ -61,24 +61,39 @@
+     function getPickOverallSlot(year, round, fromRosterId, allRosters, draftSlotMaps) {
+         if (!fromRosterId || !allRosters?.length) return null;
+         const numTeams = allRosters.length;
+-        // Primary: Sleeper's authoritative slot_to_roster_id
+-        const yearMap = draftSlotMaps?.[Number(year)];
+-        if (yearMap) {
+-            const slotInRound = yearMap[String(fromRosterId)];
+-            if (slotInRound >= 1) return (round - 1) * numTeams + slotInRound;
+-        }
+-        // Fallback: waiver_position (set by Sleeper post-season as draft-order proxy)
+-        const roster = allRosters.find(r => String(r.roster_id) === String(fromRosterId));
+-        if (!roster) return null;
+-        const slotInRound = roster.settings?.waiver_position;
+-        if (slotInRound >= 1 && slotInRound <= numTeams) return (round - 1) * numTeams + slotInRound;
+-        return null;
++        // Only a draft order can establish a slot. Waiver priority is independent.
++        const slot = Number(draftSlotMaps?.[Number(year)]?.[String(fromRosterId)]);
++        return Number.isInteger(slot) && slot > 0 && slot <= numTeams ? (round - 1) * numTeams + slot : null;
++    }
++
++    function activeIntel(opts = {}) {
++        const intel = window.App?.LI;
++        const lid = String(opts.leagueId || opts.league?.league_id || opts.league?.id || opts.skin?.leagueId || _currentLeagueId());
++        if (!intel || (intel.sourceLeagueId && lid && lid !== String(intel.sourceLeagueId))) return null;
++        if (intel.sourceLeagueId && window.App?.LI_LOADED === false) return null;
++        const season = opts.league?.season || window.S?.season;
++        if (intel.season && season && String(intel.season) !== String(season)) return null;
++        return intel;
++    }
++
++    function pricedRight(year, round, teams, slot, rounds) {
++        const S = window.S || {};
++        const league = S.leagues?.find(l => String(l.league_id || l.id) === _currentLeagueId());
++        const model = window.App.DraftRights.model(league, activeIntel({league}));
++        const depth = rounds || league?.settings?.draft_rounds || DRAFT_ROUNDS;
++        const compatible = model.teams === Number(teams) && model.rounds === Number(depth);
++        return window.App.DraftRights.price({year, round, teams, slot, rounds:depth,
++            season:league?.season || S.season || new Date().getFullYear(), values:compatible ? model.values : undefined});
+     }
+
+     // Resolve pick value — prefers shared/pick-value-model.js when available,
+     // then slot-specific table, then round-average fallback.
+     function resolvePickValue(year, round, fromRosterId, allRosters, draftSlotMaps) {
+         const slot = getPickOverallSlot(year, round, fromRosterId, allRosters, draftSlotMaps);
++        if (window.App.DraftRights?.price) {
++            const teams = allRosters?.length || 12;
++            return {value: pricedRight(year, round, teams, slot && (slot - 1) % teams + 1), slot};
++        }
+         let value = PICK_VALUES[round] || 100;
+         let resolvedSlot = null;
+         if (slot) {
+@@ -142,6 +157,7 @@
+     function getPickValue(season, round, totalTeams, slotInRound, draftRounds) {
+         const teams = totalTeams || 12;
+         const slot = Number(slotInRound) || null;
++        if (window.App.DraftRights?.price) return pricedRight(season, round, teams, slot, draftRounds);
+         // dhqPickValueFn already applies year discount internally
+         if (window.App?.LI?.dhqPickValueFn) {
+             const val = window.App.LI.dhqPickValueFn(season, round, slot || Math.ceil(teams / 2));
+@@ -427,22 +443,10 @@
+         const key = leagueId + '|' + leagueKey(league);
+         if (_rosMarket.key === key && (_rosMarket.fetching || _rosMarket.retryAt > Date.now() || (_rosMarket.map && Date.now() - _rosMarket.fetchedAt < MARKET_TTL_MS))) return;
+         if (typeof fetch !== 'function') return;
+-        const rp = (league.roster_positions || []).map(s => String(s).toUpperCase());
+-        const numQbs = rp.filter(s => s === 'QB').length >= 2 || rp.some(s => ['SUPER_FLEX','QB_FLEX','OP','SFLEX'].includes(s)) ? 2 : 1;
+-        const numTeams = Number(league.total_rosters) || 12;
+-        const rec = Number((league.scoring_settings || {}).rec);
+-        const ppr = !Number.isFinite(rec) ? 0.5 : rec >= 0.9 ? 1 : rec >= 0.4 ? 0.5 : 0;
+         const request = _rosMarket = { leagueId, key, map: null, fetching: true };
+-        fetch('https://api.fantasycalc.com/values/current?isDynasty=false&numQbs=' + numQbs + '&numTeams=' + numTeams + '&ppr=' + ppr)
+-            .then(r => { if (!r?.ok) throw new Error('Market fetch failed'); return r.json(); })
+-            .then(rows => {
++        fetchRosMarket(league)
++            .then(map => {
+                 if (_rosMarket !== request) return;
+-                if (!Array.isArray(rows) || !rows.length) throw new Error('Market unavailable');
+-                const map = {};
+-                (Array.isArray(rows) ? rows : []).forEach(d => {
+-                    const sid = d && d.player && d.player.sleeperId;
+-                    if (sid && typeof d.value === 'number' && Number.isFinite(d.value) && d.value >= 0 && d.player.position !== 'PICK') map[String(sid)] = Number(d.value);
+-                });
+                 _rosMarket = { leagueId, key, map: Object.keys(map).length ? map : null, fetching: null, fetchedAt: Date.now(), providerAsOf: null };
+                 if (_rosMarket.map && _ros && _ros.leagueId === leagueId) {
+                     _ros = null; // rebuild on next read, calibrated
+@@ -450,6 +454,59 @@
+                 }
+             })
+             .catch(() => { if (_rosMarket === request) _rosMarket = { leagueId, key, map: null, fetching: null, retryAt: Date.now() + 30000 }; });
++    }
++
++    // Per-league market reads must not replace the active team's ROS cache.
++    function fetchRosMarket(league) {
++        const rp = (league.roster_positions || []).map(s => String(s).toUpperCase());
++        const numQbs = rp.filter(s => s === 'QB').length >= 2 || rp.some(s => ['SUPER_FLEX','QB_FLEX','OP','SFLEX'].includes(s)) ? 2 : 1;
++        const numTeams = Number(league.total_rosters) || league.rosters?.length || 12;
++        const rec = Number((league.scoring_settings || {}).rec);
++        const ppr = !Number.isFinite(rec) ? 0.5 : rec >= 0.9 ? 1 : rec >= 0.4 ? 0.5 : 0;
++        return fetch('https://api.fantasycalc.com/values/current?isDynasty=false&numQbs=' + numQbs + '&numTeams=' + numTeams + '&ppr=' + ppr)
++            .then(r => { if (!r?.ok) throw new Error('Market fetch failed'); return r.json(); })
++            .then(rows => {
++                if (!Array.isArray(rows) || !rows.length) throw new Error('Market unavailable');
++                const map = {};
++                (Array.isArray(rows) ? rows : []).forEach(d => {
++                    const sid = d && d.player && d.player.sleeperId;
++                    if (sid && typeof d.value === 'number' && Number.isFinite(d.value) && d.value >= 0 && d.player.position !== 'PICK') map[String(sid)] = Number(d.value);
++                });
++                return map;
++            });
++    }
++    async function portfolioBoard(ctx) {
++        const {league, week, skin} = ctx;
++        const redraft = skin.type === 'redraft', store = window.App.CbsMarket;
++        const [market] = await Promise.all([
++            _isRedraft(skin) && typeof fetch === 'function' ? fetchRosMarket(league).catch(() => null) : null,
++            redraft && store?.ensure ? Promise.resolve(store.ensure()).catch(() => null) : null,
++        ]);
++        return computePrices({...ctx, perTeamSlots:slotsFromRoster(league.roster_positions),
++            marketRedraft:market, cbsInput:redraft ? store?.read?.(league, week) : null,
++            marketIdentity:redraft ? store?.identity?.(league, week) : 'none',
++            marketWeights:store?.weights, playerScores:ctx.playerScores || {}, _captureForecast:false});
++    }
++
++    // The standalone tools do not mount LeagueDetail's hydration bridge.
++    async function hydrateStandalone(league, statsData, isCurrent) {
++        const S = window.S, source = window.Sleeper;
++        const skin = window.App.LeagueSkin.build({league});
++        S.leagueSkin = skin;
++        _ros = null;
++        if (!_isKeeper(skin) && !_isRedraft(skin)) return;
++        const season = String(league.season || '');
++        if (!season || String(S.nflState?.season || new Date().getFullYear()) !== season) return;
++        const leagueId = String(league.league_id), week = window.App.WeeklyProj.currentWeek();
++        const [priorData, projectionsData] = await Promise.all([
++            source.fetchSeasonStats(String(Number(season) - 1)).catch(() => ({})),
++            source.fetchSeasonProjections(season).catch(() => ({})),
++        ]);
++        if (!isCurrent() || leagueId !== _currentLeagueId()) return;
++        const board = await portfolioBoard({league,leagueId,skin,week,playersData:S.players,statsData,priorData,
++            projectionsData,totalTeams:S.rosters?.length});
++        if (isCurrent() && leagueId === _currentLeagueId() && board)
++            _ros = {...board,account:S.user?.user_id,platform:S.platform,format:skin.type};
+     }
+
+     // Replacement-rank (1-indexed) for a position = the last startable player at that
+@@ -519,8 +576,7 @@
+         ctx = ctx || {};
+         const skin = ctx.skin || window.App?.LeagueSkin?.getCurrent?.() || null;
+         // Keeper leagues need the same ROS/VOR map built (getKeeperValue blends
+-        // it with dynasty DHQ below) — getValue()/getRosPoints() still gate
+-        // strictly on redraft, so this widening doesn't change what they return.
++        // it with dynasty DHQ below).
+         if (!_isRedraft(skin) && !_isKeeper(skin)) { _ros = null; return null; }
+         const S = window.S || {};
+         const league = ctx.league || skin?.league || (S.leagues || []).find(l => String(l.league_id || l.id) === String(S.currentLeagueId)) || {};
+@@ -544,11 +600,11 @@
+         if (cbsRedraft && !ctx.noMarketFetch) cbsStore?.ensure?.();
+         const cbsInput = cbsRedraft ? (ctx.cbsInput || cbsStore?.read?.(league, week)) : null;
+         const marketIdentity = cbsRedraft ? (cbsStore?.identity?.(league, week) || 'none') : 'none';
+-        const inputs = [marketIdentity, cbsInput?.version, cbsInput?.status, JSON.stringify(ctx.marketWeights || cbsStore?.weights || null), playersData, statsData, priorData, projectionsData, market, ctx.playerScores || window.App?.LI?.playerScores, leagueKey(league), JSON.stringify(WP?.decisionHorizon?.(league)), JSON.stringify(ctx.availabilityEvidence || {})];
+-        if (_ros && Date.now() - _ros.calculatedAt < ROS_TTL_MS && _ros.leagueId === leagueId && _ros.week === week && _rosInputs && inputs.every((v,i)=>v===_rosInputs[i])) return _ros;
++        const inputs = [skin?.type, S.platform, S.user?.user_id, marketIdentity, cbsInput?.version, cbsInput?.status, JSON.stringify(ctx.marketWeights || cbsStore?.weights || null), playersData, statsData, priorData, projectionsData, market, ctx.playerScores || window.App?.LI?.playerScores, leagueKey(league), JSON.stringify(WP?.decisionHorizon?.(league)), JSON.stringify(ctx.availabilityEvidence || {})];
++        if (_ros && Date.now() - _ros.calculatedAt < ROS_TTL_MS && _ros.leagueId === leagueId && Number(_ros.week) === Number(week) && _rosInputs && inputs.every((v,i)=>v===_rosInputs[i])) return _ros;
+         _rosInputs = inputs;
+         const built = computePrices({ ...ctx, league, leagueId, week, playersData, statsData, priorData, projectionsData, marketRedraft: market, cbsInput, marketIdentity, skin, marketWeights: ctx.marketWeights || cbsStore?.weights, _captureForecast: true });
+-        _ros = built;
++        _ros = built && { ...built, account: S.user?.user_id, platform: S.platform, format: skin?.type };
+         return _ros;
+     }
+
+@@ -600,7 +656,7 @@
+         if (remainingWeeks <= 0) return null; // season truly over
+
+         const projWeek = horizon.fromWeek;
+-        const totalTeams = Number(ctx.totalTeams) || Number(league.total_rosters) || (S.rosters?.length) || 12;
++        const totalTeams = Number(ctx.totalTeams) || Number(league.total_rosters) || league.rosters?.length || (S.rosters?.length) || 12;
+
+         // ── Universe: dynasty-scored players ∪ provider-projected players ──
+         // (doctrine: a projectable player must never be invisible in redraft
+@@ -630,7 +686,7 @@
+         // Redraft value must reward SCARCITY, not gross points — otherwise QBs (who put up
+         // the most raw points) dominate the board and a top passer ranks #1 overall, which
+         // diverges from market consensus. Mirror the dynasty engine's lineupValuePPGFor:
+-        // value = 35% gross + 65% edge-above-replacement, where replacement = the last
++        // value = 15% gross + 85% edge-above-replacement, where replacement = the last
+         // startable player at that position (so a 22-PPG QB whose replacement scores 18 has
+         // a small edge, while a 16-PPG RB whose replacement scores 8 has a large one).
+         const byPos = {};
+@@ -726,36 +782,71 @@
+         return result;
+     }
+
+-    // Redraft uses current-league ROS or null when unavailable; other formats use DHQ.
+-    function getValue(pid, opts) {
+-        opts = opts || {};
+-        if (_isRedraft(opts.skin)) {
+-            // Missing seasonal evidence is not permission to use dynasty value.
+-            return getSeasonValue(pid);
+-        }
+-        return (window.App?.LI?.playerScores?.[pid]) || 0;
+-    }
+-    // Keeper-adjusted value: blends dynasty DHQ with Rest-of-Season value.
+-    // Standalone — does NOT touch getValue()/valueMap(), so every existing
+-    // consumer keeps returning pure dynasty for keeper leagues exactly as
+-    // before; only a surface that explicitly calls this opts into the blend.
+-    function getKeeperValue(pid, opts) {
+-        opts = opts || {};
+-        const dynastyVal = (window.App?.LI?.playerScores?.[pid]) || 0;
+-        if (!dynastyVal) return 0;
+-        const rosReady = _ros && _ros.leagueId === _currentLeagueId() && _ros.values[pid] != null && _ros.values[pid] > 0;
+-        // No ROS signal (unprojectable rookie/stash, or ROS not built) → lean
+-        // on dynasty alone. ensureRos() explicitly zero-pins unprojectable
+-        // players for redraft display purposes — that 0 means "no redraft
+-        // trade value," not "no keeper value," so it must not drag this blend
+-        // toward zero for exactly the stashes a keeper call cares most about.
+-        if (!rosReady) return dynastyVal;
+-        return Math.min(10000, Math.round(KEEPER_DYNASTY_WT * dynastyVal + KEEPER_ROS_WT * _ros.values[pid]));
++    function keeperBlend(dynasty, seasonal) {
++        if (![dynasty, seasonal].every(v => Number.isFinite(v) && v >= 0)) return null;
++        return Math.min(10000, Math.round(KEEPER_DYNASTY_WT * dynasty + KEEPER_ROS_WT * seasonal));
++    }
++    // Attach scope to each observation. The same function prices detached
++    // portfolio books and the active roster. A missing component stays missing.
++    function quote(pid, opts = {}) {
++        const detached = Object.hasOwn(opts, 'intel') || Object.hasOwn(opts, 'board');
++        const league = opts.league || {};
++        const id = String(opts.leagueId || league.league_id || league.id || opts.skin?.leagueId || _currentLeagueId());
++        const season = String(league.season || window.S?.season || '');
++        const format = opts.skin?.type || window.App?.LeagueSkin?.getCurrent?.()?.type || 'dynasty';
++        const keeper = format === 'keeper', seasonal = keeper || _isRedraft(opts.skin);
++        const intel = detached ? opts.intel : activeIntel(opts);
++        const board = seasonal && (detached ? opts.board : currentRos());
++        const fits = source => source && (!source.season || !season || String(source.season) === season);
++        const dynasty = fits(intel) && (!intel.sourceLeagueId || String(intel.sourceLeagueId) === id) &&
++            (!detached || (String(intel.sourceLeagueId) === id && !intel._projectedYear)) ? intel.playerScores?.[pid] : null;
++        const ros = fits(board) && (!board.format || board.format === format) && String(board.leagueId) === id && (opts.week == null || Number(board.week) === Number(opts.week)) ? board.values?.[pid] : null;
++        const price = keeper ? keeperBlend(dynasty, ros) : seasonal ? ros : format === 'dynasty' ? dynasty : null;
++        const value = Number.isFinite(price) && price >= 0 ? price : null;
++        return { value, leagueId:id, season, format, pid:String(pid),
++            basis:keeper ? 'Keeper blend' : seasonal ? 'Season value' : 'Dynasty DHQ',
++            dynasty:seasonal && !keeper ? null : dynasty ?? null, seasonal:ros ?? null,
++            horizon:seasonal ? board?.horizon ?? null : intel?._projectedYear || 'dynasty',
++            week:board?.week ?? null, model:window.App?.ValueEngineVersion || null,
++            dynastyAt:(!seasonal || keeper) ? intel?.builtAt ?? null : null, seasonalAt:board?.calculatedAt ?? null };
++    }
++    function getValue(pid, opts) { return quote(pid, opts || {}).value; }
++    function getKeeperValue(pid, opts = {}) { return getValue(pid, { ...opts, skin:{...opts.skin, type:'keeper'} }); }
++
++    // Competition ranking. Deduplicate roster IDs across multi-copy leagues.
++    function positionRanks({ids, players, valueOf, normalize = x => x, population, measure, season, cutoff}) {
++        const groups = new Map(), result = Object.create(null);
++        for (const id of new Set(ids.map(String))) {
++            const position = normalize(players?.[id]?.position), value = valueOf(id);
++            if (!position || position === '?' || !Number.isFinite(value) || value < 0) continue;
++            if (!groups.has(position)) groups.set(position, []);
++            groups.get(position).push({id, value});
++        }
++        for (const [position, entries] of groups) {
++            entries.sort((a,b) => b.value - a.value || a.id.localeCompare(b.id));
++            let rank;
++            entries.forEach(({id,value},i) => {
++                if (!i || value !== entries[i-1].value) rank = i + 1;
++                result[id] = {rank, position, value, population, measure, season, cutoff, count:entries.length};
++            });
++        }
++        return result;
++    }
++    function marketPositionRank(meta) {
++        const n = Number(meta?.fcPosRank);
++        return Number.isInteger(n) && n > 0 && n !== 999 ? n : null;
++    }
++    function rankOrder(a, b, dir, read) {
++        const av = read(a), bv = read(b);
++        const fallback = String(a.pid).localeCompare(String(b.pid));
++        if (!Number.isFinite(av)) return Number.isFinite(bv) ? 1 : fallback;
++        if (!Number.isFinite(bv)) return -1;
++        return (av - bv) * dir || fallback;
+     }
+     function currentRos() {
+         const S = window.S || {}, league = (S.leagues || []).find(l => String(l.league_id || l.id) === _currentLeagueId()) || S.league;
+         const week = window.App?.WeeklyProj?.currentWeek?.() ?? S.currentWeek;
+-        return _ros && _ros.leagueId === _currentLeagueId() && _ros.week === week && Date.now() - _ros.calculatedAt < ROS_TTL_MS
++        return _ros && (!S.season || !_ros.season || String(S.season) === _ros.season) && S.user?.user_id === _ros.account && S.platform === _ros.platform && _ros.leagueId === _currentLeagueId() && Number(_ros.week) === Number(week) && Date.now() - _ros.calculatedAt < ROS_TTL_MS
+             && (!league || leagueKey(league) === _ros.configurationKey) && (!league || window.App?.LeagueSkin?.getCurrent?.()?.type !== 'redraft' || !window.App?.CbsMarket || _ros.marketIdentity === window.App.CbsMarket.identity(league, week)) && (!S.nflState?.season || String(S.nflState.season) === _ros.season) ? _ros : null;
+     }
+     function marketEvidence(pids) {
+@@ -786,7 +877,7 @@
+     // so Object.keys/enumeration still see every player id, but value lookups
+     // (map[pid]) route through getValue (ROS for redraft, DHQ otherwise).
+     function valueMap(opts) {
+-        const raw = window.App?.LI?.playerScores || {};
++        const raw = activeIntel(opts)?.playerScores || {};
+         if (typeof getValue !== 'function') return raw;
+         const keys = { ...raw, ...(_isRedraft(opts?.skin) && _ros?.leagueId === _currentLeagueId() ? _ros.values : {}) };
+         return new Proxy(keys, { get: (t, k) => (typeof k === 'string' && k in t) ? getValue(k, opts) : t[k] });
+@@ -818,7 +909,7 @@
+         ensureRosFromState,
+         isRedraftActive,
+         getValue,
+-        getKeeperValue,
++        portfolioBoard, hydrateStandalone, quote, keeperBlend, getKeeperValue, positionRanks, marketPositionRank, rankOrder,
+         getRosPoints,
+         getSeasonValue,
+         rosState,

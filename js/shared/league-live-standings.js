@@ -9,6 +9,28 @@
     const compareRecord = (a,b) => App.LeagueLiveScores?.compareRecord
         ? App.LeagueLiveScores.compareRecord(a,b)
         : (2*b.wins+(b.ties||0))*(a.wins+a.losses+(a.ties||0)||1) - (2*a.wins+(a.ties||0))*(b.wins+b.losses+(b.ties||0)||1);
+    function posted(league, throughWeek) {
+        const last = league?.settings?.last_scored_leg;
+        if (!Number.isInteger(throughWeek) || throughWeek < (Number(league?.settings?.start_week) || 1)
+            || throughWeek !== Number(last) || throughWeek >= (Number(league.settings.playoff_week_start) || 19)
+            || !league.rosters?.length || league._portfolioStale || App.Chopped?.isChopped?.(league)) return null;
+        const decisions = (throughWeek - (Number(league.settings.start_week) || 1) + 1)
+            * (Number(league.settings.league_average_match) === 1 ? 2 : 1);
+        const rows = [];
+        for (const r of league.rosters) {
+            const s = r.settings || {};
+            const total = key => {
+                const decimal = s[key + '_decimal'] ?? 0;
+                return Number.isInteger(s[key]) && Number.isInteger(decimal) && decimal >= 0 && decimal < 100
+                    ? (s[key] * 100 + decimal) / 100 : null;
+            };
+            const { wins, losses, ties = 0 } = s;
+            if (![wins, losses, ties].every(n => Number.isInteger(n) && n >= 0) || total('fpts') == null) return null;
+            if (wins + losses + ties > decisions || (r.league_id != null && String(r.league_id) !== String(league.league_id || league.id))) return null;
+            rows.push({rosterId:r.roster_id, wins, losses, ties, pointsFor:total('fpts'), pointsAgainst:total('fpts_against')});
+        }
+        return rows;
+    }
     const result = (a, b) => a > b ? 'W' : a < b ? 'L' : 'T';
     function add(row, outcome) {
         row[outcome === 'W' ? 'wins' : outcome === 'L' ? 'losses' : 'ties']++;
@@ -109,15 +131,41 @@
             }
             return {applied,pending,median};
         }
+        // If the selected board is already in the posted record, adding it
+        // again would double count. Earlier boards remain historical replays.
+        if (posted(league, week)) return fallback('Official through Week '+week);
+        const reconciliation = [];
+        let postedWeek = null;
         for (let w=start;w<week;w++) {
             const groups=inspect(history.get(w));
             if (!groups || groups.flat().some(r => points(r)===null)) return fallback('Complete scores before Week '+week+' are needed to calculate live standings.');
             apply(groups,true,w);
+            const snapshot = posted(league, w);
+            if (snapshot) {
+                // Keep the original weekly scores for form, opponent and audit
+                // views. Only change the cumulative baseline at its own cutoff.
+                postedWeek = w;
+                for (const official of snapshot) {
+                    const row = byId.get(id(official.rosterId)), delta = {};
+                    for (const field of ['wins','losses','ties','pointsFor','pointsAgainst']) {
+                        if (official[field] == null) continue;
+                        const difference = Math.round((official[field] - row[field]) * 1e8) / 1e8;
+                        if (difference) delta[field] = difference;
+                        row[field] = official[field];
+                    }
+                    row.pointsSource = 'posted';
+                    row.postedThroughWeek = w;
+                    if (official.pointsAgainst != null) row.paSource = 'posted';
+                    if (Object.keys(delta).length) reconciliation.push({rosterId:row.rosterId, delta});
+                }
+            }
         }
         function reconcile(through) {
             if (through < start) return;
             rows.forEach(row => {
                 const roster = source.find(r => id(r.roster_id) === id(row.rosterId));
+                // A subsequent week extends the snapshot. Never apply the
+                // correction twice or project it into an earlier baseline.
                 const totals = App.LeagueLiveScores?.standingTotals?.(league, row, roster, through);
                 row.pointsThroughWeek = through;
                 if (totals?.source !== 'posted') return;
@@ -140,7 +188,7 @@
         const sorted=rank(rows);
         sorted.forEach(r=>{r.rankChange=r.rank!==null && r.baselineRank!==null ? r.baselineRank-r.rank : null;});
         const status=state.pending ? 'partial' : state.applied ? 'live' : 'baseline';
-        return {rows:sorted,baselineRows,officialRows,week,status,median:state.median,complete:!state.pending,
+        return {rows:sorted,baselineRows,officialRows,week,postedWeek,reconciliation,status,median:state.median,complete:!state.pending,
             message:status==='partial' ? 'Some scores are unavailable or have not started; standings are provisional.' : status==='live' ? 'If the current scores hold · movement since entering Week '+week : 'Standings entering Week '+week};
     }
     // NFL weeks cross calendar weeks. Anchor the automatic phone board to the
@@ -319,7 +367,7 @@
         let mode = model?.available || [0,1].includes(settings.playoff_seed_type) && (override == null || String(override) === '0') ? 'standard' : 'record';
         const notes = [];
         if (model && model.mode !== 'standard') notes.push(model.note);
-        if (mode === 'record') notes.push('Custom or unverified seeding rules may change the playoff field.');
+        if (mode === 'record') notes.push(hasDivisions ? 'Custom or unverified division and seeding rules may change the playoff field.' : 'Custom or unverified seeding rules may change the playoff field.');
         if (model?.mode !== 'ctb' && declarations > 0 && !hasDivisions) {
             mode = 'record';
             notes.push('Division data is incomplete; division rules may change the playoff field.');
@@ -397,5 +445,5 @@
         return { mode, slots, hasDivisions, note: notes.join(' '), leagueRows, divisions,
             cutlineLabel: mode === 'standard' ? 'Playoff cutline' : 'Top ' + slots + ' by record' };
     }
-    App.LeagueLiveStandings={compute,overviewWindow,playoffPicture};
+    App.LeagueLiveStandings={posted,compute,overviewWindow,playoffPicture};
 })(typeof window !== 'undefined' ? window : globalThis);

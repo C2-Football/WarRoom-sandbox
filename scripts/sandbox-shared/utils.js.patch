@@ -1,0 +1,25 @@
+--- a/utils.js
++++ b/utils.js
+@@ -43,20 +43,8 @@
+ const DEPTH_POSITIONS = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB'];
+
+ // ── Raw fantasy points from a stats row ─────────────────────────
+-// If a custom scoring map is provided, dot-product stats × weights.
+-// Otherwise fall back to pre-computed columns (half → ppr → std).
+-function calcRawPts(stats, scoring) {
+-    if (!stats) return null;
+-    if (scoring) {
+-        let t = 0;
+-        for (const [f, w] of Object.entries(scoring)) {
+-            if (typeof w !== 'number') continue;
+-            if (stats[f] != null) t += Number(stats[f]) * w;
+-        }
+-        return t;
+-    }
+-    const p = stats.pts_half_ppr ?? stats.pts_ppr ?? stats.pts_std ?? null;
+-    return p !== null ? Number(p) : null;
++function calcRawPts(stats, scoring, position, context) {
++    return window.calcFantasyPts?.observed?.(stats, scoring, position, context)?.points ?? null;
+ }
+
+ // ── Elite player detection (7000+ DHQ OR top-5-at-position) ────

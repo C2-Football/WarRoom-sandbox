@@ -481,7 +481,7 @@
                                 </div>
                             </details>}
                             {selectedView && <details className="alex-builder-visual-options">
-                                <summary><span>Visual options<small>Choose a graphic, color, and spacing</small></span></summary>
+                                <summary><span>Visual options</span></summary>
                                 <div className="alex-builder-visual-fields">
                                     <div className="alex-builder-field alex-builder-field-wide"><label htmlFor={id + '-view'}>View</label>
                                         <select id={id + '-view'} value={selectedView.id} onChange={event => setSelectedViewId(event.target.value)} disabled={busy || saving}>

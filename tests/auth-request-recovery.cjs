@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../login.html'), 'utf8');
 const source = html.match(/<script>\s*(const FW_API_BASE[\s\S]*?)<\/script>/)[1];
 
-function harness(fetchImpl, oauth, kind = 'login', restore = async () => ({ data: { session: null } })) {
+function harness(fetchImpl, oauth, kind = 'login', restore = async () => ({ data: { session: null } }), search = '') {
   const elements = new Map();
   const stored = new Map();
   const timers = new Map();
@@ -39,7 +39,7 @@ function harness(fetchImpl, oauth, kind = 'login', restore = async () => ({ data
   element('btnSignup').textContent = 'Create free account';
   element('btnReset').textContent = 'Forgot password?';
   element('confirm').value = 'synthetic-password';
-  const window = { location: { search: kind === 'reset' ? '?token=synthetic-reset' : '', href: 'login.html', origin: 'https://example.test', pathname: '/login.html' } };
+  const window = { location: { search: kind === 'reset' ? '?token=synthetic-reset' : search, href: 'login.html', origin: 'https://example.test', pathname: '/login.html' } };
   if (oauth) window.supabase = { createClient: () => ({ auth: {
     getSession: restore, signInWithOAuth: oauth,
   } }) };
@@ -164,6 +164,18 @@ const response = (data, status = 200) => ({ ok: status >= 200 && status < 300, j
     user: { email: 'a@example.test', user_metadata: { full_name: 'Account A' } },
   } } };
   const flushRestore = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  let giftRestores = 0;
+  const gift = harness(() => assert.fail('A gift hint must never submit credentials'), async () => ({}), 'login',
+    async () => { giftRestores++; return oldOAuth; }, '?for=QA_Recipient');
+  await flushRestore();
+  assert.equal(gift.element('identifier').value, 'QA_Recipient');
+  assert.equal(giftRestores, 0);
+  assert.equal(gift.window.location.href, 'login.html');
+  assert.equal(gift.stored.size, 0);
+  for (const query of ['?for=Qa&for=Other', '?for=Qa&upgrade=1', '?for=%3Cinvalid%3E', '?for=qa%40example.test']) {
+    const other = harness(() => {}, undefined, 'login', undefined, query);
+    assert.equal(other.element('identifier').value, 'isolated@example.test');
+  }
   for (const lateOutcome of ['session', 'error']) {
     let resolveRestore, rejectRestore;
     const restoration = new Promise((resolve, reject) => { resolveRestore = resolve; rejectRestore = reject; });

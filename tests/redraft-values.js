@@ -191,7 +191,7 @@ test('keeper stays on its explicit blend when age curves are hidden', () => {
   window.S.currentLeagueId = 'L' + lid;
   window.App.LeagueSkin = { getCurrent: () => skin };
   assert.ok(ros, 'keeper still builds seasonal inputs for the blend');
-  assert.strictEqual(PV.getValue('vet', { skin }), 6000, 'ordinary keeper value remains dynasty');
+  assert.strictEqual(PV.getValue('vet', { skin }), Math.round(0.6 * 6000 + 0.4 * ros.values.vet), 'keeper consumers share the same blend');
   assert.strictEqual(PV.getKeeperValue('vet', { skin }), Math.round(0.6 * 6000 + 0.4 * ros.values.vet));
   assert.strictEqual(PV.isRedraftActive(), false, 'keeper cannot activate pure seasonal pricing');
   assert.ok(!Object.keys(PV.valueMap({ skin })).includes('rook'), 'ordinary keeper map keeps its dynasty universe');

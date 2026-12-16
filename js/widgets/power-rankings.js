@@ -90,10 +90,10 @@
             const contender = assessments.map(t => {
                 const r = rosters.find(r2 => r2.roster_id === t.rosterId);
                 const ppg = typeof window.App?.calcOptimalPPG === 'function'
-                    ? (window.App.calcOptimalPPG(r?.players || [], playersData, stats, rp) || 0)
-                    : 0;
+                    ? window.App.calcOptimalPPG(r?.players || [], playersData, stats, rp, r)
+                    : null;
                 return { ...t, ppg };
-            }).sort((a, b) => b.ppg - a.ppg);
+            }).filter(t => Number.isFinite(t.ppg)).sort((a, b) => b.ppg - a.ppg);
 
             const dynasty = assessments.map(t => {
                 const r = rosters.find(r2 => r2.roster_id === t.rosterId);
@@ -112,7 +112,7 @@
                 },
                 contender: {
                     label: 'Contender', data: contender, valFn: t => t.ppg || 0,
-                    fmtFn: v => v > 0 ? v.toFixed(1) : '\u2014',
+                    fmtFn: v => Number.isFinite(v) ? v.toFixed(1) : '\u2014',
                     gapFmt: v => (v || 0).toFixed(1),
                 },
                 dynasty: {

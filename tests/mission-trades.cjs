@@ -19,6 +19,21 @@ vm.runInContext(hook,ctx);
 assert.equal(ctx.tradeOwner.B,'partner');assert.deepEqual([...ctx.tradeIds.B],['target']);assert.equal(ctx.playerContext.returnTab,'stats');assert.equal(ctx.side,'B');assert.equal(ctx.builderShown,true);assert.equal(ctx.window._wrTradeBuilderTarget,null);
 handler({detail:{pid:'target',returnTab:'myteam'}});assert.deepEqual([...ctx.tradeIds.B],['target'],'Repeated context open does not duplicate assets');
 ctx.window._wrTradeBuilderTarget={pid:'unknown'};handler({detail:ctx.window._wrTradeBuilderTarget});assert.equal(ctx.window._wrTradeBuilderTarget,null);assert.match(ctx.notice,/not on a roster/);
+
+// Entering from a scrolled player list should reveal the package. Editing an
+// open deal must not move the viewport.
+const revealed = [];
+Object.assign(ctx, {
+    _vp: { isPhone: true },
+    setTcTab: () => {}, setBuilderExpanded: () => {},
+    window: { ...ctx.window, requestAnimationFrame: run => run(), scrollTo: options => revealed.push(options.top) },
+});
+vm.runInContext(fn('revealTradeBuilder'),ctx);
+ctx.revealTradeBuilder();
+assert.deepEqual(revealed, []);
+handler({detail:{pid:'target',returnTab:'stats'}});
+assert.deepEqual(revealed, [0]);
+
 ctx.leagueId='league';ctx.setExpandedDnaOwner=id=>ctx.ownerId=id;ctx.setOwnerSection=section=>ctx.ownerSection=section;ctx.setTcTab=tab=>ctx.tab=tab;ctx.window._wrOwnerProfileTarget={rosterId:'2',leagueId:'league'};
 ctx.currentLeague={season:2026};ctx.setFinderQuery=value=>ctx.finderQuery=typeof value==='function'?value(ctx.finderQuery):value;ctx.setShowAllDeals=value=>ctx.showAllDeals=value;ctx.autoScanRequestedRef={current:false};
 babel.packages.traverse.default(ast,{CallExpression(p){if(p.node.callee.name==='useEffect'&&source.slice(p.node.start,p.node.end).includes("window.addEventListener('wr:open-owner-profile'"))hook=source.slice(p.node.start,p.node.end)}});
@@ -92,3 +107,19 @@ dnaCtx.computeWeightedDNA=rid=>({key:rid===3?'ACCEPTOR':'FLEECER'});
   assert.equal(behaviorCalls.find(call=>call.ownerId==='owner-1').manualDna,true,'Explicit NONE is a saved choice');assert.equal(behaviorCalls.find(call=>call.ownerId==='partner').manualDna,true);assert.equal(behaviorCalls.find(call=>call.ownerId==='derived-owner').manualDna,false,'Derived read never acquires manual provenance');
   console.log('PASS Mission Control trade handoffs and scouting: owner-only targets, saved/inferred provenance, manual save isolation and cancelled cross-league DNA responses');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+// A restored player draft has no handoff event. Honor a more specific anchor.
+const restore = source.slice(source.indexOf('React.useLayoutEffect(',source.indexOf('const [builderPlayerContext,')),source.indexOf('const playerReturnButton ='));
+for (const [tcTab, pid, anchor, expected] of [
+    ['builder', 'target', null, [0]],
+    ['builder', 'target', { y: 400 }, []],
+    ['builder', null, null, []],
+    ['log', 'target', null, []],
+]) {
+    const scroll = [];
+    vm.runInNewContext(restore, {
+        tcTab, draft: { builderPlayerContext: { pid } }, journey: { current: () => ({ anchor }) },
+        React: { useLayoutEffect: run => run() }, window: { scrollTo: options => scroll.push(options.top) },
+    });
+    assert.deepEqual(scroll, expected);
+}

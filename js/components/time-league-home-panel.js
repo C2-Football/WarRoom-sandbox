@@ -142,13 +142,13 @@
         const watchingPlayoffs = league.phase === 'season' && participation.kind === 'observer';
         const byeNote = 'No head-to-head matchup. Set a legal lineup: its points still count toward points for and all-play. No win, loss or tie is added.';
         const nextAction = watchingPlayoffs
-            ? { tab: 'gameday', label: 'Follow the playoffs →', detail: 'Your team is out of this playoff round. Follow the remaining matchups and the road to the title.' }
+            ? { tab: 'gameday', label: 'Follow the playoffs →', detail: 'Your team is out of this playoff round.' }
             : stage === 'claims'
                 ? league.settings.waiversEnabled
-                    ? { tab: 'waivers', label: 'Review waiver claims →', detail: pendingWaivers ? `${pendingWaivers} claim${pendingWaivers === 1 ? ' is' : 's are'} pending. Review your claims before the waiver window closes.` : 'Add a player or keep your roster. Review waiver claims before moving to final lineup decisions.' }
+                    ? { tab: 'waivers', label: 'Review waiver claims →', detail: pendingWaivers ? `${pendingWaivers} claim${pendingWaivers === 1 ? ' is' : 's are'} pending.` : 'No pending claims.' }
                     : league.settings.tradesEnabled
-                        ? { tab: 'trades', label: 'Review trades →', detail: openTrades ? `${openTrades} trade offer${openTrades === 1 ? ' is' : 's are'} waiting. Review your trades before final lineup decisions.` : 'Explore a trade or keep your team. Continue to final lineup decisions when you are ready.' }
-                        : { tab: 'roster', label: 'Review lineup →', detail: 'Your roster is ready to review. Continue to the lineup stage with the week actions below.' }
+                        ? { tab: 'trades', label: 'Review trades →', detail: openTrades ? `${openTrades} trade offer${openTrades === 1 ? ' is' : 's are'} waiting.` : 'No open trade offers.' }
+                        : { tab: 'roster', label: 'Review lineup →' }
                 : needsRosterChanges && ['lineup', 'ready'].includes(stage)
                     ? { tab: 'roster', label: 'Review roster needs →', detail: recoveryDetail }
                 : stage === 'lineup'
@@ -167,8 +167,7 @@
             const myScore = justFinished.results.find(result => result.teamId === myTeam.teamId)?.total;
             return h('section', { className: 'tl-home tl-week-recap', 'aria-label': `Week ${justFinished.week} recap` },
                 h('header', { className: 'tl-recap-heading' },
-                    h('span', { className: 'tl-eyebrow' }, 'FINAL WHISTLE'), h('h1', null, `Week ${justFinished.week} recap`),
-                    h('p', null, 'The scores are final. Review the week, then select End week to open the next planning window.')),
+                    h('span', { className: 'tl-eyebrow', role: 'status', 'aria-label': 'The scores are final.' }, 'FINAL'), h('h1', null, `Week ${justFinished.week} recap`)),
                 h('section', { className: 'tl-home-hero tl-recap-result' },
                     h('div', { className: 'tl-home-hero-copy' }, h('span', { className: 'tl-eyebrow' }, 'YOUR RESULT'),
                         h('h2', null, lastResult === 'W' ? 'A win in the books.' : lastResult === 'L' ? 'A tough week. A fresh start ahead.' : lastResult === 'T' ? 'All square at the final whistle.' : finishedKind === 'bye' ? 'Your bye week is complete.' : finishedKind === 'observer' ? 'Your team did not play this round.' : 'The week is complete.'),
@@ -204,7 +203,7 @@
                     league.phase === 'complete'
                         ? h('h1', null, champion?.teamId === myTeam.teamId ? 'Your championship season.' : `${champion?.name ?? 'Your champion'} takes the title.`)
                         : h('h1', { className: 'tl-home-matchup-heading' }, opponent ? `${myTeam.name} vs. ${opponent.name}` : watchingPlayoffs ? `${myTeam.name} is following the playoffs` : participation.kind === 'bye' ? `${myTeam.name} has a bye this week` : `Week ${league.currentWeek} · ${myTeam.name}`),
-                    h('p', null, league.phase === 'complete' ? `${champion?.name ?? 'The champion'} wins ${league.name}.` : nextAction.detail),
+                    (league.phase === 'complete' || nextAction.detail) && h('p', null, league.phase === 'complete' ? `${champion?.name ?? 'The champion'} wins ${league.name}.` : nextAction.detail),
                     league.phase === 'season' && participation.kind === 'bye' && h('p', { className: 'tl-hint' }, byeNote),
                     league.phase !== 'complete' && !postgame && h('div', { className: 'tl-home-hero-actions' },
                         h('button', { type: 'button', className: 'tl-btn primary', onClick: () => onNavigate(nextAction.tab) }, nextAction.label),

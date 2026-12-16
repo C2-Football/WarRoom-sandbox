@@ -198,7 +198,7 @@
                                     </div>
                                     <div style={{ display: 'flex', gap: 6, paddingTop: 6, borderTop: '1px solid var(--ov-5, rgba(255,255,255,0.08))' }}>
                                         {metric('DHQ variance', (variance > 0 ? '+' : '') + variance.toLocaleString(), vCol)}
-                                        {metric('Acceptance', (ev.likelihood || 0) + '%', accCol)}
+                                        {metric('Score', Number.isFinite(ev.likelihood) ? ev.likelihood + '/100' : '—', accCol)}
                                         {metric('Grade', grade, 'var(--gold)')}
                                     </div>
                                 </button>
@@ -312,7 +312,7 @@
         const setFaab = (val, side) => {
             if (drawer.status === 'sending' || drawer.status === 'accepted') return;
             const key = side === 'my' ? 'myGiveFaab' : 'theirGiveFaab';
-            dispatch({ type: 'UPDATE_PROPOSER', payload: { [key]: Math.max(0, Math.min(1000, Number(val) || 0)), status: 'building' } });
+            dispatch({ type: 'UPDATE_PROPOSER', payload: { [key]: Math.max(0, Math.trunc(Number(val) || 0)), status: 'building' } });
         };
         // Future (next-season) picks — sandbox assets keyed by year:round:fromRosterId.
         const futureKeyOf = (fp) => 'FUT:' + fp.year + ':' + fp.round + ':' + fp.fromRosterId;
@@ -431,7 +431,7 @@
                         badge: 'T',
                         color: 'var(--gold)',
                         title: 'Live offer staged · ' + targetPersona.teamName,
-                        text: 'Read-only plan: ' + result.likelihood + '% acceptance vs ' + result.acceptanceLine + '% Buyer Line. ' + (result.reason || 'Use this as the package to offer in your live draft room.'),
+                        text: 'Read-only plan · Score ' + result.likelihood + '/100 · Buyer line ' + result.acceptanceLine + '/100. ' + (result.reason || 'Use this as the package to offer in your live draft room.'),
                         relatedPickNo: currentSlot?.overall || null,
                     },
                 });
@@ -707,7 +707,7 @@
                                 Live Offer Staged
                             </div>
                             <div>
-                                No Sleeper write. {plannedEvaluation.likelihood}% acceptance vs {plannedEvaluation.acceptanceLine || 70}% Buyer Line.
+                                No Sleeper write. Score {plannedEvaluation.likelihood}/100 · Buyer line {plannedEvaluation.acceptanceLine || 70}/100.
                             </div>
                             {plannedEvaluation.reason && (
                                 <div style={{ marginTop: 4, color: 'var(--silver)', opacity: 0.82 }}>{plannedEvaluation.reason}</div>
@@ -765,10 +765,10 @@
                             textAlign: 'center',
                         }}>
                             <div style={{ fontSize: '1.2rem', fontWeight: 700, color: likelihoodCol, fontFamily: FONT_DISPL }}>
-                                {evaluation.likelihood}%
+                                {Number.isFinite(evaluation.likelihood) ? evaluation.likelihood + '/100' : '—'}
                             </div>
                             <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '2px' }}>
-                                Acceptance
+                                Negotiation score
                             </div>
                         </div>
                         <div style={{
@@ -779,7 +779,7 @@
                             textAlign: 'center',
                         }}>
                             <div style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--gold)', fontFamily: FONT_DISPL }}>
-                                {evaluation.acceptanceLine || 70}%
+                                {evaluation.acceptanceLine || 70}/100
                             </div>
                             <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '2px' }}>
                                 Buyer Line
@@ -873,6 +873,8 @@
                         disabled={isSending || isAccepted}
                     />
                     <FaabRow
+                        mine={window.DraftCC?.tradeSimulator?.draftBudget?.(state,state.userRosterId)}
+                        theirs={window.DraftCC?.tradeSimulator?.draftBudget?.(state,targetId)}
                         myFaab={drawer.myGiveFaab || 0}
                         theirFaab={drawer.theirGiveFaab || 0}
                         onChange={(val, side) => setFaab(val, side)}
@@ -1070,7 +1072,7 @@
             'Live draft trade offer to ' + partnerName,
             'I give: ' + giveText,
             'I get: ' + getText,
-            'War Room read: ' + likelihood + '% acceptance vs ' + line + '% Buyer Line, grade ' + grade + '.',
+            'Negotiation score ' + likelihood + '/100 · Buyer line ' + line + '/100 · Grade ' + grade + '.',
             reason,
         ].join('\n');
         return {
@@ -1150,7 +1152,7 @@
                         Owner Trade Intel
                     </div>
                     <div style={{ color: 'var(--gold)', fontFamily: FONT_DISPL, fontWeight: 800, fontSize: '0.78rem' }}>
-                        {profile.buyerLine}% line
+                        {profile.buyerLine}/100 buyer line
                     </div>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 7 }}>
@@ -1262,7 +1264,7 @@
                                     return (
                                         <div style={{ display: 'flex', gap: 6, marginTop: 5, paddingTop: 6, borderTop: '1px solid var(--ov-5, rgba(255,255,255,0.08))' }}>
                                             {metric('DHQ variance', (variance > 0 ? '+' : '') + variance.toLocaleString(), vCol)}
-                                            {metric('Acceptance', (s.likelihood || 0) + '%', color)}
+                                            {metric('Score', Number.isFinite(s.likelihood) ? s.likelihood + '/100' : '—', color)}
                                             {metric('Grade', grade, 'var(--gold)')}
                                         </div>
                                     );
@@ -1429,9 +1431,10 @@
         );
     }
 
-    function FaabRow({ myFaab, theirFaab, onChange, disabled, myLabel, theirLabel }) {
+    function FaabRow({ mine, theirs, myFaab, theirFaab, onChange, disabled, myLabel, theirLabel }) {
         const inputStyle = {
             width: '60px',
+            minHeight: '44px',
             padding: '4px 6px',
             background: 'var(--ov-3, rgba(255,255,255,0.04))',
             border: '1px solid var(--ov-6, rgba(255,255,255,0.1))',
@@ -1443,15 +1446,17 @@
         };
         return (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '10px' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.6875rem', color: 'var(--gold)', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }}>
+                <label style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', fontSize: '0.6875rem', color: 'var(--gold)', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }}>
                     <span style={{ flex: 1 }}>{myLabel}</span>
                     <span style={{ color: 'var(--silver)' }}>$</span>
-                    <input type="number" min="0" max="1000" value={myFaab} onChange={e => onChange(e.target.value, 'my')} disabled={disabled} style={inputStyle} />
+                    <input type="number" min="0" max={mine?.remaining ?? 0} value={myFaab} onChange={e => onChange(e.target.value, 'my')} disabled={disabled || (!mine?.remaining && !myFaab)} style={inputStyle} />
+                    {myFaab > 0 && <small>{window.App?.FaabPolicy?.transfer(myFaab,mine?.budget)?.label}</small>}
                 </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.6875rem', color: 'var(--gold)', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }}>
+                <label style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', fontSize: '0.6875rem', color: 'var(--gold)', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }}>
                     <span style={{ flex: 1 }}>{theirLabel}</span>
                     <span style={{ color: 'var(--silver)' }}>$</span>
-                    <input type="number" min="0" max="1000" value={theirFaab} onChange={e => onChange(e.target.value, 'their')} disabled={disabled} style={inputStyle} />
+                    <input type="number" min="0" max={theirs?.remaining ?? 0} value={theirFaab} onChange={e => onChange(e.target.value, 'their')} disabled={disabled || (!theirs?.remaining && !theirFaab)} style={inputStyle} />
+                    {theirFaab > 0 && <small>{window.App?.FaabPolicy?.transfer(theirFaab,theirs?.budget)?.label}</small>}
                 </label>
             </div>
         );
@@ -1508,7 +1513,7 @@
                 </div>
                 <div style={{ padding: '14px 16px' }}>
                     {GatedRow
-                        ? <GatedRow title="Work the phones mid-draft" sub="Live acceptance odds, psych taxes, and owner-DNA trade reads are Scout Pro." feature="draft_trade_desk" />
+                        ? <GatedRow title="Work the phones mid-draft" sub="Negotiation scores and manager tendencies require Scout Pro." feature="draft_trade_desk" />
                         : <div dangerouslySetInnerHTML={{ __html: window.wrLockCard ? window.wrLockCard('Draft Trade Desk', 'draft_trade_desk', 'In-draft trade negotiation is Scout Pro.') : '' }} />}
                 </div>
             </div>

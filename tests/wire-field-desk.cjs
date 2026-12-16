@@ -15,7 +15,7 @@ function harness(mode = 'psycho', available = true, playoffOdds = (id,picked) =>
     const model={statusById:extra.statusById,mode,automaticBerths:mode==='ctb'?0:2,divisions,note:'Confirmed rules.',available:mode!=='unavailable',
         current:mode!=='unavailable'?{seeds:['1','4','3'],divisionWinners:mode==='ctb'?[]:['1','4']}:null};
     let slots=[],cursor=0;
-    const root={React:{
+    const root={App:{PlayoffOdds:{formatPct:require('../js/shared/playoff-odds').formatPct}},React:{
         useState(value){const n=cursor++; if(!(n in slots))slots[n]=value;return [slots[n],v=>{slots[n]=typeof v==='function'?v(slots[n]):v;}];},
         useRef:()=>({current:null}),useMemo:fn=>fn(),useEffect:()=>{},
         createElement(type,props,...children){return typeof type==='function'?type({...props,children}):{type,props:props||{},children:children.flat(Infinity)};},
@@ -46,11 +46,20 @@ test('full field, division ranks, seed highlighting, conditional team paths and 
     assert.equal(h.nodes(h.render()).filter(n=>n.props.className==='wr-field-row' && n.type==='button').length,5);
     h.click('Divisions'); assert(h.find('h5','West')); assert(h.find('h5','East'));
     h.click('Seed odds'); h.select('Highlight a team','5');
-    const featured=h.nodes(h.render()).filter(n=>n.props.className==='wr-field-highlight');
+    const featured=h.nodes(h.render()).filter(n=>n.props.className==='wr-field-highlight' && n.type==='li');
     assert.equal(featured.length,3); assert(featured.every(n=>h.text(n).includes('Echo')));
+    const matrix=h.nodes(h.render()).find(n=>n.props.className==='sports-seed-matrix');
+    const teamRows=h.nodes(matrix).filter(n=>n.type==='tr' && n.props.className==='wr-field-highlight');
+    assert.equal(teamRows.length,1); assert.match(h.text(teamRows[0]),/Echo.*12%.*14%.*12%/);
+    assert.equal(h.nodes(matrix).filter(n=>n.type==='td').length,15);
     h.click('Echo');
     assert(h.find('h5','Echo')); assert(h.find('h5','Paths by final record')); assert(h.find('h5','Playoff odds by game result'));
     h.click('Predict Week 14 →'); assert(h.find('summary','Compare any two teams'));
+    const picks=h.nodes(h.render());
+    const firstPick=picks.findIndex(n=>n.props.className==='wr-field-games');
+    const ranking=picks.findIndex(n=>n.props.className==='wr-field-group');
+    const compare=picks.findIndex(n=>n.props.className==='wr-field-compare');
+    assert.ok(firstPick >= 0 && firstPick < ranking && ranking < compare);
     h.select('First team','1'); h.select('Opponent','4');
     const comparison=h.nodes(h.render()).find(n=>n.props.className==='wr-field-comparison');
     assert.match(h.text(comparison),/Alpha.*55%.*Delta.*45%/);

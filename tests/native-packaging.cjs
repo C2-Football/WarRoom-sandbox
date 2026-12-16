@@ -25,6 +25,56 @@ function fixture(t) {
   return { dir, write };
 }
 
+test('Pages rejects unapproved archives and all general-purpose distribution overrides', t => {
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/deploy.yml'), 'utf8');
+  const guard = 'run: node scripts/vault-distribution.cjs';
+  const before = workflow.indexOf(guard);
+  assert.ok(before > 0);
+  for (const target of ['mkdir -p pages-artifact', 'actions/upload-pages-artifact', 'actions/deploy-pages']) {
+    assert.ok(workflow.indexOf(target) > before, target);
+  }
+  assert.doesNotMatch(workflow, /cp .*data\/time-league/);
+  const { dir, write } = fixture(t);
+  for (const file of ['regular-season-game-logs.csv', 'nflverse-game-logs.csv', 'regular-season-manifest.json']) {
+    write('data/time-league/' + file, file.endsWith('.json') ? '{"ready":true}' : 'season,week\n1970,1\n');
+  }
+  for (const args of [[], ['--include-time-league'], ['--ready']]) {
+    const result = spawnSync(process.execPath, [path.join(root, 'scripts/vault-distribution.cjs'), ...args], { cwd: dir, encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Vault requires a distribution-cleared/);
+    assert.ok(!fs.existsSync(path.join(dir, 'pages-artifact')));
+    fs.rmSync(path.join(dir, 'data/time-league'), { recursive: true, force: true });
+  }
+});
+
+test('only the approved sandbox push can stage the exact published archive bytes', t => {
+  const {sandboxPagesArchives, assertVaultDistribution} = require('../scripts/vault-distribution.cjs');
+  const pins = require('../scripts/sandbox-pages-archives.json');
+  const env = {GITHUB_REPOSITORY:'C2-Football/WarRoom-sandbox', GITHUB_REF:'refs/heads/main', GITHUB_EVENT_NAME:'push'};
+  const {dir, write} = fixture(t);
+  for (const file of Object.keys(pins)) write(file, fs.readFileSync(path.join(root, file)));
+  assert.equal(sandboxPagesArchives(dir, env), 17);
+  assert.throws(() => assertVaultDistribution(), /Vault requires/);
+  for (const other of [{GITHUB_REPOSITORY:'C2-Football/WarRoom'}, {GITHUB_REF:'refs/heads/other'}, {GITHUB_EVENT_NAME:'workflow_dispatch'}]) {
+    assert.throws(() => sandboxPagesArchives(dir, {...env,...other}, true), /Vault requires/);
+  }
+  const first = 'data/time-league/regular-season-game-logs.csv';
+  write(first, 'changed');
+  assert.throws(() => sandboxPagesArchives(dir, env, true), /mismatch/);
+  fs.unlinkSync(path.join(dir,first));
+  assert.throws(() => sandboxPagesArchives(dir, env, true), /Incomplete/);
+  write(first,fs.readFileSync(path.join(root,first)));
+  write('data/duat/extra', 'extra');
+  assert.throws(() => sandboxPagesArchives(dir, env, true), /Unexpected/);
+  fs.unlinkSync(path.join(dir,'data/duat/extra'));
+  assert.ok(!fs.existsSync(path.join(dir,'pages-artifact')));
+  fs.mkdirSync(path.join(dir,'pages-artifact'));
+  assert.equal(sandboxPagesArchives(dir,env,true),17);
+  for (const file of Object.keys(pins)) {
+    assert.ok(fs.readFileSync(path.join(dir, 'pages-artifact', file)).equals(fs.readFileSync(path.join(root,file))));
+  }
+});
+
 test('staging copies compiled app and game assets without repository contents or restricted archive', t => {
   const { dir, write } = fixture(t);
   for (const name of ['.env', 'package.json', 'reports/private.json', 'supabase/config.json', 'data/time-league/player-cards.json', 'js/.env', 'js/tests/private.js']) write(name, 'DO_NOT_PACKAGE');

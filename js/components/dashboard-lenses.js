@@ -12,7 +12,7 @@
         return <DashboardLensesWorkspace key={props.scope || 'unconnected'} {...props} />;
     }
 
-    function DashboardLensesWorkspace({ scope, legacyLayout, catalog, league, dataContext, renderCanvas, renderPreview, assertCurrentScope }) {
+    function DashboardLensesWorkspace({ openReports, scope, legacyLayout, catalog, league, dataContext, renderCanvas, renderPreview, assertCurrentScope }) {
         const store = window.WR.DashboardLensesStore;
         const [initial] = React.useState(() => {
             try { return { document: store.read(scope, legacyLayout, catalog), error: '' }; }
@@ -193,7 +193,7 @@
         function submitName(event) {
             event.preventDefault();
             const next = act(form === 'create' ? { type: 'create', name: name.trim() }
-                : { type: 'rename', id: active.id, name: name.trim() }, form === 'create' ? 'Lens created. Tell Alex what you want to see.' : 'Lens renamed.');
+                : { type: 'rename', id: active.id, name: name.trim() }, form === 'create' ? 'Lens created.' : 'Lens renamed.');
             if (!next) return;
             const created = form === 'create';
             setForm(null); setName(''); setExternalChange(false);
@@ -226,7 +226,7 @@
         }
 
         function duplicate() {
-            const next = act({ type: 'duplicate', id: active.id }, 'Lens duplicated. Edit this copy with Alex.');
+            const next = act({ type: 'duplicate', id: active.id }, 'Lens duplicated.');
             if (next) {
                 setOptionsOpen(false); setMotion('next');
                 requestAnimationFrame(() => buildRef.current?.focus({ preventScroll: true }));
@@ -245,14 +245,10 @@
 
         return <section className="dashboard-lenses" ref={workspaceRef} aria-label="Your dashboard lenses" data-active-lens={active.id}>
             <header className="dashboard-lenses-header">
-                <div className="dashboard-lenses-heading">
-                    <span className="dashboard-lenses-eyebrow">YOUR LENSES <span aria-hidden="true">/</span> {league?.name || 'YOUR LEAGUE'}</span>
-                    <h2>{form === 'create' ? 'New lens' : active.name}</h2>
-                    <p>Different questions. Your own ways to see the league.</p>
-                </div>
                 <div className="dashboard-lenses-header-actions">
                     <button type="button" ref={newRef} className="dashboard-lenses-button dashboard-lenses-new dhq-builder-launch" onClick={() => openBuilder()} disabled={Boolean(form)}>Edit lens</button>
                     <button type="button" ref={buildRef} className="dashboard-lenses-button dashboard-lenses-primary" onClick={() => beginForm('create')} disabled={Boolean(form) || count >= store.MAX_LENSES}>Build with Alex <span aria-hidden="true">＋</span></button>
+                    {openReports && <button type="button" className="dashboard-lenses-button dashboard-lenses-reports" onClick={openReports} disabled={Boolean(form) || !!editing}>Custom reports</button>}
                     <button type="button" ref={optionsRef} className="dashboard-lenses-button dashboard-lenses-options-button" aria-expanded={optionsOpen} aria-controls={id + '-options'} onClick={() => { setOptionsOpen(value => !value); setRemoveOpen(false); }} disabled={Boolean(form)} aria-label="Lens options"><span aria-hidden="true">•••</span></button>
                 </div>
             </header>
@@ -269,7 +265,6 @@
             </div>
 
             {optionsOpen && <div className="dashboard-lenses-options" id={id + '-options'}>
-                <span>Make this lens yours</span>
                 <button type="button" className="dashboard-lenses-button" onClick={() => beginForm('rename')}>Rename lens</button>
                 <button type="button" className="dashboard-lenses-button" onClick={duplicate} disabled={count >= store.MAX_LENSES}>Duplicate lens</button>
                 <button type="button" className="dashboard-lenses-button" onClick={() => act({ type: 'undo', id: active.id }, 'Previous version of this lens restored.')} disabled={!active.history.length}>Undo last save</button>
@@ -278,7 +273,7 @@
             </div>}
 
             {form && <form className="dashboard-lenses-form" onSubmit={submitName} aria-labelledby={id + '-form-title'}>
-                <div><h3 id={id + '-form-title'}>{form === 'create' ? 'Create a lens' : 'Rename lens'}</h3><p>{form === 'create' ? 'Name your blank canvas, then tell Alex what you want to see.' : 'Choose a name that tells you what this lens is for.'}</p></div>
+                <h3 id={id + '-form-title'}>{form === 'create' ? 'Create a lens' : 'Rename lens'}</h3>
                 <label htmlFor={id + '-name'}>Lens name<input id={id + '-name'} ref={inputRef} value={name} onChange={event => setName(event.target.value)} maxLength={60} placeholder="e.g. Sunday decisions" autoComplete="off" required onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); cancelForm(); } }} /></label>
                 <div className="dashboard-lenses-form-actions"><button type="submit" className="dashboard-lenses-button dashboard-lenses-primary" disabled={!name.trim()}>{form === 'create' ? 'Create lens' : 'Save name'}</button><button type="button" className="dashboard-lenses-button" onClick={cancelForm}>Cancel</button></div>
             </form>}
@@ -295,15 +290,8 @@
             <p className="dashboard-lenses-status" role="status" aria-live="polite">{notice}</p>
 
             <div className="dashboard-lenses-canvas" ref={canvasRef} id={id + '-canvas'} role="tabpanel" aria-labelledby={id + '-tab-' + active.id} tabIndex={0} hidden={form === 'create'} onClickCapture={event => { if (Date.now() < suppressClickUntil.current) { event.preventDefault(); event.stopPropagation(); } }}>
-                {form !== 'create' && (active.layout.length ? <div key={active.id} className={'dashboard-lenses-page dashboard-lenses-page-' + motion}>{renderCanvas(active.layout, active)}</div> : <div className="dashboard-lenses-empty">
-                    <span className="dashboard-lenses-empty-mark" aria-hidden="true">◎</span>
-                    <span className="dashboard-lenses-eyebrow">A NEW PERSPECTIVE</span>
-                    <h3>What should {active.name} help you see?</h3>
-                    <p>Ask for a comparison, a roster breakdown, or the numbers you check most. Alex will build a view you can make your own.</p>
-                    <button type="button" className="dashboard-lenses-button dashboard-lenses-primary" onClick={() => openBuilder(documentRef.current, true)} disabled={Boolean(form)}>Start with Alex</button>
-                </div>)}
+                {form !== 'create' && (active.layout.length ? <div key={active.id} className={'dashboard-lenses-page dashboard-lenses-page-' + motion}>{renderCanvas(active.layout, active)}</div> : null)}
             </div>
-            {count > 1 && form !== 'create' && <p className="dashboard-lenses-swipe-hint"><span aria-hidden="true">↔</span> Swipe the view to change lenses</p>}
             {editing && <window.WR.DashboardBuilderPanel key={scope + ':' + editing.id} layout={editing.layout} catalog={catalog} league={league} dataContext={dataContext} scope={scope} lensId={editing.id} lensName={saved.lenses.find(lens => lens.id === editing.id)?.name || active.name} creating={editing.creating} otherReminderViews={saved.lenses.filter(lens => lens.id !== editing.id).flatMap(customViews)} normalizeLayout={layout => store.prepareLayout(editing.expected, editing.id, layout, catalog)} onSave={saveLens} onClose={closeBuilder} renderPreview={renderPreview} />}
         </section>;
     }

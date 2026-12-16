@@ -33,13 +33,14 @@ function WrWireRivalryEditor({ league, priorSeasons = [], weeks = [], throughWee
                 try { api.remove(league, pair.owners, priorSeasons); clear(); setVersion(n => n + 1); setMessage('Rivalry removed.'); onChange?.(); }
                 catch (e) { setError(e.message); }
             }}>Remove<span className="wr-wire-sr-only"> {pair.owners.map(teamName).join(' vs. ')}</span></button></div></li>;
-        })}</ul> : null}
+        })}</ul> : games.length ? <p>Automatic coverage only</p> : null}
         {games.length ? <form onSubmit={save}>
             <label>First team<select aria-label="First rivalry team" required value={first} disabled={editing} onChange={e => setFirst(e.target.value)}><option value="">Choose a team</option>{teams.map(t => <option key={t.owner} value={t.owner} disabled={!met(t.owner, second)}>{t.name}</option>)}</select></label>
             <label>Second team<select aria-label="Second rivalry team" required value={second} disabled={editing} onChange={e => setSecond(e.target.value)}><option value="">Choose a team</option>{teams.map(t => <option key={t.owner} value={t.owner} disabled={!met(t.owner, first)}>{t.name}</option>)}</select></label>
             <label>Rivalry name <span>(optional)</span><input aria-label="Rivalry name" value={name} maxLength={60} onChange={e => setName(e.target.value)} /></label>
             <div className="wr-wire-rivalry-actions"><button type="submit" disabled={!first || !second || !met(first,second)}>{editing ? 'Save rivalry' : 'Follow rivalry'}</button>{editing && <button type="button" onClick={clear}>Cancel edit</button>}</div>
         </form> : !pairs.length && <p>No verified meetings.</p>}
+        {!!(games.length || pairs.length) && <p className="wr-journal-footnote">Saved for your account in this browser. Applies to single-league and multi-league editions.</p>}
         {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
     </section>;
 }

@@ -154,7 +154,7 @@
             + liveTradeTimingLabel(tradeWindow) + ' at ' + tradeWindow.pickLabel + ': '
             + (suggestion.label || tradeWindow.motive || 'Trade window') + ' with ' + tradeWindow.teamName
             + '. Give ' + give + '; get ' + get + '. '
-            + tradeWindow.likelihood + '% acceptance vs ' + tradeWindow.acceptanceLine + '% Buyer Line.';
+            + 'Score ' + tradeWindow.likelihood + '/100 · Buyer line ' + tradeWindow.acceptanceLine + '/100.';
     }
 
     function formatLiveClockTime(ts) {
@@ -1658,7 +1658,7 @@
                     const sleeperPicks = await window.DraftCC.ghostReplay.loadReplayPicks(activeState.sleeperDraftId);
                     if (sleeperPicks.length) {
                         replay = window.DraftCC.ghostReplay.buildReplayState(activeState, sleeperPicks);
-                        narrative = '👻 GHOST REPLAY · ' + sleeperPicks.length + ' picks loaded. Use the scrubber to time-travel.';
+                        narrative = '👻 GHOST REPLAY · ' + sleeperPicks.length + ' picks';
                     } else {
                         alert('The selected draft has no picks yet — nothing to replay. Pick a completed draft, or try Live Sync mode for a draft in progress.');
                         return;
@@ -2235,16 +2235,6 @@
         // auction league as "Linear draft" — contradicting the draft-source line
         // rendered directly underneath, which reads Sleeper's real draft.type.
         const isAuctionSetup = state.draftMechanic === 'auction';
-        const setupSummaryParts = [
-            variantLabels[state.variant] || 'Dynasty Start Up pool',
-            isAuctionSetup ? 'Auction draft' : (state.draftType === 'snake' ? 'Snake draft' : 'Linear draft'),
-            state.rounds + ' rounds',
-            state.leagueSize + ' teams',
-        ];
-        // The budget is what "Draft Order" would have told you on a turns draft —
-        // surface it in its place rather than leaving the line a segment shorter.
-        if (isAuctionSetup) setupSummaryParts.push('$' + Math.max(1, Number(state.auctionBudget) || 200) + ' budget');
-        const setupSummary = setupSummaryParts.join(' - ');
         const paceLabel = state.mode === 'manual'
             ? 'manual entry'
             : state.mode === 'live-sync'
@@ -2378,9 +2368,6 @@
                 >
                     {state.variant === 'rookie' && !csvReady ? 'LOADING PROSPECTS...' : 'START MOCK DRAFT'}
                 </button>
-                <div className="draft-setup-note" style={{ marginTop: 10 }}>
-                    {setupSummary}. Owner DNA, needs, draft history, and your saved Big Board order will drive the room.
-                </div>
             </section>
         );
 
@@ -2455,10 +2442,6 @@
                             Draft Setup below, auto-applied when the upcoming draft resolves. */}
 
                     <section className="draft-setup-panel draft-setup-config-card">
-                        <div className="draft-hq-panel-head">
-                            <span>Draft Setup</span>
-                            <em>{setupSummary}</em>
-                        </div>
                         {/* Draft Source (owner ask): league settings are the default;
                             the custom pool choices hide behind "Other". */}
                         <div className="draft-setup-label">Draft Source</div>
@@ -2466,11 +2449,10 @@
                             <button type="button" className={!showPoolOther && matchesUpcoming ? 'is-active' : ''} disabled={!upcoming}
                                 onClick={() => { setShowPoolOther(false); applyUpcomingDraft(); }}>
                                 League settings
-                                <span>{upcoming ? `${upcoming.rounds || '?'} rds x ${upcoming.teams || '?'} - ${upcoming.type || 'snake'} - ${variantLabels[upcoming.variant] || upcoming.variant || 'rookie pool'}` : 'no scheduled draft found'}</span>
+                                <span>{upcoming ? variantLabels[upcoming.variant] || upcoming.variant || 'Rookie pool' : 'No scheduled draft'}</span>
                             </button>
                             <button type="button" className={showPoolOther || !upcoming || !matchesUpcoming ? 'is-active' : ''} onClick={() => setShowPoolOther(v => !v)}>
-                                Other
-                                <span>custom pool + structure</span>
+                                Custom settings
                             </button>
                         </div>
                         {(showPoolOther || !upcoming) && (<>
@@ -2701,7 +2683,7 @@
                     <div style={{ flex: '1 1 220px', minWidth: 0, color: 'var(--silver)', fontSize: 'var(--text-micro, 0.6875rem)', lineHeight: 1.45 }}>
                         {hasReal
                             ? <>Latest real draft{latestReal ? ' (' + (ccIsPro() && latestReal.grade?.letter ? 'grade ' + latestReal.grade.letter + ' - ' : '') + when(latestReal.savedAt) + ')' : ''} {on ? 'is adjusting' : 'can adjust'} the model. Mock results never feed it.</>
-                            : 'No real draft on record yet - finish a live draft and its learnings can drive the model.'}
+                            : 'No saved live draft recaps for this league.'}
                     </div>
                     {hasReal && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, width: '100%' }}>
@@ -3123,9 +3105,6 @@
         };
         const signal = currentProfile?.aiSignals || {};
         const signalRows = [
-            ['Owner history', signal.ownerHistory ?? state.draftTuning?.ownerDna],
-            ['Class crop', signal.classCrop ?? state.draftTuning?.classValue],
-            ['Roster fit', signal.rosterFit ?? state.draftTuning?.needFit],
             ['Trades', signal.tradeMode || (Number(state.draftTuning?.tradeActivity || 0) <= 3 ? 'off' : 'normal')],
             ['Variance', signal.varianceModel || 'balanced'],
         ];
@@ -3152,6 +3131,7 @@
                                 <button
                                     key={preset.id}
                                     type="button"
+                                    aria-pressed={active}
                                     onClick={() => applyPreset(preset)}
                                     style={{
                                         minHeight: 68,
@@ -3177,12 +3157,9 @@
                         alignItems: 'start',
                     }}>
                         <div style={{ minWidth: 0 }}>
-                            <div style={{ color: 'var(--white)', fontWeight: 900, fontSize: '0.8rem', fontFamily: FONT_UI }}>
-                                {currentProfile?.label || 'Front Office Blend'}
-                            </div>
-                            <div style={{ color: 'var(--silver)', opacity: 0.72, fontSize: 'var(--text-micro, 0.6875rem)', lineHeight: 1.45, marginTop: 3 }}>
-                                {currentProfile?.philosophy || 'Balanced board, owner history, roster fit, and normal trade pressure.'}
-                            </div>
+                            {!presets.some(preset => preset.id === activePresetId) && currentProfile?.label && (
+                                <strong>{currentProfile.label}</strong>
+                            )}
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 8 }}>
                                 {signalRows.map(([label, value]) => (
                                     <span key={label} style={{ fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', border: '1px solid var(--ov-5, rgba(255,255,255,0.08))', borderRadius: 4, padding: '3px 5px', background: 'var(--ov-2, rgba(255,255,255,0.025))' }}>
@@ -4420,7 +4397,7 @@
                         <strong>{offer.fromName || 'Opponent'} wants the pick</strong>
                         <span>You give {give}; you get {get}</span>
                     </div>
-                    <b>{offer.likelihood || 0}%</b>
+                    <b>Score {Number.isFinite(offer.likelihood) ? offer.likelihood + '/100' : '—'}</b>
                 </div>
                 <div className="mock-alex-note">
                     <strong>Alex</strong>
@@ -5158,7 +5135,7 @@
                     <div className="mock-panel-head"><span>Nomination</span><em>{state.picks.length} / {(state.rounds || 0) * (state.leagueSize || 0)}</em></div>
                     <div className="mock-empty">
                         {isUserNominator
-                            ? 'Your turn to nominate — pick a player from the board below.'
+                            ? 'Your nomination'
                             : mockTeamName(state, nominatorRosterId) + ' is choosing who to nominate…'}
                     </div>
                 </section>
@@ -5762,7 +5739,7 @@
                                         {insightCard(
                                             'Best Pick',
                                             bestPick ? `${bestPick.name} #${bestPick.overall}` : 'No pick',
-                                            bestPick ? `${bestPick.pos || '?'} · ${fmtDhq(bestPick.dhq)} DHQ${bestPick.valueDelta > 0 ? ' · +' + bestPick.valueDelta + ' value slots' : ''}` : 'Make a pick to generate a value read.',
+                                            bestPick ? `${bestPick.pos || '?'} · ${fmtDhq(bestPick.dhq)} DHQ${bestPick.valueDelta > 0 ? ' · +' + bestPick.valueDelta + ' value slots' : ''}` : null,
                                             'var(--k-2ecc71, #2ecc71)',
                                             bestPick?.pid ? () => openRecapPlayer(bestPick.pid) : null
                                         )}
@@ -5776,7 +5753,7 @@
                                         {insightCard(
                                             'Worst Pick',
                                             worstPick ? `${worstPick.name} #${worstPick.overall}` : 'No picks',
-                                            worstPick ? `${worstPick.pos || '?'} · ${fmtDhq(worstPick.dhq)} DHQ${worstPick.efficiency != null ? ' · ' + Math.round(worstPick.efficiency * 100) + '% of expected' : ''}` : 'Make a pick to surface your lowest-value selection.',
+                                            worstPick ? `${worstPick.pos || '?'} · ${fmtDhq(worstPick.dhq)} DHQ${worstPick.efficiency != null ? ' · ' + Math.round(worstPick.efficiency * 100) + '% of expected' : ''}` : null,
                                             worstPick ? 'var(--k-e74c3c, #e74c3c)' : 'var(--silver)',
                                             worstPick?.pid ? () => openRecapPlayer(worstPick.pid) : null
                                         )}
@@ -7182,7 +7159,7 @@
                             <span style={readText}>{' — '}{liveTradeWindow
                                 ? (liveTradeWindow.viable === false
                                     ? 'no viable trade'
-                                    : (liveTradeWindow.teamName + ' · ' + liveTradeWindow.likelihood + '% / ' + liveTradeWindow.acceptanceLine + '%'))
+                                    : (liveTradeWindow.teamName + ' · ' + 'Score ' + liveTradeWindow.likelihood + '/100 · Buyer line ' + liveTradeWindow.acceptanceLine + '/100'))
                                 : 'no live window'}
                                 {ownerTell?.text ? <span style={{ color: ALEX }}> · ⚑ {ownerTell.text}</span> : null}
                             </span>
@@ -7463,7 +7440,7 @@
             }}>
                 <div style={{ flex: '1 1 240px', minWidth: 0 }}>
                     <div style={{ color: 'var(--white)', fontSize: 'var(--text-micro, 0.6875rem)', fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {offer.partnerName || 'Trade partner'} · {offer.likelihood || 0}% / {offer.acceptanceLine || 70}% Buyer Line
+                        {offer.partnerName || 'Trade partner'} · Score {Number.isFinite(offer.likelihood) ? offer.likelihood + '/100' : '—'} · Buyer line {offer.acceptanceLine || 70}/100
                     </div>
                     <div style={{ color: 'var(--silver)', opacity: 0.74, fontSize: 'var(--text-micro, 0.6875rem)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 2 }}>
                         <span style={{ color: statusColor, fontWeight: 800, textTransform: 'uppercase' }}>{status}</span> · Give {offer.giveText || 'package'} / Get {offer.getText || 'package'}
@@ -7772,9 +7749,9 @@
                         textAlign: 'right',
                         flexShrink: 0,
                     }}>
-                        {!viable ? 'No deal' : tradeWindow.likelihood + '% / ' + tradeWindow.acceptanceLine + '%'}
+                        {!viable ? 'No deal' : tradeWindow.likelihood + ' / ' + tradeWindow.acceptanceLine}
                         <div style={{ color: 'var(--silver)', opacity: 0.68, fontSize: 'var(--text-micro, 0.6875rem)', fontFamily: FONT_UI, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                            {!viable ? 'Below counter line' : 'Buyer Line'}
+                            {!viable ? 'Below counter line' : 'Score / Buyer line'}
                         </div>
                     </div>
                     <button
@@ -8205,15 +8182,15 @@
             ? window.DraftCC.liveDecisionEngine.buildRedraftRoomRead(state)?.forecasts.find(f => Number(f.slot?.overall) === Number(currentSlot?.overall)) : null;
         const lp = pro ? isRedraftLive(state) ? liveForecast?.player : onClockPersona?.predictions?.likelyPick : null;
         const draftCastIntel = state.phase === 'complete' ? null : isUserTurn
-            ? { tag: 'PICK', accent: 'var(--bad, #e5534b)', text: "You're up — open the Big Board and make the call", onTap: () => setPhTab('board') }
+            ? { tag: 'PICK', accent: 'var(--bad, #e5534b)', text: "You're on the clock", onTap: () => setPhTab('board') }
             : {
                 tag: 'Intel',
                 accent: 'var(--gold)',
                 text: lp?.name
-                    ? 'Likely: ' + lp.name + (lp.pos ? ' (' + lp.pos + ')' : '') + ' — tap for the full read'
+                    ? 'Likely: ' + lp.name + (lp.pos ? ' (' + lp.pos + ')' : '')
                     : onClockPersona
-                        ? 'Scout ' + (onClockPersona.teamName || 'the room') + ' — tap for the full read'
-                        : 'Opponent intel — tap to open',
+                        ? 'Scout ' + (onClockPersona.teamName || 'the room')
+                        : 'Scout opponents',
                 onTap: () => setPhPanel('intel'),
             };
         // Swipe left/right between FEED / BOARD / ROSTER (native-feel, no deps).

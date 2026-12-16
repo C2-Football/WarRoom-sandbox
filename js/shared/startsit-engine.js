@@ -23,14 +23,18 @@
     const RECV_FIELDS = ['rec', 'rec_yd', 'rec_td', 'rec_2pt', 'rec_tgt', 'rec_fd'];
     const PRODUCTION_FIELDS = new Set([].concat(PASS_FIELDS, RUSH_FIELDS, RECV_FIELDS));
 
-    // Flex slot eligibility (mirrors FLEX_ALLOWED in trade-calc.js).
+    // Shared rule table for historical, projected and hypothetical lineups.
     const FLEX_ALLOWED = {
-        REC_FLEX: ['WR', 'TE'], FLEX: ['RB', 'WR', 'TE'], WRTQ: ['QB', 'RB', 'WR', 'TE'],
+        WRRB_FLEX: ['WR', 'RB'], REC_FLEX: ['WR', 'TE'], FLEX: ['RB', 'WR', 'TE'], WRTQ: ['QB', 'RB', 'WR', 'TE'],
         SUPER_FLEX: ['QB', 'RB', 'WR', 'TE'], IDP_FLEX: ['DL', 'LB', 'DB'],
         WILDCARD: ['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB'],
     };
     const BASE_POSITIONS = new Set(['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB']);
-    const BENCH_SLOTS = new Set(['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'RES']);
+    const BENCH_SLOTS = new Set(['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'RES', 'RESERVE']);
+    const IDP_GROUPS = { DE:'DL', DT:'DL', NT:'DL', IDL:'DL', EDGE:'DL', CB:'DB', S:'DB', SS:'DB', FS:'DB', OLB:'LB', ILB:'LB', MLB:'LB' };
+    const SLOT_ALIASES = { 'D/ST':'DEF', DST:'DEF', PK:'K', SUPERFLEX:'SUPER_FLEX', SFLEX:'SUPER_FLEX', QB_FLEX:'SUPER_FLEX',
+        'Q/W/R/T':'SUPER_FLEX', OP:'SUPER_FLEX', WRRBTE_FLEX:'FLEX', 'WR/RB/TE':'FLEX', 'W/R/T':'FLEX', 'WR/TE':'REC_FLEX',
+        'W/T':'REC_FLEX', 'WR/RB':'WRRB_FLEX', 'W/R':'WRRB_FLEX', IDP:'IDP_FLEX' };
 
     // Default week-to-week relative variance by position (used to build the
     // floor↔ceiling band when we have no measured per-player variance yet).
@@ -39,13 +43,18 @@
 
     function normSlot(slot) {
         const raw = String(slot || '').trim().toUpperCase();
-        if (raw === 'D/ST' || raw === 'DST') return 'DEF';
-        if (raw === 'PK') return 'K'; // MFL kicker slot code
-        if (raw === 'SUPERFLEX') return 'SUPER_FLEX';
-        if (raw === 'WR/RB/TE' || raw === 'W/R/T') return 'FLEX';
-        if (raw === 'WR/TE' || raw === 'W/T') return 'REC_FLEX';
-        if (raw === 'Q/W/R/T' || raw === 'OP') return 'SUPER_FLEX';
-        return raw;
+        return SLOT_ALIASES[raw] || raw;
+    }
+    function slotEligibility(raw) {
+        const slot = normSlot(raw);
+        return FLEX_ALLOWED[slot] || (BASE_POSITIONS.has(slot) || IDP_GROUPS[slot] ? [slot] : null);
+    }
+    function eligiblePlayer(player, allowed) {
+        if (!allowed) return false;
+        return [player?.position || player?.pos, ...(player?.fantasy_positions || [])].some(value => {
+            const pos = normSlot(value);
+            return allowed.includes(pos) || !!IDP_GROUPS[pos] && allowed.includes(IDP_GROUPS[pos]);
+        });
     }
 
     function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
@@ -208,73 +217,95 @@
         const score = calcFn || root.calcFantasyPts || (App.Sleeper && App.Sleeper.calcFantasyPts);
         if (typeof score !== 'function') throw new Error('startsit: no calcFantasyPts available');
         const sl = (proj && proj.statLine) || {};
-        const details = typeof score.detailed === 'function' ? score.detailed(sl.median, scoring, proj?.position) : null;
-        const scoreLine = line => line ? score(line, scoring, proj?.position) : 0;
+        const blank = { median:null, floor:null, ceiling:null };
+        if (OUT_STATUSES.has(String(proj?.injuryStatus || '').toUpperCase()))
+            return { ...proj, available:false, points:{median:0,floor:0,ceiling:0} };
+        if (!sl.median)
+            return { ...proj, available:false, points:blank, unavailableReason:'No projection baseline.' };
+        const details = typeof score.detailed === 'function' ? score.detailed(sl.median, scoring, proj?.position, 'projection') : null;
+        const scoreLine = line => line ? score(line, scoring, proj?.position, 'projection') : 0;
         const pts = {
             median: scoreLine(sl.median),
             floor: scoreLine(sl.floor),
             ceiling: scoreLine(sl.ceiling),
         };
+        // A negative scoring line reverses the usual production floor/ceiling.
+        if (Number.isFinite(pts.median) && sl.floor && sl.ceiling) {
+            const scores = [pts.median,pts.floor,pts.ceiling];
+            pts.floor = Math.min(...scores);
+            pts.ceiling = Math.max(...scores);
+        }
         if (proj.availabilityUnknown && details?.supported !== false) return { ...proj, conditionalPoints: pts, points: { median: null, floor: null, ceiling: null }, scoringSupport: details, available: false, unavailableReason: 'Participation is unresolved; healthy-production scenario only. No participation probability assumed.' };
         return { ...proj, points: pts, scoringSupport: details, available: proj.available !== false && details?.supported !== false, ...(details?.supported === false ? { points: { median: null, floor: null, ceiling: null }, unavailableReason: 'Unsupported scoring: ' + details.unsupported.join(', ') } : {}) };
     }
 
     // ── Lineup solver ────────────────────────────────────────────────
-    // Exact optimal starting lineup for nested (laminar) slot eligibility —
-    // i.e. every real fantasy roster. Process slots narrowest-eligibility
-    // first, assigning the best unused eligible+available player. This is
-    // provably optimal when eligibility sets are nested (QB ⊂ SUPER_FLEX,
-    // RB/WR/TE ⊂ FLEX ⊂ SUPER_FLEX, …), which holds for standard formats.
-    //
-    // players: [{ pid, pos, available, pts }] (pts = objective score)
-    // rosterPositions: raw slot array from the league (BN/IR/TAXI ignored)
-    // returns { total, starters:[{pid,slot,pts,pos}], slots:[{slot,pid|null}] }
-    function optimalLineupWeekly(players, rosterPositions) {
-        const pool = (players || [])
-            .filter(p => p && p.available !== false && Number.isFinite(p.pts))
-            .map(p => ({ ...p, pos: String(p.pos || '').toUpperCase() }))
-            .sort((a, b) => b.pts - a.pts);
-
-        const slots = (rosterPositions || [])
-            .map(normSlot)
-            .filter(s => s && !BENCH_SLOTS.has(s))
-            .map(s => {
-                const elig = FLEX_ALLOWED[s] || (BASE_POSITIONS.has(s) ? [s] : null);
-                return elig ? { slot: s, elig, size: elig.length } : null;
-            })
-            .filter(Boolean)
-            // narrowest eligibility first; dedicated slots before flex on ties
-            .sort((a, b) => a.size - b.size);
-
-        const used = new Set();
-        const starters = [];
-        const filled = [];
-        let total = 0;
-        for (const sl of slots) {
-            let best = null;
-            for (const p of pool) {
-                if (used.has(p.pid)) continue;
-                if (sl.elig.includes(p.pos)) { best = p; break; } // pool is pre-sorted desc
-            }
-            if (best) {
-                used.add(best.pid);
-                total += best.pts;
-                starters.push({ pid: best.pid, slot: sl.slot, pts: best.pts, pos: best.pos });
-                filled.push({ slot: sl.slot, pid: best.pid });
-            } else {
-                filled.push({ slot: sl.slot, pid: null });
-            }
+    // Maximum-cardinality, maximum-weight matching. Feasible player sets
+    // form a transversal matroid. In descending score order, accept a player
+    // iff an augmenting path exists, including through dual-eligible starters.
+    // Keep output aligned with the provider's submitted starter indices.
+    function optimalLineupWeekly(players, rosterPositions, roster = {}) {
+        const slots = (rosterPositions || []).map(normSlot).filter(s => !BENCH_SLOTS.has(s))
+            .map(slot => ({ slot, allowed: slotEligibility(slot), player: null, locked: false }));
+        const unknownSlots = slots.filter(s => !s.allowed).map(s => s.slot);
+        const ordered = slots.filter(s => s.allowed).sort((a, b) => a.allowed.length - b.allowed.length);
+        const reserve = new Set([...(roster.reserve || []), ...(roster.taxi || []), ...(roster.ir || [])].map(String));
+        const locks = new Set((roster.locked_players || []).map(String));
+        const pool = new Map();
+        for (const p of players || []) {
+            const id = String(p?.pid ?? '');
+            if (!id || id === '0' || reserve.has(id)) continue;
+            if (p.locked) locks.add(id);
+            if (Number.isFinite(p.pts) && !pool.has(id)) pool.set(id, p);
         }
-        return { total: Math.round(total * 10) / 10, starters, slots: filled, used };
+        let invalidLock = false;
+        slots.forEach((slot, i) => {
+            const id = String(roster.starters?.[i] ?? '');
+            if (!locks.has(id)) return;
+            slot.locked = true;
+            const p = pool.get(id);
+            if (!p || !eligiblePlayer(p, slot.allowed)) { invalidLock = true; return; }
+            slot.player = p;
+            pool.delete(id);
+        });
+        function place(p, seen) {
+            // Prefer a free slot so a higher-ranked QB stays at QB over superflex.
+            const free = ordered.find(slot => !slot.locked && !slot.player && eligiblePlayer(p, slot.allowed));
+            if (free) { free.player = p; return true; }
+            for (const slot of ordered) {
+                if (slot.locked || seen.has(slot) || !eligiblePlayer(p, slot.allowed)) continue;
+                seen.add(slot);
+                if (place(slot.player, seen)) {
+                    slot.player = p;
+                    return true;
+                }
+            }
+            return false;
+        }
+        for (const p of [...pool.values()].sort((a,b) => b.pts - a.pts)) {
+            if (p.available !== false && !locks.has(String(p.pid))) place(p, new Set());
+        }
+        const starters = slots.filter(s => s.player).map(({slot, player: p}) =>
+            ({ pid: p.pid, pos: normSlot(p.pos || p.position), slot, pts: p.pts }));
+        const total = starters.reduce((sum,p) => sum + p.pts, 0);
+        const complete = slots.length > 0 && starters.length === slots.length && !invalidLock;
+        return { total: Math.round(total * 10) / 10, starters, used: new Set(starters.map(p => p.pid)),
+            slots: slots.map(s => ({ slot:s.slot, pid:s.player?.pid ?? null })), complete, unknownSlots, invalidLock };
     }
 
     // Diff the optimal lineup against the user's CURRENT starters. Returns
     // the point delta left on the bench + the concrete swaps to make.
     // scoreOf(pid) → objective points for a player id.
     function lineupDelta(currentStarterIds, optimal, scoreOf) {
-        const optIds = new Set(optimal.starters.map(s => s.pid));
-        const curIds = (currentStarterIds || []).filter(Boolean).map(String);
-        const curTotal = curIds.reduce((s, pid) => s + (Number(scoreOf(pid)) || 0), 0);
+        if (optimal.complete === false || optimal.invalidLock) {
+            return { currentTotal:null, optimalTotal:null, delta:null, startInstead:[], benchInstead:[], isOptimal:null, complete:false };
+        }
+        const optIds = new Set(optimal.starters.map(s => String(s.pid)));
+        const curIds = [...new Set((currentStarterIds || []).filter(Boolean).map(String).filter(id => id !== '0'))];
+        const current = curIds.map(pid => scoreOf(pid));
+        if (!current.every(Number.isFinite)) return { currentTotal:null, optimalTotal:optimal.total,
+            delta:null, startInstead:[], benchInstead:[], isOptimal:null, complete:false };
+        const curTotal = current.reduce((s,pts)=>s+pts,0);
         const benched = optimal.starters.filter(s => !curIds.includes(String(s.pid))); // should start, currently benched
         const sitters = curIds.filter(pid => !optIds.has(String(pid)));                // currently starting, should sit
         return {
@@ -289,7 +320,7 @@
 
     const StartSit = {
         FLEX_ALLOWED, BASE_POSITIONS, DEFAULT_VARIANCE, LEAGUE_AVG_IMPLIED,
-        normSlot, perGameLine, blendLines,
+        normSlot, slotEligibility, eligiblePlayer, BENCH_SLOTS, perGameLine, blendLines,
         applyMatchup, applyVegas, applyWeather, scaleLine, availability, matchupGrade,
         projectPlayerWeek, scoreProjection,
         optimalLineupWeekly, lineupDelta,

@@ -188,13 +188,11 @@
         const activeRound = desk.rounds.at(-1);
         const headline = desk.remaining ? raceHeadline(desk)
             : desk.champion ? `${desk.champion} takes the Vault title.`
-            : activeRound && !activeRound.past && activeRound.week === desk.finalWeek ? 'Two teams. One last argument.'
-                : activeRound?.matches.some(match => match.includesUser) ? 'The bracket is set. Reputation gets no bye.'
-                    : 'The bracket moves on. Pick a game to follow.';
+            : null;
         return h('section', { className: 'tl-card tl-postseason-desk', 'aria-label': 'The Desk' },
             h('header', null, h('span', { className: 'tl-eyebrow' }, 'THE DESK'),
                 h('h2', null, desk.remaining ? 'Playoff Hunt' : activeRound?.name || 'Playoff field'),
-                h('p', null, headline)),
+                headline && h('p', null, headline)),
             desk.remaining > 0
                 ? h(React.Fragment, null, h('p', { className: 'tl-desk-context' },
                     `${desk.remaining} regular-season ${desk.remaining === 1 ? 'week' : 'weeks'} left · Top ${desk.count} advance`), h(Field, { desk }))

@@ -21,7 +21,8 @@ REPOSITORY = 'C2-Football/WarRoom'
 BUILD_TOOLCHAIN = {'node': 'v20.20.2', 'zlib': '1.3.1-e00f703'}
 PREFIX = '.github/c2-releases/'
 FUNCTIONS = ('league-cup', 'time-league', 'duat')
-CONTROLS = ('scripts/c2-edge-release.py', 'scripts/extract-edge-source.mjs', '.github/workflows/deploy-functions.yml',
+VAULT_GUARD = 'scripts/vault-distribution.cjs'
+CONTROLS = (VAULT_GUARD, 'scripts/c2-edge-release.py', 'scripts/extract-edge-source.mjs', '.github/workflows/deploy-functions.yml',
             'supabase/config.toml', 'package.json', 'package-lock.json')
 GENERATED = {'time-league': 'supabase/functions/time-league/runtime.js',
              'duat': 'supabase/functions/duat/runtime.js'}
@@ -106,6 +107,16 @@ def selected_functions(values):
     if not isinstance(values, list) or not values or len(set(values)) != len(values) or any(value not in FUNCTIONS for value in values):
         raise Rejected('C2 may release only league-cup, time-league and duat; use the owning repository for all other endpoints')
     return sorted(values)
+
+
+def require_distribution_clearance(root, head, selected):
+    # A mixed plan must stop in full before the first deployment. Verifying
+    # candidate hashes alone does not clear the data embedded in runtime.js.
+    if 'time-league' in selected:
+        content(root, head, VAULT_GUARD)
+        check = subprocess.run(['node', VAULT_GUARD], cwd=root, capture_output=True, text=True)
+        if check.returncode:
+            raise Rejected(check.stderr.strip() or 'Vault distribution clearance check failed')
 
 
 def tracked(root, head):
@@ -389,6 +400,7 @@ def prepare(root, head, base, selected, manifest_path):
     commit(root, head)
     commit(root, base)
     selected = selected_functions(selected)
+    require_distribution_clearance(root, head, selected)
     if not re.fullmatch(re.escape(PREFIX) + r'[a-z0-9-]+\.json', manifest_path or '') or Path(root, manifest_path).exists():
         raise Rejected('Choose a new .github/c2-releases/<name>.json path')
     generated = {}
@@ -436,6 +448,7 @@ def main():
                 raise Rejected('Manual game releases run only from the owning C2 main branch')
             manifest = validate_manifest(root, args.head, args.manifest)
             selected = manifest['functions']
+            require_distribution_clearance(root, args.head, selected)
             if args.command in ('verify', 'verify-deployed'):
                 verify_hosted(root, args.head, manifest, args.function, args.command == 'verify-deployed')
         if os.environ.get('GITHUB_OUTPUT'):

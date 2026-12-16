@@ -434,7 +434,7 @@
         const lines = [
             'Mode: ' + d.modeLabel + ' — ' + d.directive,
             'Timeline: ' + d.timelineLabel,
-            'Trade aggression: ' + d.aggression + ' (acceptance floor ' + d.acceptanceFloor + '%)',
+            'Trade aggression: ' + d.aggression + ' (minimum negotiation score ' + d.acceptanceFloor + '/100)',
             'Market posture: ' + d.marketPostureLabel,
             'Draft style: ' + d.draftStyleLabel,
         ];

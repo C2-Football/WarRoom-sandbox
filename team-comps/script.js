@@ -11,19 +11,18 @@
  * - Status coloring stays on the td.player via psStarter/psIR/psTaxi/psRookie.
  *************************************************/
 
+(function () {
+if (window.dhqForwarding) return;
+const entry = window.WR.EntryIntent;
+const requested = entry.read();
 const SPORT = "nfl";
-
-// Defaults
-const DEFAULT_LEAGUE_SEASON = "2026";
-const DEFAULT_STATS_SEASON = "2025";
-const DEFAULT_USERNAME = "";
-
-// Dropdown year range
-const LEAGUE_SEASON_YEARS = ["2023", "2024", "2025", "2026"];
-const STATS_SEASON_YEARS = ["2023", "2024", "2025"];
+const DEFAULT_LEAGUE_SEASON = requested.season || String(new Date().getFullYear());
+const DEFAULT_STATS_SEASON = requested.stats || DEFAULT_LEAGUE_SEASON;
+const LEAGUE_SEASON_YEARS = entry.seasons(DEFAULT_LEAGUE_SEASON);
+const STATS_SEASON_YEARS = entry.seasons(DEFAULT_STATS_SEASON);
 
 const POS_ORDER = ["QB", "RB", "WR", "TE", "K", "DEF", "DL", "LB", "DB", "OTHER"];
-const PICK_YEARS = [2026, 2027, 2028];
+const pickYears = () => state.pickYears;
 
 // Mobile breakpoint (matches your CSS phone rules)
 const PHONE_MAX_WIDTH = 520;
@@ -46,9 +45,6 @@ const elMainBtn = document.getElementById("mainBtn");
 
 // Activity DOM hook
 const elActivityList = document.getElementById("activityList");
-
-// ===== LocalStorage keys =====
-const LS_LOCKED_USERNAME = "od_locked_username_v2";
 
 // ===== State =====
 let state = {
@@ -86,7 +82,8 @@ let state = {
   // Draft picks
   tradedPicks: [],
   picksByOwnerId: {},
-  draftRounds: 7,
+  pickYears: [],
+  pickCoverage: {},
 };
 
 function isPhone() {
@@ -127,18 +124,8 @@ function fillSelect(el, years, defaultVal) {
    - After first successful load: stored + auto-filled + locked
 ========================= */
 
-function lockUsername(username) {
-  const u = (username || "").trim();
-  if (!u) return;
-  localStorage.setItem(LS_LOCKED_USERNAME, u);
-  if (elUsername) {
-    elUsername.value = u;
-    elUsername.disabled = true; // lock after first successful load
-  }
-}
-
 function initUsernameLockUI() {
-  const locked = (localStorage.getItem(LS_LOCKED_USERNAME) || "").trim();
+  const locked = entry.username();
 
   // Fill dropdowns
   fillSelect(elSeason, LEAGUE_SEASON_YEARS, DEFAULT_LEAGUE_SEASON);
@@ -169,10 +156,10 @@ async function loadNFLState() {
   try {
     const s = await fetchJSON(`https://api.sleeper.app/v1/state/${SPORT}`);
     state.nflState = s;
-    state.week = Number(s?.week) || 1;
+    state.week = Number(s?.week) || null;
   } catch (e) {
     state.nflState = null;
-    state.week = 1;
+    state.week = null;
   }
 }
 
@@ -409,15 +396,11 @@ function ordinal(n) {
   return n + (s[(v - 20) % 10] || s[v] || s[0]);
 }
 
-function fantasyPointsFromScoring(statsObj, scoring) {
-  if (!statsObj || !scoring) return 0;
-  let pts = 0;
-
-  for (const [key, mult] of Object.entries(scoring)) {
-    if (typeof mult !== "number") continue;
-    if (statsObj[key] !== undefined) pts += toNumber(statsObj[key]) * mult;
-  }
-  return pts;
+function observed(stats, player, period = 'season') {
+  const weekly = period === 'week';
+  return window.calcFantasyPts.observed(stats, state.scoring, player.position, {
+    period, season: weekly ? state.season : state.statsSeason, week: weekly ? state.week : undefined
+  });
 }
 
 /* =========================
@@ -537,21 +520,21 @@ async function ensureProjectionForPlayer(playerId) {
   const pid = String(playerId || "");
   if (!pid) return;
 
-  if (state.projStatsByPlayerId[pid]) return;
+  if (!state.week || Object.hasOwn(state.projStatsByPlayerId, pid)) return;
   if (state._projInFlight[pid]) return;
 
-  state._projInFlight[pid] = (async () => {
+  const pending = state._projInFlight;
+  const projections = state.projStatsByPlayerId;
+  pending[pid] = (async () => {
     try {
       const obj = await fetchJSON(projectionEndpoint(pid));
       const stats = obj?.stats && typeof obj.stats === "object" ? obj.stats : obj;
-      if (stats && typeof stats === "object") {
-        state.projStatsByPlayerId[pid] = stats;
-        scheduleProjectionRerender();
-      }
+      projections[pid] = stats && typeof stats === 'object' ? stats : null;
     } catch (e) {
-      // ignore per-player failures
+      projections[pid] = null;
     } finally {
-      delete state._projInFlight[pid];
+      delete pending[pid];
+      if (projections === state.projStatsByPlayerId) scheduleProjectionRerender();
     }
   })();
 }
@@ -561,13 +544,14 @@ function getProjectionPoints(playerObj) {
   if (!pid) return "";
 
   const projStats = state.projStatsByPlayerId[pid];
+  if (!state.week || projStats === null) return '—';
   if (!projStats) {
     ensureProjectionForPlayer(pid);
     return "…";
   }
 
-  const pts = fantasyPointsFromScoring(projStats, state.scoring);
-  return pts ? format1(pts) : "0.0";
+  const { points } = observed(projStats, playerObj, 'week');
+  return points == null ? '—' : format1(points);
 }
 
 function primeProjectionsForRoster(roster) {
@@ -594,8 +578,8 @@ function groupPlayers(playerIds) {
       const bStats = state.statsByPlayerId?.[b.player_id] || null;
 
       // Primary: total season fantasy points
-      const aPts = fantasyPointsFromScoring(aStats, state.scoring);
-      const bPts = fantasyPointsFromScoring(bStats, state.scoring);
+      const aPts = observed(aStats, a).points ?? -Infinity;
+      const bPts = observed(bStats, b).points ?? -Infinity;
       if (bPts !== aPts) return bPts - aPts;
 
       // Tie-break: GP
@@ -631,89 +615,41 @@ function addGroupHeader(tbody, label, count) {
 /* =========================
    Picks helpers
 ========================= */
-function detectPickIdMode() {
-  const rosterIds = new Set(state.rosters.map((r) => String(r.roster_id)));
-  const userIds = new Set(state.users.map((u) => String(u.user_id)));
-
-  let rosterHits = 0, userHits = 0;
-  for (const tp of state.tradedPicks || []) {
-    const oid = String(tp.owner_id ?? "");
-    if (rosterIds.has(oid)) rosterHits++;
-    if (userIds.has(oid)) userHits++;
-  }
-  return rosterHits >= userHits ? "roster" : "user";
-}
-
-function ownerUserIdFromPickOwner(ownerField, mode) {
-  const v = String(ownerField ?? "");
-  if (!v) return null;
-
-  if (mode === "user") return v;
-
-  const roster = state.rosterByRosterId[v];
-  return roster?.owner_id ? String(roster.owner_id) : null;
-}
-
 function fromOwnerIdFromOriginRoster(originRosterId) {
   const r = state.rosterByRosterId[String(originRosterId)];
   return r?.owner_id ? String(r.owner_id) : null;
 }
 
 function buildPicksByOwner() {
-  const mode = detectPickIdMode();
-  const ownerByKey = {};
-
-  for (const r of state.rosters) {
-    const originRosterId = String(r.roster_id);
-    const baselineOwnerUserId = String(r.owner_id);
-
-    for (const y of PICK_YEARS) {
-      for (let rd = 1; rd <= state.draftRounds; rd++) {
-        ownerByKey[`${y}-${rd}-${originRosterId}`] = baselineOwnerUserId;
-      }
-    }
-  }
-
-  for (const tp of state.tradedPicks || []) {
-    const y = Number(tp.season);
-    if (!PICK_YEARS.includes(y)) continue;
-
-    const rd = Number(tp.round);
-    if (!Number.isFinite(rd) || rd < 1 || rd > state.draftRounds) continue;
-
-    const originRosterId = String(tp.roster_id);
-    const newOwnerUserId = ownerUserIdFromPickOwner(tp.owner_id, mode);
-    if (!newOwnerUserId) continue;
-
-    const key = `${y}-${rd}-${originRosterId}`;
-    if (ownerByKey[key] !== undefined) ownerByKey[key] = String(newOwnerUserId);
-  }
-
-  const picksByOwnerId = {};
-  for (const [key, ownerUserId] of Object.entries(ownerByKey)) {
-    const [yStr, rdStr, originRosterId] = key.split("-");
-    const fromOwnerId = fromOwnerIdFromOriginRoster(originRosterId);
-
-    picksByOwnerId[ownerUserId] ||= [];
-    picksByOwnerId[ownerUserId].push({
-      year: Number(yStr),
-      round: Number(rdStr),
-      fromOwnerId,
+  const league = { ...state.league, rosters: state.rosters, tradedPicks: state.tradedPicks,
+    _pickFeedState: Array.isArray(state.tradedPicks) ? 'ready' : 'unavailable',
+    _draftInventory: state.progress.inventory, _draftInventoryState: state.progress.status };
+  const years = new Set();
+  state.picksByOwnerId = {};
+  state.pickCoverage = {};
+  for (const roster of state.rosters) {
+    if (roster.owner_id == null) continue;
+    const cap = window.App.TeamComparison.draftCapital({ league, roster, includeSeasonal: true });
+    state.pickCoverage[roster.owner_id] = cap.complete;
+    state.picksByOwnerId[roster.owner_id] = cap.picks.map(pick => {
+      years.add(pick.year);
+      return { ...pick, fromOwnerId: fromOwnerIdFromOriginRoster(pick.fromRosterId) };
     });
   }
-
-  for (const oid of Object.keys(picksByOwnerId)) {
-    picksByOwnerId[oid].sort((a, b) => a.year - b.year || a.round - b.round);
-  }
-
-  state.picksByOwnerId = picksByOwnerId;
+  state.pickYears = [...years].sort((a,b) => a-b);
 }
 
 function addDraftPicksSection(tbody, ownerId) {
   const picks = state.picksByOwnerId?.[String(ownerId)] || [];
-
+  const complete = state.pickCoverage[ownerId];
+  if (!complete || !state.pickYears.length) {
+    const row = tbody.insertRow();
+    const cell = row.insertCell();
+    cell.colSpan = 7;
+    cell.textContent = complete ? 'No remaining picks' : picks.length ? 'Partial pick inventory' : 'Picks unavailable';
+  }
   const byYear = {};
-  for (const y of PICK_YEARS) byYear[y] = [];
+  for (const y of pickYears()) byYear[y] = [];
   for (const p of picks) {
     const y = Number(p.year);
     byYear[y] ||= [];
@@ -723,14 +659,14 @@ function addDraftPicksSection(tbody, ownerId) {
     byYear[y].sort((a, b) => (Number(a.round) || 0) - (Number(b.round) || 0));
   }
 
-  for (const y of PICK_YEARS) {
+  for (const y of pickYears()) {
     const arr = byYear[y] || [];
 
     if (!arr.length) {
       tbody.appendChild(
         trRow([
           { className: "pos posCell", text: String(y) },
-          { className: "player", text: "— none —" },
+          { className: "player", text: complete ? "None" : "Unverified" },
           { className: "yrs", text: "" },
           { className: "pts", text: "" },
           { className: "gp", text: "" },
@@ -814,7 +750,7 @@ function renderTeamsList() {
       setRosterTitle(elLeftTitle, r.owner_id);
       primeProjectionsForRoster(state.rosterByOwner[r.owner_id]);
       renderCompareTables();
-      setStatus(`Ready ✅ (Left loaded) — Week ${state.week || 1}`);
+      setStatus(state.week ? 'Projections · Week ' + state.week : 'Weekly projections unavailable');
     });
 
     const bR = document.createElement("button");
@@ -825,7 +761,7 @@ function renderTeamsList() {
       setRosterTitle(elRightTitle, r.owner_id);
       primeProjectionsForRoster(state.rosterByOwner[r.owner_id]);
       renderCompareTables();
-      setStatus(`Ready ✅ (Right loaded) — Week ${state.week || 1}`);
+      setStatus(state.week ? 'Projections · Week ' + state.week : 'Weekly projections unavailable');
     });
 
     btnWrap.appendChild(bL);
@@ -880,9 +816,7 @@ function renderSingleRoster(tbody, roster, ownerId, placeholderText) {
 
     for (const p of players) {
       const stats = state.statsByPlayerId?.[p.player_id] || null;
-      const gp = gamesPlayed(stats);
-      const pts = fantasyPointsFromScoring(stats, state.scoring);
-      const avg = gp ? pts / gp : 0;
+      const { games: gp, points: pts, ppg: avg } = observed(stats, p);
       const proj = getProjectionPoints(p);
 
       const url = fantasyProsUrl(p);
@@ -891,10 +825,10 @@ function renderSingleRoster(tbody, roster, ownerId, placeholderText) {
       const phoneLines = phone
         ? [
             `Yrs ${yearsInLeague(p) || "—"}`,
-            `Pts ${pts ? format1(pts) : "0.0"}`,
-            `GP ${gp ? String(gp) : "0"}`,
-            `Avg ${gp ? format1(avg) : "0.0"}`,
-            `Proj ${proj || "0.0"}`
+            `Pts ${pts != null ? format1(pts) : "—"}`,
+            `GP ${gp ? String(gp) : "—"}`,
+            `Avg ${avg != null ? format1(avg) : "—"}`,
+            `Proj ${proj || "—"}`
           ]
         : [];
 
@@ -946,9 +880,9 @@ function renderSingleRoster(tbody, roster, ownerId, placeholderText) {
           { className: "pos posCell", text: p.position || "" },
           { className: `player ${playerStatusClass(roster, p)}`, el: playerEl },
           { className: "yrs", text: phone ? "" : yearsInLeague(p) },
-          { className: "pts", text: phone ? "" : (pts ? format1(pts) : "") },
+          { className: "pts", text: phone ? "" : (pts != null ? format1(pts) : "") },
           { className: "gp", text: phone ? "" : (gp ? String(gp) : "") },
-          { className: "avg", text: phone ? "" : (gp ? format1(avg) : "") },
+          { className: "avg", text: phone ? "" : (avg != null ? format1(avg) : "") },
           { className: "nfl", text: phone ? "" : proj },
         ])
       );
@@ -977,7 +911,7 @@ function renderCompareTables() {
    Load leagues dropdown
 ========================= */
 async function loadLeagues() {
-  const locked = localStorage.getItem(LS_LOCKED_USERNAME);
+  const locked = entry.username();
 
   state.username = locked ? locked : (elUsername?.value || "").trim();
   state.season = (elSeason?.value || "").trim() || DEFAULT_LEAGUE_SEASON;
@@ -994,7 +928,6 @@ async function loadLeagues() {
   setStatus("Loading Sleeper user…");
   state.user = await fetchJSON(`https://api.sleeper.app/v1/user/${encodeURIComponent(state.username)}`);
 
-  if (!locked) lockUsername(state.username);
 
   setStatus("Loading leagues…");
   state.leagues = await fetchJSON(
@@ -1013,9 +946,13 @@ async function loadLeagues() {
     return;
   }
 
-  let auto = state.leagues[0].league_id;
-  const psycho = state.leagues.find((l) => (l.name || "").toLowerCase().includes("psycho"));
-  if (psycho) auto = psycho.league_id;
+  const auto = state.season === requested.season
+    ? entry.matchLeague(state.leagues, state.leagueId || requested.league)?.league_id
+    : state.leagues[0].league_id;
+  if (!auto) {
+    window.location.replace('../' + entry.back('comparison', requested.league, requested.season));
+    return;
+  }
 
   state.leagues.forEach((l) => {
     const opt = document.createElement("option");
@@ -1043,10 +980,7 @@ async function loadLeagueData() {
   state.league = await fetchJSON(`https://api.sleeper.app/v1/league/${state.leagueId}`);
   state.scoring = state.league?.scoring_settings || {};
 
-  const rounds = state.league?.settings?.draft_rounds ?? state.league?.draft_settings?.rounds ?? 7;
-  state.draftRounds = Number(rounds) || 7;
-
-  // reset projections cache when league changes
+  // Separate projection requests across league and season changes.
   state.projStatsByPlayerId = {};
   state._projInFlight = {};
 
@@ -1073,12 +1007,15 @@ async function loadLeagueData() {
   // Load activity once league + week are known
   await loadLeagueActivity();
 
-  setStatus("Loading traded picks…");
-  try {
-    state.tradedPicks = await fetchJSON(`https://api.sleeper.app/v1/league/${state.leagueId}/traded_picks`);
-  } catch (e) {
-    state.tradedPicks = [];
-  }
+  setStatus("Loading draft picks…");
+  const leagueId = state.leagueId;
+  const [tradedPicks, progress] = await Promise.all([
+    fetchJSON(`https://api.sleeper.app/v1/league/${leagueId}/traded_picks`).catch(() => null),
+    window.App.TeamComparison.readDraftProgress({ ...state.league, rosters }, { isCurrent: () => leagueId === state.leagueId })
+  ]);
+  if (leagueId !== state.leagueId) return;
+  state.tradedPicks = tradedPicks;
+  state.progress = progress;
   buildPicksByOwner();
 
   if (!state.playersById) {
@@ -1126,7 +1063,7 @@ async function loadLeagueData() {
   renderTeamsList();
   renderCompareTables();
 
-  setStatus(`Ready ✅ (Select a team to compare) — League ${state.season}, Stats ${state.statsSeason}, Week ${state.week || 1}`);
+  setStatus(state.week ? 'Projections · Week ' + state.week : 'Weekly projections unavailable');
 }
 /* =========================
    Boot / reload wiring
@@ -1142,24 +1079,14 @@ async function fullReload() {
 }
 
 if (elReloadBtn) elReloadBtn.addEventListener("click", fullReload);
-// Main page navigation
-if (elMainBtn) {
-  elMainBtn.addEventListener('click', () => {
-    const username = state.username || '';
-    const season = state.season || DEFAULT_LEAGUE_SEASON;
-    const url = `../?username=${encodeURIComponent(username)}&season=${encodeURIComponent(season)}`;
-    window.location.href = url;
-  });
-}
-// Draft Board navigation
-if (elDraftBoardBtn) {
-  elDraftBoardBtn.addEventListener('click', () => {
-    const username = state.username || '';
-    const season = state.season || DEFAULT_LEAGUE_SEASON;
-    const url = `../draft-war-room/?username=${encodeURIComponent(username)}&season=${encodeURIComponent(season)}`;
-    window.location.href = url;
-  });
-}
+if (elMainBtn) elMainBtn.addEventListener('click', () => {
+  window.location.href = '../' + entry.back('comparison', state.leagueId || requested.league, state.season);
+});
+if (elDraftBoardBtn) elDraftBoardBtn.addEventListener('click', () => {
+  window.location.href = '../' + entry.toolUrl('scouting', state.leagueId || requested.league, state.season, state.statsSeason);
+});
+elStatsSeason?.addEventListener('change', fullReload);
+elSeason?.addEventListener('change', () => { state.leagueId = ''; fullReload(); });
 
 if (elLeagueSelect) {
   elLeagueSelect.addEventListener("change", async () => {
@@ -1174,13 +1101,5 @@ if (elLeagueSelect) {
 // Boot
 initUsernameLockUI();
 
-if (localStorage.getItem(LS_LOCKED_USERNAME)) {
-  fullReload();
-} else {
-  setStatus("Enter a Sleeper username, then tap Reload.");
-}
-
-
-
-
-
+if (entry.username()) fullReload();
+})();

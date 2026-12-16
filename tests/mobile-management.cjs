@@ -135,12 +135,15 @@ test('phone Decision review exposes every asset in a large trade without changin
     const wrapper = kind => props => ({ type: kind, props, children: props.children });
     const playerIds = ['a', 'b', 'c', 'd', 'e', 'f'];
     const picks = Array.from({ length: 6 }, (_, i) => ({ season: 2027 + i, round: 1, roster_id: 2, owner_id: 1, previous_owner_id: 2 }));
-    const h = harness(['js/tabs/alex-insights.js'], true, { WR: { Card: wrapper('card'), Badge: wrapper('badge'), useViewport: () => ({ isPhone: true }) },
-        wrAlpha: color => color, S: { transactions: { 1: [{ type: 'trade', roster_ids: [1, 2], created: 1700000000000, adds: Object.fromEntries(playerIds.map(id => [id, 1])), draft_picks: picks }] } } });
+    const h = harness(['reconai-shared/pick-value-model.js', 'js/shared/faab-policy.js', 'js/utils/team-comparison.js', 'reconai-shared/dhq-engine.js', 'js/tabs/alex-insights.js'], true, { WR: { Card: wrapper('card'), Badge: wrapper('badge'), useViewport: () => ({ isPhone: true }) },
+        wrAlpha: color => color, S: { transactions: { 1: [{ type: 'trade', roster_ids: [1, 2], created: 1700000000000, adds: Object.fromEntries(playerIds.map(id => [id, 1])), draft_picks: picks },
+            { type: 'trade', roster_ids: [1, 2], created: 1699990000000, waiver_budget: [{ sender: 2, receiver: 1, amount: 10 }] }] } } });
     const tree = h.render('AlexInsightsTab', { workspaceView: 'review', myRoster: { roster_id: 1, players: [] }, currentLeague: { league_id: 'L', rosters: [{ roster_id: 1 }, { roster_id: 2 }] }, playersData: Object.fromEntries(playerIds.map(id => [id, { full_name: 'Full player ' + id }])) });
+    assert.match(text(tree), /Transactions.*Insights/, 'Decision review keeps both desktop destinations on mobile');
     const ledger = byClass(tree, 'gm-history-full-assets')[0]; assert.ok(ledger); assert.equal(ledger.type, 'details'); assert.ok(!ledger.props.open);
     assert.equal(all(ledger, n => n.type === 'li').length, 12); assert.match(text(ledger), /Full player f/); assert.match(text(ledger), /2032 R1/);
-    assert.match(text(tree), /DHQ/);
+    assert.match(text(tree), /Unpriced/, 'Missing pick and player prices do not manufacture a zero balance');
+    assert.ok(text(tree).includes('+' + h.ctx.App.FaabPolicy.toDhq(10) + ' DHQ today'));
 });
 test('phone Preferences exposes global topics and keeps advanced controls inside closed sections', () => {
     const wrapper = kind => props => ({ type: kind, props, children: props.children });
@@ -179,7 +182,8 @@ for (const phone of [true, false]) for (const type of [0, 1, 2, 3]) {
         });
         const tree = h.render('StrategyEditorTab', { currentLeague: { league_id: 'gm', settings: { type } }, myRoster: { players: [] }, playersData: {}, gmStrategy: { mode: 'custom' } });
         const visible = !phone || type === 2;
-        assert.equal(text(tree).includes('GM STRATEGY'), visible);
+        assert.equal(all(tree, n => n.type === 'button' && text(n) === (visible ? 'Save Strategy' : 'Save Plan')).length, 1);
+        assert.equal(text(tree).includes('GM STRATEGY'), false);
         assert.equal(all(tree, n => n.props.title === 'Roster Cutdown Day').length > 0, visible);
         assert.equal(all(tree, n => n.props.title === 'Timeline').length > 0, visible);
         assert.equal(all(tree, n => n.props.title === 'Free Agency Filters').length, 1);

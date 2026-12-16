@@ -478,7 +478,7 @@ console.log('PASS richer Wire briefs: useful card detail, actual starter evidenc
         assert.equal(fallback[0].text,'Alpha spent $241 on a waiver claim');
     }
 }
-for (const key of ['league-wire-playoffs','wire-hunt','wire-field-seeding']) {
+for (const key of ['luck-engine','league-wire-playoffs','wire-hunt','wire-field-seeding']) {
     vm.runInContext(fs.readFileSync('js/shared/'+key+'.js','utf8'),context);
 }
 {

@@ -226,11 +226,19 @@
 </style>
 
 <link rel="stylesheet" href="../app-surfaces.css?v=20261212office1">
+  <script src="../js/shared/entry-intent.js?v=20261214gmc1"></script>
 </head>
 <body>
     <div class="container">
         <div class="header">
             <a href="index.html" class="back-button">← Back to Draft Board</a>
+            <script>
+              const intent = window.WR.EntryIntent;
+              const route = intent.read();
+              document.querySelector('.back-button').href = '../' + (route.league && route.season
+                ? intent.toolUrl('scouting', route.league, route.season, route.stats)
+                : intent.back('scouting', route.league, route.season));
+            </script>
             <div class="player-header">
                 <div id="playerPhoto" class="player-photo">👤</div>
                 <div class="player-info">
@@ -303,7 +311,7 @@
 
 <script src="../js/shared/shared-loader.js?v=20260918forecast1"></script>
 <script>WRShared.load('rookie-data.js');</script>
-<script src="csv-loader.js?v=20261212office1"></script>
+<script src="csv-loader.js?v=20261214gmc2"></script>
 <script>
     // Get player name from URL parameter
     const urlParams = new URLSearchParams(window.location.search);

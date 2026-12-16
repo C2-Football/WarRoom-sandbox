@@ -16,12 +16,30 @@
             || ('Team ' + roster.roster_id);
     }
 
-    function range({ league = {}, throughWeek } = {}) {
-        const settings = league.settings || {};
-        const current = App.WeeklyProj?.currentWeek?.() || root.S?.nflState?.week || 1;
-        const requested = Number(throughWeek ?? current - 1);
-        return { start: Math.max(1, Number(settings.start_week) || 1),
-            through: Math.min(18, (Number(settings.playoff_week_start) || 19) - 1, Number.isInteger(requested) ? requested : 0) };
+    // The posting boundary belongs to the league. A display week, a value
+    // inferred from a player projection, or another season is never a cutoff.
+    function cutoff(league = {}, opts = {}) {
+        const s = league.settings || {};
+        const startWeek = Number(s.start_week) || 1;
+        const result = (throughWeek, source) => ({startWeek, throughWeek, source});
+        const valid = w => w != null && w !== '' && Number.isInteger(+w) && +w >= 0 && +w <= 18;
+        if (opts.throughWeek != null) return valid(opts.throughWeek) ? result(+opts.throughWeek, 'explicit') : result(null, 'unknown');
+        if (valid(s.last_scored_leg)) return result(+s.last_scored_leg, 'posted');
+        if (['pre_draft','drafting'].includes(league.status)) return result(0, 'preseason');
+        if (league.status === 'complete' && valid(s.leg) && +s.leg > 0) return result(+s.leg, 'complete');
+        const nfl = opts.nflState || root.S?.nflState;
+        if (league.season && String(nfl?.season) === String(league.season)) {
+            if (nfl.season_type === 'pre') return result(0,'preseason');
+            if (nfl.season_type === 'regular' && valid(nfl.week) && +nfl.week > 0) return result(+nfl.week-1, 'nfl');
+        }
+        return result(null, 'unknown');
+    }
+
+    function range(opts) {
+        const {league = {}} = opts;
+        const clock = cutoff(league, opts);
+        const end = chopped(league) ? 18 : (Number(league.settings?.playoff_week_start) || 19) - 1;
+        return { start: clock.startWeek, through: clock.throughWeek == null ? null : Math.min(clock.throughWeek, end) };
     }
     const chopped = league => App.Chopped?.isChopped?.(league) || league.type === 'chopped' || league.leagueSkin?.type === 'chopped';
     const result = (points, other) => points > other ? 'W' : points < other ? 'L' : 'T';
@@ -29,16 +47,20 @@
 
     // Both Sleeper rows and preloaded adapter rows use this validation. A
     // partial field cannot establish percentiles, opponents or a league median.
-    function scoredWeek(league, raw, requireGames = false) {
-        if (!Array.isArray(raw) || raw.length < 2 || [league.total_rosters,league.settings?.num_teams].some(n =>
+    function normalizeWeek(league, raw, {week, confirmed = false, requireGames = false} = {}) {
+        const elimination = chopped(league);
+        if (!Array.isArray(raw) || raw.length < 2 || !elimination && [league.total_rosters,league.settings?.num_teams].some(n =>
             n != null && Number(n) !== raw.length)) return null;
+        const active = (league.rosters || []).filter(r => !elimination || !week || App.Chopped?.isAliveInWeek?.(r, week) !== false);
+        const activeIds = new Set(active.map(r => String(r.roster_id)));
         const ids = new Set(), counts = new Map(), rows = [];
         for (const r of raw) {
             const rosterId = r?.rosterId ?? r?.roster_id;
+            if (elimination && !activeIds.has(String(rosterId)) && league.rosters?.some(t => String(t.roster_id) === String(rosterId))) continue;
             if (rosterId == null || ids.has(String(rosterId))) return null;
             ids.add(String(rosterId));
             const points = App.LeagueLiveScores?.rosterPoints ? App.LeagueLiveScores.rosterPoints(r) : r.custom_points ?? r.points;
-            if (!Number.isFinite(points)) return null;
+            if (!Number.isFinite(points) || /^(cancelled|canceled|postponed|suspended)$/i.test(r.status)) return null;
             const matchupId = r.matchupId !== undefined ? r.matchupId : r.matchup_id;
             if (matchupId != null) {
                 if (!Number.isFinite(matchupId) && !(typeof matchupId === 'string' && matchupId.trim())) return null;
@@ -47,12 +69,13 @@
             }
             rows.push({ rosterId, points, matchupId });
         }
-        if (league.rosters?.length && (ids.size !== league.rosters.length ||
-            new Set(league.rosters.map(r => String(r.roster_id))).size !== ids.size ||
-            league.rosters.some(r => !ids.has(String(r.roster_id))))) return null;
+        if (rows.length < 2 || (league.rosters?.length && (ids.size !== active.length ||
+            activeIds.size !== ids.size || active.some(r => !ids.has(String(r.roster_id)))))) return null;
+        // Preserve verified zeroes. Empty schedules can contain identical placeholders.
+        if (!confirmed && !rows.some(r => r.points !== 0) && !raw.some(r => Number.isFinite(r.custom_points))) return null;
         // Non-H2H adapters can supply scoring-only weeks. An explicit null is
         // a bye when other teams have actual games. Missing pairings are not.
-        if (chopped(league)) return rows.map(row => ({...row, matchupId:null}));
+        if (elimination) return rows.map(row => ({...row, matchupId:null}));
         if ((requireGames && !counts.size) || (counts.size && rows.some(r => r.matchupId === undefined))
             || [...counts.values()].some(n => n !== 2)) return null;
         return rows;
@@ -62,25 +85,18 @@
         const league = opts.league || {}, lid = league.league_id || league.id;
         const { start, through } = range(opts);
         const weeklyScores = {}, data = { weeklyScores, throughWeek: through, updatedAt: null };
-        if (!lid || through < start) return data;
-        const add = (week, raw, connected) => {
-            const rows = scoredWeek(league, raw, connected);
-            if (!rows) return;
-            // Preserve signed scores and a verified 0–0. An unplayed scheduled
-            // week can also contain all zeroes, without any evidence of play.
-            if (connected && !rows.some(r => r.points !== 0) && !(Number(league.settings?.last_scored_leg) >= week)
-                && !raw.some(r => Number.isFinite(r.custom_points))) return;
-            weeklyScores[week] = rows;
+        if (!lid || through == null || through < start) return data;
+        const add = (week, raw, requireGames) => {
+            const rows = normalizeWeek(league, raw, {week, requireGames, confirmed:week <= Number(league.settings?.last_scored_leg)});
+            if (rows) weeklyScores[week] = rows;
         };
-        const active = root.S?.currentLeague;
-        const connected = App.LeagueLiveScores?.supported?.(league);
-        const pre = league.weeklyScores || (!connected && active && String(active.league_id || active.id) === String(lid)
-            && String(active.season) === String(league.season) ? root.S?.weeklyScores : null);
+        const connected = App.LeagueLiveScores?.supported?.(league) ?? !(league._mfl || league._espn || league._yahoo);
+        const pre = league.weeklyScores;
         if (pre && typeof pre === 'object' && !Array.isArray(pre)) {
             for (let w = start; w <= through; w++) if (pre[w]) add(w, pre[w], false);
             return data;
         }
-        if (App.LeagueLiveTable?.loadHistory && connected) {
+        if (App.LeagueLiveTable?.loadHistory && connected && !chopped(league)) {
             try {
                 const history = await App.LeagueLiveTable.loadHistory({ league, week: through + 1, signal: opts.signal,
                     force: opts.force, fetcher: opts.fetcher, now: opts.now });
@@ -113,7 +129,7 @@
             allPlayW: 0, allPlayL: 0, allPlayT: 0, pf: 0, pa: 0, weekly: [],
         }]));
         for (let w = start; w <= through; w++) {
-            const rows = scoredWeek(league, weeklyScores[w]);
+            const rows = normalizeWeek(league, weeklyScores[w], {week:w, confirmed:true});
             if (!rows || !byId.size) {
                 if (throughWeek != null) break;
                 continue;
@@ -153,7 +169,7 @@
                 luck: Math.round(((t.wins + t.ties / 2) - expWins) * 10) / 10,
             };
         }).sort(byRecord);
-        return { scope:{league_id:league.league_id || league.id, season:league.season}, rows, weeks, complete: weeks.length === Math.max(0, (throughWeek ?? weeks.at(-1) ?? start - 1) - start + 1) };
+        return { scope:{league_id:league.league_id || league.id, season:league.season}, rows, weeks, complete: weeks.length === Math.max(0, (throughWeek != null ? through : weeks.at(-1) ?? start - 1) - start + 1) };
     }
     function byRecord(a, b) {
         return (App.LeagueLiveScores?.compareRecord?.(a,b) ?? (b.wins + b.ties / 2) - (a.wins + a.ties / 2)) || b.pf - a.pf;
@@ -179,11 +195,17 @@
             }
             ledger.rows.sort(byRecord);
         }
+        const clock = cutoff(league,opts);
+        const missingWeeks = [];
+        for (let w = clock.startWeek; w <= data.throughWeek; w++) if (!data.weeklyScores[w]) missingWeeks.push(w);
+        const status = data.throughWeek == null ? 'unavailable' : data.throughWeek < clock.startWeek ? 'preseason'
+            : !Object.keys(data.weeklyScores).length ? 'unavailable' : missingWeeks.length ? 'partial' : 'ready';
+        if (status === 'unavailable') ledger.complete = false;
         if (!ledger.complete) data.reason ||= 'A complete run of scored weeks is required.';
-        return { ...ledger, ...data };
+        return { ...ledger, ...data, coverage: {...clock, throughWeek:data.throughWeek, status, missingWeeks} };
     }
 
-    App.Luck = App.Luck || { fetchWeeklyScores, buildLedger, build, rosterName };
+    App.Luck = App.Luck || { cutoff, normalizeWeek, fetchWeeklyScores, buildLedger, build, rosterName };
     /* global module */
     if (typeof module !== 'undefined' && module.exports) module.exports = App.Luck;
 })(typeof window !== 'undefined' ? window : globalThis);

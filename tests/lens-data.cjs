@@ -1,5 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
+require('./helpers/production-scorer.cjs')();
 require('../js/shared/league-stats.js');
 const Data = require('../js/shared/lens-data.js');
 const Composition = require('../js/shared/lens-composition.js');

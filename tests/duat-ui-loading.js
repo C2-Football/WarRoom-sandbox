@@ -150,7 +150,7 @@ function harness({ loaded = false, missingLoader = false } = {}) {
         location,
         scrollY: 600,
         scrollTo(options) { this.scrollY = options.top; scrolls.push(options.top); },
-        history: { state: { view: 'hub' }, replaceState(state, unused, url) { this.state = state; location.href = String(url); } },
+        App: {}, history: { state: { view: 'hub' }, pushState(state, unused, url) { this.replaceState(state, unused, url); }, replaceState(state, unused, url) { this.state = state; if (url != null) location.href = String(url); } },
         dispatchEvent() {},
     };
     if (loaded) browser.DuatGame = Game;
@@ -186,6 +186,8 @@ function harness({ loaded = false, missingLoader = false } = {}) {
         },
         capture: value => { snapshot = value; },
     });
+    vm.runInContext(require('fs').readFileSync(require.resolve('../js/shared/journey.js'), 'utf8'), context);
+    browser.document = document;
     if (!missingLoader) vm.runInContext(loaderSource, context);
     vm.runInContext(componentSource, context);
     function draw() {

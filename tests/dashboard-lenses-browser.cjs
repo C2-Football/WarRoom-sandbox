@@ -173,7 +173,7 @@ async function run() {
             };
             const navigate = async name => {
                 if (size.touch) {
-                    await click(page.getByRole('button', { name: 'Open all views', exact: true }));
+                    await click(page.getByRole('button', { name: 'More · Open all views', exact: true }));
                     await click(page.locator('#wr-phone-more-menu').getByRole('button', { name, exact: true }));
                 } else await click(page.locator('.wr-sidebar').getByRole('button', { name, exact: true }));
             };

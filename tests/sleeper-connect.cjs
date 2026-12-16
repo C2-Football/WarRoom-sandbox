@@ -87,7 +87,7 @@ test('form blocks competing submissions and stays editable after failure', async
     let settle, calls = 0, reloads = 0;
     const states = { busy: false, error: null };
     const handlerContext = vm.createContext({
-        sleeperConnectPendingRef: { current: false }, sleeperConnectInput: 'typo',
+        sleeperConnectPendingRef: { current: false }, initialRouteAppliedRef: { current: true }, setLeagueRouteStatus: () => {}, sleeperConnectInput: 'typo',
         setSleeperConnecting: value => { states.busy = value; },
         setSleeperConnectError: value => { states.error = value; },
         saveSleeperConnection: () => { calls++; return new Promise((resolve, reject) => { settle = { resolve, reject }; }); },
@@ -108,4 +108,17 @@ test('form blocks competing submissions and stays editable after failure', async
     await retry;
     assert.equal(calls, 2);
     assert.equal(reloads, 1);
+});
+
+test('dismissing the connector invalidates a late successful profile before persistence', async () => {
+    const storage = store();
+    let resolve, active = true;
+    const profile = connect('new-profile', {
+        storage, isCurrent: () => active, fetcher: () => new Promise(done => { resolve = done; })
+    });
+    active = false;
+    resolve(response({ user_id:'unused', username:'new-profile' }));
+    assert.equal(await profile, null);
+    assert.equal(storage.rows.get('od_auth_v1'), previous);
+    assert.equal(storage.rows.get('fw_session_v1'), emailSession);
 });

@@ -112,9 +112,7 @@ function IntelligenceBriefWidget({
     const ownerProfiles = window.App?.LI?.ownerProfiles || {};
 
     // FAAB
-    const budget = currentLeague?.settings?.waiver_budget || 0;
-    const spent = myRoster?.settings?.waiver_budget_used || 0;
-    const faabRemaining = Math.max(0, budget - spent);
+    const { remaining:faabRemaining=null } = window.App?.FaabPolicy?.read(currentLeague,myRoster) || {};
 
 	    // free-agency.js is a deferred module group (see js/module-loader.js); it owns
 	    // getFreeAgencyBriefTarget. Kick off the load and recompute once it lands so the
@@ -607,14 +605,14 @@ function IntelligenceBriefWidget({
             DRAFT_CHIP[gm.draftStyle],
             AGGR_CHIP[gm.aggressionKey],
             ...(deep ? [
-                gm.acceptanceFloor ? 'Deal floor ' + gm.acceptanceFloor + '%' : null,
+                gm.acceptanceFloor ? 'Negotiation minimum ' + gm.acceptanceFloor + '/100' : null,
                 gm.horizonYears ? 'Horizon ~' + gm.horizonYears + 'y' : null,
             ] : []),
         ].filter(Boolean) : null;
         const chipStyle = { fontSize: 'var(--text-micro, 0.6875rem)', fontFamily: "'JetBrains Mono', monospace", color: 'var(--silver)', border: '1px solid var(--ov-5, rgba(255,255,255,0.08))', background: 'var(--ov-1, rgba(255,255,255,0.02))', borderRadius: 'var(--card-radius-xs, 5px)', padding: '2px 7px', whiteSpace: 'nowrap' };
         return React.createElement('div', {
             onClick: (e) => { e.stopPropagation(); goTo(isChopped ? 'fa' : 'strategy'); },
-            title: isChopped ? 'Your survival plan — open Free Agency' : (gm.hasStrategy ? 'Your GM plan — tap to adjust' : 'No GM plan set — tap to set one'),
+            title: isChopped ? 'Your survival plan — open Free Agency' : (gm.hasStrategy ? 'Edit GM plan' : 'Set GM plan'),
             style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '5px', cursor: 'pointer', flexShrink: 0 },
         },
             React.createElement('span', { style: { fontSize: 'var(--text-micro, 0.6875rem)', fontWeight: 700, color: 'var(--gold)', textTransform: 'uppercase', letterSpacing: '0.08em', fontFamily: "'JetBrains Mono', monospace" } }, isChopped ? 'SURVIVAL PLAN' : 'YOUR PLAN'),
@@ -732,7 +730,7 @@ function IntelligenceBriefWidget({
             { label: 'TIER', value: tier, col: tier === 'ELITE' ? 'var(--good)' : tier === 'CONTENDER' ? 'var(--gold)' : tier === 'CROSSROADS' ? 'var(--warn)' : 'var(--bad)' },
             { label: 'ELITES', value: elites, col: 'var(--good)' },
             { label: 'DHQ', value: myDHQ >= 1000 ? Math.round(myDHQ / 1000) + 'k' : myDHQ, col: 'var(--gold)' },
-            { label: 'FAAB', value: budget > 0 ? '$' + faabRemaining : '—', col: 'var(--k-7c6bf8, #7c6bf8)' },
+            { label: 'FAAB', value: faabRemaining != null ? '$' + faabRemaining : '—', col: 'var(--k-7c6bf8, #7c6bf8)' },
         ];
 
         return React.createElement('div', { style: cardStyle },

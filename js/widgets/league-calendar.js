@@ -41,8 +41,6 @@
         // Countdown helpers — shared across sizes.
         function daysTo(date) { return date ? Math.ceil((date.getTime() - Date.now()) / 86400000) : null; }
         function countdownText(event) {
-            if (event.tbd || !event.date) return 'TBD';
-            if (event.estimated) return 'Estimate';
             const d = daysTo(event.date);
             if (d <= 0) return 'Today';
             if (d === 1) return 'Tomorrow';
@@ -71,7 +69,7 @@
         if (!next) {
             return React.createElement('div', { style: { ...base, alignItems: 'center', justifyContent: 'center', textAlign: 'center' }, onClick: jump },
                 React.createElement('div', { style: { fontSize: '1.2rem' } }, '🗓️'),
-                React.createElement('div', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', opacity: 0.65 } }, 'No upcoming league dates yet — tap to open'),
+                React.createElement('div', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', opacity: 0.65 } }, 'No upcoming dates'),
             );
         }
 
@@ -83,7 +81,7 @@
                     'Next Up',
                 ),
                 React.createElement('div', { style: { fontFamily: 'Rajdhani, sans-serif', fontSize: '1.05rem', fontWeight: 700, color: 'var(--white)', lineHeight: 1.1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, next.title),
-                React.createElement('div', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: '1.25rem', fontWeight: 700, color: urgencyColor(next.date), lineHeight: 1 } }, countdownText(next)),
+                !next.tbd && !next.estimated && next.date && React.createElement('div', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: '1.25rem', fontWeight: 700, color: urgencyColor(next.date), lineHeight: 1 } }, countdownText(next)),
                 React.createElement('div', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', opacity: 0.6 } }, dateLabel(next)),
             );
         }
@@ -107,7 +105,7 @@
                     ),
                     React.createElement('div', { title: event.sourceLabel, style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', opacity: 0.7, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, dateLabel(event) + (event.detail ? ' · ' + event.detail : '')),
                 ),
-                React.createElement('span', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: 'var(--text-label, 0.75rem)', fontWeight: 700, color: urgencyColor(event.date), flexShrink: 0 } }, countdownText(event)),
+                !event.tbd && !event.estimated && event.date && React.createElement('span', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: 'var(--text-label, 0.75rem)', fontWeight: 700, color: urgencyColor(event.date), flexShrink: 0 } }, countdownText(event)),
             );
         }
 

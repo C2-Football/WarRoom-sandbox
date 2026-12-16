@@ -67,7 +67,7 @@ async function harness({initial=ready(),online=false,host=true,storage=new Map()
 }
 
 test('the mounted solo tab guides alliance, valid lineup, games, recap and next preparation with one engine advance',async()=>{
-    const page=await harness();assert.match(text(page.draw()),/Build a dynasty/);await page.open();
+    const page=await harness();assert.match(text(page.draw()),/New campaign/);await page.open();
     assert.equal(page.frame().stage,'alliance');await page.primary();assert.equal(page.frame().stage,'lineup');
     const prep=page.component(page.App.DuatWeeklyUI.Preparation),original=prep.lineup;
     prep.onChange(original.slice(1));assert(page.frame().primary.disabled,'An incomplete lineup cannot be confirmed');
@@ -214,7 +214,7 @@ test('first expedition reduces new-campaign draft work and preserves the saved c
     assert.equal(settings.settings.leagueSize,8);assert.equal(settings.settings.mummyCount,1);
     assert.equal(settings.settings.playoffTeams,4);assert.equal(settings.settings.favors,true);assert.equal(settings.settings.conquest,true);
     assert.equal(settings.scoring.reception,.5);assert.equal(settings.expansionSettings.conquestMode,'original');
-    assert.match(text(tree),/Your draft:.*8.*picks/);
+    assert.match(text(nodes(tree).find(n=>n.props.className==='duat-setup-commitment')), /8\s+picks.*5\s+weekly starters.*4\s+reach the playoffs.*lock/);
     assert.equal(button(tree,'Found a dynasty').props.disabled,false);
     assert.equal(JSON.stringify(page.saved()),before);assert.equal(page.actions.length,0);
 });

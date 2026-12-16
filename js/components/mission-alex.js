@@ -12,7 +12,8 @@
         const league = props.currentLeague || {};
         if (!account && !league._mfl && !league._espn && !['mfl', 'espn'].includes(root.S?.platform)) account = props.sleeperUserId || null;
         const leagueId = String(league.league_id || league.id || '');
-        return { key: JSON.stringify([account, leagueId, league.season || '']), leagueId,
+        const spectator = root.App?.Chopped?.spectator?.(league, props.myRoster);
+        return { key: JSON.stringify([account, leagueId, league.season || '', spectator?.week || null]), leagueId,
             storageKey: account && leagueId ? 'wr-mission-alex-feedback-v1:' + [account, leagueId, league.season || ''].map(encodeURIComponent).join(':') : null };
     }
     function cleanFeedback(raw) {
@@ -24,6 +25,8 @@
     }
     function buildContext(props, feedback) {
         const league = props.currentLeague || {}, roster = props.myRoster;
+        const spectator = root.App?.Chopped?.spectator?.(league, roster);
+        if (spectator) return spectator.label + '. Spectator only.';
         const starters = new Set((roster?.starters || []).map(String));
         const reserve = new Set((roster?.reserve || []).map(String));
         const taxi = new Set((roster?.taxi || []).map(String));
@@ -32,7 +35,7 @@
             const games = finite(stats?.gp);
             let points = null;
             if (stats && games > 0 && league.scoring_settings && typeof root.App?.calcRawPts === 'function') {
-                try { points = finite(root.App.calcRawPts(stats, league.scoring_settings)); } catch (_) { /* unscored */ }
+                try { points = finite(root.App.calcRawPts(stats, league.scoring_settings, p.position, { season: league.season })); } catch (_) { /* unscored */ }
             }
             return { id, name: p.full_name || [p.first_name, p.last_name].filter(Boolean).join(' ') || 'Unknown player', position: p.position || null, team: p.team || null,
                 age: finite(p.age), listedInjuryStatus: p.injury_status || null,
@@ -80,14 +83,16 @@
         };
         const api = {
             state,
-            open(detail = {}) { if (!current()) return; state.open = true; state.error = ''; if (detail.title) state.title = cut(detail.title, 100); if (detail.prompt) state.draft = cut(detail.prompt); emit(); },
+            open(detail = {}) { if (!current()) return; state.open = true; state.error = ''; state.notice = ''; if (detail.title) state.title = cut(detail.title, 100); if (detail.prompt) state.draft = cut(detail.prompt); emit(); },
             close() { state.open = false; emit(); },
             setDraft(value) { state.draft = cut(value); emit(); },
-            clear() { token++; state.messages = []; state.pending = false; state.error = ''; state.draft = ''; state.title = 'Ask Alex'; emit(); },
+            clear() { token++; state.messages = []; state.pending = false; state.notice = ''; state.error = ''; state.draft = ''; state.title = 'Ask Alex'; emit(); },
             dispose() { alive = false; token++; },
             async send() {
                 const question = state.draft.trim();
-                if (!current() || !question || state.pending || !allowed()) return;
+                if (!current() || !question || state.pending) return;
+                state.notice = '';
+                if (!allowed()) return;
                 if (typeof root.dhqAI !== 'function') { state.error = 'Alex is not available yet. Reload the app or check AI settings, then try again.'; emit(); return; }
                 const request = ++token, id = Date.now().toString(36) + '-' + (++sequence);
                 const prior = state.messages.slice(-18).map(x => ({ role: x.role, content: x.content }));
@@ -115,7 +120,10 @@
                 state.feedback = cleanFeedback([...state.feedback.filter(x => x.id !== id), ...(selected === vote ? [] : [{ id, vote, question: message.question, answer: message.content }])]);
                 let saved = false;
                 try { if (options.scope.storageKey) { root.localStorage.setItem(options.scope.storageKey, JSON.stringify(state.feedback)); saved = true; } } catch (_) { /* keep session preference */ }
-                state.notice = saved ? 'Preference saved for future Alex replies in this league on this device.' : 'Preference applied for this visit. Device storage or account identity is unavailable.';
+                const removed = selected === vote;
+                state.notice = saved
+                    ? (removed ? 'Preference removed.' : 'Preference saved for this league on this device.')
+                    : (removed ? 'Preference removed for this visit only.' : 'Preference applied for this visit only.');
                 emit();
             },
             forget() {
@@ -141,7 +149,11 @@
         const chat = holder.current.conversation, state = chat.state;
         const dialogRef = React.useRef(null);
         React.useEffect(() => {
-            const open = event => chat.open(event.detail || {});
+            const open = event => {
+                const current = propsRef.current;
+                const spectator = root.App?.Chopped?.spectator?.(current.currentLeague, current.myRoster);
+                chat.open(spectator ? { title: 'Chopped' } : event.detail || {});
+            };
             const contextualOpen = event => { if (propsRef.current.activeTab !== 'draft') open(event); };
             root.addEventListener('wr:mission-alex-open', open);
             root.addEventListener('wr:ask-open', contextualOpen);
@@ -150,11 +162,13 @@
         // The ref opens newly mounted desktop dialogs, including phone-to-desktop rotation.
         if (!state.open) return null;
         const rated = Object.fromEntries(state.feedback.map(x => [x.id, x.vote]));
-        const body = h('div', { className: 'mc-alex', 'data-testid': 'mission-alex' },
+        const spectator = root.App?.Chopped?.spectator?.(props.currentLeague, props.myRoster);
+        const body = spectator ? h('div', { className: 'mc-alex' },
+            h('h3', null, spectator.label),
+            h('button', { type:'button', onClick:() => { chat.close(); props.setActiveTab?.('central'); } }, spectator.action))
+            : h('div', { className: 'mc-alex', 'data-testid': 'mission-alex' },
             h('div', { className: 'mc-alex-context' }, h('span', null, props.currentLeague?.name || 'Your league'), h('button', { type: 'button', onClick: () => chat.clear(), disabled: !state.messages.length && !state.pending }, 'New chat')),
-            !state.messages.length && !state.pending && h('div', { className: 'mc-alex-welcome' }, h('span', { className: 'mc-alex-mark', 'aria-hidden': 'true' }, 'AI'), h('h3', null, 'What are we working on?'),
-                h('p', null, 'Your roster, this league, and the decision in front of you.'),
-                h('div', { className: 'mc-alex-prompts' }, ['How am I doing overall?', 'What should I focus on this week?', 'Where is my roster weakest?'].map(prompt => h('button', { type: 'button', key: prompt, onClick: () => chat.setDraft(prompt) }, prompt)))),
+            !state.messages.length && !state.pending && h('div', { className: 'mc-alex-prompts' }, ['How am I doing overall?', 'What should I focus on this week?', 'Where is my roster weakest?'].map(prompt => h('button', { type: 'button', key: prompt, onClick: () => chat.setDraft(prompt) }, prompt))),
             h('div', { className: 'mc-alex-thread', role: 'log', 'aria-label': 'Conversation with Alex', 'aria-live': 'polite', 'aria-relevant': 'additions text' },
                 state.messages.map(message => h('article', { key: message.id, className: 'mc-alex-message is-' + message.role },
                     h('strong', { className: 'mc-alex-speaker' }, message.role === 'user' ? 'You' : 'Alex'),
@@ -162,14 +176,14 @@
                     message.role === 'assistant' && h('div', { className: 'mc-alex-votes' }, h('span', null, 'Useful?'),
                         h('button', { type: 'button', 'aria-label': 'Helpful Alex reply', 'aria-pressed': rated[message.id] === 'up', onClick: () => chat.vote(message.id, 'up') }, '👍'),
                         h('button', { type: 'button', 'aria-label': 'Unhelpful Alex reply', 'aria-pressed': rated[message.id] === 'down', onClick: () => chat.vote(message.id, 'down') }, '👎')))),
-                state.pending && h('p', { className: 'mc-alex-thinking', role: 'status' }, 'Alex is considering your league…')),
+                state.pending && h('p', { className: 'mc-alex-thinking', role: 'status' }, 'Thinking…')),
             state.error && h('p', { className: 'mc-alex-error', role: 'alert' }, state.error),
             state.notice && h('p', { className: 'mc-alex-notice', role: 'status' }, state.notice),
             h('form', { className: 'mc-alex-compose', onSubmit: event => { event.preventDefault(); chat.send(); } },
                 h('label', { htmlFor: 'mc-alex-question' }, 'Message Alex'),
-                h('textarea', { id: 'mc-alex-question', value: state.draft, rows: 3, maxLength: LIMIT, placeholder: 'Ask about your next move…', onChange: event => chat.setDraft(event.target.value) }),
+                h('textarea', { id: 'mc-alex-question', value: state.draft, rows: 3, maxLength: LIMIT, onChange: event => chat.setDraft(event.target.value) }),
                 h('div', { className: 'mc-alex-compose-actions' }, h('a', { href: 'ai-settings.html' }, 'AI settings'),
-                    h('button', { type: 'submit', disabled: state.pending || !state.draft.trim() }, state.pending ? 'Thinking…' : 'Send'))),
+                    h('button', { type: 'submit', disabled: state.pending || !state.draft.trim() }, 'Send'))),
             h('details', { className: 'mc-alex-preferences' }, h('summary', null, 'Your Alex preferences'), h('p', null, 'Thumbs help shape future replies in this league. Preferences stay on this device; chat history lasts for this visit. Alex suggests moves for you to review.'),
                 h('button', { type: 'button', disabled: !state.feedback.length, onClick: () => chat.forget() }, 'Clear response preferences')));
         const desktop = h('dialog', { className: 'mc-alex-dialog', ref: node => { dialogRef.current = node; if (node && !node.open) node.showModal?.(); }, 'aria-label': state.title, onCancel: event => { event.preventDefault(); chat.close(); }, onClick: event => { if (event.target === event.currentTarget) chat.close(); } },

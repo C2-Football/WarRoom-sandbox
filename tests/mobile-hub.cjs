@@ -31,9 +31,9 @@ function fixture(overrides = {}) {
         empireOfficeView: {current: null}, setEmpireOpenLenses: () => {}, routeUrl: () => '/index.html',
         history: { pushState(state) { this.state = state; } },
         loadSleeperData: () => events.push('retry-sync'),
-        openAccountSettings: () => events.push('settings'), setShowConnect: () => events.push('connect'),
+        openAccountSettings: () => events.push('settings'), openConnect: () => events.push('connect'),
         setProMode: () => events.push('empire'), openCommishOffice: () => events.push('commissioner'),
-        openTimeLeague: () => events.push('vault'), openDuat: () => events.push('duat'), setAllWireOpen: () => events.push('wire'),
+        openTimeLeague: () => events.push('vault'), openDuat: () => events.push('duat'), openPortfolio: () => events.push('wire'),
         ...overrides,
     });
     context.setLeagueQuery = value => { context.leagueQuery = value; };
@@ -46,14 +46,15 @@ test('hub opens a real league first and resumes the exact previous league before
     const leagues = [league('1389388885716385792'), league('1389388885716385793')];
     const { render, events, context } = fixture({ sleeperLeagues: leagues });
     let tree = render(leagues);
-    let first = all(tree, n => n.type === 'button')[0];
-    assert.match(text(first), /Open Team 1389388885716385792/);
+    let first = all(tree, cls('hub-league-card'))[0];
+    assert.match(text(first), /Team 1389388885716385792/);
     first.props.onClick(); assert.equal(events.pop(), leagues[0].id);
     context.lastLeagueId = leagues[1].id;
-    tree = render(leagues); first = all(tree, n => n.type === 'button')[0];
-    assert.match(text(first), /Resume Team 1389388885716385793/);
+    tree = render(leagues); first = all(tree, cls('hub-league-card'))[0];
+    assert.match(text(first), /Team 1389388885716385793/);
     first.props.onClick(); assert.equal(events.pop(), leagues[1].id);
-    assert.equal(text(all(tree, cls('hub-league-card'))[0]).includes('Team ' + leagues[1].id), true);
+    assert.match(text(first), /Last opened/);
+    assert.equal(text(tree).split('Team ' + leagues[1].id).length, 2, 'one occurrence of the last league');
     all(tree, cls('hub-wire-entry'))[0].props.onClick(); assert.equal(events.pop(), 'wire');
 });
 
@@ -88,7 +89,7 @@ test('many leagues collapse after three while team and format search can reach e
 test('unknown record stays absent and loading, empty, error and invite states remain actionable', () => {
     const { render, context, events } = fixture({ hubSyncing: true });
     let tree = render([]);
-    assert.match(text(tree), /Bringing your leagues together/);
+    assert.match(text(tree), /Syncing leagues/);
     assert.equal(all(tree, cls('hub-resume')).length, 0);
     context.hubSyncing = false; tree = render([]);
     all(tree, n => n.type === 'button' && text(n) === 'Connect a league')[0].props.onClick();
@@ -129,16 +130,17 @@ test('the seasonal home headline opens the portfolio playoff edition after half 
     const season = new Date().getFullYear();
     const team = league('one', { season, settings: { playoff_week_start: 15, playoff_teams: 6 } });
     let topic;
-    const { context, render } = fixture({ sleeperLeagues: [team], setAllWireOpen: value => { topic = value; } });
+    const { context, render } = fixture({ sleeperLeagues: [team], openPortfolio: value => { topic = value; } });
     let week = 7;
     context.window.App.LeagueLiveScores = { supported: () => true, currentWeek: () => week };
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/shared/league-wire-portfolio.js'), 'utf8'), context);
     assert.equal(all(render([team]), cls('hub-playoff-lead')).length, 0);
     week = 8;
-    const headline = all(render([team]), n => n.type === 'button')[0];
+    assert.equal(all(render([team]), cls('hub-wire-entry')).length, 1);
+    const headline = all(render([team]), cls('hub-wire-entry'))[0];
     assert.match(text(headline), /The playoff race/);
     headline.props.onClick();
     assert.equal(topic, 'playoffs');
     week = 15;
-    assert.match(text(all(render([team]), n => n.type === 'button')[0]), /The postseason/);
+    assert.match(text(all(render([team]), cls('hub-wire-entry'))[0]), /The postseason/);
 });

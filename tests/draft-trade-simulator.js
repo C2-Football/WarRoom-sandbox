@@ -85,6 +85,7 @@ function load(ctx, relPath) {
 }
 
 const ctx = buildCtx();
+load(ctx, 'js/shared/faab-policy.js');
 load(ctx, 'js/draft/trade-helpers.js');
 load(ctx, 'js/draft/trade-simulator.js');
 

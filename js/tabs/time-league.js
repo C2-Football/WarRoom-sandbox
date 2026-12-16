@@ -1006,11 +1006,10 @@
         return h('section', { id: 'vault-friends-room', tabIndex: -1, className: 'tl-card tl-friends-room', 'aria-label': host ? 'Invite friends' : 'League managers' },
             h('div', { className: 'tl-card-title' },
                 h('span', null, host && invitesOpen ? 'Invite friends' : 'League managers'),
-                h('small', null, `${joined.length}/${members.length} joined`),
+                h('small', null, invitesOpen && allJoined ? 'Everyone is here' : `${joined.length}/${members.length} joined`),
                 meta.draftStarted && onClose && h('button', { type: 'button', className: 'tl-btn icon', onClick: onClose, 'aria-label': 'Close league managers' }, '×')),
-            h('p', { className: 'tl-invite-intro' }, !invitesOpen ? 'The draft has started and this league’s seats are locked.'
-                : allJoined ? 'Everyone is here. Your league is ready to open the draft room.'
-                    : host ? 'Send a different seat link to each friend. They can sign in, create a free account, or join as a guest. Wait until every friend appears below before opening the draft.' : 'Your commissioner can share invitations for the open seats below.'),
+            (!invitesOpen || !allJoined) && h('p', { className: 'tl-invite-intro' }, !invitesOpen ? 'The draft has started and this league’s seats are locked.'
+                : host ? 'Send a different seat link to each friend. They can sign in, create a free account, or join as a guest. Wait until every friend appears below before opening the draft.' : 'Your commissioner can share invitations for the open seats below.'),
             openSeats.length > 0 && h('div', { className: 'tl-open-seats' }, openSeats.map(member => {
                 const team = league.teams.find(item => item.teamId === member.seat_team_id);
                 return h('article', { key: member.id, className: 'tl-open-seat', 'aria-label': `Open seat: ${seatName(member)}` },
@@ -1740,10 +1739,10 @@
                 h('div', { className: 'tl-lobby-wrap' },
                     h('div', { className: 'tl-header tl-lobby-header' },
                         h('div', { className: 'tl-lobby-brand' },
-                            h('span', { className: 'tl-lobby-crest' }, 'V'),
-                            h('span', null, h('strong', null, 'The Vault'), h('small', null, 'Fantasy football through time'))),
+                            h('span', { className: 'tl-lobby-crest', 'aria-hidden': true }, 'V'),
+                            h('span', null, h('strong', { role: 'heading', 'aria-level': 1 }, 'The Vault'))),
                         h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-                            h('button', { type: 'button', className: 'tl-btn', onClick: onClose }, '← BACK'))),
+                            h('button', { type: 'button', className: 'tl-btn', 'aria-label': 'Back to Dynasty HQ', onClick: onClose }, '← Back'))),
                     claimingInvite && h('div', { className: 'tl-card', style: { marginBottom: 14 } }, h('p', { className: 'tl-empty' }, 'Claiming your invite…')),
                     dataNotice,
                     signInNotice,
@@ -1751,7 +1750,7 @@
                         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 } },
                             h('span', { style: { fontSize: 12.5, color: 'var(--warn)' } }, `⚠ ${inviteError}`),
                             pendingInvite && actor?.kind === 'account' && !authRequired && h('button', { type: 'button', className: 'tl-btn', disabled: claimingInvite, onClick: () => setInviteAttempt(value => value + 1) }, 'Retry joining'),
-                            h('button', { type: 'button', className: 'tl-btn icon', onClick: () => setInviteError(null) }, '✕'))),
+                            h('button', { type: 'button', className: 'tl-btn icon', 'aria-label': 'Dismiss invitation error', onClick: () => setInviteError(null) }, '✕'))),
                     SetupPanel ? h(SetupPanel, {
                         index, onOpen: openLeague, onDelete: deleteLeague, onCreate: createLeague,
                         onlineIndex, onlineIndexState, onOpenOnline: openOnlineLeague, onCreateOnline: createOnlineLeague,

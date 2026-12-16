@@ -36,10 +36,8 @@
     const MFL_ENABLED = false;
     const MFL_SANDBOX_ACCESS = MFL_ENABLED || PLATFORM_SANDBOX_ACCESS;
     function platformAccessAllowed(platform) {
-        platform = platform || 'sleeper';
-        if (platform === 'sleeper') return true;
-        if (platform === 'mfl') return MFL_ENABLED || PLATFORM_SANDBOX_ACCESS;
-        return PLATFORM_SANDBOX_ACCESS; // espn / yahoo — sandbox only
+        // Historical platform data is independent of creating a new connection.
+        return window.WR?.EntryIntent?.connectorAllowed(platform) ?? (platform === 'sleeper' || platform === 'mfl' && MFL_SANDBOX_ACCESS);
     }
     function platformBetaMessage(platform) {
         const labels = { espn: 'ESPN', mfl: 'MFL', yahoo: 'Yahoo' };
@@ -82,6 +80,7 @@
         } finally {
             clearTimeout(timer);
         }
+        if (options.isCurrent?.() === false) return null;
         try {
             if (window.App.AccountSession?.isCurrent?.() === false || storage.getItem('fw_session_v1') !== previousSession || storage.getItem('od_auth_v1') !== previousAuth) throw new Error('CONNECTION_CHANGED');
             let existing = {};
@@ -115,7 +114,7 @@
             const normalized = normalize ? normalize(league.rosters || [], data) : data;
             const distinct = new Map();
             for (const pick of normalized) {
-                const key = [pick.season, pick.round, pick.roster_id].join(':');
+                const key = [pick.season, pick.round, pick.roster_id, pick.pick_id ?? pick.nativePickId ?? ''].join(':');
                 if (distinct.has(key) && String(distinct.get(key).owner_id) !== String(pick.owner_id)) throw new Error('Conflicting pick ownership');
                 distinct.set(key, { ...pick, league_id: id });
             }
@@ -127,60 +126,19 @@
     // Transfers prove ownership, not whether the draft has consumed the right.
     // Keep progress separate so a failed refresh cannot fabricate unused picks.
     async function fetchEmpireDraftInventory(league, options = {}) {
-        const id = String(league.id || league.league_id || '');
-        const season = String(league.season || '');
-        const contextKey = season + ':' + id;
-        const previous = options.previous?.contextKey === contextKey ? options.previous : null;
-        const unavailable = () => ({ contextKey, inventory: previous?.inventory, status: previous?.inventory ? 'stale' : 'unavailable', error: 'Could not verify draft progress. Retry pick sync.' });
-        const current = options.isCurrent || (() => true);
-        if (!id || !/^\d{4}$/.test(season) || league._espn || league._mfl || (league._source && league._source !== 'sleeper')) return unavailable();
-        async function read(path) {
-            if (!current()) throw Error('Account changed');
-            const controller = new window.AbortController();
-            const timer = setTimeout(() => controller.abort(), options.timeoutMs || 12000);
-            try {
-                const response = await (options.fetcher || window.fetch.bind(window))('https://api.sleeper.app/v1/' + path, { signal: controller.signal });
-                if (!response.ok) throw Error('Draft unavailable');
-                const data = await response.json();
-                if (!current()) throw Error('Account changed');
-                return data;
-            } finally { clearTimeout(timer); }
-        }
-        try {
-            const drafts = await read('league/' + encodeURIComponent(id) + '/drafts');
-            if (!Array.isArray(drafts)) throw Error('Invalid drafts');
-            const candidates = drafts.filter(draft => String(draft?.season) === season && (!draft.league_id || String(draft.league_id) === id));
-            const draft = candidates.find(item => String(item.draft_id) === String(league.draft_id)) || (candidates.length === 1 ? candidates[0] : null);
-            if (!draft?.draft_id || !['pre_draft', 'drafting', 'complete'].includes(draft.status)) throw Error('Draft not identified');
-            const rounds = Number(draft.settings?.rounds);
-            if (!Number.isInteger(rounds) || rounds < 1 || rounds > 100) throw Error('Draft rounds unavailable');
-            if (draft.type === 'auction' && draft.status !== 'complete') throw Error('Auction allocations are not round-based pick rights');
-            const inventory = { draftId: String(draft.draft_id), season, phase: draft.status, rounds, consumed: [] };
-            if (draft.status === 'drafting') {
-                const rows = await read('draft/' + encodeURIComponent(draft.draft_id) + '/picks');
-                if (!Array.isArray(rows)) throw Error('Draft picks unavailable');
-                const slots = { ...(draft.slot_to_roster_id || {}) };
-                for (const [owner, slot] of Object.entries(draft.draft_order || {})) {
-                    const roster = (league.rosters || []).find(item => String(item.owner_id) === owner);
-                    if (slots[slot] == null && roster) slots[slot] = roster.roster_id;
-                }
-                const consumed = new Map();
-                for (const pick of rows) {
-                    const round = Number(pick?.round), slot = Number(pick?.draft_slot);
-                    const rosterId = slots[slot];
-                    if (!pick?.player_id || !Number.isInteger(round) || round < 1 || round > rounds || !Number.isInteger(slot) || slot < 1 || rosterId == null || !(league.rosters || []).some(roster => String(roster.roster_id) === String(rosterId))) throw Error('Draft pick source unavailable');
-                    const key = round + ':' + rosterId;
-                    if (consumed.has(key) && String(consumed.get(key).playerId) !== String(pick.player_id)) throw Error('Conflicting draft picks');
-                    consumed.set(key, { round, rosterId: String(rosterId), playerId: pick.player_id });
-                }
-                inventory.consumed = [...consumed.values()];
-            }
-            return { contextKey, inventory, status: 'ready', error: null };
-        } catch (_) { return unavailable(); }
+        return window.App.TeamComparison.readDraftProgress(league, options);
     }
 
     // A league list and its hydrated rosters are separate evidence. Publish
     // coverage alongside streamed usable leagues; missing data is never an empty roster.
+    function portfolioSeason(nfl = window.S?.nflState, now = new Date()) {
+        const year = now.getFullYear();
+        // The regular season and playoffs can run past New Year's Day.
+        const fallback = now.getMonth() < 2 ? year - 1 : year;
+        const season = Number(nfl?.season);
+        return String(Number.isInteger(season) && season <= year && season >= fallback ? season : fallback);
+    }
+
     async function fetchSleeperPortfolio(options) {
         const { username, season, onProgress = () => {} } = options;
         const contextKey = String(username).toLowerCase() + ':' + String(season);
@@ -267,6 +225,7 @@
         }
         const info = await read('league/' + encodeURIComponent(id));
         const season = String(info?.season || '');
+        if (options.season && String(options.season) !== season) throw new Error('This season does not match the linked league.');
         if (String(info?.league_id || '') !== id || !/^\d{4}$/.test(season) || Number(season) < 2000 || Number(season) > new Date().getFullYear() + 1 || (info.sport && info.sport !== 'nfl')) throw new Error('This link does not identify a valid football league season.');
         const user = options.user?.user_id ? options.user : await read('user/' + encodeURIComponent(options.username));
         if (!user?.user_id) throw new Error('Sleeper account unavailable. Check your connection and retry.');
@@ -549,7 +508,7 @@
         const [loading, setLoading] = useState(true);
         const [error, setError] = useState(null);
         const [sleeperUser, setSleeperUser] = useState(null);
-        const [selectedYear, setSelectedYear] = useState('2026');
+        const [selectedYear, setSelectedYear] = useState(() => portfolioSeason());
         const [sleeperLeagues, setSleeperLeagues] = useState([]);
         const [sleeperCoverage, setSleeperCoverage] = useState({ status: 'idle', knownCount: null, loadedCount: 0 });
         const sleeperSnapshotRef = React.useRef({ user: null, leagues: [], coverage: { status: 'idle', knownCount: null, loadedCount: 0 } });
@@ -558,7 +517,23 @@
         const [leagueRouteStatus, setLeagueRouteStatus] = useState({ status: 'idle' });
         const linkedLeaguesRef = React.useRef(new Map());
         const linkedRouteRequestRef = React.useRef(0);
-        const [allWireOpen, setAllWireOpen] = useState(false);
+        const [allWireOpen, setAllWireOpen] = useState(() => portfolioTopic());
+        function portfolioTopic() {
+            const params = new URLSearchParams(window.location.hash.slice(1));
+            return params.get('wire') === 'all' && (params.get('topic') === 'playoffs' ? 'playoffs' : 'all');
+        }
+        function openPortfolio(topic = 'all') {
+            const old = history.state || { view: 'hub' };
+            const hash = old.view === 'league' ? window.location.hash + '&' : '#';
+            window.WR.Journey.push({ ...old, allWire: topic, anchor: undefined }, routeUrl(hash + 'wire=all' + (topic === 'playoffs' ? '&topic=playoffs' : '')));
+            setAllWireOpen(topic);
+        }
+        function closePortfolio() {
+            const { parent, allWire, ...old } = history.state || {};
+            if (allWire && parent) return history.back();
+            history.replaceState(old, '', routeUrl(old.leagueId ? buildHash(old.leagueId, old.tab, old.season, old.context) : ''));
+            setAllWireOpen(false);
+        }
         const empireOfficeView = React.useRef(null);
         const commissionerOfficeView = React.useRef(null);
         const [proMode, setProMode] = useState(() => canEnterEmpire() && officeAtLocation() === 'pro');
@@ -574,6 +549,7 @@
         function rememberEmpirePrices(league) {
             if (accountSessionCurrent()) window.App.EmpireLenses?.captureActivePrices(empirePriceCache, league, empireOwnerKey);
         }
+        const pickerScope = hubLastVisitKey(sleeperUser?.user_id);
         const [leagueQuery, setLeagueQuery] = useState('');
         const [hubAllLeagues, setHubAllLeagues] = useState(false);
         const [showConnect, setShowConnect] = useState(false); // hub: show platform connect / add-league view
@@ -618,20 +594,92 @@
         const [sleeperConnectError, setSleeperConnectError] = useState(null);
         const sleeperConnectPendingRef = React.useRef(false);
 
+        const connectDialog = React.useRef(null);
+        const connectTrigger = React.useRef(null);
+        function openConnect(event) {
+            connectTrigger.current = event?.currentTarget;
+            setShowConnect('sleeper');
+        }
+        function closeConnect(league) {
+            const trigger = connectTrigger.current;
+            sleeperConnectPendingRef.current = false;
+            setSleeperConnecting(false);
+            setMflConnecting(false);
+            connectDialog.current?.close();
+            setShowConnect(false);
+            if (league) {
+                setLeagueQuery('');
+                setHubAllLeagues(true);
+            }
+            requestAnimationFrame(() => {
+                const row = league && Array.from(document.querySelectorAll('[data-hub-league]'))
+                    .find(item => item.dataset.hubLeague === String(league.id));
+                (row || (trigger?.isConnected && trigger) || document.getElementById('hub-connect'))?.focus();
+                if (league) handleSelectLeague(league, defaultTab, undefined, { focusLeague: league.id });
+            });
+        }
+        useEffect(() => {
+            const url = new URL(window.location.href);
+            if (url.searchParams.get('connect') !== 'mfl') return;
+            url.searchParams.delete('connect');
+            history.replaceState(history.state, '', url);
+            if (platformAccessAllowed('mfl')) setShowConnect('mfl');
+        }, []);
+        useEffect(() => {
+            const dialog = connectDialog.current;
+            if (!showConnect || !dialog) return;
+            dialog.showModal();
+            // While a submit button is disabled, some browsers transfer focus to
+            // the document. Keep Escape local to the topmost connector.
+            const dismiss = event => {
+                if (event.key !== 'Escape' || !dialog.open) return;
+                event.preventDefault();
+                event.stopPropagation();
+                closeConnect();
+            };
+            window.addEventListener('keydown', dismiss, true);
+            const priorOverflow = document.body.style.overflow;
+            document.body.style.overflow = 'hidden';
+            dialog.querySelector(showConnect === 'mfl' ? '#wr-mfl-id' : '#wr-sleeper-input')?.focus();
+            return () => {
+                window.removeEventListener('keydown', dismiss, true);
+                document.body.style.overflow = priorOverflow;
+                dialog.close();
+                sleeperConnectPendingRef.current = false;
+            };
+        }, [showConnect]);
+        function containConnectFocus(event) {
+            if (event.key !== 'Tab') return;
+            const controls = Array.from(event.currentTarget.querySelectorAll('button:enabled,input:enabled,summary'))
+                .filter(el => el.getClientRects().length);
+            const first = controls[0], last = controls[controls.length - 1];
+            if (!controls.includes(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+                event.preventDefault();
+                (event.shiftKey ? last : first)?.focus();
+            }
+        }
+
         async function handleSleeperConnect(event) {
             event?.preventDefault();
             if (sleeperConnectPendingRef.current) return;
-            sleeperConnectPendingRef.current = true;
+            const request = {};
+            sleeperConnectPendingRef.current = request;
+            const isCurrent = () => sleeperConnectPendingRef.current === request;
             setSleeperConnecting(true);
             setSleeperConnectError(null);
             try {
-                await saveSleeperConnection(sleeperConnectInput);
+                await saveSleeperConnection(sleeperConnectInput, { isCurrent });
+                if (!isCurrent()) return;
+                initialRouteAppliedRef.current = false;
+                setLeagueRouteStatus({ status: 'idle' });
                 window.location.reload();
             } catch (err) {
-                setSleeperConnectError(err.message);
+                if (isCurrent()) setSleeperConnectError(err.message);
             } finally {
-                sleeperConnectPendingRef.current = false;
-                setSleeperConnecting(false);
+                if (isCurrent()) {
+                    sleeperConnectPendingRef.current = false;
+                    setSleeperConnecting(false);
+                }
             }
         }
 
@@ -668,14 +716,15 @@
         }, [sleeperLeagues, sleeperUser]);
 
         // ── Browser History Navigation ──
-        function buildHash(leagueId, tab) {
-            return '#league=' + leagueId + '&tab=' + (tab || defaultTab);
+        function buildHash(leagueId, tab, season, context) {
+            return window.WR.Journey.hash(leagueId, tab || defaultTab, season, context);
         }
         function routeUrl(hash) {
             const query = new URLSearchParams(window.location.search || '');
             query.delete('league');
             query.delete('leagueId');
             query.delete('tab');
+            for (const key of ['season', 'entry', 'connect', 'week', 'scope', 'view', 'roster', 'pair', 'topic', 'year', 'player']) query.delete(key);
             const qs = query.toString();
             return window.location.pathname + (qs ? '?' + qs : '') + (hash || '');
         }
@@ -688,17 +737,7 @@
         }
 
         function parseHash(hash) {
-            const params = new URLSearchParams((hash || '').replace('#', ''));
-            const query = new URLSearchParams(window.location.search || '');
-            // Legacy 'brief' tab was folded into dashboard — redirect old bookmarks
-            const linkedTab = params.get('tab') || query.get('tab');
-            const rawTab = linkedTab || defaultTab;
-            const tab = rawTab === 'brief' ? 'dashboard' : rawTab;
-            return {
-                useStartView: !linkedTab,
-                leagueId: params.get('league') || query.get('league') || query.get('leagueId'),
-                tab,
-            };
+            return window.WR.Journey.parse(hash, window.location.search, defaultTab);
         }
 
         function cancelLinkedLeagueRoute(clearRoute = false) {
@@ -709,6 +748,11 @@
         }
         function restoreLinkedLeague(league, route, providerUserId = sleeperUser?.user_id) {
             if (!accountSessionCurrent()) return;
+            if (route.season && String(route.season) !== String(league.season)) {
+                setSelectedLeague(null);
+                setLeagueRouteStatus({ status: 'error', route, message: 'This season does not match the linked league.' });
+                return;
+            }
             isNavigatingRef.current = true;
             if (route.fromCommissioner) setCommishMode(true);
             if (route.fromEmpire && canEnterEmpire()) {
@@ -718,13 +762,24 @@
             setActiveLeagueId(league.id);
             setSelectedLeague(league);
             const startView = route.useStartView && window.WR?.LeagueWorkspaces?.defaultTab({ accountId: providerUserId, standardLeague: !route.fromEmpire });
-            const tab = startView || (route.tab === 'brief' ? 'dashboard' : (route.tab || defaultTab));
-            setActiveTab(tab);
+            let tab = startView || (route.tab === 'brief' ? 'dashboard' : (route.tab || defaultTab));
+            // Resolve missing roster IDs against provider membership before mounting a team.
+            const missingTeam = tab === 'league-team' && Array.isArray(league.rosters) &&
+                !league.rosters.some(row => String(row.roster_id) === String(route.context?.rosterId));
+            if (missingTeam) {
+                tab = 'central';
+                route = { ...route, context: null };
+            }
             setLeagueRouteContext(route.context || null);
+            setActiveTab(tab);
             AppStorage.set(APP_WR_KEYS.LAST_LEAGUE_ID, league.id);
             AppStorage.set(APP_WR_KEYS.LAST_LEAGUE_NAME, league.name);
             rememberHubLastVisit(league, providerUserId);
-            history.replaceState({ view: 'league', leagueId: league.id, tab, ...(route.context && { context: route.context }), ...(route.fromCommissioner && { fromCommissioner: true }), ...(route.fromEmpire && { fromEmpire: true, empireLenses: route.empireLenses }) }, '', routeUrl(buildHash(league.id, tab)));
+            const saved = history.state;
+            const same = saved?.view === 'league' && String(saved.leagueId) === String(league.id) && saved.tab === tab;
+            const overlay = new URLSearchParams(window.location.hash.slice(1)).get('wire') === 'all';
+            history.replaceState({ ...(same && saved), view: 'league', leagueId: league.id, season: league.season, tab, ...(route.context && { context: route.context }), ...(route.fromCommissioner && { fromCommissioner: true }), ...(route.fromEmpire && { fromEmpire: true, empireLenses: route.empireLenses }) }, '', routeUrl(buildHash(league.id, tab, league.season, route.context) + (overlay ? '&wire=all' : '')));
+            if (same && saved.anchor) window.WR.Journey.restore();
             setTimeout(() => { isNavigatingRef.current = false; }, 0);
         }
         async function resolveLinkedLeagueRoute(route) {
@@ -735,7 +790,8 @@
             setProMode(false);
             setLeagueRouteStatus({ status: 'loading', route });
             try {
-                const result = await fetchSleeperLinkedLeague({ leagueId: route.leagueId, username: sleeperUsername, user: sleeperUser, isCurrent: current });
+                if (/^(mfl|espn)_/.test(route.leagueId)) throw new Error('Connect this league to open the link.');
+                const result = await fetchSleeperLinkedLeague({ leagueId: route.leagueId, season: route.season, username: sleeperUsername, user: sleeperUser, isCurrent: current });
                 if (!current()) return;
                 linkedLeaguesRef.current.set(String(result.league.id), result.league);
                 if (!sleeperUser) setSleeperUser(result.user);
@@ -751,6 +807,17 @@
         useEffect(() => {
             if (sleeperUsername) loadSleeperData();
         }, [selectedYear]);
+
+        useEffect(() => {
+            if (!sleeperUsername || typeof window.fetchNflState !== 'function') return;
+            let current = true;
+            window.fetchNflState().then(nfl => {
+                if (!current || !nfl?.season) return;
+                // Leave saved season links and an open league untouched.
+                setSelectedYear(portfolioSeason(nfl));
+            }).catch(() => {});
+            return () => { current = false; };
+        }, [sleeperUsername]);
 
         // Build the hub league object from a mapped MFL result. Shared by the
         // connect flow (finalizeMFLConnect) and the on-load rehydrator
@@ -820,7 +887,7 @@
                     await new Promise(r => setTimeout(r, 100));
                 }
                 if (!alive || !accountSessionCurrent() || !window.MFL) return;
-                const year = localStorage.getItem('mfl_year') || '2026';
+                const year = localStorage.getItem('mfl_year') || portfolioSeason();
                 const apiKey = sessionStorage.getItem('mfl_api_key') || null;
                 let franchiseId = localStorage.getItem('mfl_franchise_id') || null;
                 try {
@@ -930,7 +997,16 @@
                 isNavigatingRef.current = true;
                 const state = e.state;
                 const hashRoute = parseHash(window.location.hash);
-                const nextState = state || (hashRoute.leagueId ? { view: 'league', leagueId: hashRoute.leagueId, tab: hashRoute.tab } : { view: officeAtLocation() || 'hub' });
+                const params = new URLSearchParams(window.location.search);
+                setDuatMode(params.get('duat') === '1');
+                setTimeLeagueMode(params.get('vault') === '1');
+                setAllWireOpen(portfolioTopic());
+                if (state?.view === 'hub') {
+                    const picker = window.WR.Journey.read('picker', pickerScope);
+                    setLeagueQuery(picker?.query || '');
+                    setHubAllLeagues(!!picker?.all);
+                }
+                const nextState = state || (hashRoute.leagueId ? { view: 'league', ...hashRoute } : { view: officeAtLocation() || 'hub' });
                 setCommishMode(COMMISH_ENABLED && (nextState.view === 'commissioner' || nextState.fromCommissioner === true));
                 setProMode(canEnterEmpire() && (nextState?.view === 'pro' || nextState?.fromEmpire === true));
                 if (nextState?.view === 'pro' || nextState?.fromEmpire) setEmpireOpenLenses(nextState.empireLenses === true);
@@ -943,6 +1019,8 @@
                 } else {
                     setSelectedLeague(null);
                     setActiveTab(defaultTab);
+                    setLeagueRouteContext(null);
+                    window.WR.Journey.restore();
                 }
                 setTimeout(() => { isNavigatingRef.current = false; }, 0);
             }
@@ -950,7 +1028,7 @@
             if (!history.state) {
                 const route = parseHash(window.location.hash);
                 const state = route.leagueId
-                    ? { view: 'league', leagueId: route.leagueId, tab: route.tab }
+                    ? { view: 'league', ...route }
                     : { view: officeAtLocation() || 'hub' };
                 history.replaceState(state, '');
             }
@@ -966,7 +1044,7 @@
             }
             const saved = history.state;
             if (saved?.view === 'league' && String(saved.leagueId) === String(route.leagueId)) {
-                if (saved.tab === route.tab) route.context = saved.context;
+                if (saved.tab === route.tab && saved.context) route.context = { ...saved.context, ...route.context };
                 route.fromCommissioner = saved.fromCommissioner;
                 route.fromEmpire = saved.fromEmpire;
                 route.empireLenses = saved.empireLenses;
@@ -1106,11 +1184,9 @@
             cancelLinkedLeagueRoute(true);
             setTimeLeagueMode(true);
             setDuatMode(false);
-            const url = new URL(window.location.href);
-            url.searchParams.set('vault', '1');
-            url.searchParams.delete('duat');
-            window.history.replaceState(window.history.state, '', url);
-            if (typeof window.TimeLeague === 'function') { setTimeLeagueModuleState('ready'); return; }
+            window.WR.Journey.game('vault');
+            if (timeLeagueModuleState === 'error') { window.location.reload(); return; }
+            if (timeLeagueModuleState === 'ready' && typeof window.TimeLeague === 'function') return;
             if (!window.wrLoadModuleGroup) { setTimeLeagueModuleState('error'); return; }
             setTimeLeagueModuleState('loading');
             window.wrLoadModuleGroup('timeleague')
@@ -1123,10 +1199,9 @@
             if (timeLeagueMode && timeLeagueModuleState === 'idle') openTimeLeague();
         }, [timeLeagueMode, timeLeagueModuleState]);
         const closeTimeLeague = () => {
+            if (window.App.NavigationGuard?.canNavigate() === false) return;
             setTimeLeagueMode(false);
-            const url = new URL(window.location.href);
-            url.searchParams.delete('vault');
-            window.history.replaceState(window.history.state, '', url);
+            window.WR.Journey.leaveGame();
         };
 
         // The Duat is a sibling game, independent of connected leagues.
@@ -1136,9 +1211,7 @@
             cancelLinkedLeagueRoute(true);
             setDuatMode(true);
             setTimeLeagueMode(false);
-            const url = new URL(window.location.href);
-            url.searchParams.set('duat', '1'); url.searchParams.delete('vault');
-            window.history.replaceState(window.history.state, '', url);
+            window.WR.Journey.game('duat');
             if (duatModuleState === 'error') { window.location.reload(); return; }
             if (duatModuleState === 'ready' && typeof window.DuatGame === 'function') return;
             if (!window.wrLoadModuleGroup) { setDuatModuleState('error'); return; }
@@ -1147,18 +1220,16 @@
         };
         useEffect(() => { if (duatMode && duatModuleState === 'idle') openDuat(); }, [duatMode, duatModuleState]);
         const closeDuat = () => {
+            if (window.App.NavigationGuard?.canNavigate() === false) return;
             setDuatMode(false);
-            const url = new URL(window.location.href); url.searchParams.delete('duat'); url.searchParams.delete('duat_invite');
-            window.history.replaceState(window.history.state, '', url);
+            window.WR.Journey.leaveGame();
         };
 
         // Games replace the hub inside the same document. Do not carry the
         // hub's scroll position (or a previous game's position) into its header.
         const gameSurface = !selectedLeague && (duatMode ? 'duat:' + duatModuleState : timeLeagueMode ? 'vault:' + timeLeagueModuleState : '');
-        const previousGameSurface = useRef('');
         useEffect(() => {
-            if (!gameSurface && !previousGameSurface.current) return;
-            previousGameSurface.current = gameSurface;
+            if (!gameSurface) return;
             window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
         }, [gameSurface]);
 
@@ -1195,9 +1266,11 @@
         };
         // Open invitation entry for every visitor, including older links without
         // vault=1. The game presents account and guest choices before claiming.
+        const openedInvite = useRef(null);
         useEffect(() => {
-            if (!pendingInvite || timeLeagueMode) return;
-            openTimeLeague();
+            if (!pendingInvite || openedInvite.current === pendingInvite) return;
+            openedInvite.current = pendingInvite;
+            if (!timeLeagueMode) openTimeLeague();
         }, [pendingInvite, timeLeagueMode]);
 
         const empirePickSnapshotsRef = React.useRef(new Map());
@@ -1222,6 +1295,10 @@
             await Promise.allSettled(allLeaguesList.map(async l => {
                 const lid = l.id || l.league_id;
                 if (!lid) return;
+                if (l._mfl && window.App?.TeamComparison?.mflContext) {
+                    const native = window.App.TeamComparison.mflContext(l);
+                    if (native) { Object.assign(l,native); return; }
+                }
                 const snapshot = await fetchEmpireTradedPicks(l, { previous: empirePickSnapshotsRef.current.get(String(lid)) });
                 if (!accountSessionCurrent()) return;
                 const draftSnapshot = await fetchEmpireDraftInventory(l, { previous: empirePickSnapshotsRef.current.get(String(lid))?.draft, isCurrent: accountSessionCurrent });
@@ -1329,31 +1406,9 @@
                     // plus each league's traded picks.
                     await populateEmpireWindowState(allLeaguesList);
                     if (!accountSessionCurrent()) return;
-                    // Empire mode opens no single league, so S.currentLeagueId is unset and
-                    // loadLeagueIntel() bails — DHQ player scores never populate, leaving Empire
-                    // Value 0 and every asset unvalued. Point LeagueIntel at a representative league
-                    // (mirrors the canonical league-open S setup in league-detail.js) so the Empire
-                    // gets DHQ-scale values — the documented one-league proxy (see H5 note, global-view.js).
-                    if (!window.S.currentLeagueId) {
-                        const rep = allLeaguesList.find(l => (l.rosters || []).length && (l.id || l.league_id)) || allLeaguesList[0];
-                        if (rep) {
-                            const repId = rep.id || rep.league_id;
-                            window.S.leagues = [{ ...rep, league_id: repId }];
-                            window.S.currentLeagueId = repId;
-                            window.S.season = window.S.season || rep.season || String(new Date().getFullYear());
-                            // loadLeagueIntel reads S.rosters for the rep league's team count / starter pool.
-                            // The cross-league merged array (set above) is deduped by roster_id and would
-                            // give a wrong totalTeams, so point it at the rep league's own rosters.
-                            if (rep.rosters && rep.rosters.length) window.S.rosters = rep.rosters;
-                        }
-                    }
-                    // Unblock the dashboard immediately; load DHQ scores in the background and
-                    // re-render the Empire once they land (don't block the UI on the ~15s first load).
+                    // Each portfolio price is loaded against the holding's own
+                    // league. Never assign an arbitrary league to the active tab.
                     setEmpirePlayersLoaded(true);
-                    if (typeof window.App?.loadLeagueIntel === 'function' && !window.App.LI_LOADED) {
-                        if (window.DhqEvents?.once) window.DhqEvents.once('li:loaded', () => { if (accountSessionCurrent()) setEmpireAssessReady(revision => revision + 1); });
-                        window.App.loadLeagueIntel().catch(() => {});
-                    }
                     // Then assess every roster in the background.
                     assessEmpirePortfolio(allLeaguesList, players).catch(e => console.warn('[Empire] Assessment error:', e));
                 } catch (e) { console.warn('[Empire] Data load error:', e); if (accountSessionCurrent()) setEmpirePlayersLoaded(true); }
@@ -1468,8 +1523,11 @@
         if (duatMode && !selectedLeague) {
             const _DuatGame = window.DuatGame;
             if (duatModuleState !== 'ready' || !_DuatGame) return <main style={{ padding: '80px 24px', textAlign: 'center', color: 'var(--silver)' }}>
-                <h2>{duatModuleState === 'error' ? 'The Duat could not load.' : 'Opening The Duat…'}</h2>
-                <button onClick={duatModuleState === 'error' ? openDuat : closeDuat}>{duatModuleState === 'error' ? 'Try again' : 'Back to Dynasty HQ'}</button>
+                <h2 role={duatModuleState === 'error' ? 'alert' : 'status'}>{duatModuleState === 'error' ? 'The Duat could not load.' : 'Opening The Duat…'}</h2>
+                <div className="game-recovery">
+                    {duatModuleState === 'error' && <button type="button" onClick={openDuat}>Try again</button>}
+                    <button type="button" onClick={closeDuat}>Back to Dynasty HQ</button>
+                </div>
             </main>;
             return <ErrorBoundary><_DuatGame onClose={closeDuat} /></ErrorBoundary>;
         }
@@ -1481,17 +1539,15 @@
         }
         if (timeLeagueMode && !selectedLeague) {
             const _TimeLeague = typeof window.TimeLeague === 'function' ? window.TimeLeague : null;
-            if (!_TimeLeague) {
+            if (timeLeagueModuleState !== 'ready' || !_TimeLeague) {
                 return (
-                    <div style={{ padding: '96px 24px', textAlign: 'center', color: 'var(--silver)', fontSize: 'var(--text-body, 1rem)' }}>
-                        {timeLeagueModuleState === 'error' ? 'The Vault failed to load.' : 'Opening The Vault…'}
-                        <div>
-                            <button
-                                onClick={() => { if (timeLeagueModuleState === 'error') { window.location.reload(); return; } setTimeLeagueMode(false); }}
-                                style={{ marginTop: '16px', padding: '8px 16px', background: 'var(--gold)', color: 'var(--black)', border: 'none', borderRadius: 'var(--card-radius-sm, 8px)', cursor: 'pointer', fontWeight: 600 }}
-                            >{timeLeagueModuleState === 'error' ? 'Reload' : 'Back to Hub'}</button>
+                    <main style={{ padding: '80px 24px', textAlign: 'center', color: 'var(--silver)' }}>
+                        <h2 role={timeLeagueModuleState === 'error' ? 'alert' : 'status'}>{timeLeagueModuleState === 'error' ? 'The Vault could not load.' : 'Opening The Vault…'}</h2>
+                        <div className="game-recovery">
+                            {timeLeagueModuleState === 'error' && <button type="button" onClick={openTimeLeague}>Try again</button>}
+                            <button type="button" onClick={closeTimeLeague}>Back to Dynasty HQ</button>
                         </div>
-                    </div>
+                    </main>
                 );
             }
             return (
@@ -1501,7 +1557,7 @@
             );
         }
 
-        const allWireOverlay = allWireOpen && typeof window.WrAllLeaguesWire === 'function' ? <window.WrAllLeaguesWire key={sleeperUser?.user_id || sleeperUsername} initialTopic={allWireOpen === 'playoffs' ? 'playoffs' : 'all'} accountId={sleeperUser?.user_id || sleeperUsername} leagues={sleeperLeagues} onClose={() => setAllWireOpen(false)} onOpenLeague={league => { setAllWireOpen(false); handleSelectLeague(league); }} /> : null;
+        const allWireOverlay = allWireOpen && typeof window.WrAllLeaguesWire === 'function' ? <window.WrAllLeaguesWire key={sleeperUser?.user_id || sleeperUsername} initialTopic={allWireOpen === 'playoffs' ? 'playoffs' : 'all'} accountId={sleeperUser?.user_id || sleeperUsername} leagues={sleeperLeagues} onClose={closePortfolio} onOpenLeague={league => { setAllWireOpen(false); handleSelectLeague(league); }} /> : null;
 
         // Show league detail if selected
         const LeagueDetail = window.LeagueDetail;
@@ -1516,7 +1572,7 @@
                         lensPortfolioCoverage={sleeperCoverage}
                         returningToEmpire={proMode}
                         returningToCommissioner={commishMode}
-                        onOpenAllWire={() => setAllWireOpen(true)}
+                        onOpenAllWire={() => openPortfolio()}
                         onBack={(navigation) => {
                             if (window.App.NavigationGuard?.canNavigate() === false) return;
                             const leagueSelector = navigation?.leagueSelector === true;
@@ -1529,7 +1585,7 @@
                             if (!isNavigatingRef.current) {
                                 if (proMode && !leagueSelector) history.pushState({ view: 'pro', empireLenses: empireOpenLenses }, '', routeUrl('#empire'));
                                 else if (commishMode && !leagueSelector) history.pushState({ view: 'commissioner' }, '', routeUrl('#commissioner'));
-                                else history.pushState({ view: 'hub' }, '', routeUrl(''));
+                                else window.WR.Journey.push({ view: 'hub' }, routeUrl(''));
                             }
                         }}
                         activeTab={activeTab}
@@ -1685,88 +1741,91 @@
 
         // Signed-in experience hub. Keep product entry points and league selection distinct.
         function FranchisePicker({ leagues, onSelect }) {
+            const entry = window.WR?.EntryIntent?.read().entry;
+            const title = { fa: 'Waivers', trades: 'Trades', compare: 'Compare', draft: 'Draft' }[entry];
             const isPaid = canEnterEmpire();
             const playoffLeagues = sleeperLeagues.filter(l => window.WrWirePortfolio?.playoffPhase?.(l));
             const query = leagueQuery.trim().toLowerCase();
-            const resume = leagues.find(l => String(l.id) === String(lastLeagueId));
-            const focusLeague = resume || leagues[0];
+            const order = window.WR?.Journey?.read('picker', pickerScope)?.order ?? lastLeagueId;
             const incomplete = sleeperUsername && sleeperCoverage.status !== 'ready' && sleeperCoverage.status !== 'idle';
             const knownCount = sleeperCoverage.knownCount;
             const coverageText = knownCount == null ? 'Sleeper league count unavailable' : sleeperLeagues.length + ' of ' + knownCount + ' Sleeper leagues loaded';
-            const focusHealth = focusLeague ? leagueHealth(focusLeague) : null;
             const filtered = leagues.filter(l => [l.name, leagueTeamName(l), leagueFormat(l)].join(' ').toLowerCase().includes(query))
-                .sort((a, b) => Number(String(b.id) === String(lastLeagueId)) - Number(String(a.id) === String(lastLeagueId)));
+                .sort((a, b) => Number(String(b.id) === String(order)) - Number(String(a.id) === String(order)));
             const leagueCards = filtered.map((l, index) => {
                 const h = leagueHealth(l);
                 const team = leagueTeamName(l);
                 const title = team || l.name;
                 const isLast = String(l.id) === String(lastLeagueId);
-                return <button type="button" key={l.id} className={'hub-league-card' + (isLast ? ' is-last' : '') + (!query && index >= 3 ? ' hub-league-overflow' + (hubAllLeagues ? ' is-expanded' : '') : '')} onClick={() => onSelect(l)}>
-                    <span className="hub-league-card-top"><span className="hub-team-avatar" aria-hidden="true">{initialsFor(title)}</span><span className="hub-league-identity"><strong>{title}</strong><span>{l.name}</span></span>{isLast && <span className="hub-last-badge">Last opened</span>}</span>
-                    <span className="hub-league-card-bottom"><span>{leagueFormat(l)}{l._portfolioStale ? ' · Saved data' : ''}</span><span>{h.wp !== null ? l.wins + '–' + l.losses + (l.ties > 0 ? '–' + l.ties : '') : 'Open league'} <span aria-hidden="true">→</span></span></span>
+                return <button type="button" key={l.id} data-hub-league={String(l.id)} className={'hub-league-card' + (isLast ? ' is-last' : '') + (!query && index >= 3 ? ' hub-league-overflow' + (hubAllLeagues ? ' is-expanded' : '') : '')} onClick={() => onSelect(l)}>
+                    <span className="hub-league-card-top"><span className="hub-team-avatar" aria-hidden="true">{initialsFor(title)}</span><span className="hub-league-identity"><strong>{title}</strong>{title !== l.name && <span>{l.name}</span>}</span>{isLast && <span className="hub-last-badge">Last opened</span>}</span>
+                    <span className="hub-league-card-bottom"><span>{leagueFormat(l)}{l._portfolioStale ? ' · Saved data' : ''}</span><span>{h.wp !== null ? window.App.SportsScore?.record(l) ?? (l.wins + '–' + l.losses + (l.ties > 0 ? '–' + l.ties : '')) : null} <span aria-hidden="true">→</span></span></span>
                 </button>;
             });
             return (
                 <main className="hub-franchise-picker experience-hub">
-                    <div className={'hub-welcome' + (playoffLeagues.length ? ' hub-playoff-lead' : '')}>
-                        {playoffLeagues.length > 0 ? <h1><button type="button" onClick={event => { event?.currentTarget?.focus?.({preventScroll:true}); cancelLinkedLeagueRoute(true); setAllWireOpen('playoffs'); }}>
-                            <small>The Wire · Playoff edition</small>
-                            <strong>{playoffLeagues.every(l => window.WrWirePortfolio.playoffPhase(l) === 'Postseason') ? 'The postseason' : 'The playoff race'}</strong>
-                            <span>{playoffLeagues.length} {playoffLeagues.length === 1 ? 'league' : 'leagues'} in focus <b aria-hidden="true">→</b></span>
-                        </button></h1> : <div><h1>{leagues.length ? 'Welcome back.' : 'Your home field.'}</h1></div>}
-                        <span className="hub-sync-status" role="status">{incomplete ? (hubSyncing ? 'Syncing · ' : '') + coverageText : leagues.length + ' connected league' + (leagues.length === 1 ? '' : 's')}</span>
-                    </div>
                     {leagueRouteStatus.status !== 'idle' && <div className="hub-invite" role="status" data-testid="league-route-status" style={{ flexWrap: 'wrap' }}><div><strong style={{ fontSize: 16 }}>{leagueRouteStatus.status === 'loading' ? 'Opening linked league…' : 'League link could not open'}</strong><p style={{ fontSize: 16, lineHeight: 1.5 }}>{leagueRouteStatus.status === 'loading' ? 'Checking its season and your connected account.' : leagueRouteStatus.message}</p></div>{leagueRouteStatus.status === 'error' && <button type="button" className="hub-add-button" style={{ fontSize: 16, minHeight: 44 }} onClick={() => resolveLinkedLeagueRoute(leagueRouteStatus.route)}>Retry league link</button>}<button type="button" className="hub-add-button" style={{ fontSize: 16, minHeight: 44 }} onClick={() => { cancelLinkedLeagueRoute(); history.replaceState({ view: 'hub' }, '', routeUrl('')); }}>Stay on home</button></div>}
-                    {focusLeague && <button type="button" className={resume ? 'hub-resume' : 'hub-resume hub-open-league'} onClick={() => onSelect(focusLeague)}><span className="hub-eyebrow">{resume ? 'Last opened' : 'Your league'}</span><strong>{resume ? 'Resume ' : 'Open '}{leagueTeamName(focusLeague) || focusLeague.name}</strong><span>{focusLeague.name}{focusHealth.wp !== null && <span className="hub-focus-record"> · {focusLeague.wins}–{focusLeague.losses}{focusLeague.ties > 0 ? '–' + focusLeague.ties : ''}</span>}</span><b aria-hidden="true">→</b></button>}
                     {pendingInvite && !(window.App.OD?.getCurrentUserId && window.App.OD.getCurrentUserId()) && <div className="hub-invite"><div><strong>You have a pending Vault invite</strong><p>Sign in with the account you want to play from to claim your seat.</p></div><a href={distPrefix + 'login.html?vault=1'}>Sign in to join →</a></div>}
-                    <nav className="hub-jump-nav" aria-label="Choose your experience">
+                    {leagues.length > 3 && <nav className="hub-jump-nav" aria-label="Choose your experience">
                         <a href="#hub-leagues">Your leagues</a>
                         {(EMPIRE_ENABLED || COMMISH_ENABLED) && <a href="#hub-management">Management</a>}
                         {TIME_LEAGUE_ENABLED && <a href="#hub-games">Games</a>}
-                    </nav>
+                    </nav>}
                     <section id="hub-leagues" className="hub-leagues" aria-labelledby="hub-leagues-title">
-                        <div className="hub-section-heading"><div><h2 id="hub-leagues-title">Your leagues <span className="hub-count">{leagues.length}</span></h2></div><button type="button" className="hub-add-button" onClick={() => { cancelLinkedLeagueRoute(true); setShowConnect(true); }}>+ Add league</button></div>
+                        <div className="hub-section-heading"><div><h1 id="hub-leagues-title">{title ? title + ' · Choose a league' : 'Your leagues'} {!!leagues.length && !incomplete && <span className="hub-count">{leagues.length}</span>}</h1></div><button type="button" id="hub-connect" className="hub-add-button" onClick={openConnect}>{leagues.length || hubSyncing || incomplete ? '+ Add league' : 'Connect a league'}</button></div>
                         {leagues.length > 0 && <div className="hub-league-tools"><label htmlFor="hub-league-search">Find your league</label><input id="hub-league-search" type="search" placeholder="Find a league or team" value={leagueQuery} onChange={e => setLeagueQuery(e.target.value)} /><span aria-live="polite">{query ? filtered.length + ' found' : ''}</span></div>}
-                        {incomplete && <div className="hub-invite" role="status" style={{ flexWrap: 'wrap' }}><div><strong>{coverageText}</strong><p>{sleeperCoverage.error || 'Remaining league details are still loading.'}{sleeperCoverage.staleCount > 0 ? ' Showing last loaded data for ' + sleeperCoverage.staleCount + ' league(s).' : ''}</p>{sleeperCoverage.unavailable?.length > 0 && <details><summary>League details unavailable</summary>{sleeperCoverage.unavailable.map(league => <div key={league.id}>{league.name}</div>)}</details>}</div><button type="button" className="hub-add-button" disabled={hubSyncing} onClick={loadSleeperData}>{hubSyncing ? 'Loading…' : 'Retry league sync'}</button>{error && <button type="button" className="hub-add-button" onClick={() => { cancelLinkedLeagueRoute(true); setShowConnect(true); }}>Manage connection</button>}</div>}
+                        {incomplete && <div className="hub-invite" role="status" style={{ flexWrap: 'wrap' }}><div><strong>{coverageText}</strong><p>{sleeperCoverage.error || 'Remaining league details are still loading.'}{sleeperCoverage.staleCount > 0 ? ' Showing last loaded data for ' + sleeperCoverage.staleCount + ' league(s).' : ''}</p>{sleeperCoverage.unavailable?.length > 0 && <details><summary>League details unavailable</summary>{sleeperCoverage.unavailable.map(league => <div key={league.id}>{league.name}</div>)}</details>}</div><button type="button" className="hub-add-button" disabled={hubSyncing} onClick={loadSleeperData}>{hubSyncing ? 'Loading…' : 'Retry league sync'}</button>{error && <button type="button" className="hub-add-button" onClick={openConnect}>Manage connection</button>}</div>}
                         <div id="hub-league-results" className="hub-league-grid">{leagueCards}</div>
                         {!query && leagueCards.length > 3 && <button type="button" className="hub-more-leagues" aria-expanded={hubAllLeagues} aria-controls="hub-league-results" onClick={() => setHubAllLeagues(!hubAllLeagues)}><span>{hubAllLeagues ? 'Show fewer leagues' : 'Show all ' + leagues.length + ' leagues'}</span><span aria-hidden="true">{hubAllLeagues ? '⌃' : '⌄'}</span></button>}
-                        {!filtered.length && <div className="hub-empty" role="status"><strong>{query ? 'No matching leagues' : hubSyncing ? 'Bringing your leagues together…' : incomplete ? 'Your league data is unavailable.' : 'Your first league starts here.'}</strong><p>{query ? 'Try another team name, league, or format.' : hubSyncing ? 'You can explore Games while your leagues sync.' : incomplete ? 'Retry the sync above to load your teams.' : 'Connect your fantasy account to see your teams in one place.'}</p>{query ? <button type="button" className="hub-add-button" onClick={() => setLeagueQuery('')}>Clear search</button> : !hubSyncing && !incomplete && <button type="button" className="hub-add-button" onClick={() => { cancelLinkedLeagueRoute(true); setShowConnect(true); }}>Connect a league</button>}</div>}
-                        {sleeperLeagues.length > 0 && <button type="button" className="hub-wire-entry wr-all-wire-launch" onClick={event => { event?.currentTarget?.focus?.({preventScroll:true}); cancelLinkedLeagueRoute(true); setAllWireOpen(true); }}><span className="hub-wire-icon" aria-hidden="true">W</span><span><strong>The Wire</strong><span>All leagues</span></span><b aria-hidden="true">→</b></button>}
+                        {!filtered.length && (query || hubSyncing) && <div className="hub-empty" role="status"><strong>{query ? 'No matching leagues' : 'Syncing leagues…'}</strong>{query && <button type="button" className="hub-add-button" onClick={() => setLeagueQuery('')}>Clear search</button>}</div>}
+                        {sleeperLeagues.length > 0 && <button type="button" className="hub-wire-entry wr-all-wire-launch" onClick={event => { event?.currentTarget?.focus?.({preventScroll:true}); cancelLinkedLeagueRoute(true); openPortfolio(playoffLeagues.length ? 'playoffs' : 'all'); }}>
+                            <span className="hub-wire-icon" aria-hidden="true">W</span>
+                            <span><strong>The Wire</strong>{playoffLeagues.length > 0 && <span className="hub-edition">
+                                {playoffLeagues.every(l => window.WrWirePortfolio.playoffPhase(l) === 'Postseason') ? 'The postseason' : 'The playoff race'} · {playoffLeagues.length} {playoffLeagues.length === 1 ? 'league' : 'leagues'}
+                            </span>}</span><b aria-hidden="true">→</b></button>}
                     </section>
                     <div className="hub-experience-grid">
                         {(EMPIRE_ENABLED || COMMISH_ENABLED) && <section id="hub-management" className="hub-management" aria-labelledby="hub-management-title">
                             <div className="hub-section-heading"><div><h2 id="hub-management-title">Across your leagues</h2></div></div>
                             <div className="hub-management-cards">
-                                {EMPIRE_ENABLED && <button type="button" className="hub-experience-card empire-hero" onClick={() => { if (isPaid) openEmpire(); else if (typeof window.showProLaunchPage === 'function') window.showProLaunchPage(); else window.location.href = distPrefix + 'landing.html'; }}>
-                                    <span className="hub-card-top"><ProTierIcon size={34} /><span className="hub-product-tag">{isPaid ? 'PORTFOLIO' : 'PRO'}</span></span>
-                                    <strong>Empire</strong><span className="hub-card-description">Players, picks, and exposure.</span>
-                                    <span className="hub-card-action">{isPaid ? 'Open Empire' : 'Explore Empire Pro'} <span aria-hidden="true">↗</span></span>
+                                {EMPIRE_ENABLED && <button type="button" className="hub-experience-card empire-hero" aria-label={isPaid ? 'Open Empire' : 'Explore Empire Pro'} onClick={() => { if (isPaid) openEmpire(); else if (typeof window.showProLaunchPage === 'function') window.showProLaunchPage(); else window.location.href = distPrefix + 'landing.html'; }}>
+                                    <span className="hub-card-top"><ProTierIcon size={34} />{!isPaid && <span className="hub-product-tag">PRO</span>}</span>
+                                    <strong>Empire</strong>
+                                    <span className="hub-card-action"><span aria-hidden="true">↗</span></span>
                                 </button>}
-                                {COMMISH_ENABLED && <button type="button" className="hub-experience-card commish-hero" disabled={commishCount < 1} onClick={openCommishOffice}>
-                                    <span className="hub-card-top"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M12 3 3 7v5c0 5 9 9 9 9s9-4 9-9V7z"/><path d="m8 12 3 3 5-6"/></svg><span className="hub-product-tag">COMMISSIONER</span></span>
-                                    <strong>Commissioner’s Office</strong><span className="hub-card-description">Rules, people, and league operations.</span>
-                                    <span className="hub-card-action">{commishCount >= 1 ? 'Open Commissioner' : hubSyncing ? 'Checking commissioner access…' : 'Requires a commissioner league'} {commishCount >= 1 && <span aria-hidden="true">↗</span>}</span>
+                                {COMMISH_ENABLED && <button type="button" className="hub-experience-card commish-hero" aria-label={commishCount >= 1 ? 'Open Commissioner’s Office' : undefined} disabled={commishCount < 1} onClick={openCommishOffice}>
+                                    <span className="hub-card-top"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M12 3 3 7v5c0 5 9 9 9 9s9-4 9-9V7z"/><path d="m8 12 3 3 5-6"/></svg></span>
+                                    <strong>Commissioner’s Office</strong>
+                                    <span className="hub-card-action">{commishCount >= 1 ? null : hubSyncing ? 'Checking commissioner access…' : 'Requires a commissioner league'} {commishCount >= 1 && <span aria-hidden="true">↗</span>}</span>
                                 </button>}
                             </div>
                         </section>}
                         {TIME_LEAGUE_ENABLED && <section id="hub-games" className="hub-games" aria-labelledby="hub-games-title">
-                            <div className="hub-section-heading"><div><h2 id="hub-games-title">Keep playing</h2></div><span className="hub-section-note">Football history</span></div>
+                            <div className="hub-section-heading"><div><h2 id="hub-games-title">Games</h2></div></div>
                             <button type="button" className="hub-experience-card time-league-hero" onClick={openTimeLeague}>
                                 <span className="hub-vault-art" aria-hidden="true"><span className="hub-era-card">1970<span>CLASSIC</span></span><span className="hub-era-card">?<span>YOUR SEASON</span></span><span className="hub-era-card">2025<span>MODERN</span></span></span>
-                                <span className="hub-vault-copy"><span className="hub-product-tag">TIME TRAVEL · BETA</span><strong>The Vault</strong><span className="hub-card-description">Draft legends. Discover their seasons.</span><span className="hub-card-action">Enter The Vault <span aria-hidden="true">↗</span></span></span>
+                                <span className="hub-vault-copy"><span className="hub-product-tag">TIME TRAVEL · BETA</span><strong>The Vault</strong><span className="hub-card-action"><span aria-hidden="true">↗</span></span></span>
                             </button>
                             <button type="button" className="hub-experience-card hub-duat-card" onClick={openDuat}>
-                                <span className="hub-duat-symbol" aria-hidden="true">𓂀</span><span className="hub-duat-copy"><span className="hub-product-tag">HISTORICAL BETA</span><strong>The Duat</strong><span className="hub-card-description">Command a historical army. Claim the realm.</span><span className="hub-card-action">Enter The Duat ↗</span></span>
+                                <span className="hub-duat-symbol" aria-hidden="true">𓂀</span><span className="hub-duat-copy"><span className="hub-product-tag">HISTORICAL BETA</span><strong>The Duat</strong><span className="hub-card-action" aria-hidden="true">↗</span></span>
                             </button>
                         </section>}
                     </div>
-                    <footer className="hub-footer"><span>Dynasty HQ</span><button type="button" data-settings-origin="footer" onClick={event => { cancelLinkedLeagueRoute(true); openAccountSettings(event); }}>Account & settings</button><a href={distPrefix + ((typeof window.wrIsPro === 'function' && !window.wrIsPro()) ? 'upgrade.html' : 'onboarding.html?manage=true')}>Plans & billing</a><a href={distPrefix + 'ai-settings.html'}>AI settings</a></footer>
+                    <footer className="hub-footer"><span>Dynasty HQ</span><button type="button" data-settings-origin="footer" onClick={event => { cancelLinkedLeagueRoute(true); openAccountSettings(event); }}>Account & settings</button><a href={distPrefix + (window.WR?.EntryIntent?.plan().path || 'onboarding.html?manage=true')}>Plans & billing</a><a href={distPrefix + (window.WR?.EntryIntent?.withReturn('ai-settings.html') || 'ai-settings.html')}>AI settings</a></footer>
                 </main>
             );
         }
 
-        function handleSelectLeague(league, tab = defaultTab, empireReturn) {
+        function handleSelectLeague(league, tab = defaultTab, empireReturn, options) {
             if (!accountSessionCurrent() || window.App.NavigationGuard?.canNavigate() === false) return;
+            const entry = window.WR?.EntryIntent?.read().entry;
+            if (['fa', 'trades', 'compare', 'draft'].includes(entry) && tab === defaultTab) tab = entry;
+            if (history.state?.view === 'hub' && !history.state.allWire) {
+                const picker = window.WR.Journey.read('picker', pickerScope);
+                window.WR.Journey.save('picker', pickerScope, { query: options?.focusLeague ? '' : leagueQuery, all: !!options?.focusLeague || hubAllLeagues,
+                    order: picker?.order ?? readHubLastVisit(sleeperUser?.user_id)?.id ?? '' });
+            }
+            setShowConnect(false);
             cancelLinkedLeagueRoute();
             setActiveLeagueId(league.id);
             setSelectedLeague(league);
@@ -1777,16 +1836,16 @@
             AppStorage.set(APP_WR_KEYS.LAST_LEAGUE_NAME, league.name);
             rememberHubLastVisit(league, sleeperUser?.user_id);
             if (!isNavigatingRef.current) {
-                history.pushState({ view: 'league', leagueId: league.id, tab, ...(commishMode && { fromCommissioner: true }), ...(empireReturn && { fromEmpire: true, ...empireReturn }) }, '', routeUrl(buildHash(league.id, tab)));
+                window.WR.Journey.push({ view: 'league', leagueId: league.id, season: league.season, tab, ...(commishMode && { fromCommissioner: true }), ...(empireReturn && { fromEmpire: true, ...empireReturn }) }, routeUrl(buildHash(league.id, tab, league.season)), options);
             }
         }
 
-        function handleTabChange(tab, context) {
+        function handleTabChange(tab, context, options) {
             if (window.App.NavigationGuard?.canNavigate() === false) return;
             setActiveTab(tab);
             setLeagueRouteContext(context || null);
-            if (!isNavigatingRef.current && selectedLeague) {
-                history.pushState({ view: 'league', leagueId: selectedLeague.id, tab, ...(context && { context }), ...(commishMode && { fromCommissioner: true }), ...(proMode && { fromEmpire: true, empireLenses: empireOpenLenses }) }, '', routeUrl(buildHash(selectedLeague.id, tab)));
+            if ((!isNavigatingRef.current || options?.replace) && selectedLeague) {
+                window.WR.Journey.push({ view: 'league', leagueId: selectedLeague.id, season: selectedLeague.season, tab, ...(context && { context }), ...(commishMode && { fromCommissioner: true }), ...(proMode && { fromEmpire: true, empireLenses: empireOpenLenses }) }, routeUrl(buildHash(selectedLeague.id, tab, selectedLeague.season, context)), options);
             }
         }
 
@@ -1829,7 +1888,7 @@
             }
         }
 
-        async function handleMFLConnect(leagueId, year, apiKey) {
+        async function handleMFLConnect(leagueId, year, apiKey, current = () => true) {
             if (!accountSessionCurrent()) return;
             if (!platformAccessAllowed('mfl')) { setMflError(platformBetaMessage('mfl')); return; }
             if (!leagueId) { setMflError('Enter your MFL League ID'); return; }
@@ -1838,7 +1897,7 @@
             setMflError(null);
             try {
                 const raw = await window.MFL.fetchLeague(leagueId, year, apiKey || null);
-                if (!accountSessionCurrent()) return;
+                if (!accountSessionCurrent() || !current()) return;
                 if (!raw?.leagueData?.league) throw new Error('Invalid MFL league data. Check your League ID and year.');
                 // Build crosswalk (empty Sleeper players — rebuilds when full DB loads)
                 const mflPlayerArr = raw.playersData?.players?.player || [];
@@ -1855,9 +1914,9 @@
                 setMflPendingResult(result);
                 setMflFranchises(franchiseArr);
             } catch (e) {
-                if (accountSessionCurrent()) setMflError(e.message || 'MFL connection failed');
+                if (accountSessionCurrent() && current()) setMflError(e.message || 'MFL connection failed');
             } finally {
-                if (accountSessionCurrent()) setMflConnecting(false);
+                if (accountSessionCurrent() && current()) setMflConnecting(false);
             }
         }
 
@@ -1872,7 +1931,7 @@
             if (franchiseId) localStorage.setItem('mfl_franchise_id', String(franchiseId));
             else localStorage.removeItem('mfl_franchise_id');
             // Sync the connection to the account so it follows the user across devices.
-            window.OD?.saveMflConnection?.({ leagueId, year: localStorage.getItem('mfl_year') || '2026', franchiseId: franchiseId || null });
+            window.OD?.saveMflConnection?.({ leagueId, year: localStorage.getItem('mfl_year') || portfolioSeason(), franchiseId: franchiseId || null });
             const league = buildMflLeagueObj(result, leagueId, franchiseId);
             setMflLeagues(prev => {
                 const filtered = prev.filter(l => l._mflLeagueId !== league._mflLeagueId);
@@ -1925,7 +1984,7 @@
                         </div>
                     </a>
                     <div className="hub-account-controls">
-                        <a href={distPrefix + ((typeof window.wrIsPro === 'function' && !window.wrIsPro()) ? 'upgrade.html' : 'onboarding.html?manage=true')}>Plans & billing</a><a href={distPrefix + 'ai-settings.html'}>AI settings</a>
+                        <a href={distPrefix + (window.WR?.EntryIntent?.plan().path || 'onboarding.html?manage=true')}>Plans & billing</a><a href={distPrefix + (window.WR?.EntryIntent?.withReturn('ai-settings.html') || 'ai-settings.html')}>AI settings</a>
                         <button type="button" data-settings-origin="header" aria-label="Account & settings" onClick={event => { cancelLinkedLeagueRoute(true); openAccountSettings(event); }}><span className="hub-account-avatar" aria-hidden="true">{initialsFor(String(displayName))}</span><span className="hub-account-label">Account & settings</span></button>
                     </div>
                 </header>
@@ -1943,23 +2002,24 @@
                      This is the only entry to the platform connectors now; the
                      picker itself is always the default surface underneath. ── */}
                 {showConnect && (
-                <div onClick={() => setShowConnect(false)}
-                    style={{ position: 'fixed', inset: 0, zIndex: 500, background: 'rgba(4,4,7,0.74)', backdropFilter: 'blur(3px)', WebkitBackdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', overflowY: 'auto', padding: 'calc(52px + var(--wr-dev-banner-height, 0px)) 12px 40px' }}>
+                <dialog ref={connectDialog} aria-modal="true" aria-labelledby="connect-heading"
+                    onCancel={event => { event.preventDefault(); closeConnect(); }} onKeyDown={containConnectFocus}
+                    onClick={event => { if (event.target === event.currentTarget) closeConnect(); }}
+                    style={{ width: 'min(760px, calc(100vw - 24px))', maxWidth: 'none', maxHeight: 'calc(100dvh - 40px)', margin: 'auto', padding: 0, border: 0, borderRadius: 16, color: 'inherit', background: 'var(--page-bg, #08080B)', boxShadow: '0 0 0 100vmax rgba(4,4,7,0.74)', overscrollBehavior: 'contain' }}>
                 <div onClick={e => e.stopPropagation()}
                     style={{ width: '100%', maxWidth: '760px', background: 'var(--page-bg, #08080B)', border: '1px solid var(--acc-line2, rgba(212,175,55,0.3))', borderRadius: '16px', padding: '16px', boxShadow: '0 24px 70px rgba(0,0,0,0.6)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
-                        <span style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: '1.05rem', letterSpacing: '.08em', color: 'var(--gold)' }}>ADD A LEAGUE</span>
-                        <button onClick={() => setShowConnect(false)} className="hub-cta ghost" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', width: 'auto', flex: '0 0 auto' }}>✕ Close</button>
+                        <span style={{ fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: '1.05rem', letterSpacing: '.08em', color: 'var(--gold)' }} id="connect-heading">Add a league</span>
+                        <button type="button" onClick={() => closeConnect()} className="hub-cta ghost" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', width: 'auto', flex: '0 0 auto' }}>✕ Close</button>
                     </div>
                     {resumeLeague && (
                         <div className="session-strip" style={{ marginBottom: '12px' }}>
-                            <span className="session-strip-label">Last Session:</span>
                             <span className="session-strip-league">{lastLeagueName}</span>
-                            <button className="session-strip-btn primary" onClick={() => handleSelectLeague(resumeLeague)}>Resume</button>
+                            <button className="session-strip-btn primary" onClick={() => closeConnect(resumeLeague)}>Resume</button>
                         </div>
                     )}
                 {/* ── Platform Cards ── */}
-                <div className="hub-platform-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
+                <div className="hub-platform-grid" style={{ display: 'grid', gridTemplateColumns: platformAccessAllowed('mfl') ? 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))' : '1fr', gap: '12px' }}>
 
                     {/* ──── SLEEPER ──── */}
                     <div className="product-card" style={{ borderColor: 'rgba(26,153,170,0.3)', background: 'linear-gradient(135deg, rgba(26,153,170,0.04), transparent)' }}>
@@ -1969,18 +2029,17 @@
                             </div>
                             <div>
                                 <div className="product-card-title">SLEEPER</div>
-                                <div className="product-card-subtitle">{sleeperUsername ? (error || sleeperCoverage.failedCount ? 'Connection needs attention' : hubSyncing ? 'Syncing leagues…' : sleeperLeagues.length + ' league' + (sleeperLeagues.length !== 1 ? 's' : '') + ' synced') : 'Connect your account'}</div>
+                                {sleeperUsername && (hubSyncing || sleeperCoverage.failedCount > 0) && <div className="product-card-subtitle">{hubSyncing ? 'Syncing leagues…' : 'Connection needs attention'}</div>}
                             </div>
                         </div>
                         <div className="product-card-body">
-                            {sleeperUsername && <p style={{ marginTop: 0, fontSize: 'var(--text-body, 1rem)', color: 'var(--silver)', lineHeight: 1.5 }}>Sleeper profile: <strong style={{ color: 'var(--white)' }}>{sleeperUsername}</strong></p>}
                             <form className="hub-connect-card" onSubmit={handleSleeperConnect} aria-busy={sleeperConnecting} style={{ display: 'grid', gap: '8px', textAlign: 'left' }}>
                                 <label htmlFor="wr-sleeper-input">Sleeper username</label>
-                                <input id="wr-sleeper-input" name="sleeperUsername" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Sleeper username" value={sleeperConnectInput} onChange={e => { setSleeperConnectInput(e.target.value); setSleeperConnectError(null); }} disabled={sleeperConnecting} aria-invalid={!!sleeperConnectError} aria-describedby={(sleeperConnectError || error) ? 'wr-sleeper-connect-error' : undefined} style={{ fontSize: 'var(--text-body, 1rem)', textAlign: 'left' }} />
+                                <input id="wr-sleeper-input" name="sleeperUsername" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={sleeperConnectInput} onChange={e => { setSleeperConnectInput(e.target.value); setSleeperConnectError(null); }} readOnly={sleeperConnecting} aria-invalid={!!sleeperConnectError} aria-describedby={(sleeperConnectError || error) ? 'wr-sleeper-connect-error' : undefined} style={{ fontSize: 'var(--text-body, 1rem)', textAlign: 'left' }} />
                                 {(sleeperConnectError || error) && <p id="wr-sleeper-connect-error" role="alert" style={{ margin: 0, color: 'var(--k-e74c3c, #e74c3c)', fontSize: 'var(--text-body, 1rem)' }}>{sleeperConnectError || error}</p>}
                                 <button type="submit" className="hub-cta gold" disabled={sleeperConnecting || !sleeperConnectInput.trim()}>{sleeperConnecting ? 'Checking Sleeper…' : sleeperUsername ? 'Update connection' : 'Connect Sleeper'}</button>
                             </form>
-                            {sleeperUsername && !error && !sleeperConnectError && <p role="status" style={{ marginBottom: 0, fontSize: 'var(--text-body, 1rem)', color: 'var(--silver)', lineHeight: 1.5 }}>{hubSyncing ? 'Syncing your leagues…' : sleeperCoverage.failedCount ? 'Some league details are unavailable. Retry league sync on the home screen.' : sleeperLeagues.length ? 'Your leagues are on the home screen.' : 'No leagues found for ' + selectedYear + '. You can try another Sleeper username.'}</p>}
+                            {sleeperUsername && !error && !sleeperConnectError && !hubSyncing && !sleeperLeagues.length && <p role="status">No leagues found for {selectedYear}.</p>}
                         </div>
                     </div>
 
@@ -1993,8 +2052,7 @@
                                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="var(--white)" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
                             </div>
                             <div>
-                                <div className="product-card-title">MFL</div>
-                                <div className="product-card-subtitle">{visibleMflLeagues.length > 0 ? visibleMflLeagues.length + ' league' + (visibleMflLeagues.length !== 1 ? 's' : '') + ' synced' : 'MyFantasyLeague connector'}</div>
+                                <div className="product-card-title">MFL · Beta</div>
                             </div>
                         </div>
                         <div className="product-card-body">
@@ -2002,7 +2060,7 @@
                             {visibleMflLeagues.length > 0 && (
                                 <div style={{ marginBottom: '8px' }}>
                                     {visibleMflLeagues.map(l => (
-                                        <button key={l.id} className="hub-cta gold" style={{ marginBottom: '4px', width: '100%' }} onClick={() => handleSelectLeague(l)}>
+                                        <button key={l.id} className="hub-cta gold" style={{ marginBottom: '4px', width: '100%' }} onClick={() => closeConnect(l)}>
                                             ENTER {l.name?.toUpperCase()}
                                         </button>
                                     ))}
@@ -2026,33 +2084,21 @@
                             {/* Connect form */}
                             {!mflFranchises && (
                                 <div>
-                                    <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', marginBottom: '8px' }}>Enter your MFL League ID and year to connect.</div>
-                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(90px,1fr))', gap: '6px', marginBottom: '10px' }}>
-                                        {[
-                                            ['Public', 'league XML'],
-                                            ['Private', 'API key'],
-                                            ['Team', 'franchise pick'],
-                                        ].map(([label, detail]) => (
-                                            <div key={label} style={{ border: '1px solid rgba(46,125,50,0.18)', background: 'rgba(46,125,50,0.06)', borderRadius: 'var(--card-radius-sm, 8px)', padding: '7px 8px', minWidth: 0 }}>
-                                                <strong style={{ display: 'block', color: 'var(--k-81c784, #81c784)', fontSize: 'var(--text-label, 0.75rem)', fontFamily: 'var(--font-body)' }}>{label}</strong>
-                                                <span style={{ display: 'block', color: 'var(--silver)', fontSize: 'var(--text-label, 0.75rem)', opacity: 0.72, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{detail}</span>
-                                            </div>
-                                        ))}
-                                    </div>
                                     <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
-                                        <input id="wr-mfl-id" placeholder="League ID" style={{ flex: 1, padding: '8px 10px', background: 'var(--charcoal)', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', borderRadius: 'var(--card-radius-sm, 8px)', color: 'var(--white)', fontSize: 'var(--text-body, 1rem)', fontFamily: 'var(--font-body)' }} />
-                                        <input id="wr-mfl-year" placeholder="Year" defaultValue="2026" style={{ width: '70px', padding: '8px 10px', background: 'var(--charcoal)', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', borderRadius: 'var(--card-radius-sm, 8px)', color: 'var(--white)', fontSize: 'var(--text-body, 1rem)', fontFamily: 'var(--font-body)', textAlign: 'center' }} />
+                                        <input id="wr-mfl-id" aria-label="MFL league ID" placeholder="League ID" style={{ minWidth: 0, flex: 1, padding: '8px 10px', background: 'var(--charcoal)', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', borderRadius: 'var(--card-radius-sm, 8px)', color: 'var(--white)', fontSize: 'var(--text-body, 1rem)', fontFamily: 'var(--font-body)' }} />
+                                        <input id="wr-mfl-year" aria-label="MFL season" placeholder="Year" defaultValue={selectedYear} style={{ width: '70px', padding: '8px 10px', background: 'var(--charcoal)', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', borderRadius: 'var(--card-radius-sm, 8px)', color: 'var(--white)', fontSize: 'var(--text-body, 1rem)', fontFamily: 'var(--font-body)', textAlign: 'center' }} />
                                     </div>
                                     <details style={{ marginBottom: '8px' }}>
                                         <summary style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', cursor: 'pointer', opacity: 0.7 }}>Private league? Add API key</summary>
-                                        <input id="wr-mfl-apikey" placeholder="API Key (optional)" style={{ width: '100%', marginTop: '6px', padding: '8px 10px', background: 'var(--charcoal)', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', borderRadius: 'var(--card-radius-sm, 8px)', color: 'var(--white)', fontSize: 'var(--text-body, 1rem)', fontFamily: 'var(--font-body)' }} />
+                                        <input id="wr-mfl-apikey" type="password" aria-label="MFL API key" autoComplete="off" style={{ width: '100%', marginTop: '6px', padding: '8px 10px', background: 'var(--charcoal)', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', borderRadius: 'var(--card-radius-sm, 8px)', color: 'var(--white)', fontSize: 'var(--text-body, 1rem)', fontFamily: 'var(--font-body)' }} />
                                     </details>
-                                    {mflError && <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--k-e74c3c, #e74c3c)', marginBottom: '8px' }}>{mflError}</div>}
+                                    {mflError && <div role="alert" style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--k-e74c3c, #e74c3c)', marginBottom: '8px' }}>{mflError}</div>}
                                     <button className="hub-cta gold" disabled={mflConnecting} onClick={() => {
                                         const id = document.getElementById('wr-mfl-id')?.value?.trim();
-                                        const yr = document.getElementById('wr-mfl-year')?.value?.trim() || '2026';
+                                        const yr = document.getElementById('wr-mfl-year')?.value?.trim() || portfolioSeason();
                                         const apiKey = document.getElementById('wr-mfl-apikey')?.value?.trim() || '';
-                                        handleMFLConnect(id, yr, apiKey);
+                                        const dialog = connectDialog.current;
+                                        handleMFLConnect(id, yr, apiKey, () => dialog?.open && connectDialog.current === dialog);
                                     }}>{mflConnecting ? 'Connecting...' : 'CONNECT MFL'}</button>
                                 </div>
                             )}
@@ -2063,7 +2109,7 @@
 
                 </div>
                 </div>
-                </div>
+                </dialog>
                 )}
 
                 {showSettings && (

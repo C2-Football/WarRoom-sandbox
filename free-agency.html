@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://c2-football.github.io https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://sxshiqyxhhifvtfqawbq.supabase.co https://api.sleeper.app https://api.myfantasyleague.com https://*.myfantasyleague.com https://lm-api-reads.fantasy.espn.com https://fantasysports.yahooapis.com https://*.sentry.io; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; object-src 'none';">
 
+  <script src="js/shared/entry-intent.js?v=20261214gmc1"></script>
+  <script>window.dhqForwarding = window.WR.EntryIntent.forward('waivers', '');</script>
     <title>Waiver Wire - Dynasty HQ</title>
     <link rel="preconnect" href="https://cdn.jsdelivr.net">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -567,7 +569,7 @@
     <div id="root"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-    <script src="js/shared/shared-loader.js?v=20260918forecast1"></script>
+    <script src="js/shared/shared-loader.js?v=20261213gmb1"></script>
     <script>
     if (['localhost', '127.0.0.1'].includes(window.location.hostname || '')) {
       const existingConfig = window.DYNASTY_HQ_CONFIG || {};
@@ -592,7 +594,7 @@
       'pick-value-model.js',
       'dhq-core.js',
       'intelligence-context.js',
-      'dhq-engine.js',
+      ['dhq-engine.js', '20261216gmy12'],
       'nfl-fit.js',
       'dhq-ai.js',
       'ai-dispatch.js',
@@ -601,7 +603,18 @@
     ]);
     </script>
     <!-- Scout-free vs Pro gate: wrIsPro() + chrome + lock card; boots loadUserTier(). -->
-    <script src="js/shared/career-presentation.js?v=20261212career1"></script>
+    <script src="js/shared/faab-policy.js?v=20261213gmb1"></script>
+<script src="js/utils/team-comparison.js?v=20261213gmb1"></script>
+<script src="js/league-skin.js?v=20261213gmb1"></script>
+<script src="js/utils/nfl-byes.js?v=20261213gmb1"></script>
+<script src="js/shared/startsit-engine.js?v=20261213gmb1"></script>
+<script src="js/shared/weekly-proj.js?v=20261213gmb1"></script>
+<script src="js/shared/availability-forecast.js?v=20261213gmb1"></script>
+<script src="js/shared/redraft-market.js?v=20261213gmb1"></script>
+<script src="js/shared/cbs-market-store.js?v=20261213gmb1"></script>
+<script src="js/utils/player-value.js?v=20261213gmb1"></script>
+<script src="js/shared/chopped.js?v=20261213gma1"></script>
+<script src="js/shared/career-presentation.js?v=20261213gma1"></script>
 <script src="js/shared/standalone-player-dialog.js?v=20261212career1"></script>
 <script src="js/shared/pro-gate.js?v=20260909free1"></script>
     <script src="js/shared/ai-access.js?v=20260909free1"></script>
@@ -615,33 +628,9 @@
     (() => {
         const { useState, useEffect, useMemo, useRef } = React;
 
-        // ===== DEV MODE =====
-        const DEV_MODE = new URLSearchParams(window.location.search).has('dev') || window.location.hostname.includes('sandbox');
-        if (DEV_MODE) {
-            console.log('%c[DEV MODE] All features unlocked, auth bypassed','color:#D4AF37;font-weight:bold;font-size:14px');
-            const b = document.createElement('div');
-            b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#D4AF37;color:#000;font-size:11px;font-weight:700;text-align:center;padding:3px;letter-spacing:.05em;font-family:monospace';
-            b.textContent = '⚡ SANDBOX — changes here do not affect production';
-            document.body.prepend(b);
-        }
-
-        // ===== AUTH =====
-        const AUTH_KEY = 'od_auth_v1';
-        const authRaw = localStorage.getItem(AUTH_KEY);
-        const isAuthed = !!authRaw;
-        if (!isAuthed && !DEV_MODE) window.location.href = 'login.html';
-        let sleeperUsername = '';
-        if (DEV_MODE) {
-            sleeperUsername = new URLSearchParams(window.location.search).get('user') || 'jcc100218';
-        }
-        try {
-            if (authRaw && !sleeperUsername) {
-                sleeperUsername = JSON.parse(authRaw).username || '';
-            }
-        } catch (e) {
-            localStorage.removeItem(AUTH_KEY);
-            if (!DEV_MODE) window.location.href = 'login.html';
-        }
+        const entry = window.WR.EntryIntent;
+        const requested = entry.read();
+        const sleeperUsername = entry.username();
 
         // ===== SLEEPER API =====
         const FA_SLEEPER = 'https://api.sleeper.app/v1';
@@ -675,10 +664,9 @@
         }
 
         // ===== CONSTANTS =====
-        // Current league year; stats pulled from the prior completed season
-        const SEASON         = '2026';
-        const AVAILABLE_YEARS = ['2023', '2024', '2025', '2026'];
-        const STATS_YEAR  = '2025';
+        // The selected league season scopes all observed statistics.
+        const SEASON = String(new Date().getFullYear());
+        const AVAILABLE_YEARS = entry.seasons(requested.season);
         const FA_KEY        = id => `od_fa_targets_v1_${id}`;
         const FA_LEAGUE_KEY = 'od_fa_league_id';
 
@@ -738,7 +726,7 @@
             const [nflWeek, setNflWeek]       = useState(null);
             const [projStats, setProjStats]   = useState({});
             const projInFlight = useRef(new Set());
-            const [selectedYear, setSelectedYear] = useState(SEASON);
+            const [selectedYear, setSelectedYear] = useState(requested.season || SEASON);
             const [leagues, setLeagues]   = useState([]);
             const [leagueId, setLeagueId] = useState('');
 
@@ -775,14 +763,17 @@
             // Only re-fetch leagues when user explicitly changes the year (not on boot)
             useEffect(() => {
                 if (!userIdRef.current) return;
+                let active = true;
+                setLeagues([]);
+                setLeagueId('');
                 fetchLeagues(userIdRef.current, selectedYear).then(lgs => {
+                    if (!active) return;
                     setLeagues(lgs || []);
-                    if (lgs?.length) {
-                        const saved = localStorage.getItem(FA_LEAGUE_KEY);
-                        const match = saved && lgs.find(l => l.league_id === saved);
-                        setLeagueId(match ? saved : lgs[0].league_id);
-                    }
-                }).catch(() => {});
+                    if (lgs?.length) setLeagueId(lgs[0].league_id);
+                }).catch(() => {
+                    if (active) { setErrMsg('League list unavailable.'); setPhase('error'); }
+                });
+                return () => { active = false; };
             }, [selectedYear]);
 
             async function boot() {
@@ -795,12 +786,13 @@
                     if (user.avatar) setUserAvatar(user.avatar);
                     setNflWeek(Number(nflState?.week) || 1);
                     const lgs = await fetchLeagues(user.user_id, selectedYear);
-                    setLeagues(lgs || []);
-                    if (lgs && lgs.length > 0) {
-                        const saved = localStorage.getItem(FA_LEAGUE_KEY);
-                        const match = saved && lgs.find(l => l.league_id === saved);
-                        setLeagueId(match ? saved : lgs[0].league_id);
+                    const match = entry.matchLeague(lgs, requested.league);
+                    if (!match) {
+                        window.location.replace(entry.back("waivers", requested.league, selectedYear));
+                        return;
                     }
+                    setLeagues(lgs);
+                    setLeagueId(match.league_id);
                     setPhase('ready');
                 } catch (e) {
                     setErrMsg('Failed to connect to Sleeper. Check your network and try again.');
@@ -810,10 +802,12 @@
 
             useEffect(() => {
                 if (!leagueId || !userId || phase !== 'ready') return;
-                loadLeague();
-            }, [leagueId, userId, phase]);
+                let active = true;
+                loadLeague(() => active);
+                return () => { active = false; };
+            }, [leagueId, userId, phase, selectedYear]);
 
-            async function loadLeague() {
+            async function loadLeague(isCurrent) {
                 setLeagueLoading(true);
                 setMyRoster(null);
                 setAllRosters([]);
@@ -822,35 +816,49 @@
                 setPosFilter('ALL');
                 setSearch('');
                 try {
-                    // Fetch rosters, league info, and 2025 season stats in parallel
-                    const [rosters, info, stats] = await Promise.all([
+                    // Position metadata must be available before scoring roster inputs.
+                    const [rosters, info, stats, players, nfl] = await Promise.all([
                         fetchRosters(leagueId),
                         fetchLeagueInfo(leagueId),
-                        fetchSeasonStats(STATS_YEAR)
+                        fetchSeasonStats(selectedYear),
+                        fetchPlayers(), window.Sleeper.fetchNflState?.().catch(() => null)
                     ]);
-                    const myR = rosters.find(r => r.owner_id === userId) || null;
+                    if (!isCurrent()) return;
+                    const myR = rosters.find(r => r.owner_id === userId || r.co_owners?.includes(userId)) || null;
                     setMyRoster(myR);
                     setAllRosters(rosters);
                     setLeagueInfo(info);
-                    // Load player names in background — large payload, non-blocking
-                    fetchPlayers().then(p => { setPlayersData(p); if (window.S) window.S.players = p; }).catch(() => {});
+                    if (window.App.Chopped.spectator(info,myR)) {
+                        targetsLoadedRef.current = null;
+                        setTargets([]);
+                        return;
+                    }
+                    setPlayersData(players);
                     setStatsData(stats);
 
                     // Bridge data for dhqContext() — enables full league format, quality gates, team mode
                     if (!window.S) window.S = {};
-                    window.S.players = _wrPlayersCache || {};
+                    window.S.players = players;
                     window.S.rosters = rosters || [];
-                    window.S.leagues = [{ league_id: leagueId, name: info?.name, scoring_settings: info?.scoring_settings, roster_positions: info?.roster_positions, settings: info?.settings }];
+                    window.S.leagues = [{ ...info, league_id: leagueId, name: info?.name, scoring_settings: info?.scoring_settings, roster_positions: info?.roster_positions, settings: info?.settings }];
                     window.S.currentLeagueId = leagueId;
                     window.S.season = info?.season || SEASON;
                     window.S.myRosterId = myR?.roster_id;
+                    window.S.platform = 'sleeper';
+                    window.S.myUserId = userId;
+                    window.S.nflState = nfl || {season:SEASON};
+                    window.S.currentWeek = nfl?.week || nfl?.display_week || info?.settings?.leg;
                     window.S.playerStats = {};
                     for (const [pid, s] of Object.entries(stats || {})) {
                         const scoring = info?.scoring_settings || {};
-                        const pts = typeof calcPoints === 'function' ? calcPoints(s, scoring) : (s.pts_half_ppr ?? null);
-                        const gp = s.gp || s.gms_active || 0;
-                        window.S.playerStats[pid] = { prevTotal: pts ? Math.round(pts * 10) / 10 : 0, prevAvg: gp > 0 ? Math.round(pts / gp * 10) / 10 : 0 };
+                        const result = window.calcFantasyPts.observed(s, scoring, players[pid]?.position, { season: selectedYear });
+                        window.S.playerStats[pid] = { seasonTotal: result.points, seasonAvg: result.ppg, curRawStats: s };
                     }
+
+                    window.App.PlayerValue.hydrateStandalone(window.S.leagues[0],stats,isCurrent)
+                        .catch(e => console.warn('[Free Agency] Season value unavailable',e));
+                    if (!window.App.leagueIntelReady?.() && window.App.loadLeagueIntel)
+                        window.App.loadLeagueIntel().catch(e => console.warn('[Free Agency] League prices unavailable',e));
 
                     // Load targets: start from cache, then merge cloud data.
                     // Clear the ref first so the save effect won't fire with stale data.
@@ -867,8 +875,8 @@
                         setStartingBudget(budgetToUse);
                         setBudgetDraft(String(budgetToUse));
                     } else {
-                        setStartingBudget(saved.startingBudget || 1000);
-                        setBudgetDraft(String(saved.startingBudget || 1000));
+                        setStartingBudget(saved.startingBudget ?? 1000);
+                        setBudgetDraft(String(saved.startingBudget ?? 1000));
                     }
 
                     // Capture leagueId for the async closure
@@ -876,21 +884,22 @@
 
                     // Async cloud load — overwrites local cache if remote has data
                     window.OD.loadTargets(leagueId).then(remote => {
-                        if (remote && remote.targets && remote.targets.length > 0) {
+                        if (isCurrent() && remote && remote.targets && remote.targets.length > 0) {
                             setTargets(remote.targets);
-                            setStartingBudget(remote.startingBudget || 1000);
-                            setBudgetDraft(String(remote.startingBudget || 1000));
+                            setStartingBudget(remote.startingBudget ?? 1000);
+                            setBudgetDraft(String(remote.startingBudget ?? 1000));
                         }
                     }).catch(() => {}).finally(() => {
                         // Mark targets as ready to save only after cloud load resolves
-                        targetsLoadedRef.current = loadedLeagueId;
+                        if (isCurrent()) targetsLoadedRef.current = loadedLeagueId;
                     });
                 } catch (e) {
+                    if (!isCurrent()) return;
                     console.error('League load failed:', e);
                     setErrMsg('Failed to load league data. Check your connection and try again.');
                     setPhase('error');
                 } finally {
-                    setLeagueLoading(false);
+                    if (isCurrent()) setLeagueLoading(false);
                 }
             }
 
@@ -908,45 +917,26 @@
 
             // ---- Helpers ----
 
-            // Compute fantasy pts using the league's actual scoring_settings weights,
-            // applied to raw stat fields — works for both offensive and IDP players.
-            // Mirrors the Team Comps page's fantasyPointsFromScoring() approach:
-            // always use scoring_settings when available so IDP defensive stats aren't
-            // silently zeroed out by Sleeper's pre-calculated pts_half_ppr = 0.
-            function calcRawPts(s) {
-                if (!s) return null;
-                const scoring = leagueInfo?.scoring_settings;
-                if (scoring) {
-                    let total = 0;
-                    for (const [field, weight] of Object.entries(scoring)) {
-                        if (typeof weight !== 'number') continue;
-                        if (s[field] != null) total += Number(s[field]) * weight;
-                    }
-                    return total;
-                }
-                // Fallback: Sleeper's pre-calculated totals (offensive players only)
-                const pre = s.pts_half_ppr ?? s.pts_ppr ?? s.pts_std ?? null;
-                return pre !== null ? Number(pre) : null;
+            const observation = useMemo(() => {
+                const cache = new Map();
+                return id => {
+                    if (!cache.has(id)) cache.set(id, window.calcFantasyPts.observed(statsData[id], leagueInfo?.scoring_settings || {}, playersData[id]?.position, { season: selectedYear }));
+                    return cache.get(id);
+                };
+            }, [statsData, playersData, leagueInfo, selectedYear]);
+
+            function getPts(id) {
+                return observation(id).points ?? -Infinity;
             }
 
-            // Raw pts for sorting (returns -1 when no data so players with data sort above those without)
-            function getPts(id) {
-                const s = statsData[id];
-                if (!s) return -1;
-                const raw = calcRawPts(s);
-                return raw !== null ? raw : -1;
+            function starterAverage(starters) {
+                const rates = starters.map(({id}) => observation(id).ppg);
+                return rates.length && rates.every(Number.isFinite) ? rates.reduce((a,b) => a + b, 0) / rates.length : null;
             }
 
             function getStats(playerId) {
-                const player = playersData[playerId];
-                const s = statsData[playerId];
-                const yrs = player?.years_exp != null ? player.years_exp : '-';
-                const rawPts = calcRawPts(s);
-                const pts = rawPts !== null ? Number(rawPts).toFixed(1) : '-';
-                const gp  = s?.gp != null ? s.gp : '-';
-                const avg = (rawPts !== null && s?.gp && s.gp > 0)
-                    ? (rawPts / s.gp).toFixed(1) : '-';
-                return { yrs, pts, gp, avg };
+                const { points, ppg, games } = observation(playerId);
+                return { yrs: playersData[playerId]?.years_exp ?? '—', pts: points?.toFixed(1) ?? '—', gp: games ?? '—', avg: ppg?.toFixed(1) ?? '—' };
             }
 
             function rosterStatusClass(id) {
@@ -959,12 +949,12 @@
 
             function getProj(pid) {
                 const p = String(pid);
-                if (!nflWeek || !leagueInfo) return '';
+                if (!nflWeek || !leagueInfo || selectedYear !== SEASON) return '';
                 const cached = projStats[p];
                 if (cached !== undefined) {
                     if (cached === null) return '—';
-                    const pts = calcRawPts(cached);
-                    return pts ? Number(pts).toFixed(1) : '0.0';
+                    const pts = window.calcFantasyPts(cached, leagueInfo.scoring_settings, playersData[p]?.position, 'projection');
+                    return pts?.toFixed(1) ?? '—';
                 }
                 if (!projInFlight.current.has(p)) {
                     projInFlight.current.add(p);
@@ -1025,7 +1015,7 @@
                     g[grp].sort((a, b) => getPts(b.id) - getPts(a.id));
                 }
                 return g;
-            }, [myRoster, playersData, statsData]);
+            }, [myRoster, playersData, statsData, leagueInfo, selectedYear]);
             const myGroups = Object.keys(myGrouped).sort((a, b) => posOrder(a) - posOrder(b));
 
             const freeAgents = useMemo(() => {
@@ -1052,7 +1042,7 @@
                         // Within the same position group, highest pts first
                         return getPts(b.id) - getPts(a.id);
                     });
-            }, [playersData, takenIds, statsData, isIDP]);
+            }, [playersData, takenIds, statsData, isIDP, leagueInfo, selectedYear]);
 
             const filteredFAs = useMemo(() => {
                 const list = freeAgents.filter(fa => {
@@ -1069,8 +1059,11 @@
                     list.sort((a, b) => getPts(b.id) - getPts(a.id));
                 }
                 return list;
-            }, [freeAgents, posFilter, search, statsData]);
+            }, [freeAgents, posFilter, search, statsData, playersData, leagueInfo, selectedYear]);
 
+            // The editable planning envelope is private. Only platform data
+            // determines a manager's actual balance and whether a bid is possible.
+            const ledger = window.App.FaabPolicy.read(leagueInfo,myRoster);
             const targetRows = useMemo(() => {
                 let bal = startingBudget;
                 return targets.map(t => {
@@ -1132,10 +1125,10 @@
                 if (!isNaN(v) && v >= 0) setStartingBudget(v);
                 setEditingBudget(false);
             }
-            function remColor(val) {
+            function remColor(val,base=startingBudget) {
                 if (val < 0) return '#E74C3C';
-                if (val < startingBudget * 0.1)  return '#E67E22';
-                if (val < startingBudget * 0.25) return '#F0A500';
+                if (val < base * 0.1)  return '#E67E22';
+                if (val < base * 0.25) return '#F0A500';
                 return '#2ECC71';
             }
 
@@ -1188,18 +1181,17 @@
                 const myRosterSummary = (myRoster?.players || []).map(id => {
                     const p = playersData[id];
                     if (!p) return null;
-                    const s = statsData[id];
-                    const rawPts = calcRawPts(s);
+                    const { points, ppg, games } = observation(id);
                     return {
                         pos: p.position,
                         name: p.full_name || `${p.first_name||''} ${p.last_name||''}`.trim(),
                         team: p.team || 'FA',
-                        pts: rawPts ? Number(rawPts).toFixed(1) : null,
-                        gp: s?.gp || null,
-                        avg: (rawPts && s?.gp) ? (rawPts / s.gp).toFixed(1) : null,
+                        pts: points?.toFixed(1) ?? null,
+                        gp: games,
+                        avg: ppg?.toFixed(1) ?? null,
                         age: p.age ?? null,
                         yrsExp: p.years_exp ?? null,
-                        dhq: window.App?.LI?.playerScores?.[id] || 0,
+                        dhq: window.App.PlayerValue.getValue(id,{league:leagueInfo}),
                         isStarter: (myRoster.starters || []).includes(id),
                         isTaxi: (myRoster.taxi || []).includes(id),
                     };
@@ -1213,15 +1205,14 @@
                     .slice(0, 60)
                     .map(fa => {
                         const p = playersData[fa.id];
-                        const s = statsData[fa.id];
-                        const rawPts = calcRawPts(s);
+                        const { points, ppg, games } = observation(fa.id);
                         return {
                             pos: fa.pos, name: fa.name, team: fa.team,
-                            pts: rawPts ? Number(rawPts).toFixed(1) : null,
-                            gp: s?.gp || null,
-                            avg: (rawPts && s?.gp) ? (rawPts / s.gp).toFixed(1) : null,
+                            pts: points?.toFixed(1) ?? null,
+                            gp: games,
+                            avg: ppg?.toFixed(1) ?? null,
                             age: p?.age ?? null,
-                            dhq: window.App?.LI?.playerScores?.[fa.id] || 0,
+                            dhq: window.App.PlayerValue.getValue(fa.id,{league:leagueInfo}),
                             yrsExp: fa.yrsExp, isRookie: fa.yrsExp === 0,
                         };
                     });
@@ -1232,8 +1223,9 @@
 
                 return {
                     leagueName, myOwner: sleeperUsername,
-                    faabBudget: finalBalance, startingBudget,
-                    faabMinBid: leagueInfo?.settings?.waiver_budget_min || 0,
+                    faabBudget: ledger.remaining, startingBudget:ledger.budget,
+                    faabMinBid:ledger.minBid, bidEligible:ledger.bidEligible,
+                    ...(!ledger.bidEligible ? { constraint:'Do not recommend a FAAB bid or transfer.' }:{}),
                     myRoster: myRosterSummary, rosterPositions,
                     // League format fields for AI context
                     scoringSettings: leagueInfo?.scoring_settings || {},
@@ -1284,13 +1276,28 @@
                 <div style={{ minHeight:'100vh', display:'flex', alignItems:'center', justifyContent:'center', padding:'2rem' }}>
                     <div style={{ textAlign:'center' }}>
                         <div style={{ color:'#E74C3C', marginBottom:'1rem', fontSize:'0.9rem' }}>{errMsg}</div>
-                        <button onClick={() => window.location.href='index.html'}
+                        <button onClick={() => window.location.href = entry.back('waivers', leagueId || (phase === 'error' ? requested.league : ''), selectedYear)}
                             style={{ padding:'0.5rem 1.2rem', background:'var(--gold)', border:'none', borderRadius:'4px',
                                      cursor:'pointer', fontFamily:'Inter,sans-serif', fontWeight:700, fontSize:'0.85rem' }}>
                             &larr; Back to Dashboard
                         </button>
                     </div>
                 </div>
+            );
+
+            if (leagueId && String(leagueInfo?.league_id) !== String(leagueId)) return <main role="status" aria-busy="true">Loading league…</main>;
+            const spectator = window.App.Chopped.spectator({ ...leagueInfo, rosters:allRosters }, myRoster);
+            if (spectator) return (
+                <main style={{ minHeight:'100vh', display:'flex', flexDirection:'column', gap:12, alignItems:'center', justifyContent:'center', padding:16 }}>
+                    <select aria-label="Season" value={selectedYear} onChange={e=>setSelectedYear(e.target.value)}>
+                        {AVAILABLE_YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+                    </select>
+                    <select aria-label="League" className="league-select" value={leagueId} onChange={e=>setLeagueId(e.target.value)}>
+                        {leagues.map(l => <option key={l.league_id} value={l.league_id}>{l.name}</option>)}
+                    </select>
+                    <h2>{spectator?.label || 'Chopped'}</h2>
+                    <a className="back-btn" href={entry.hub({ league: leagueId, season: selectedYear, tab: 'central' })}>{spectator?.action || 'Survival standings'}</a>
+                </main>
             );
 
             // Shared stat column header row used by both panels
@@ -1316,7 +1323,7 @@
                     {/* HEADER */}
                     <div className="tracker-header" style={{ flexDirection:'column', gap:'0.3rem', padding:'0.4rem 1rem' }}>
                         <div style={{ display:'flex', alignItems:'center', gap:'0.7rem', width:'100%', flexWrap:'wrap' }}>
-                            <button className="back-btn" onClick={() => window.location.href='index.html'}>&larr; Dashboard</button>
+                            <button className="back-btn" onClick={() => window.location.href = entry.back('waivers', leagueId || (phase === 'error' ? requested.league : ''), selectedYear)}>&larr; League</button>
                             <div className="tracker-title" style={{ fontSize:'1.35rem' }}>&#9881; WAIVER WIRE</div>
                             <select
                                 value={selectedYear}
@@ -1328,24 +1335,26 @@
                             <select className="league-select" value={leagueId} onChange={e => setLeagueId(e.target.value)}>
                                 {leagues.map(l => <option key={l.league_id} value={l.league_id}>{l.name}</option>)}
                             </select>
-                            <button className="back-btn" onClick={() => window.open('team-comps/', '_blank')}>Team Comp</button>
+                            <button className="back-btn" onClick={() => window.open(entry.toolUrl('comparison', leagueId, selectedYear), '_blank', 'noopener')}>Team Comp</button>
                         </div>
                         {/* FAAB Gauge Bar */}
-                        {leagueInfo && startingBudget > 0 && (
+                        {leagueInfo && ledger.isFAAB && (
                             <div style={{ display:'flex', alignItems:'center', gap:'0.5rem', width:'100%' }}>
                                 <span style={{ fontFamily:'Inter,sans-serif', fontSize:'0.68rem', color:'var(--gold)', letterSpacing:'0.06em', flexShrink:0 }}>FAAB</span>
+                                {ledger.remaining == null ? <span>Balance unavailable</span> : <>
                                 <div style={{ flex:1, height:'10px', background:'rgba(255,255,255,0.06)', borderRadius:'5px', overflow:'hidden', border:'1px solid rgba(212,175,55,0.2)' }}>
                                     <div style={{
-                                        width: `${Math.max(0, Math.min(100, (finalBalance / startingBudget) * 100))}%`,
+                                        width: `${Math.max(0, Math.min(100, ledger.budget > 0 ? ledger.remaining / ledger.budget * 100 : 0))}%`,
                                         height:'100%',
-                                        background: finalBalance < startingBudget * 0.1 ? '#E74C3C' : finalBalance < startingBudget * 0.25 ? '#F0A500' : 'linear-gradient(90deg, #D4AF37, #2ECC71)',
+                                        background: ledger.remaining < ledger.budget * 0.1 ? '#E74C3C' : ledger.remaining < ledger.budget * 0.25 ? '#F0A500' : 'linear-gradient(90deg, #D4AF37, #2ECC71)',
                                         borderRadius:'5px',
                                         transition:'width 0.3s'
                                     }} />
                                 </div>
-                                <span style={{ fontFamily:'monospace', fontSize:'0.7rem', color: remColor(finalBalance), fontWeight:700, flexShrink:0 }}>
-                                    ${finalBalance.toLocaleString()} / ${startingBudget.toLocaleString()}
+                                <span style={{ fontFamily:'monospace', fontSize:'0.7rem', color: remColor(ledger.remaining,ledger.budget), fontWeight:700, flexShrink:0 }}>
+                                    ${ledger.remaining?.toLocaleString() ?? '—'} / ${ledger.budget?.toLocaleString() ?? '—'}
                                 </span>
+                                </>}
                             </div>
                         )}
                     </div>
@@ -1412,13 +1421,8 @@
                                             const surplus = count - effectiveNeed;
                                             // Check starter quality (avg PPG of top starters)
                                             const starters = (myGrouped[grp] || []).slice(0, Math.max(effectiveNeed, 1));
-                                            const avgPpg = starters.reduce((sum, { id }) => {
-                                                const s = statsData[id];
-                                                const raw = calcRawPts(s);
-                                                const gp = s?.gp || 1;
-                                                return sum + (raw ? raw / gp : 0);
-                                            }, 0) / (starters.length || 1);
-
+                                            const avgPpg = starterAverage(starters);
+                                            if (starters.length && avgPpg == null) return { grade: '—', color: 'var(--silver)' };
                                             if (surplus >= 2 && avgPpg > 12) return { grade: 'A', color: '#2ECC71' };
                                             if (surplus >= 1 && avgPpg > 8)  return { grade: 'B', color: '#2ECC71' };
                                             if (surplus >= 0 && avgPpg > 5)  return { grade: 'C', color: '#D4AF37' };
@@ -1446,15 +1450,13 @@
                                             if (grade === 'A' || grade === 'B') return;
                                             const worst = players[players.length - 1];
                                             if (!worst) return;
-                                            const worstS = statsData[worst.id];
-                                            const worstRaw = calcRawPts(worstS);
-                                            const worstAvg = (worstRaw && worstS?.gp) ? worstRaw / worstS.gp : 0;
+                                            const worstAvg = observation(worst.id).ppg;
+                                            if (worstAvg == null) return;
                                             // Find best FA at this position
                                             const bestFA = freeAgents.find(fa => fa.norm === grp || fa.pos === grp);
                                             if (!bestFA) return;
-                                            const bestS = statsData[bestFA.id];
-                                            const bestRaw = calcRawPts(bestS);
-                                            const bestAvg = (bestRaw && bestS?.gp) ? bestRaw / bestS.gp : 0;
+                                            const bestAvg = observation(bestFA.id).ppg;
+                                            if (bestAvg == null) return;
                                             if (bestAvg > worstAvg) {
                                                 upgrades.push({
                                                     grp, grade,
@@ -1472,14 +1474,14 @@
                                                 {/* FAAB Budget Bar */}
                                                 <div style={{ marginBottom:'0.7rem', padding:'0.5rem', background:'rgba(212,175,55,0.05)', borderRadius:'6px', border:'1px solid rgba(212,175,55,0.15)' }}>
                                                     <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'0.3rem' }}>
-                                                        <span style={{ fontFamily:'Inter,sans-serif', fontSize:'0.78rem', color:'var(--gold)', letterSpacing:'0.08em' }}>FAAB BUDGET</span>
+                                                        <span style={{ fontFamily:'Inter,sans-serif', fontSize:'0.78rem', color:'var(--gold)', letterSpacing:'0.08em' }}>PLANNED FAAB</span>
                                                         <span style={{ fontFamily:'monospace', fontSize:'0.82rem', color: remColor(finalBalance), fontWeight:700 }}>
                                                             ${finalBalance.toLocaleString()} / ${startingBudget.toLocaleString()}
                                                         </span>
                                                     </div>
                                                     <div style={{ height:'14px', background:'rgba(255,255,255,0.06)', borderRadius:'7px', overflow:'hidden', border:'1px solid rgba(212,175,55,0.15)' }}>
                                                         <div style={{
-                                                            width: `${Math.max(0, Math.min(100, (finalBalance / startingBudget) * 100))}%`,
+                                                            width: `${Math.max(0, Math.min(100, startingBudget > 0 ? finalBalance / startingBudget * 100 : 0))}%`,
                                                             height:'100%',
                                                             background: finalBalance < startingBudget * 0.1 ? '#E74C3C' : finalBalance < startingBudget * 0.25 ? '#F0A500' : 'linear-gradient(90deg, #D4AF37, #2ECC71)',
                                                             borderRadius:'7px',
@@ -1488,7 +1490,7 @@
                                                     </div>
                                                     <div style={{ display:'flex', justifyContent:'space-between', marginTop:'0.2rem', fontSize:'0.6rem', color:'var(--silver)', opacity:0.5 }}>
                                                         <span>{startingBudget > 0 ? Math.round((finalBalance / startingBudget) * 100) : 0}% remaining</span>
-                                                        <span>{targets.length} bid{targets.length !== 1 ? 's' : ''} placed</span>
+                                                        <span>{targets.length} planned bid{targets.length !== 1 ? 's' : ''}</span>
                                                     </div>
                                                 </div>
 
@@ -1644,12 +1646,9 @@
                                             const count = (myGrouped[grp] || []).length;
                                             const needed = (posReqs[grp] || 0) + (['RB','WR','TE'].includes(grp) ? Math.ceil(flexCount / 3) : 0) + (grp === 'QB' ? sfCount : 0);
                                             const starters = (myGrouped[grp] || []).slice(0, Math.max(needed, 1));
-                                            const avgPpg = starters.reduce((sum, { id }) => {
-                                                const s = statsData[id]; const raw = calcRawPts(s); const gp = s?.gp || 1;
-                                                return sum + (raw ? raw / gp : 0);
-                                            }, 0) / (starters.length || 1);
+                                            const avgPpg = starterAverage(starters);
                                             const surplus = count - needed;
-                                            if (surplus < 1 || avgPpg < 8) weakPositions.push({ grp, needed, count, avgPpg, severity: surplus < 0 ? 2 : surplus === 0 ? 1 : 0 });
+                                            if (surplus < 1 || avgPpg != null && avgPpg < 8) weakPositions.push({ grp, needed, count, avgPpg, severity: surplus < 0 ? 2 : surplus === 0 ? 1 : 0 });
                                         });
                                         weakPositions.sort((a, b) => b.severity - a.severity || a.avgPpg - b.avgPpg);
                                         const weakPosSet = new Set(weakPositions.map(w => w.grp));
@@ -1660,8 +1659,8 @@
                                         weakPositions.forEach(({ grp }) => {
                                             freeAgents.filter(fa => fa.norm === grp || fa.pos === grp).slice(0, 3).forEach(fa => {
                                                 if (!seenRec.has(fa.id) && recommended.length < 8) {
-                                                    const s = statsData[fa.id]; const raw = calcRawPts(s); const gp = s?.gp || 1;
-                                                    const ppg = raw ? (raw / gp).toFixed(1) : '0.0';
+                                                    const ppg = observation(fa.id).ppg?.toFixed(1);
+                                                    if (ppg == null) return;
                                                     const p = playersData[fa.id];
                                                     const age = p?.age || (p?.birth_date ? Math.floor((Date.now() - new Date(p.birth_date).getTime()) / 31557600000) : null);
                                                     recommended.push({ ...fa, ppg, age, reason: `Fills ${grp} need` + (parseFloat(ppg) > 10 ? ' - elite PPG' : '') });
@@ -1692,8 +1691,7 @@
                                             return age && age <= 25 && (p.years_exp != null && p.years_exp <= 2);
                                         }).slice(0, 6).map(fa => {
                                             const p = playersData[fa.id];
-                                            const s = statsData[fa.id]; const raw = calcRawPts(s); const gp = s?.gp || 1;
-                                            const ppg = raw ? (raw / gp).toFixed(1) : '0.0';
+                                            const ppg = observation(fa.id).ppg?.toFixed(1) ?? '—';
                                             const age = p?.age || (p?.birth_date ? Math.floor((Date.now() - new Date(p.birth_date).getTime()) / 31557600000) : null);
                                             return { ...fa, ppg, age, yrsExp: p.years_exp };
                                         });
@@ -1864,12 +1862,12 @@
                                                         onKeyDown={e => e.key === 'Enter' && commitBudget()}
                                                         autoFocus />
                                                 ) : (
-                                                    <span title="Click to edit total FAAB budget"
+                                                    <span title="Edit planning budget"
                                                         onClick={() => { setEditingBudget(true); setBudgetDraft(String(startingBudget)); }}
                                                         style={{ marginLeft:'auto', color: remColor(finalBalance),
                                                                  fontSize:'0.78rem', fontWeight:700, cursor:'pointer',
                                                                  fontFamily:'monospace', letterSpacing:0, flexShrink:0 }}>
-                                                        FAAB ${finalBalance.toLocaleString()}
+                                                        Plan ${finalBalance.toLocaleString()}
                                                     </span>
                                                 )}
                                             </>
@@ -1955,32 +1953,17 @@
                                             {targetRows.map(row => {
                                                 // Smart FAAB suggestion based on PPG and position scarcity
                                                 let suggestedBid = null;
-                                                let confidence = null;
-                                                if (row.playerId && playersData[row.playerId]) {
+                                                const tPpg = row.playerId ? observation(row.playerId).ppg : null;
+                                                const affordable = Math.min(ledger.remaining ?? 0,finalBalance + row.cost);
+                                                if (ledger.bidEligible && affordable >= ledger.floor && tPpg != null && playersData[row.playerId]) {
                                                     const tp = playersData[row.playerId];
-                                                    const ts = statsData[row.playerId];
-                                                    const tRaw = calcRawPts(ts);
-                                                    const tGp = ts?.gp || 1;
-                                                    const tPpg = tRaw ? tRaw / tGp : 0;
                                                     const tNorm = normPos(tp.position);
                                                     // Count FAs at this position (scarcity)
                                                     const posAvail = freeAgents.filter(fa => fa.norm === tNorm).length;
                                                     const scarcityMult = posAvail < 10 ? 1.5 : posAvail < 25 ? 1.2 : posAvail < 50 ? 1.0 : 0.8;
                                                     // Base bid: PPG-based percentage of budget
                                                     const basePct = Math.min(0.25, Math.max(0.01, tPpg / 100));
-                                                    suggestedBid = Math.round(startingBudget * basePct * scarcityMult);
-                                                    const faabFloor = leagueInfo?.settings?.waiver_budget_min || 1;
-                                                    suggestedBid = Math.max(faabFloor, Math.min(suggestedBid, finalBalance));
-                                                    // Confidence: how many other teams need this position
-                                                    const rp2 = leagueInfo?.roster_positions || [];
-                                                    const posNeeded = rp2.filter(p => normPos(p) === tNorm).length;
-                                                    let teamsCompeting = 0;
-                                                    allRosters.forEach(r => {
-                                                        if (r.owner_id === userId) return;
-                                                        const rCount = (r.players || []).filter(id => { const pp = playersData[id]; return pp && normPos(pp.position) === tNorm; }).length;
-                                                        if (rCount < posNeeded) teamsCompeting++;
-                                                    });
-                                                    confidence = teamsCompeting >= 4 ? 'LOW' : teamsCompeting >= 2 ? 'MED' : 'HIGH';
+                                                    suggestedBid = Math.min(affordable,Math.max(ledger.floor,Math.round(ledger.budget * basePct * scarcityMult)));
                                                 }
                                                 return (
                                                     <div key={row.id} style={{ marginBottom:'0.25rem', background:'rgba(255,255,255,0.02)', borderRadius:'5px', border:'1px solid rgba(212,175,55,0.06)' }}>
@@ -2027,25 +2010,13 @@
                                                             <button className="del-btn" onClick={() => deleteTarget(row.id)} title="Remove">&times;</button>
                                                         </div>
                                                         {/* Smart suggestion row */}
-                                                        {(suggestedBid !== null || confidence) && (
+                                                        {(suggestedBid !== null) && (
                                                             <div style={{ display:'flex', alignItems:'center', gap:'0.3rem', padding:'0.1rem 0.35rem 0.2rem', fontSize:'0.55rem' }}>
                                                                 {suggestedBid !== null && (
                                                                     <span style={{ color:'var(--silver)', opacity:0.6 }}>
-                                                                        Suggested: <span style={{ color:'#D4AF37', fontWeight:700, cursor:'pointer' }}
+                                                                        PPG × scarcity <span style={{ color:'#D4AF37', fontWeight:700, cursor:'pointer' }}
                                                                             onClick={() => { updateTargetCost(row.id, String(suggestedBid)); }}
-                                                                            title="Click to apply suggested bid">${suggestedBid}</span>
-                                                                    </span>
-                                                                )}
-                                                                {confidence && (
-                                                                    <span style={{
-                                                                        marginLeft:'auto',
-                                                                        padding:'0.06rem 0.3rem', borderRadius:'3px', fontWeight:700, fontSize:'0.5rem',
-                                                                        letterSpacing:'0.04em',
-                                                                        background: confidence === 'HIGH' ? 'rgba(46,204,113,0.15)' : confidence === 'MED' ? 'rgba(212,175,55,0.15)' : 'rgba(231,76,60,0.15)',
-                                                                        color: confidence === 'HIGH' ? '#2ECC71' : confidence === 'MED' ? '#D4AF37' : '#E74C3C',
-                                                                        border: `1px solid ${confidence === 'HIGH' ? 'rgba(46,204,113,0.3)' : confidence === 'MED' ? 'rgba(212,175,55,0.3)' : 'rgba(231,76,60,0.3)'}`
-                                                                    }}>
-                                                                        {confidence} CONF
+                                                                            title="Use estimate · Capped by verified FAAB and remaining plan">${suggestedBid}</span>
                                                                     </span>
                                                                 )}
                                                             </div>
@@ -2060,7 +2031,7 @@
                                                     <span style={{ flex:1, fontFamily:'Inter,sans-serif', fontSize:'0.7rem',
                                                                    color:'var(--gold)', letterSpacing:'0.06em',
                                                                    textAlign:'right', paddingRight:'0.3rem' }}>
-                                                        BALANCE REMAINING
+                                                        PLAN BALANCE
                                                     </span>
                                                     <span className="sc" style={{ width:'38px', color:remColor(finalBalance), fontWeight:700 }}>
                                                         {finalBalance.toLocaleString()}
@@ -2113,12 +2084,6 @@
                                             <div className="ai-output"
                                                 dangerouslySetInnerHTML={{ __html: renderMarkdown(aiAnalysis) }} />
                                         )}
-                                        {!aiAnalysis && !aiLoading && !aiError && (
-                                            <div style={{ textAlign:'center', padding:'2.5rem 1rem',
-                                                          color:'var(--silver)', opacity:0.28, fontSize:'0.73rem' }}>
-                                                Select a mode and run analysis
-                                            </div>
-                                        )}
                                     </div>
                                 )}
                             </div>
@@ -2129,7 +2094,7 @@
             );
         }
 
-        ReactDOM.createRoot(document.getElementById('root')).render(<FreeAgencyTracker />);
+        if (!window.dhqForwarding) ReactDOM.createRoot(document.getElementById('root')).render(<FreeAgencyTracker />);
     })();
     </script>
 <footer style="text-align:center;padding:16px;font-size:12px;color:#666;border-top:1px solid #1a1a1a;margin-top:32px;">&copy; 2026 C2Football. All rights reserved.</footer>

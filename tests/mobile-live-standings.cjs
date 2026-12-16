@@ -2,8 +2,9 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const context = { window: {}, React: { createElement(type, props, ...children) { return { type, props: props || {}, children }; } } };
+const context = { window: {App:{}}, React: { createElement(type, props, ...children) { return { type, props: props || {}, children }; } } };
 vm.createContext(context);
+vm.runInContext(fs.readFileSync(require.resolve('../js/components/sports-score.js'), 'utf8'), context);
 vm.runInContext(fs.readFileSync(require.resolve('../js/components/mobile-live-standings.js'), 'utf8'), context);
 const render = context.window.MobileLiveStandings;
 const lastFive = context.window.MobileLiveStandingsData.lastFive;
@@ -22,7 +23,7 @@ const teams = [
 ];
 let opened = null, leagueOpened = false, refreshes = 0;
 let tree = render({ teams, week: 6, myRosterId: '1', status: 'live', onOpenTeam(id, row) { opened = { id, row }; }, onOpenLeague() { leagueOpened = true; }, onRefresh() { refreshes++; } });
-assert(text(tree).includes('Live standings') && text(tree).includes('As it stands · Provisional'));
+assert(text(tree).includes('Live standings') && text(tree).includes('Provisional') && !text(tree).includes('As it stands'));
 assert.equal(rows(tree).length, teams.length, 'every team is visible without disclosure');
 assert(!find(tree, node => node.type === 'details'), 'no extra opening step is required');
 assert.equal(cells(rows(tree)[0])[3], '0.00Leading', 'authoritative zero stays visible');

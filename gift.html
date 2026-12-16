@@ -87,25 +87,6 @@
             margin: 0 auto 1.5rem;
         }
 
-        .card-title {
-            font-family: 'Rajdhani', sans-serif;
-            font-size: 1.1rem;
-            color: var(--gold);
-            letter-spacing: 0.12em;
-            margin-bottom: 1rem;
-        }
-
-        .step-badge {
-            display: inline-block;
-            background: var(--gold);
-            color: var(--black);
-            font-size: 0.7rem;
-            font-weight: 700;
-            padding: 0.15rem 0.5rem;
-            border-radius: 20px;
-            margin-right: 0.5rem;
-        }
-
         .form-label {
             display: block;
             font-size: 0.8rem;
@@ -234,8 +215,8 @@
         }
 
         .error-msg {
-            font-size: 0.8rem;
-            color: var(--loss-red);
+            font-size: 0.9rem;
+            color: #ffb4ab;
             margin-top: 0.5rem;
             display: none;
         }
@@ -249,8 +230,8 @@
         }
 
         .hint {
-            font-size: 0.72rem;
-            color: rgba(255,255,255,0.4);
+            font-size: 0.875rem;
+            color: var(--silver);
             line-height: 1.5;
         }
 
@@ -273,51 +254,48 @@
     <div class="page-header">
         <img src="icon-192.png" alt="Dynasty HQ">
         <div class="page-title">Gift a Dashboard</div>
-        <div class="page-subtitle">Administrator access required to provision a gifted dashboard</div>
+        <div class="page-subtitle">Administrator access required</div>
     </div>
 
     <a href="index.html" class="back-link">← Back to dashboard</a>
 
     <!-- STEP 1: Sleeper Username -->
     <div class="card" id="step1Card">
-        <div class="card-title"><span class="step-badge">1</span>League Mate's Sleeper Username</div>
-        <label class="form-label" for="sleeperInput">Sleeper Username</label>
+        <label class="form-label" for="sleeperInput">Recipient’s Sleeper username</label>
         <div class="validate-row">
-            <input type="text" id="sleeperInput" class="form-input" placeholder="e.g. big_pete_ff" autocomplete="off" />
+            <input type="text" id="sleeperInput" class="form-input" autocomplete="off" />
             <button class="btn btn-primary" id="validateBtn" onclick="validateSleeper()">Verify</button>
         </div>
-        <div class="validated-badge" id="validatedBadge">
+        <div class="validated-badge" id="validatedBadge" role="status">
             <img id="validatedAvatar" class="avatar-img" src="" alt="" style="display:none;">
             <span id="validatedName"></span>
             <span style="color:var(--silver);">— verified on Sleeper</span>
         </div>
-        <div class="error-msg" id="step1Error"></div>
+        <div class="error-msg" id="step1Error" role="alert"></div>
     </div>
 
     <!-- STEP 2: Name + Password -->
-    <div class="card" id="step2Card" style="opacity:0.4; pointer-events:none;">
-        <div class="card-title"><span class="step-badge">2</span>Personalise &amp; Set Password</div>
+    <div class="card" id="step2Card" hidden inert>
 
         <label class="form-label" for="displayNameInput">Display Name (optional)</label>
-        <input type="text" id="displayNameInput" class="form-input" placeholder="e.g. Big Pete — leave blank to use Sleeper name" />
+        <input type="text" id="displayNameInput" class="form-input" placeholder="Defaults to Sleeper name" />
 
         <label class="form-label" for="giftPassword">Initial Password</label>
-        <input type="password" id="giftPassword" class="form-input" minlength="8" maxlength="128" placeholder="They can change this after logging in" />
-        <div class="hint">Share this password with them along with the link below. They can change it in Settings after first login.</div>
+        <input type="password" id="giftPassword" class="form-input" minlength="8" maxlength="128" autocomplete="new-password" aria-describedby="giftHint" />
+        <div class="hint" id="giftHint">8–128 characters. The recipient can change it in Settings.</div>
 
         <hr class="divider">
 
-        <button class="btn btn-primary btn-full" id="createBtn" onclick="createGift()">Create Gift Dashboard</button>
-        <div class="error-msg" id="step2Error"></div>
+        <button class="btn btn-primary btn-full" id="createBtn" disabled onclick="createGift()">Create Gift Dashboard</button>
+        <div class="error-msg" id="step2Error" role="alert"></div>
     </div>
 
     <!-- SUCCESS -->
     <div class="card success-panel" id="successPanel">
         <div class="success-icon">🎁</div>
-        <div class="success-title">Dashboard Created!</div>
+        <div class="success-title">Dashboard created</div>
         <div class="success-text">
-            Send your league mate this link and their initial password.<br>
-            They'll land on their own personalized dashboard.
+            Send the link and initial password to the verified recipient.
         </div>
         <div class="share-url-box" id="shareUrl"></div>
         <button class="btn btn-primary btn-full" onclick="copyLink(event)" style="margin-bottom:0.75rem;">Copy Link</button>
@@ -326,82 +304,124 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="reconai-shared/supabase-client.js"></script>
+<script src="reconai-shared/supabase-client.js?v=20261216gift1"></script>
 <script>
-    let verifiedUsername = null;
+    const field = document.getElementById('sleeperInput');
+    const verify = document.getElementById('validateBtn');
+    const issue = document.getElementById('createBtn');
+    const details = document.getElementById('step2Card');
+    const badge = document.getElementById('validatedBadge');
+    const avatar = document.getElementById('validatedAvatar');
+    const nameLabel = document.getElementById('validatedName');
+    const recipientError = document.getElementById('step1Error');
+    const issueError = document.getElementById('step2Error');
+    let verified = null;
+    let version = 0;
+    let issuing = false;
     let generatedUrl = '';
 
-    async function validateSleeper() {
-        const username = document.getElementById('sleeperInput').value.trim();
-        const btn = document.getElementById('validateBtn');
-        const err = document.getElementById('step1Error');
-        const badge = document.getElementById('validatedBadge');
-
-        if (!username) { showErr(err, 'Enter a Sleeper username'); return; }
-        err.classList.remove('show');
+    function clearRecipient() {
+        version++;
+        verified = null;
+        issue.disabled = true;
+        details.hidden = details.inert = true;
+        document.getElementById('displayNameInput').value = '';
+        document.getElementById('giftPassword').value = '';
+        recipientError.classList.remove('show');
+        issueError.classList.remove('show');
         badge.classList.remove('show');
-        btn.textContent = 'Checking...';
-        btn.disabled = true;
+        avatar.removeAttribute('src');
+        avatar.style.display = 'none';
+        nameLabel.textContent = '';
+        verify.disabled = issuing;
+        verify.textContent = 'Verify';
+    }
+    field.addEventListener('input', clearRecipient);
 
+    async function lookup(username) {
+        const response = await fetch('https://api.sleeper.app/v1/user/' + encodeURIComponent(username), {cache:'no-store'});
+        const user = response.ok ? await response.json() : null;
+        if (!user?.user_id || !user.username || user.username.toLowerCase() !== username.toLowerCase()) return null;
+        return user;
+    }
+
+    async function validateSleeper() {
+        if (issuing) return;
+        clearRecipient();
+        const request = version;
+        const username = field.value.trim();
+        if (!username) { showErr(recipientError, 'Enter a Sleeper username.'); return; }
+        verify.disabled = true;
+        verify.textContent = 'Checking…';
         try {
-            const resp = await fetch(`https://api.sleeper.app/v1/user/${encodeURIComponent(username)}`);
-            const user = resp.ok ? await resp.json() : null;
-            if (!user || !user.user_id) {
-                showErr(err, 'Sleeper username not found. Check spelling and try again.');
-                btn.textContent = 'Verify'; btn.disabled = false;
-                return;
-            }
-            verifiedUsername = user.username || username;
-            // Show badge
-            document.getElementById('validatedName').textContent = user.display_name || user.username || username;
+            const user = await lookup(username);
+            if (request !== version || username !== field.value.trim()) return;
+            if (!user) { showErr(recipientError, 'Sleeper username not found.'); return; }
+            verified = { input: username, username: user.username, id: String(user.user_id) };
+            nameLabel.textContent = user.display_name || user.username;
             if (user.avatar) {
-                const av = document.getElementById('validatedAvatar');
-                av.src = `https://sleepercdn.com/avatars/thumbs/${user.avatar}`;
-                av.style.display = 'inline-block';
+                avatar.src = 'https://sleepercdn.com/avatars/thumbs/' + encodeURIComponent(user.avatar);
+                avatar.style.display = 'inline-block';
             }
             badge.classList.add('show');
-            btn.textContent = '✓ Verified'; btn.disabled = false;
-            // Unlock step 2
-            document.getElementById('step2Card').style.opacity = '1';
-            document.getElementById('step2Card').style.pointerEvents = 'auto';
+            details.hidden = details.inert = false;
+            issue.disabled = false;
         } catch {
-            showErr(err, 'Failed to reach Sleeper API. Check your connection.');
-            btn.textContent = 'Verify'; btn.disabled = false;
+            if (request === version) showErr(recipientError, 'Could not reach Sleeper. Try again.');
+        } finally {
+            if (request === version) {
+                verify.disabled = false;
+                verify.textContent = 'Verify';
+            }
         }
     }
 
     async function createGift() {
-        const err = document.getElementById('step2Error');
+        if (issuing) return;
+        const recipient = verified;
+        if (!recipient || field.value.trim() !== recipient.input) {
+            clearRecipient();
+            showErr(recipientError, 'Verify the current recipient.');
+            return;
+        }
         const password = document.getElementById('giftPassword').value;
         const displayName = document.getElementById('displayNameInput').value.trim();
-        const btn = document.getElementById('createBtn');
-
-        err.classList.remove('show');
-        if (!verifiedUsername) { showErr(err, 'Verify the Sleeper username first (Step 1)'); return; }
-        if (!password || password.length < 8 || password.length > 128) { showErr(err, 'Password must be between 8 and 128 characters'); return; }
-
-        btn.textContent = 'Creating...';
-        btn.disabled = true;
+        issueError.classList.remove('show');
+        if (password.length < 8 || password.length > 128) {
+            showErr(issueError, 'Password must be between 8 and 128 characters.');
+            return;
+        }
+        issuing = field.disabled = verify.disabled = issue.disabled = true;
+        details.inert = true;
+        issue.textContent = 'Creating…';
         try {
-            await window.OD.createGiftUser({
-                sleeperUsername: verifiedUsername,
-                password,
-                displayName: displayName || ''
+            const user = await lookup(recipient.input).catch(() => null);
+            if (recipient !== verified || field.value.trim() !== recipient.input ||
+                !user || String(user.user_id) !== recipient.id || user.username !== recipient.username) {
+                clearRecipient();
+                showErr(recipientError, 'Recipient could not be confirmed. Verify again.');
+                return;
+            }
+            const receipt = await window.OD.createGiftUser({
+                sleeperUsername: recipient.username, sleeperUserId: recipient.id, password, displayName,
             });
-
-            // Generate shareable URL
-            const base = window.location.href.replace('gift.html', 'login.html');
-            generatedUrl = `${base}?for=${encodeURIComponent(verifiedUsername)}`;
+            if (recipient !== verified || field.value.trim() !== recipient.input ||
+                receipt?.success !== true || receipt.username !== recipient.username || receipt.sleeperUserId !== recipient.id) {
+                clearRecipient();
+                showErr(recipientError, 'Gift could not be confirmed. Check the recipient before retrying.');
+                return;
+            }
+            generatedUrl = new URL('login.html?for=' + encodeURIComponent(recipient.username), location.href).href;
             document.getElementById('shareUrl').textContent = generatedUrl;
-
-            // Show success
             document.getElementById('successPanel').classList.add('show');
             document.getElementById('step1Card').style.display = 'none';
-            document.getElementById('step2Card').style.display = 'none';
+            clearRecipient();
         } catch (e) {
-            showErr(err, 'Failed to save. Make sure Supabase is configured. ' + (e.message || ''));
-            btn.textContent = 'Create Gift Dashboard';
-            btn.disabled = false;
+            showErr(issueError, e.message || 'Dashboard could not be created. Try again.');
+        } finally {
+            issuing = field.disabled = verify.disabled = false;
+            issue.disabled = details.inert = !verified;
+            issue.textContent = 'Create Gift Dashboard';
         }
     }
 
@@ -414,20 +434,13 @@
     }
 
     function resetForm() {
-        verifiedUsername = null; generatedUrl = '';
-        document.getElementById('sleeperInput').value = '';
-        document.getElementById('displayNameInput').value = '';
-        document.getElementById('giftPassword').value = '';
-        document.getElementById('validateBtn').textContent = 'Verify';
-        document.getElementById('validatedBadge').classList.remove('show');
-        document.getElementById('step1Error').classList.remove('show');
-        document.getElementById('step2Error').classList.remove('show');
-        document.getElementById('step2Card').style.opacity = '0.4';
-        document.getElementById('step2Card').style.pointerEvents = 'none';
-        ['step1Card','step2Card'].forEach(id => document.getElementById(id).style.display = '');
+        if (issuing) return;
+        clearRecipient();
+        generatedUrl = field.value = '';
+        document.getElementById('shareUrl').textContent = '';
+        document.getElementById('step1Card').style.display = '';
         document.getElementById('successPanel').classList.remove('show');
-        document.getElementById('createBtn').textContent = 'Create Gift Dashboard';
-        document.getElementById('createBtn').disabled = false;
+        field.focus();
     }
 
     function showErr(el, msg) { el.textContent = msg; el.classList.add('show'); }

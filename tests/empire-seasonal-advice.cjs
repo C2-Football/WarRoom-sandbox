@@ -5,25 +5,29 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 const Babel = require('@babel/standalone');
 const context = vm.createContext({ window: { App: {} }, console, setTimeout, clearTimeout });
+vm.runInContext(fs.readFileSync('js/utils/team-comparison.js', 'utf8'), context);
+vm.runInContext(fs.readFileSync('reconai-shared/pick-value-model.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('js/league-skin.js', 'utf8'), context);
 vm.runInContext(Babel.transform(fs.readFileSync('js/tabs/global-view.js', 'utf8'), { presets: ['react'] }).code, context);
+vm.runInContext(fs.readFileSync('js/utils/player-value.js', 'utf8'), context);
 const players = { veteran: { full_name: 'Veteran WR', position: 'WR', age: 35 }, rookie: { full_name: 'Rookie WR', position: 'WR', age: 21 } };
 const league = (type, id = String(type)) => ({ league_id: id, name: 'League ' + id, season: '2026', settings: { type, draft_rounds: 4 }, status: 'in_season',
  rosters: [{ roster_id: 1, owner_id: 'me', players: ['veteran'] }, { roster_id: 2, owner_id: 'other', players: ['rookie'] }],
  empireAssessments: [{ ownerId: 'me', rosterId: 1, tier: 'REBUILDING', healthScore: 35, needs: ['WR'] }, { ownerId: 'other', rosterId: 2, tier: 'CONTENDER', healthScore: 90, needs: ['WR'], panic: 5 }], tradedPicks: [] });
 const book = (values = { veteran: 6000, rookie: 1000 }, season = '2026') => ({ season, evidence: 'current-season', values });
-const model = (leagues, books = {}) => context.buildEmpirePortfolioModel({ allLeagues: leagues, sleeperUserId: 'me', playersData: players, scores: { veteran: 100, rookie: 9000 }, seasonalBooks: books, liLoaded: true });
+const model = (leagues, books = {}) => context.buildEmpirePortfolioModel({ allLeagues: leagues, sleeperUserId: 'me', playersData: players, leagueIntel:Object.fromEntries(leagues.map(l=>[l.league_id,{sourceLeagueId:l.league_id,season:l.season,playerScores:{veteran:100,rookie:9000}}])),
+ seasonalBooks:Object.fromEntries(Object.entries(books).map(([id,book])=>[id,{...book,leagueId:id}])), liLoaded:true });
 
-test('redraft and keeper use current-season league prices, never dynasty age pruning, tiers or power rank', () => {
+test('seasonal price and keeper blend use current league inputs without dynasty age pruning or tiers', () => {
  for (const type of [0, 1, 3, 'best_ball', 'dfs']) {
   const p = model([league(type)], { [String(type)]: book() });
-  assert.equal(p.assets[0].value, 6000); assert.equal(p.assets[0].dhq, null);
-  assert.equal(p.provinces[0].powerRank, 1, 'season value reverses the dynasty rank');
+  assert.equal(p.assets[0].value, type === 1 ? 2460 : 6000); assert.equal(p.assets[0].dhq, null);
+  assert.equal(p.provinces[0].powerRank, type === 1 ? 2 : 1, 'rank uses season or blended prices');
   assert.equal(p.provinces[0].assessmentReady, false);
   assert.equal(p.dataQuality.items.find(item => item.key === 'assessments').status, 'degraded');
   assert.match(p.dataQuality.items.find(item => item.key === 'assessments').detail, /seasonal health and needs unavailable/);
   assert.equal(p.provinces[0].totalDHQ, null); assert.equal(p.provinces[0].healthScore, null);
-  assert.equal(p.totals.totalValue, 6000); assert.equal(p.totals.valueBasis, 'seasonal');
+  assert.equal(p.totals.totalValue, type === 1 ? 2460 : 6000); assert.equal(p.totals.valueBasis, type === 1 ? 'keeper' : 'seasonal');
   assert.equal(p.ageAllocation.length, 0); assert(!p.signals.some(s => s.type === 'age' || s.type === 'strategy'));
   assert.equal(context.buildWarTable({ provinces: p.provinces }).buckets[0].key, 'seasonal');
   assert.equal(context.buildEmpireRolodex([league(type)], 'me', () => ({ key: 'DESPERATE' }))[0].exploit, 0);

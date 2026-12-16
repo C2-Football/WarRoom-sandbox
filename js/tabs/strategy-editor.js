@@ -73,7 +73,7 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
         return {
             mode,
             aggression,
-            // Explicit, user-editable acceptance floor (Trade Acceptance Floor
+            // Explicit, user-editable acceptance floor (Minimum negotiation score
             // control). Defaults to the aggression+mode-derived floor when unset.
             acceptanceFloor: clampFloor(saved.acceptanceFloor, acceptanceFloorFor(aggression, mode)),
             draftStyle: saved.draftStyle || 'bpa',
@@ -235,10 +235,10 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
 
     // ── Section header ────────────────────────────────────────────────────────
     const SectionHeader = ({ title, sub }) => (
-        <div style={{ marginBottom: 10 }}>
-            <div style={{ fontFamily: 'var(--font-title)', fontSize: 'var(--text-body, 1rem)', color: 'var(--acc-line4, rgba(212,175,55,0.6))', letterSpacing: '0.16em', textTransform: 'uppercase' }}>{title}</div>
-            {sub && <div data-mobile-caption style={{ fontSize: 'var(--text-label)', color: 'var(--ov-8, rgba(255,255,255,0.4))', marginTop: 2 }}>{sub}</div>}
-        </div>
+        <React.Fragment>
+            {!_phone && <div style={{ marginBottom: 10, fontWeight: 700, color: 'var(--white)' }}>{title}</div>}
+            {sub && <details className="gm-plan-basis"><summary aria-label={title + ' details'}>Details</summary>{sub}</details>}
+        </React.Fragment>
     );
 
     // ── Pill selector ─────────────────────────────────────────────────────────
@@ -299,40 +299,38 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
 
     // ── Mode configs (Phase 1: 3 canonical presets + Custom) ──────────────────
     const MODES = [
-        { value: 'rebuild',  label: 'Rebuild',  desc: 'Youth, picks, and patience.', color: 'var(--k-3498db, #3498db)' },
-        { value: 'compete',  label: 'Compete',  desc: 'Build long-term while staying competitive.', color: 'var(--k-d4af37, #d4af37)' },
-        { value: 'win_now',  label: 'Win Now',  desc: 'Spend it all to win this year.', color: 'var(--k-e74c3c, #e74c3c)' },
-        { value: 'custom',   label: 'Custom',   desc: 'Hand-tune every variable below.', color: 'var(--k-7c6bf8, #7c6bf8)' },
+        { value: 'rebuild',  label: 'Rebuild',  color: 'var(--k-3498db, #3498db)' },
+        { value: 'compete',  label: 'Compete',  color: 'var(--k-d4af37, #d4af37)' },
+        { value: 'win_now',  label: 'Win Now',  color: 'var(--k-e74c3c, #e74c3c)' },
+        { value: 'custom',   label: 'Custom',   color: 'var(--k-7c6bf8, #7c6bf8)' },
     ];
 
     const AGGRESSION = [
-        { value: 'conservative', label: 'Conservative', desc: 'Wait for value, never overpay.' },
-        { value: 'medium',       label: 'Medium',        desc: 'Calculated moves, balanced risk.' },
-        { value: 'aggressive',   label: 'Aggressive',    desc: 'Make the big swing, force the deal.' },
+        { value: 'conservative', label: 'Conservative' },
+        { value: 'medium',       label: 'Medium' },
+        { value: 'aggressive',   label: 'Aggressive' },
     ];
 
     const DRAFT_STYLES = [
-        { value: 'accumulate',       label: 'Accumulate',       desc: 'Stack picks, build depth.' },
-        { value: 'consolidate',      label: 'Consolidate',      desc: 'Package depth into elite talent.' },
-        { value: 'positional_need',  label: 'Positional Need',  desc: 'Fill the weakest spots first.' },
-        { value: 'bpa',              label: 'BPA',              desc: 'Best player available, always.' },
+        { value: 'accumulate',       label: 'Accumulate' },
+        { value: 'consolidate',      label: 'Consolidate' },
+        { value: 'positional_need',  label: 'Positional Need' },
+        { value: 'bpa',              label: 'Best player available' },
     ];
 
     const MARKET_POSTURES = [
-        { value: 'buy_low',   label: 'Buy Low',   desc: 'Target undervalued assets and injured players.' },
-        { value: 'sell_high', label: 'Sell High', desc: 'Move players at peak value before decline.' },
-        { value: 'hold',      label: 'Hold',      desc: 'Patient, only trade from a position of strength.' },
-        { value: 'exploit',   label: 'Exploit',   desc: 'Identify and attack league-wide market inefficiencies.' },
+        { value: 'buy_low',   label: 'Buy Low' },
+        { value: 'sell_high', label: 'Sell High' },
+        { value: 'hold',      label: 'Hold' },
+        { value: 'exploit',   label: 'Market inefficiencies' },
     ];
 
     const TIMELINES = [
-        { value: '1_year',       label: '1 Year',       desc: 'All chips on this season.' },
-        { value: '2_3_years',    label: '2–3 Years',    desc: 'Medium-term contention window.' },
-        { value: 'dynasty_long', label: 'Dynasty Long', desc: 'Build a program, not just a season.' },
+        { value: '1_year',       label: '1 Year' },
+        { value: '2_3_years',    label: '2–3 Years' },
+        { value: 'dynasty_long', label: 'Long term' },
     ];
 
-    const currentMode = MODES.find(m => m.value === draft.mode);
-    const currentAggression = AGGRESSION.find(a => a.value === draft.aggression);
 
     // ── Recommended mode — derived from the user's own team assessment ─────────
     // window.WR.GmMode.recommendMode is the single implementation (also used by
@@ -398,26 +396,17 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
     return (
         <div className="wr-strategy-editor" style={{ padding: _phone ? '20px 0 150px' : '20px 0 60px', width: '100%', maxWidth: 'none', margin: 0 }}>
 
-            {/* ── Header ── */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24, flexWrap: 'wrap', gap: 10 }}>
-                <div>
-                    <div style={{ fontFamily: 'var(--font-title)', fontSize: '1.5rem', fontWeight: 700, color: 'var(--gold)', letterSpacing: '0.04em' }}>{showDynastyControls ? 'GM STRATEGY' : 'GM PLAN'}</div>
-                    <div data-mobile-caption style={{ fontSize: 'var(--text-body, 1rem)', color: 'var(--ov-8, rgba(255,255,255,0.45))', fontFamily: 'var(--font-body)', marginTop: 2 }}>
-                        {showDynastyControls ? 'Set your franchise direction — syncs to Scout so Alex knows how to advise you.' : 'Set waiver preferences and roster priorities.'}
-                    </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <SyncBadge />
-                    <button onClick={handleSave} style={styles.saveBtn(syncStatus === 'saving')}>
-                        {syncStatus === 'saving' ? 'Saving…' : showDynastyControls ? 'Save Strategy' : 'Save Plan'}
-                    </button>
-                </div>
+            <div className="gm-plan-save">
+                <SyncBadge />
+                {!(_phone && _dirty && window.WR?.ActionBar) && <button type="button" disabled={syncStatus === 'saving'} onClick={handleSave} style={styles.saveBtn(syncStatus === 'saving')}>
+                    {syncStatus === 'saving' ? 'Saving…' : showDynastyControls ? 'Save Strategy' : 'Save Plan'}
+                </button>}
             </div>
 
             {/* ── Mode (Phase 1: preset-first) ── */}
             {showDynastyControls && <div style={styles.card}>
-                {!_phone && <SectionHeader title="Mode" sub={currentMode?.desc + (isCustom ? '' : ' Preset bundles every downstream setting — switch to Custom to tune individually.')} />}
-                {_phone ? <label className="wr-strategy-mode-picker">Your direction<select value={draft.mode} onChange={e => e.target.value === 'custom' ? set('mode', 'custom') : applyPreset(e.target.value)}>{MODES.map(m => <option key={m.value} value={m.value}>{m.label}{m.value === recommendedMode ? ' · Suggested' : ''}</option>)}</select><span data-mobile-caption>{currentMode?.desc}</span></label> : <div style={{ display: 'grid', gridTemplateColumns: _phone ? '1fr' : 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8 }}>
+                {!_phone && <SectionHeader title="Mode" sub="Presets replace individual settings. Custom keeps them editable." />}
+                {_phone ? <label className="wr-strategy-mode-picker">Mode<select value={draft.mode} onChange={e => e.target.value === 'custom' ? set('mode', 'custom') : applyPreset(e.target.value)}>{MODES.map(m => <option key={m.value} value={m.value}>{m.label}{m.value === recommendedMode ? ' · Suggested' : ''}</option>)}</select><span>Presets replace individual settings. Custom keeps them editable.</span></label> : <div style={{ display: 'grid', gridTemplateColumns: _phone ? '1fr' : 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8 }}>
                     {MODES.map(m => {
                         const active = draft.mode === m.value;
                         return (
@@ -441,17 +430,10 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
                                         <span title={teamRec?.tierLabel ? `Your roster grades ${teamRec.tierLabel}` : 'Based on your roster'} style={{ fontSize: '0.5rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--gold)', background: 'var(--acc-fill2, rgba(212,175,55,0.16))', border: '1px solid var(--acc-line2, rgba(212,175,55,0.4))', borderRadius: 4, padding: '1px 5px', textTransform: 'uppercase', whiteSpace: 'nowrap', lineHeight: 1.4 }}>★ Rec</span>
                                     )}
                                 </div>
-                                <div style={{ fontSize: 'var(--text-micro)', color: 'var(--ov-8, rgba(255,255,255,0.4))', marginTop: 3, fontFamily: 'var(--font-body)', lineHeight: 1.3 }}>{m.desc}</div>
                             </button>
                         );
                     })}
                 </div>}
-                {recommendedMode && (
-                    <div data-mobile-caption style={{ marginTop: 12, fontSize: 'var(--text-label)', color: 'var(--ov-9, rgba(255,255,255,0.7))', fontFamily: 'var(--font-body)', lineHeight: 1.5 }}>
-                        <span style={{ color: 'var(--gold)', fontWeight: 700 }}>★ Recommended for your roster:</span> {MODES.find(m => m.value === recommendedMode)?.label}
-                        {teamRec?.tierLabel ? <> — your team grades <em>{teamRec.tierLabel}</em>.</> : '.'} You can still pick any direction.
-                    </div>
-                )}
                 {!isCustom && (
                     <div data-mobile-caption style={{ marginTop: 14, padding: '10px 12px', background: 'var(--acc-fill1, rgba(212,175,55,0.06))', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', borderRadius: 6, fontSize: 'var(--text-label)', color: 'var(--ov-9, rgba(255,255,255,0.7))', fontFamily: 'var(--font-body)', lineHeight: 1.5 }}>
                         <strong style={{ color: 'var(--gold)' }}>Preset applied:</strong> aggression <em>{draft.aggression}</em> · draft <em>{draft.draftStyle}</em> · market <em>{draft.marketPosture}</em> · timeline <em>{TIMELINES.find(t => t.value === draft.timeline)?.label || draft.timeline}</em>
@@ -459,29 +441,32 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
                 )}
             </div>}
 
-            {/* ── Trade Acceptance Floor (always visible — drives the Trade Center) ── */}
-            <window.WR.MobileSection phone={_phone} title="Trade Acceptance Floor" summary="How likely a partner must be to accept"><div style={styles.card}>
-                <SectionHeader title="Trade Acceptance Floor" sub="The minimum acceptance an offer must clear for the Trade Center to call it Playable. Lower = chase more long-shot deals; higher = only safe, fair offers. Seeded by your aggression — drag to fine-tune." />
+            {/* ── Minimum negotiation score (always visible — drives the Trade Center) ── */}
+            <window.WR.MobileSection phone={_phone} title="Minimum negotiation score"><div style={styles.card}>
+                <SectionHeader title="Minimum negotiation score" sub="Trade Finder compares offers on a 100-point scale. Scores below this minimum are long shots. A score does not predict acceptance." />
                 <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
-                    <div style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: '2.1rem', fontWeight: 700, color: 'var(--gold)', minWidth: 90, lineHeight: 1 }}>{draft.acceptanceFloor}%</div>
-                    <div style={{ flex: 1, minWidth: 220 }}>
+                    <div style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: '2.1rem', fontWeight: 700, color: 'var(--gold)', minWidth: 90, lineHeight: 1 }}>{draft.acceptanceFloor}/100</div>
+                    <div style={{ flex: 1, minWidth: 'min(100%, 220px)' }}>
                         <input
                             type="range" min="55" max="90" step="1"
                             value={draft.acceptanceFloor}
                             onChange={e => set('acceptanceFloor', Number(e.target.value))}
-                            aria-label="Trade acceptance floor"
+                            aria-label="Minimum negotiation score" aria-valuetext={draft.acceptanceFloor + " out of 100"}
                             style={{ width: '100%', accentColor: 'var(--gold)', cursor: 'pointer', height: 32 }}
                         />
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-micro)', color: 'var(--ov-8, rgba(255,255,255,0.4))', fontFamily: 'var(--font-body)', marginTop: 2 }}>
-                            <span>55% · chase long-shots</span>
-                            <span>only safe deals · 90%</span>
+                            <span>55</span>
+                            <span>90</span>
                         </div>
                     </div>
                 </div>
                 <div style={{ marginTop: 14 }}>
                     <div style={styles.subLabel}>Quick set</div>
                     <PillGroup
-                        options={[{ value: 82, label: 'Conservative · 82%' }, { value: 75, label: 'Balanced · 75%' }, { value: 58, label: 'Aggressive · 58%' }]}
+                        options={['conservative','medium','aggressive'].map((level, i) => {
+                            const value = acceptanceFloorFor(level, 'custom');
+                            return { value, label: ['Conservative','Balanced','Aggressive'][i] + ' · ' + value };
+                        })}
                         value={draft.acceptanceFloor}
                         onChange={v => set('acceptanceFloor', v)}
                     />
@@ -489,8 +474,8 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
             </div></window.WR.MobileSection>
 
             {/* ── Aggression (Custom only) ── */}
-            {showDynastyControls && isCustom && <window.WR.MobileSection phone={_phone} title="Aggression" summary="Your appetite for risk"><div style={styles.card}>
-                <SectionHeader title="Aggression" sub={(currentAggression?.desc || '') + ' Also re-seeds the acceptance floor above.'} />
+            {showDynastyControls && isCustom && <window.WR.MobileSection phone={_phone} title="Aggression"><div style={styles.card}>
+                <SectionHeader title="Aggression" sub="Changing aggression resets the minimum negotiation score." />
                 <PillGroup
                     options={AGGRESSION.map(a => ({ value: a.value, label: a.label }))}
                     value={draft.aggression}
@@ -500,8 +485,8 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
             </div></window.WR.MobileSection>}
 
             {/* ── FAAB / Waivers ── */}
-            <window.WR.MobileSection phone={_phone} title="FAAB / Waivers" summary="Minimum bid and waiver rules"><div style={styles.card}>
-                <SectionHeader title="FAAB / Waivers" sub="Your league's minimum waiver bid. Set this when your platform doesn't report it (or reports it wrong) — FAAB Command and Alex's 'offer the minimum' calls pull this number instead." />
+            <window.WR.MobileSection phone={_phone} title="FAAB / Waivers"><div style={styles.card}>
+                <SectionHeader title="FAAB / Waivers" sub="This minimum overrides the platform minimum for suggested bids." />
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                     <span style={{ color: 'var(--gold)', fontFamily: 'var(--font-mono, monospace)', fontSize: '1.1rem', fontWeight: 700 }}>$</span>
                     <input
@@ -521,12 +506,12 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
             </div></window.WR.MobileSection>
 
             {/* ── Roster Cutdown Day ── */}
-            {showDynastyControls && <window.WR.MobileSection phone={_phone} title="Roster Cutdown Day" summary="Roster limits and effective date"><div style={styles.card}>
-                <SectionHeader title="Roster Cutdown Day" sub="If your league shrinks its roster limits on a set date — an NFL-style cutdown to a smaller active roster + taxi squad — record it here so the Calendar counts it down and My Roster warns you once you're over the new limit." />
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, cursor: 'pointer', fontSize: 'var(--text-label)', color: 'var(--ov-9, rgba(255,255,255,0.75))', fontFamily: 'var(--font-body)' }}>
+            {showDynastyControls && <window.WR.MobileSection phone={_phone} title="Roster Cutdown Day"><div style={styles.card}>
+                <SectionHeader title="Roster Cutdown Day" sub="The calendar uses this deadline. Roster alerts use the new limits." />
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, marginBottom: 12, cursor: 'pointer', fontSize: 'var(--text-label)', color: 'var(--ov-9, rgba(255,255,255,0.75))', fontFamily: 'var(--font-body)' }}>
                     <input type="checkbox" checked={cutdownIsRule} onChange={e => setCutdownIsRule(e.target.checked)}
                         style={_phone ? { width: 20, height: 20 } : undefined} />
-                    This is the league's rule, not just my own note (shows as set by the commissioner if anyone else on this device checks it)
+                    Mark as a commissioner rule on this device
                 </label>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
                     <div>
@@ -574,8 +559,8 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
             </div></window.WR.MobileSection>}
 
             {/* ── Free Agency Filters ── */}
-            <window.WR.MobileSection phone={_phone} title="Free Agency Filters" summary="Age, value and position filters"><div style={styles.card}>
-                <SectionHeader title="Free Agency Filters" sub="Tune who shows up in your waiver / FA recommendations. The market explorer still shows everyone." />
+            <window.WR.MobileSection phone={_phone} title="Free Agency Filters"><div style={styles.card}>
+                <SectionHeader title="Free Agency Filters" sub="Filters apply to recommendations. The full market stays available." />
                 <div style={{ display: 'grid', gridTemplateColumns: _phone ? '1fr' : 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
                     <div>
                         <div style={styles.subLabel}>Minimum DHQ — hide anyone below</div>
@@ -614,7 +599,7 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
             </div></window.WR.MobileSection>
 
             {/* ── Priorities ── */}
-            <window.WR.MobileSection phone={_phone} title="Priorities" summary="Targets, sell rules and untouchables"><div style={styles.card}>
+            <window.WR.MobileSection phone={_phone} title="Priorities"><div style={styles.card}>
                 <SectionHeader title="Priorities" />
                 <div style={{ display: 'grid', gridTemplateColumns: _phone ? '1fr' : 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
                     {/* Target Positions */}
@@ -705,7 +690,7 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
             </div></window.WR.MobileSection>
 
             {/* ── Draft Style (Custom only) ── */}
-            {showDynastyControls && isCustom && <window.WR.MobileSection phone={_phone} title="Draft Style" summary="Your approach to the draft"><div style={styles.card}>
+            {showDynastyControls && isCustom && <window.WR.MobileSection phone={_phone} title="Draft Style"><div style={styles.card}>
                 <SectionHeader title="Draft Style" />
                 <div style={{ display: 'grid', gridTemplateColumns: _phone ? '1fr' : 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8 }}>
                     {DRAFT_STYLES.map(ds => {
@@ -721,7 +706,6 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
                                 transition: 'all 0.15s',
                             }}>
                                 <div style={{ fontFamily: 'var(--font-title)', fontSize: 'var(--text-body)', fontWeight: 700, color: active ? 'var(--gold)' : 'var(--ov-9, rgba(255,255,255,0.8))' }}>{ds.label}</div>
-                                <div style={{ fontSize: 'var(--text-micro)', color: 'var(--ov-8, rgba(255,255,255,0.4))', marginTop: 2, fontFamily: 'var(--font-body)', lineHeight: 1.3 }}>{ds.desc}</div>
                             </button>
                         );
                     })}
@@ -732,7 +716,7 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
                  toward (RB Heavy/Zero-RB/etc.), distinct from Draft Style
                  above (pick-CAPITAL philosophy). Feeds the Big Board's AI
                  lane + Mock/Live Draft recommendation scoring. ── */}
-            {showDynastyControls && isCustom && archetypeOptions.length > 0 && <window.WR.MobileSection phone={_phone} title="Draft Archetype" summary="Roster construction preferences"><div style={styles.card}>
+            {showDynastyControls && isCustom && archetypeOptions.length > 0 && <window.WR.MobileSection phone={_phone} title="Draft Archetype"><div style={styles.card}>
                 <SectionHeader title="Draft Archetype" />
                 <div style={{ display: 'grid', gridTemplateColumns: _phone ? '1fr' : 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8 }}>
                     {archetypeOptions.map(arch => {
@@ -756,7 +740,7 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
             </div></window.WR.MobileSection>}
 
             {/* ── Market Posture (Custom only) ── */}
-            {showDynastyControls && isCustom && <window.WR.MobileSection phone={_phone} title="Market Posture" summary="Buying and selling approach"><div style={styles.card}>
+            {showDynastyControls && isCustom && <window.WR.MobileSection phone={_phone} title="Market Posture"><div style={styles.card}>
                 <SectionHeader title="Market Posture" />
                 <div style={{ display: 'grid', gridTemplateColumns: _phone ? '1fr' : 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8 }}>
                     {MARKET_POSTURES.map(mp => {
@@ -772,7 +756,6 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
                                 transition: 'all 0.15s',
                             }}>
                                 <div style={{ fontFamily: 'var(--font-title)', fontSize: 'var(--text-body)', fontWeight: 700, color: active ? 'var(--gold)' : 'var(--ov-9, rgba(255,255,255,0.8))' }}>{mp.label}</div>
-                                <div style={{ fontSize: 'var(--text-micro)', color: 'var(--ov-8, rgba(255,255,255,0.4))', marginTop: 2, fontFamily: 'var(--font-body)', lineHeight: 1.3 }}>{mp.desc}</div>
                             </button>
                         );
                     })}
@@ -780,7 +763,7 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
             </div></window.WR.MobileSection>}
 
             {/* ── Timeline (Custom only) ── */}
-            {showDynastyControls && isCustom && <window.WR.MobileSection phone={_phone} title="Timeline" summary="When you plan to compete"><div style={styles.card}>
+            {showDynastyControls && isCustom && <window.WR.MobileSection phone={_phone} title="Timeline"><div style={styles.card}>
                 <SectionHeader title="Timeline" />
                 <PillGroup
                     options={TIMELINES.map(t => ({ value: t.value, label: t.label }))}
@@ -788,23 +771,10 @@ function StrategyEditorTab({ currentLeague, myRoster, playersData, gmStrategy, s
                     onChange={v => set('timeline', v)}
                     fullWidth
                 />
-                {TIMELINES.find(t => t.value === draft.timeline) && (
-                    <div style={{ marginTop: 8, fontSize: 'var(--text-label)', color: 'var(--ov-8, rgba(255,255,255,0.45))', fontFamily: 'var(--font-body)' }}>
-                        {TIMELINES.find(t => t.value === draft.timeline).desc}
-                    </div>
-                )}
             </div></window.WR.MobileSection>}
 
             {/* Alex Personality card removed — one canonical Alex voice
                 (owner ruling 2026-07-08). Strategy substance above is untouched. */}
-
-            {/* ── Bottom save bar ── */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12, paddingBottom: 40 }}>
-                <SyncBadge />
-                <button onClick={handleSave} style={styles.saveBtn(syncStatus === 'saving')}>
-                    {syncStatus === 'saving' ? 'Saving…' : showDynastyControls ? 'Save Strategy' : 'Save Plan'}
-                </button>
-            </div>
 
             {/* ── P6 phone action bar — "UNSAVED CHANGES · SAVE STRATEGY ▸"
                 pinned above the dock while the draft differs from the saved

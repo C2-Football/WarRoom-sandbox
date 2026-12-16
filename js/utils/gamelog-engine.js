@@ -47,13 +47,12 @@
             const raw = wd[pid] || null;
             const opp = (sched[w] && sched[w][team]) || null;
             const isBye = !raw && !opp && w === bye;
-            let pts = null;
-            if (raw) {
-                if (typeof calc === 'function') pts = calc(raw, scoring);
-                else if (raw.pts_half_ppr != null) pts = raw.pts_half_ppr;
-                if (pts != null) pts = Math.round(pts * 10) / 10;
-            }
-            return { week: w, opp, isBye, played: !!raw, pts, statLine: raw };
+            const played = !!raw && (raw.gp == null || Number(raw.gp) > 0);
+            const position = player.position || player.fantasy_positions?.[0];
+            const pts = !played ? null : calc?.observed
+                ? calc.observed(raw, scoring, position, { period: 'week', season, week: w, nativeOnly: opts.nativeOnly }).points
+                : calc?.(raw, scoring, position, 'week') ?? null;
+            return { week: w, opp, isBye, played, pts, statLine: raw };
         });
     }
 

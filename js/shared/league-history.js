@@ -10,8 +10,7 @@
 //   window.buildOwnerHistory()                  — { rosterId: ownerHistory }
 //                                                  read by Trophy Room
 //   window.App.LI.championships                 — { season: { champion, runnerUp } }
-//   localStorage['dhq_hist_<leagueId>']         — flat per-roster history
-//                                                  read by achievements.js
+//   localStorage['wr_history_v3_<leagueId>']    — derived owner history for achievements
 //
 // Emits a 'wr_history_loaded' window event when fresh data lands so
 // React widgets can re-render.
@@ -22,11 +21,42 @@
     'use strict';
 
     const SLEEPER = 'https://api.sleeper.app/v1';
+    // The provider's regular-season record is per owner. A tie earns half
+    // a win. Imported Chronicles retain their own, explicitly labelled scope.
+    function recordSummary(row) {
+        const [wins, losses, ties] = [row.wins, row.losses, row.ties ?? 0].map(Number);
+        const valid = [wins, losses, ties].every(n => Number.isInteger(n) && n >= 0);
+        const games = valid ? wins + losses + ties : 0;
+        const rate = games ? (wins + ties / 2) / games : null;
+        return {games, rate, record: valid ? wins + '-' + losses + (ties ? '-' + ties : '') : '—',
+            percent: rate == null ? '—' : Math.round(rate * 100) + '%'};
+    }
     const CACHE_TTL = 6 * 60 * 60 * 1000;
     const CHAIN_MAX = 15;
-    const CACHE_KEY = (lid) => 'wr_history_' + lid;
-    const memoryCache = {};
+    const CACHE_KEY = lid => 'wr_history_v3_' + lid;
+    const memoryCache = Object.create(null);
+    const sources = new Map();
+    const requests = new Map();
     let activeLeagueId = null;
+    let latest = null;
+    const state = () => window.App?.S || window.S;
+    const account = () => String((window.App?.OD || window.OD)?.getCurrentUserId?.() ?? '');
+    function sourceFor(lid) {
+        const s = state();
+        if (String(s?.currentLeagueId) === String(lid)) {
+            const league = s?.leagues?.find(l => String(l.league_id ?? l.id) === String(lid));
+            if (league) return { ...league, rosters: s.rosters || league.rosters };
+        }
+        return sources.get(String(lid));
+    }
+    function historyScope(lid, league = sourceFor(lid)) {
+        const owners = (league?.rosters || []).map(r => [
+            String(r.roster_id), String(r.owner_id ?? ''), r.settings?.wins, r.settings?.losses,
+            r.settings?.ties, r.settings?.fpts, r.settings?.fpts_decimal, r.settings?.fpts_against, r.settings?.fpts_against_decimal,
+        ]).sort(([a],[b]) => a.localeCompare(b));
+        return JSON.stringify(['owner-history-v3',account(),String(state()?.myUserId ?? ''),String(lid),
+            String(league?.season ?? ''),league?.settings?.last_scored_leg,league?.settings?.playoff_round_type,owners]);
+    }
 
     function fetchJson(url) {
         return fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null);
@@ -40,10 +70,11 @@
         while (lid && lid !== '0' && out.length < CHAIN_MAX && !seen.has(lid)) {
             seen.add(lid);
             const info = await fetchJson(SLEEPER + '/league/' + lid);
-            if (!info) break;
+            if (!info || String(info.league_id) !== String(lid) || !Number(info.season)) return [];
             out.push({ leagueId: lid, season: parseInt(info.season) || null, info });
             lid = info.previous_league_id;
         }
+        if (lid && lid !== '0' && seen.has(lid)) return [];
         return out;
     }
 
@@ -95,8 +126,9 @@
     async function fetchChampionshipMatchup(leagueInfo, bracket, championRosterId) {
         if (!leagueInfo || !Array.isArray(bracket) || !bracket.length || championRosterId == null) return null;
         const playoffStart = leagueInfo.settings?.playoff_week_start;
-        if (!playoffStart) return null;
-        const maxR = Math.max(...bracket.map(b => b.r || 1));
+        if (!Number.isInteger(playoffStart) || playoffStart < 1 || leagueInfo.settings.playoff_round_type !== 0) return null;
+        const maxR = bracket.find(b => b.p === 1)?.r ?? Math.max(...bracket.map(b => b.r || 0));
+        if (!Number.isInteger(maxR) || maxR < 1 || playoffStart + maxR - 1 > 18) return null;
         const championshipWeek = playoffStart + maxR - 1;
         const matchups = await fetchJson(SLEEPER + '/league/' + leagueInfo.league_id + '/matchups/' + championshipWeek);
         if (!Array.isArray(matchups)) return null;
@@ -106,7 +138,7 @@
             week: championshipWeek,
             starters: row.starters || [],
             starterPoints: row.starters_points || [],
-            totalPoints: row.points || 0,
+            totalPoints: Number.isFinite(row.custom_points) ? row.custom_points : Number.isFinite(row.points) ? row.points : null,
             rosterPositions: leagueInfo.roster_positions || [],
         };
     }
@@ -219,22 +251,29 @@
         const startId = currentLeague?.id || currentLeague?.league_id;
         if (!startId) return null;
 
-        // Cache check
-        try {
-            const raw = localStorage.getItem(CACHE_KEY(startId));
-            if (raw) {
-                const cached = JSON.parse(raw);
-                if (cached && Date.now() - cached.fetchedAt < CACHE_TTL) {
-                    populateGlobals(cached, startId);
-                    return cached;
-                }
-            }
-        } catch { /* fall through */ }
-
+        const platform = currentLeague._platform || (currentLeague._mfl ? 'mfl' : currentLeague._espn ? 'espn' : currentLeague._yahoo ? 'yahoo' : 'sleeper');
+        if (platform !== 'sleeper') return null;
+        const key = String(startId);
+        sources.set(key,currentLeague);
+        const scope = historyScope(key,currentLeague);
+        const token = {};
+        requests.set(key, token);
+        latest = token;
+        const current = () => requests.get(key) === token && historyScope(key,currentLeague) === scope;
+        const previous = readCache(key);
+        if (isFresh(previous)) {
+            populateGlobals(previous, startId, token);
+            return previous;
+        }
         const chain = await walkChain(startId);
-        if (!chain.length) return null;
-
+        if (!current()) return null;
+        if (!chain.length || (currentLeague.season && Number(currentLeague.season) !== chain[0].season)) return previous;
         const seasons = await Promise.all(chain.map(c => fetchSeasonData(c.leagueId).then(d => ({ ...c, ...d }))));
+        // A transient gap cannot erase a verified historical title or turn a
+        // failed refresh into a successful zero-season result.
+        if (!current()) return null;
+        if (seasons.some(s => !Array.isArray(s.rosters) || !s.rosters.length ||
+            !Array.isArray(s.users) || !Array.isArray(s.bracket) || !Array.isArray(s.drafts))) return previous;
 
         // Second pass: for each season with a champion, fetch their championship-week lineup
         await Promise.all(seasons.map(async s => {
@@ -257,7 +296,7 @@
 
         const ownerHistory = {};
         const championships = {};
-        const flatHist = [];
+
 
         seasons.forEach(s => {
             const season = s.season;
@@ -363,22 +402,17 @@
 
                 const finish = rosterFinish(place, w, l, t);
                 const draftSlot = draftSlots[String(r.roster_id)] || null;
-                oh.seasonHistory.push({ season: String(season), wins: w, losses: l, ties: t, fpts, fptsAg, place, finish, rosterId: r.roster_id, draftSlot });
+                oh.seasonHistory.push({ season: String(season), wins: w, losses: l, ties: t, fpts, fptsAg, place, madePlayoffs: bracketTeams.has(r.roster_id), finish, rosterId: r.roster_id, draftSlot });
 
-                // flat history for achievements.js (keyed by current rosterId)
-                const curRid = currentRosterByOwner[userId];
-                if (curRid != null && season) {
-                    flatHist.push({ rosterId: curRid, season, wins: w, losses: l, ties: t, place });
-                }
             });
         });
 
         // Sort each season history ascending + compute derived per-owner fields
         Object.values(ownerHistory).forEach(oh => {
             oh.seasonHistory.sort((a, b) => Number(a.season) - Number(b.season));
-            oh.record = oh.wins + '-' + oh.losses + (oh.ties ? '-' + oh.ties : '');
-            const totalGames = oh.wins + oh.losses + oh.ties;
-            oh.winPct = totalGames ? (oh.wins / totalGames) : 0;
+            const summary = recordSummary(oh);
+            oh.record = summary.record;
+            oh.winPct = summary.rate;
             oh.avgPointsFor = oh.tenure ? (oh.pointsFor / oh.tenure) : 0;
             // Best & worst single-season finishes
             if (oh.seasonHistory.length) {
@@ -408,7 +442,8 @@
             starters.forEach((pid, idx) => {
                 if (!pid || pid === '0') return; // empty slot
                 const slot = positions[idx] || null;
-                const pts = starterPoints[idx] || 0;
+                const pts = starterPoints[idx];
+                if (!Number.isFinite(pts)) return;
                 if (!allTimeTeam[pid]) {
                     allTimeTeam[pid] = {
                         pid,
@@ -430,14 +465,15 @@
         const hallOfFame = Object.values(allTimeTeam).filter(p => p.appearances >= 2)
             .sort((a, b) => b.appearances - a.appearances || b.totalPoints - a.totalPoints);
 
+        if (!current()) return null;
         const cache = {
-            fetchedAt: Date.now(), leagueId: startId,
-            ownerHistory, championships, flatHist, seasonsLoaded: chain.length,
+            recordVersion: 3, scope, fetchedAt: Date.now(), leagueId: startId,
+            ownerHistory, championships, seasonsLoaded: chain.length,
             allTimeTeam, hallOfFame,
         };
         try { localStorage.setItem(CACHE_KEY(startId), JSON.stringify(cache)); } catch { /* swallow quota */ }
 
-        populateGlobals(cache, startId);
+        populateGlobals(cache, startId, token);
         return cache;
     }
 
@@ -465,37 +501,58 @@
     function readCache(leagueId) {
         if (!leagueId) return null;
         const key = String(leagueId);
-        if (memoryCache[key]) return memoryCache[key];
+        const scope = historyScope(key);
+        if (memoryCache[key]?.scope === scope) return memoryCache[key];
         try {
             const raw = localStorage.getItem(CACHE_KEY(key));
-            if (!raw) return null;
-            const parsed = JSON.parse(raw);
-            if (parsed) memoryCache[key] = parsed;
-            return parsed;
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed?.recordVersion !== 3 || parsed.scope !== scope ||
+                    String(parsed.leagueId) !== key || !parsed.ownerHistory ||
+                    Array.isArray(parsed.ownerHistory) || !Number.isFinite(parsed.fetchedAt) || parsed.fetchedAt > Date.now()) return null;
+                memoryCache[key] = parsed;
+                return parsed;
+            }
+            // Only an unscoped, offline history lookup may use older rows.
+            // Once a live roster is known, rebuild with that owner map.
+            if (sourceFor(key) || account() || state()?.myUserId) return null;
+            const prior = JSON.parse(localStorage.getItem('wr_history_' + key) || 'null');
+            if (!prior?.ownerHistory || Array.isArray(prior.ownerHistory) ||
+                (prior.leagueId != null && String(prior.leagueId) !== key) ||
+                (prior.recordVersion != null && prior.recordVersion !== 2)) return null;
+            prior.allTimeTeam = {};
+            prior.hallOfFame = [];
+            for (const owner of Object.values(prior.ownerHistory)) {
+                const summary = recordSummary(owner);
+                owner.record = summary.record;
+                owner.winPct = summary.rate;
+            }
+            return prior;
         } catch { return null; }
     }
 
     function isFresh(cache) {
-        return !!(cache && Date.now() - cache.fetchedAt < CACHE_TTL);
+        const age = Date.now() - cache?.fetchedAt;
+        return cache?.recordVersion === 3 && age >= 0 && age < CACHE_TTL;
     }
 
-    function populateGlobals(cache, leagueId) {
+    function populateGlobals(cache, leagueId, token) {
         if (!cache || !leagueId) return;
         const key = String(leagueId);
         memoryCache[key] = cache;
+        const active = state()?.currentLeagueId || window.App?.LI?.sourceLeagueId;
+        if (latest !== token || (active && String(active) !== key) || cache.scope !== historyScope(key)) return;
         activeLeagueId = key;
         window.buildOwnerHistory = function (requestedLeagueId) {
             const lookupId = requestedLeagueId != null ? String(requestedLeagueId) : activeLeagueId;
             return ownerHistoryByRoster(readCache(lookupId));
         };
 
-        // Achievements reads dhq_hist_<leagueId>
-        try { localStorage.setItem('dhq_hist_' + leagueId, JSON.stringify(cache.flatHist || [])); } catch { /* swallow */ }
-
         // App.LI.championships is the active league snapshot. Do not merge
         // across leagues; identical season keys otherwise leak old champions.
         window.App = window.App || {};
         window.App.LI = window.App.LI || {};
+        window.App.LI.championshipHistoryScope = cache.scope;
         window.App.LI.championshipLeagueId = key;
         window.App.LI.championships = Object.assign({}, cache.championships || {});
 
@@ -504,13 +561,6 @@
     }
 
     function loadIfMissing(currentLeague) {
-        const lid = currentLeague?.id || currentLeague?.league_id;
-        if (!lid) return Promise.resolve(null);
-        const cached = readCache(lid);
-        if (isFresh(cached)) {
-            populateGlobals(cached, lid);
-            return Promise.resolve(cached);
-        }
         return build(currentLeague);
     }
 
@@ -700,6 +750,8 @@
     }
 
     window.WrHistory = {
+        recordSummary,
+        historyScope,
         load: build,
         loadIfMissing,
         getCached,
@@ -723,9 +775,20 @@
         upsertManualSeason,
         removeManualSeason,
         clear: function (leagueId) {
+            const key = String(leagueId);
+            delete memoryCache[key];
+            requests.delete(key);
+            sources.delete(key);
+            if (String(window.App?.LI?.championshipLeagueId) === key) {
+                delete window.App.LI.championshipLeagueId;
+                delete window.App.LI.championshipHistoryScope;
+                window.App.LI.championships = {};
+            }
             try {
-                localStorage.removeItem(CACHE_KEY(leagueId));
-                localStorage.removeItem('dhq_hist_' + leagueId);
+                localStorage.removeItem(CACHE_KEY(key));
+                localStorage.removeItem('wr_history_' + key);
+                const legacy = JSON.parse(localStorage.getItem('dhq_hist_' + key) || 'null');
+                if (Array.isArray(legacy)) localStorage.removeItem('dhq_hist_' + key);
             } catch {}
         },
     };

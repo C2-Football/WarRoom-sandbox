@@ -56,15 +56,15 @@
         // A recent-game request must never silently become a season average.
         if (averageWindow !== 'season' || opts.statsSeason != null && String(opts.statsSeason) !== season) return missing;
         if (!raw || typeof raw !== 'object' || raw.week != null || raw.season != null && String(raw.season) !== season) return missing;
-        const games = number(raw.gp), pos = position((opts.players || opts.playersData)?.[pid]?.position);
+        const games = number(raw.gp ?? raw.games_played), pos = position((opts.players || opts.playersData)?.[pid]?.position);
         const hasScoredData = Object.keys(raw).some(key => !['gp', 'season', 'season_type', 'week', 'player_id', 'team_id'].includes(key) && number(raw[key]) != null);
         if (!(games > 0) || !hasScoredData || !Object.keys(scoring).length) return missing;
         let points = null, average = null;
         try {
             if (typeof App.LeagueStats?.score === 'function') points = number(App.LeagueStats.score(raw, scoring, pos));
             else {
-                if (typeof App.calcRawPts === 'function') points = number(App.calcRawPts(raw, scoring));
-                if (typeof App.calcPPG === 'function') average = number(App.calcPPG(raw, scoring));
+                if (typeof App.calcRawPts === 'function') points = number(App.calcRawPts(raw, scoring, pos, { season }));
+                if (typeof App.calcPPG === 'function') average = number(App.calcPPG(raw, scoring, pos, { season }));
             }
         } catch (_) { return missing; }
         // Some legacy calcPPG implementations clamp negative performances.

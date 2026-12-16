@@ -11,7 +11,7 @@
         } catch (e) {}
         return 'https://c2-football.github.io/ReconAI/shared/';
     })();
-    const DEFAULT_VERSION = '20260918forecast1'; // canonical 7bd3531: immutable elite snapshot for bulk forecasts
+    const DEFAULT_VERSION = '20261213gmb1';
     const config = {
         localBase: null,
         remoteBase: REMOTE_BASE,

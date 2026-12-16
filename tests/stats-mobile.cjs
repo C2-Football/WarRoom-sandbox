@@ -21,16 +21,20 @@ vm.createContext(context);
 const savedStorage = new Map();
 root.App.WrStorage = { get: (key, fallback) => savedStorage.has(key) ? savedStorage.get(key) : fallback, set: (key, value) => savedStorage.set(key, value) };
 vm.runInContext(fs.readFileSync('js/shared/saved-views.js', 'utf8'), context);
+require('./helpers/production-scorer.cjs')(root);
 for (const file of ['js/shared/stat-catalog.js', 'js/shared/league-stats.js']) vm.runInContext(fs.readFileSync(file, 'utf8'), context);
 const playersData = {}, statsByPid = {};
 for (let i = 0; i < 53; i++) { const id = 'p' + i; playersData[id] = { full_name: i === 0 ? 'Zero Player' : i === 1 ? 'Negative Player' : i === 2 ? 'Missing Player' : 'Player ' + i, position: i % 2 ? 'QB' : 'WR', team: 'CHI' }; if (i !== 2) statsByPid[id] = { gp: 2, rec: i === 0 || i === 1 ? 0 : i, rec_yd: i * 10, rec_tgt: i + 3, pass_yd: i * 20, pass_att: 10, pass_cmp: 6, fum_lost: i === 1 ? 1 : 0 }; }
 root.App.LeagueStats.load = async opts => { loads.push(opts); return { statsByPid, updatedAt: 1000 }; };
 root.App.LeagueStats.loadGameLog = async () => [{ week: 1, raw: { gp: 2, rec: 4, rec_yd: 30 }, error: null }, { week: 2, raw: null, error: null }];
 root.App.LeagueLiveScores = { currentWeek: () => 2 };
-const props = { currentLeague: { league_id: '123', season: 2025, scoring_settings: { rec: 1, fum_lost: -2 }, rosters: [{ roster_id: 1, players: ['p0'] }] }, myRoster: { roster_id: 1 }, playersData, getOwnerName: () => 'Owner' };
+const shell = fs.readFileSync('js/league-detail.js', 'utf8');
+const compareStart = shell.indexOf('(function installPlayerCompareHandoff()');
+vm.runInContext(shell.slice(compareStart, shell.indexOf('\n    })();', compareStart) + '\n    })();'.length), context);
+const props = { sleeperUserId: 'viewer', currentLeague: { league_id: '123', season: 2025, scoring_settings: { rec: 1, fum_lost: -2 }, rosters: [{ roster_id: 1, players: ['p0'] }] }, myRoster: { roster_id: 1 }, playersData, getOwnerName: () => 'Owner' };
 vm.runInContext(Babel.transform(fs.readFileSync('js/tabs/stats.js', 'utf8'), { presets: ['react'] }).code, context);
 async function flush() { for (let n = 0; n < 12; n++) { if (dirty) { index = 0; dirty = false; tree = root.LeagueStatsTab(props); effects.splice(0).forEach(fn => fn()); } await new Promise(resolve => setImmediate(resolve)); if (!dirty) return tree; } throw Error('render did not settle'); }
-async function click(label, inTree = tree) { const node = find(inTree, n => n.type === 'button' && text(n) === label); assert(node, 'Button ' + label + ' exists'); assert(!node.props.disabled); node.props.onClick(); return flush(); }
+async function click(label, inTree = tree) { const node = find(inTree, n => n.type === 'button' && text(n) === label); assert(node, 'Button ' + label + ' exists'); assert(!node.props.disabled); node.props.onClick({ currentTarget: node }); return flush(); }
 async function change(node, value) { assert(node, 'Input exists'); node.props.onChange({ target: { value } }); return flush(); }
 const labelledSelect = (label, inTree = tree) => { const wrapper = find(inTree, n => n.type === 'label' && text(n).startsWith(label)); return find(wrapper, n => n.type === 'select'); };
 const sheet = () => find(tree, n => n.type === 'sheet');
@@ -49,7 +53,7 @@ const search = () => find(tree, n => n.type === 'input' && n.props.placeholder =
     find(tree, n => n.props['aria-label'] === 'Sort descending').props.onClick(); await flush();
     assert(text(all(tree, n => n.props.className === 'mc-research-row')[0]).includes('Zero Player'), 'Sort direction changes the visible order'); await click('Done', sheet());
     await click('Filters'); assert.equal(sheet().props.title, 'Filter players');
-    await change(labelledSelect('Availability', sheet()), 'rostered'); await click('Show 1 players', sheet());
+    await change(labelledSelect('Availability', sheet()), 'rostered'); await click('Show 1 player', sheet());
     assert(!sheet()); assert.equal(all(tree, n => n.props.className === 'mc-research-row').length, 1); assert(text(tree).includes('Zero Player'));
     await click('Filters (1)'); await click('Reset filters', sheet()); sheet().props.onClose(); await flush();
     await change(find(tree, n => n.props['aria-label'] === 'Stats period'), '2'); assert.equal(loads.at(-1).week, 2); assert(text(tree).includes('Week 2'));
@@ -88,11 +92,11 @@ const search = () => find(tree, n => n.type === 'input' && n.props.placeholder =
     assert.equal(restored.filters.scope, 'week'); assert.equal(restored.filters.week, 2, 'Saved period is retained with the metric view');
     await click('Done', sheet());
     await change(search(), '');
-    await click('Filters'); await change(labelledSelect('Availability', sheet()), 'rostered'); await click('Show 1 players', sheet());
+    await click('Filters'); await change(labelledSelect('Availability', sheet()), 'rostered'); await click('Show 1 player', sheet());
     await click('Ask AI');
     assert(!find(tree, n => n.props['aria-label'] === 'Player stats results'), 'Ask AI owns its view without a duplicate results ledger');
     assert(text(tree).includes('Using Rostered players'), 'Ask AI shows the exact inherited player scope');
-    await click('Clear player filters'); assert(text(tree).includes('Using all players in this league’s stat ledger.'), 'Filters can be cleared directly from Ask AI before a free-agent report');
+    await click('Clear player filters'); assert(text(find(tree, n => n.props.className === 'dhs-ai-filters')).includes('All players'), 'Filters can be cleared directly from Ask AI before a free-agent report');
     assert.equal(reportSyncs.at(-1), '123'); assert(text(tree).includes('Remote stat report'), 'Stats view loads reports saved on other devices through the shared sync API');
     assert(!text(tree).includes('Draft-only report'), 'Only stat reports appear in the Stats hub saved list');
     const plan = { title: 'Scoring report', metrics: ['fantasyPoints', 'raw:pass_yd'], sort: { metric: 'fantasyPoints', direction: 'asc' }, perGame: false, limit: 30, filters: {} };
@@ -149,6 +153,7 @@ const search = () => find(tree, n => n.type === 'input' && n.props.placeholder =
     await change(find(tree, n => n.type === 'input' && n.props.type === 'search'), '');
     await selectForComparison('Zero Player');
     await selectForComparison('Player 9');
+    assert.deepEqual([...root.WR.PlayerCompareHandoff.read(props.currentLeague, props.sleeperUserId)], ['p0','p9']);
     await click('Compare players');
     assert.equal(all(find(tree, n => n.props['aria-label'] === 'Player comparison'), n => n.type === 'article').length, 2);
     await click('Done', find(tree, n => n.props['aria-label'] === 'Player comparison'));

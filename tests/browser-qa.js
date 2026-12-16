@@ -288,7 +288,7 @@ async function main() {
       await page.locator('.hub-league-card').first().waitFor({ state: 'visible', timeout: 15000 });
       if (await page.locator('.wr-sheet').count()) failures.push('dashboard-shell@390: league title must open selector without a status sheet');
       await page.goto(`http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}#league=${LEAGUE_ID}&tab=dashboard`, { waitUntil: 'domcontentloaded', timeout: 45000 });
-      await page.getByRole('button', { name: 'Open all views', exact: true }).click({ timeout: 15000 });
+      await page.getByRole('button', { name: 'More · Open all views', exact: true }).click({ timeout: 15000 });
       await page.locator('#wr-phone-more-menu').getByRole('button', { name: 'League options', exact: true }).click({ timeout: 15000 });
       const sheet = await page.locator('.wr-sheet').count();
       if (sheet !== 1) failures.push('dashboard-shell@390: league options sheet did not open from menu');
@@ -302,7 +302,7 @@ async function main() {
       if (!backdropCoversViewport) failures.push('dashboard-shell@390: league options backdrop does not cover the viewport');
       await dialog.getByRole('button', { name: 'Close', exact: true }).click({ timeout: 5000 });
       await dialog.waitFor({ state: 'hidden' });
-      await page.getByRole('button', { name: 'Open all views', exact: true }).click();
+      await page.getByRole('button', { name: 'More · Open all views', exact: true }).click();
       await page.locator('#wr-phone-more-menu').getByRole('button', { name: 'League options', exact: true }).click();
       await dialog.waitFor();
       await page.keyboard.press('Escape');
@@ -503,7 +503,7 @@ async function main() {
     }, USER);
     await empirePage.goto(`http://127.0.0.1:${port}${BASE_PATH}?dev=true&user=${USER}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
     // The selector renders only after the user's leagues finish loading (network).
-    const launch = empirePage.locator('.hub-experience-card.empire-hero').filter({ hasText: 'Open Empire' });
+    const launch = empirePage.getByRole('button', { name: 'Open Empire', exact: true });
     await launch.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
     if (await launch.count() !== 1) {
       const diag = await empirePage.evaluate(() => ({

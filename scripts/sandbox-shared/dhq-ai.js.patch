@@ -1,0 +1,149 @@
+--- a/dhq-ai.js
++++ b/dhq-ai.js
+@@ -96,7 +96,7 @@
+
+ TRADE CARD FORMAT: When you propose a specific trade, include a structured block at the END of your response using this exact format:
+ <!-- TRADE_CARD:{"yourSide":[{"name":"Player Name","dhq":3200}],"theirSide":[{"name":"Player Name","dhq":2800}],"target":"Owner Name","sleeperDM":"Hey! ..."} -->
+-Include ALL assets (players + picks) on each side. Pick DHQ values should use approximate values. The narrative explanation should come BEFORE this block.
++Include ALL assets (players + picks) on each side. Use only verified draft rights and their supplied DHQ values. Preserve estimate labels. Exclude unpriced picks from offers. The narrative explanation should come BEFORE this block.
+
+ EXAMPLE OF AN IDEAL RESPONSE:
+ User: "What can I get for Kelce?"
+@@ -113,7 +113,7 @@
+     instructions: `Context is provided as JSON. CRITICAL RULES:
+ 1. ONLY recommend players from the AVAILABLE list. Do NOT invent players.
+ 2. Rookies (0 years experience) can ONLY be added through the rookie draft, NOT waivers.
+-3. Only recommend VETERAN free agents who have played at least 1 NFL season.
++3. Only recommend VETERAN free agents who have played at least 1 NFL season. Set faab_low and faab_high to null unless bidEligible is explicitly true and a bid range is verified. Never infer a remaining balance.
+ 4. Respond with ONLY a JSON object.
+
+ Output format:
+@@ -311,7 +311,12 @@
+   const pPos = window.pPos || window.App?.pPos || (() => '');
+   const pAge = window.pAge || window.App?.pAge || (() => '');
+   const pM = window.pM || window.App?.pM || (p => p);
+-  const dynastyValue = window.dynastyValue || window.App?.dynastyValue || (() => 0);
++  const pv = window.App?.PlayerValue;
++  const dynastyValue = pid => pv?.quote ? pv.quote(pid, { league }).value : null;
++  const portfolio = roster => {
++    const prices = (roster.players || []).map(dynastyValue);
++    return prices.length && prices.every(Number.isFinite) ? prices.reduce((a,b)=>a+b,0) : null;
++  };
+   const playerStats = S.playerStats || {};
+   const ageCurveWindows = window.App?.ageCurveWindows || {
+     QB: { build: [23, 27], peak: [28, 34], decline: [35, 38] },
+@@ -330,13 +335,15 @@
+   const isIDP = !!(league?.roster_positions?.some(p => ['DL', 'LB', 'DB', 'IDP_FLEX'].includes(p)));
+   const rp = league?.roster_positions || [];
+   // Rank by DHQ portfolio value (more meaningful than wins, especially in offseason)
+-  const totalVal = (my.players || []).reduce((sum, p) => sum + dynastyValue(p), 0);
++  const totalVal = portfolio(my);
+   const sortedByDHQ = [...(S.rosters || [])].map(r => ({
+     rid: r.roster_id,
+-    dhq: (r.players || []).reduce((s, p) => s + dynastyValue(p), 0),
++    dhq: portfolio(r),
+     wins: r.settings?.wins || 0,
+   })).sort((a, b) => b.dhq - a.dhq);
+-  const rank = sortedByDHQ.findIndex(r => r.rid === S.myRosterId) + 1;
++  const rank = totalVal != null && sortedByDHQ.length && sortedByDHQ.every(r=>r.dhq != null)
++    ? 1 + sortedByDHQ.filter(r=>r.dhq > totalVal).length : null;
++  const valueBasis = pv?.quote?.(my.players?.[0],{league})?.basis ?? null;
+
+   const peakLabel = (pid) => {
+     const pos = pM(pPos(pid));
+@@ -355,8 +362,8 @@
+     .map(pid => {
+       const val = dynastyValue(pid);
+       const age = pAge(pid) || 0;
+-      const ppg = playerStats[pid]?.seasonAvg || playerStats[pid]?.prevAvg || 0;
+-      return { name: pName(pid), pos: pPos(pid), age, dhq: val, ppg: +ppg.toFixed(1), peak: peakLabel(pid) };
++      const ppg = playerStats[pid]?.seasonAvg;
++      return { name: pName(pid), pos: pPos(pid), age, dhq: val, ppg: Number.isFinite(ppg) ? +ppg.toFixed(1) : null, peak: peakLabel(pid) };
+     })
+     .sort((a, b) => b.dhq - a.dhq);
+
+@@ -374,7 +381,7 @@
+   if (compact) {
+     return JSON.stringify({
+       user: S.user.display_name,
+-      dhqRank: rank + '/' + teams,
++      valueBasis, dhqRank: rank ? rank + '/' + teams : null,
+       record: record,
+       dhqTotal: totalVal,
+       starters: starterObjs.slice(0, 5),
+@@ -400,24 +407,28 @@
+     if (have >= need + 3) surpluses.push(pos);
+   });
+
+-  const picks = (S.tradedPicks || [])
+-    .filter(p => p.owner_id === S.myRosterId)
+-    .map(p => p.season + ' R' + p.round)
+-    .sort();
++  const capital = window.App?.TeamComparison?.draftCapital({league:{...league,rosters:S.rosters},roster:my});
++  const picks = capital?.complete ? capital.picks.map(p => ({
++    year:p.year, round:p.round, fromRosterId:p.fromRosterId, nativePickId:p.nativePickId,
++    slot:p.slot, estimated:p.estimated, dhq:p.value,
++  })) : null;
+
+   const getFAAB = window.getFAAB || window.App?.getFAAB;
+   const faabData = typeof getFAAB === 'function' ? getFAAB() : null;
+-  const faab = faabData ? { remaining: faabData.remaining || 0, budget: faabData.budget || 200 } : { remaining: 0, budget: 200 };
++  const faab = { remaining: faabData?.remaining ?? null, budget: faabData?.budget ?? null,
++    spent: faabData?.spent ?? null, minBid: faabData?.minBid ?? null, bidEligible: faabData?.bidEligible === true,
++    ...(faabData?.bidEligible === true ? { planningFloor: faabData.floor, minimumSource: faabData.minimumSource } :
++      { constraint: 'Do not suggest a bid, spending pace or FAAB transfer.' }) };
+
+   const idpScoring = {
+-    sack: sc.idp_sack || 4,
+-    int: sc.idp_int || 5,
+-    pd: sc.idp_pass_def || 3,
++    sack: sc.idp_sack ?? 0,
++    int: sc.idp_int ?? 0,
++    pd: sc.idp_pass_def ?? 0,
+   };
+
+   return JSON.stringify({
+     user: S.user.display_name,
+-    dhqRank: rank + '/' + teams,
++    valueBasis, dhqRank: rank ? rank + '/' + teams : null,
+     record: record,
+     dhqTotal: totalVal,
+     starters: starterObjs,
+@@ -505,11 +516,16 @@
+   const pM = window.pM || (p => p);
+   const pPos = window.pPos || (() => '');
+   const pNameShort = window.pNameShort || (id => id);
+-  const dynastyValue = window.dynastyValue || (() => 0);
++  const pv = window.App?.PlayerValue;
++  const dynastyValue = pid => pv?.quote ? pv.quote(pid, { league }).value : null;
++  const portfolio = roster => {
++    const prices = (roster.players || []).map(dynastyValue);
++    return prices.length && prices.every(Number.isFinite) ? prices.reduce((a,b)=>a+b,0) : null;
++  };
+   const league = S.leagues?.find(l => l.league_id === S.currentLeagueId);
+   const rp = league?.roster_positions || [];
+-  const allTotals = S.rosters.map(r => (r.players || []).reduce((sum, pid) => sum + dynastyValue(pid), 0));
+-  const avgTotal = allTotals.length ? allTotals.reduce((a, b) => a + b, 0) / allTotals.length : 80000;
++  const allTotals = S.rosters.map(r => portfolio(r));
++  const avgTotal = allTotals.length && allTotals.every(Number.isFinite) ? allTotals.reduce((a, b) => a + b, 0) / allTotals.length : null;
+
+   // Championship data
+   const championships = window.App?.LI?.championships || {};
+@@ -540,7 +556,7 @@
+     const name = S.leagueUsers.find(u => u.user_id === r.owner_id)?.display_name || 'Team';
+     const st = r.settings || {};
+     const record = (st.wins || 0) + '-' + (st.losses || 0);
+-    const totalVal = (r.players || []).reduce((sum, pid) => sum + dynastyValue(pid), 0);
++    const totalVal = portfolio(r);
+     const posCounts = {};
+     (r.players || []).forEach(pid => { const pos = pM(pPos(pid)); if (pos) posCounts[pos] = (posCounts[pos] || 0) + 1; });
+     const weakPositions = ['QB', 'RB', 'WR', 'TE'].filter(pos => {
+@@ -550,7 +566,7 @@
+     const topPlayers = (r.players || []).map(pid => ({ pid, val: dynastyValue(pid) })).sort((a, b) => b.val - a.val).slice(0, 2)
+       .map(x => ({ name: pNameShort(x.pid), pos: pPos(x.pid), dhq: x.val }));
+     const dna = LI.ownerProfiles?.[r.roster_id];
+-    const contending = totalVal > avgTotal * 1.1 ? 'contender' : totalVal < avgTotal * 0.85 ? 'rebuilder' : 'mid-tier';
++    const contending = avgTotal == null ? null : totalVal > avgTotal * 1.1 ? 'contender' : totalVal < avgTotal * 0.85 ? 'rebuilder' : 'mid-tier';
+
+     // Championship + tenure data
+     const champs = champCounts[r.roster_id] || 0;

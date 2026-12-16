@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://c2-football.github.io https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://sxshiqyxhhifvtfqawbq.supabase.co https://api.sleeper.app https://api.myfantasyleague.com https://*.myfantasyleague.com https://lm-api-reads.fantasy.espn.com https://fantasysports.yahooapis.com https://*.sentry.io; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; object-src 'none';">
 
+  <script src="js/shared/entry-intent.js?v=20261214gmc1"></script>
+  <script>window.dhqForwarding = window.WR.EntryIntent.forward('draft', '');</script>
     <title>Draft Command Center - Dynasty HQ</title>
     <link rel="preconnect" href="https://cdn.jsdelivr.net">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -173,7 +175,7 @@
     <div id="root"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-    <script src="js/shared/shared-loader.js?v=20260918forecast1"></script>
+    <script src="js/shared/shared-loader.js?v=20261213gmb1"></script>
     <script>
     if (['localhost', '127.0.0.1'].includes(window.location.hostname || '')) {
       const existingConfig = window.DYNASTY_HQ_CONFIG || {};
@@ -198,7 +200,7 @@
       'pick-value-model.js',
       'dhq-core.js',
       'intelligence-context.js',
-      'dhq-engine.js',
+      ['dhq-engine.js', '20261216gmy12'],
       'nfl-fit.js',
       'trade-engine.js',
       'mock-engine.js',
@@ -209,7 +211,10 @@
     ]);
     </script>
     <!-- Scout-free vs Pro gate: wrIsPro() + chrome + lock card; boots loadUserTier(). -->
-    <script src="js/shared/career-presentation.js?v=20261212career1"></script>
+    <script src="js/shared/faab-policy.js?v=20261213gmb1"></script>
+<script src="js/utils/team-comparison.js?v=20261213gmb1"></script>
+<script src="js/utils/player-value.js?v=20261213gmb1"></script>
+<script src="js/shared/career-presentation.js?v=20261213gma1"></script>
 <script src="js/shared/standalone-player-dialog.js?v=20261212career1"></script>
 <script src="js/shared/pro-gate.js?v=20260909free1"></script>
     <script src="js/shared/ai-access.js?v=20260909free1"></script>
@@ -224,33 +229,9 @@
     (() => {
         const { useState, useEffect, useMemo, useRef } = React;
 
-        // ===== DEV MODE =====
-        const DEV_MODE = new URLSearchParams(window.location.search).has('dev') || window.location.hostname.includes('sandbox');
-        if (DEV_MODE) {
-            console.log('%c[DEV MODE] All features unlocked, auth bypassed','color:#D4AF37;font-weight:bold;font-size:14px');
-            const b = document.createElement('div');
-            b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#D4AF37;color:#000;font-size:11px;font-weight:700;text-align:center;padding:3px;letter-spacing:.05em;font-family:monospace';
-            b.textContent = '⚡ SANDBOX — changes here do not affect production';
-            document.body.prepend(b);
-        }
-
-        // ===== AUTH =====
-        const AUTH_KEY = 'od_auth_v1';
-        const authRaw = localStorage.getItem(AUTH_KEY);
-        const isAuthed = !!authRaw;
-        if (!isAuthed && !DEV_MODE) window.location.href = 'login.html';
-        let sleeperUsername = '';
-        if (DEV_MODE) {
-            sleeperUsername = new URLSearchParams(window.location.search).get('user') || 'jcc100218';
-        }
-        try {
-            if (authRaw && !sleeperUsername) {
-                sleeperUsername = JSON.parse(authRaw).username || '';
-            }
-        } catch (e) {
-            localStorage.removeItem(AUTH_KEY);
-            if (!DEV_MODE) window.location.href = 'login.html';
-        }
+        const entry = window.WR.EntryIntent;
+        const requested = entry.read();
+        const sleeperUsername = entry.username();
 
         // ===== SLEEPER API =====
         const DW_SLEEPER = 'https://api.sleeper.app/v1';
@@ -280,71 +261,8 @@
             return _wrStatsCache[season];
         }
 
-        const SEASON      = '2026';
-        const STATS_YEAR  = '2025';
-        const AVAILABLE_YEARS = ['2023','2024','2025','2026'];
-        const DRAFT_ROUNDS  = 7;
-        const PICK_HORIZON  = 3;
-
-        // ─── PICK RESOLUTION (matches trade-calculator logic) ────────────────
-        function detectPickIdMode(rosters, tradedPicks) {
-            const rosterIds = new Set(rosters.map(r => String(r.roster_id)));
-            const userIds   = new Set(rosters.map(r => String(r.owner_id)));
-            let rosterHits = 0, userHits = 0;
-            for (const tp of tradedPicks || []) {
-                const oid = String(tp.owner_id ?? '');
-                if (rosterIds.has(oid)) rosterHits++;
-                if (userIds.has(oid))   userHits++;
-            }
-            return rosterHits >= userHits ? 'roster' : 'user';
-        }
-
-        function buildPicksByOwner(rosters, tradedPicks, leagueSeason) {
-            const PICK_YEARS_INT = Array.from({ length: PICK_HORIZON }, (_, i) => leagueSeason + i);
-            const mode           = detectPickIdMode(rosters, tradedPicks);
-            const rosterById     = {};
-            for (const r of rosters) rosterById[String(r.roster_id)] = r;
-
-            const ownerByKey = {};
-            for (const r of rosters) {
-                const originRosterId = String(r.roster_id);
-                const ownerUserId    = String(r.owner_id);
-                for (const y of PICK_YEARS_INT) {
-                    for (let rd = 1; rd <= DRAFT_ROUNDS; rd++) {
-                        ownerByKey[`${y}-${rd}-${originRosterId}`] = ownerUserId;
-                    }
-                }
-            }
-            for (const tp of tradedPicks || []) {
-                const y  = Number(tp.season);
-                if (!PICK_YEARS_INT.includes(y)) continue;
-                const rd = Number(tp.round);
-                if (!Number.isFinite(rd) || rd < 1 || rd > DRAFT_ROUNDS) continue;
-                const originRosterId = String(tp.roster_id);
-                let newOwnerUserId;
-                if (mode === 'user') {
-                    newOwnerUserId = String(tp.owner_id ?? '');
-                } else {
-                    const r = rosterById[String(tp.owner_id ?? '')];
-                    newOwnerUserId = r?.owner_id ? String(r.owner_id) : null;
-                }
-                if (!newOwnerUserId) continue;
-                const key = `${y}-${rd}-${originRosterId}`;
-                if (key in ownerByKey) ownerByKey[key] = newOwnerUserId;
-            }
-            const picksByOwner = {};
-            for (const [key, ownerUserId] of Object.entries(ownerByKey)) {
-                const parts = key.split('-');
-                const y = Number(parts[0]), rd = Number(parts[1]), fromRosterId = parts[2];
-                if (!picksByOwner[ownerUserId]) picksByOwner[ownerUserId] = [];
-                picksByOwner[ownerUserId].push({ year: y, round: rd, fromRosterId });
-            }
-            for (const oid of Object.keys(picksByOwner)) {
-                picksByOwner[oid].sort((a, b) => a.year - b.year || a.round - b.round);
-            }
-            return picksByOwner;
-        }
-
+        const SEASON = String(new Date().getFullYear());
+        const AVAILABLE_YEARS = entry.seasons(requested.season);
         const POS_COLORS = { QB:'#FF6B6B', RB:'#4ECDC4', WR:'#45B7D1', TE:'#F7DC6F', K:'#BB8FCE', DEF:'#85929E', LB:'#F0A500', DL:'#E67E22', DB:'#5DADE2', CB:'#5DADE2', S:'#5DADE2' };
         const posColor = p => POS_COLORS[p] || 'var(--silver)';
         const DW_POS_ORDER = { QB:0, RB:1, WR:2, TE:3, K:4, DEF:5, DL:5, LB:6, DB:7 };
@@ -385,7 +303,7 @@
             const [errMsg, setErrMsg] = useState('');
             const [userId, setUserId] = useState('');
             const [userAvatar, setUserAvatar] = useState('');
-            const [selectedYear, setSelectedYear] = useState(SEASON);
+            const [selectedYear, setSelectedYear] = useState(requested.season || SEASON);
             const [leagues, setLeagues]   = useState([]);
             const [leagueId, setLeagueId] = useState('');
             const [leagueInfo, setLeagueInfo]   = useState(null);
@@ -423,10 +341,17 @@
 
             useEffect(() => {
                 if (!userIdRef.current) return;
+                let active = true;
+                setLeagues([]);
+                setLeagueId('');
                 fetchLeagues(userIdRef.current, selectedYear).then(lgs => {
+                    if (!active) return;
                     setLeagues(lgs || []);
                     if (lgs?.length) setLeagueId(lgs[0].league_id);
-                }).catch(() => {});
+                }).catch(() => {
+                    if (active) { setErrMsg('League list unavailable.'); setPhase('error'); }
+                });
+                return () => { active = false; };
             }, [selectedYear]);
 
             async function boot() {
@@ -435,8 +360,13 @@
                     setUserId(user.user_id);
                     if (user.avatar) setUserAvatar(user.avatar);
                     const lgs = await fetchLeagues(user.user_id, selectedYear);
-                    setLeagues(lgs || []);
-                    if (lgs && lgs.length > 0) setLeagueId(lgs[0].league_id);
+                    const match = entry.matchLeague(lgs, requested.league);
+                    if (!match) {
+                        window.location.replace(entry.back("draft", requested.league, selectedYear));
+                        return;
+                    }
+                    setLeagues(lgs);
+                    setLeagueId(match.league_id);
                     setPhase('ready');
                 } catch (e) {
                     setErrMsg('Failed to connect to Sleeper. Check your network and try again.');
@@ -454,34 +384,34 @@
                 setMyRoster(null); setAllRosters([]); setPlayersData({}); setStatsData({});
                 setTradedPicks([]); setAiAnalysis(null); setAiError(null);
                 try {
-                    const [rosters, info, stats, picks] = await Promise.all([
+                    const [rosters, info, stats, picks, players] = await Promise.all([
                         fetchRosters(leagueId), fetchLeagueInfo(leagueId),
-                        fetchSeasonStats(STATS_YEAR), fetchTradedPicks(leagueId),
+                        fetchSeasonStats(selectedYear), fetchTradedPicks(leagueId), fetchPlayers(),
                     ]);
                     const myR = rosters.find(r => r.owner_id === userId) || null;
+                    const progress = await window.App.TeamComparison.readDraftProgress({ ...info, rosters });
+                    Object.assign(info, { rosters, tradedPicks: Array.isArray(picks) ? picks : undefined,
+                        _pickFeedState: Array.isArray(picks) ? 'ready' : 'unavailable',
+                        _draftInventory: progress.inventory, _draftInventoryState: progress.status });
                     setMyRoster(myR); setAllRosters(rosters);
-                    setLeagueInfo(info); setStatsData(stats);
+                    setLeagueInfo(info); setStatsData(stats); setPlayersData(players);
                     setTradedPicks(Array.isArray(picks) ? picks : []);
 
                     // Bridge data for dhqContext() — enables full league format, quality gates, team mode
                     if (!window.S) window.S = {};
-                    window.S.players = {};
+                    window.S.players = players;
                     window.S.rosters = rosters || [];
-                    window.S.leagues = [{ league_id: leagueId, name: info?.name, scoring_settings: info?.scoring_settings, roster_positions: info?.roster_positions, settings: info?.settings }];
+                    window.S.leagues = [{ ...info, league_id: leagueId, name: info?.name, scoring_settings: info?.scoring_settings, roster_positions: info?.roster_positions, settings: info?.settings }];
                     window.S.currentLeagueId = leagueId;
-                    window.S.season = info?.season || STATS_YEAR;
+                    window.S.season = info?.season || selectedYear;
                     window.S.myRosterId = myR?.roster_id;
                     window.S.tradedPicks = Array.isArray(picks) ? picks : [];
                     window.S.playerStats = {};
                     for (const [pid, s] of Object.entries(stats || {})) {
                         const scoring = info?.scoring_settings || {};
-                        const pts = typeof calcPoints === 'function' ? calcPoints(s, scoring) : (s.pts_half_ppr ?? null);
-                        const gp = s.gp || s.gms_active || 0;
-                        window.S.playerStats[pid] = { prevTotal: pts ? Math.round(pts * 10) / 10 : 0, prevAvg: gp > 0 ? Math.round(pts / gp * 10) / 10 : 0 };
+                        const result = window.calcFantasyPts.observed(s, scoring, players[pid]?.position, { season: selectedYear });
+                        window.S.playerStats[pid] = { seasonTotal: result.points, seasonAvg: result.ppg, curRawStats: s };
                     }
-
-                    // Load player names in background — large payload, non-blocking
-                    fetchPlayers().then(p => { setPlayersData(p); if (window.S) window.S.players = p; }).catch(() => {});
                 } catch (e) {
                     console.error('League load failed:', e);
                     setErrMsg('Failed to load league data. Check your connection and try again.');
@@ -502,26 +432,12 @@
 
             const takenIds = useMemo(() => new Set(allRosters.flatMap(r => r.players || [])), [allRosters]);
 
-            function calcRawPts(s) {
-                if (!s) return null;
-                const scoring = leagueInfo?.scoring_settings;
-                if (scoring) {
-                    let total = 0;
-                    for (const [field, weight] of Object.entries(scoring)) {
-                        if (typeof weight !== 'number') continue;
-                        if (s[field] != null) total += Number(s[field]) * weight;
-                    }
-                    return total;
-                }
-                const pre = s.pts_half_ppr ?? s.pts_ppr ?? s.pts_std ?? null;
-                return pre !== null ? Number(pre) : null;
+            function draftProduction(id) {
+                return window.calcFantasyPts.observed(statsData[id], leagueInfo?.scoring_settings || {}, playersData[id]?.position, { season: selectedYear });
             }
 
             function getPts(id) {
-                const s = statsData[id];
-                if (!s) return -1;
-                const raw = calcRawPts(s);
-                return raw !== null ? raw : -1;
+                return draftProduction(id).points ?? -Infinity;
             }
 
             // My roster grouped
@@ -537,7 +453,7 @@
                 }
                 for (const grp of Object.keys(g)) g[grp].sort((a,b) => getPts(b.id) - getPts(a.id));
                 return g;
-            }, [myRoster, playersData, statsData]);
+            }, [myRoster, playersData, statsData, leagueInfo, selectedYear]);
             const myGroups = Object.keys(myGrouped).sort((a,b) => posOrder(a) - posOrder(b));
 
             function rosterStatusClass(id) {
@@ -588,13 +504,12 @@
                 const myRosterSummary = (myRoster?.players || []).map(id => {
                     const p = playersData[id];
                     if (!p) return null;
-                    const s = statsData[id];
-                    const rawPts = calcRawPts(s);
+                    const { points, ppg, games } = draftProduction(id);
                     return {
                         pos: p.position,
                         name: p.full_name || `${p.first_name||''} ${p.last_name||''}`.trim(),
                         team: p.team || 'FA',
-                        pts: rawPts ? Number(rawPts).toFixed(1) : null,
+                        pts: points?.toFixed(1) ?? null, avg: ppg?.toFixed(1) ?? null, gp: games, season: selectedYear,
                         yrsExp: p.years_exp ?? null,
                         isStarter: (myRoster.starters||[]).includes(id),
                         isTaxi: (myRoster.taxi||[]).includes(id),
@@ -607,10 +522,9 @@
 
                 // Draft pick calculation — same logic as trade-calculator
                 const leagueSeason = parseInt(leagueInfo?.season || SEASON);
-                const picksByOwner = buildPicksByOwner(allRosters, tradedPicks, leagueSeason);
+                const picksByOwner = window.App.TeamComparison.picksByOwner(leagueInfo || {});
                 const myPicks = picksByOwner[String(userId)] || [];
-                // Standard pick count = DRAFT_ROUNDS * PICK_HORIZON if no trades happened
-                const standardTotal = DRAFT_ROUNDS * PICK_HORIZON;
+                const standardTotal = window.App.TeamComparison.standardCount(leagueInfo, myRoster);
 
                 // Team assessment for mode-aware AI
                 const teamAssess = typeof window.assessTeamFromGlobal === 'function'
@@ -663,32 +577,23 @@
             }
 
             // ---- Computed data for new panels ----
-            const PICK_VALUES = { 1:6250, 2:3150, 3:1650, 4:850, 5:450, 6:225, 7:125 };
-            function getPickDHQ(season, round, totalTeams) {
-                if (window.App?.LI?.dhqPickValueFn) {
-                    const val = window.App.LI.dhqPickValueFn(season, round, Math.ceil((totalTeams || 12) / 2));
-                    if (val != null) return val;
-                }
-                return PICK_VALUES[round] || 100;
-            }
-
             const leagueSeason = parseInt(leagueInfo?.season || SEASON);
             const totalTeams = allRosters.length || 12;
             const picksByOwner = useMemo(() => {
                 if (!allRosters.length) return {};
-                return buildPicksByOwner(allRosters, tradedPicks, leagueSeason);
-            }, [allRosters, tradedPicks, leagueSeason]);
+                return window.App.TeamComparison.picksByOwner(leagueInfo || {});
+            }, [allRosters, tradedPicks, leagueInfo, leagueSeason]);
             const myPicks = picksByOwner[String(userId)] || [];
 
             const myPicksWithValue = useMemo(() => {
                 return myPicks.map(pk => ({
                     ...pk,
-                    dhq: getPickDHQ(pk.year, pk.round, totalTeams),
+                    dhq: pk.value,
                     label: `${pk.year} Rd ${pk.round}`,
                 }));
             }, [myPicks, totalTeams]);
 
-            const totalDraftCapital = useMemo(() => myPicksWithValue.reduce((s, p) => s + p.dhq, 0), [myPicksWithValue]);
+            const totalDraftCapital = useMemo(() => myPicksWithValue.length && myPicksWithValue.every(p => p.dhq != null) ? myPicksWithValue.reduce((s, p) => s + p.dhq, 0) : null, [myPicksWithValue]);
 
             // Next pick: earliest pick in current season
             const nextPick = useMemo(() => {
@@ -782,7 +687,7 @@
                 <div style={{ minHeight:'100vh', display:'flex', alignItems:'center', justifyContent:'center', padding:'2rem' }}>
                     <div style={{ textAlign:'center' }}>
                         <div style={{ color:'#E74C3C', marginBottom:'1rem', fontSize:'0.9rem' }}>{errMsg}</div>
-                        <button onClick={() => window.location.href='index.html'}
+                        <button onClick={() => window.location.href = entry.back('draft', leagueId || (phase === 'error' ? requested.league : ''), selectedYear)}
                             style={{ padding:'0.5rem 1.2rem', background:'var(--gold)', border:'none', borderRadius:'4px', cursor:'pointer', fontFamily:'Inter,sans-serif', fontWeight:700, fontSize:'0.85rem' }}>
                             &larr; Back to Dashboard
                         </button>
@@ -795,7 +700,7 @@
 
                     {/* HEADER */}
                     <div className="wr-header">
-                        <button className="back-btn" onClick={() => window.location.href='index.html'}>&larr; Dashboard</button>
+                        <button className="back-btn" onClick={() => window.location.href = entry.back('draft', leagueId || (phase === 'error' ? requested.league : ''), selectedYear)}>&larr; League</button>
                         <div className="wr-title">&#9965; {selectedYear} DRAFT COMMAND CENTER</div>
                         <select value={selectedYear} onChange={e => setSelectedYear(e.target.value)}
                             style={{ background:'var(--charcoal)', border:'1px solid rgba(212,175,55,0.4)', borderRadius:'4px', color:'var(--gold)', fontFamily:'Inter,sans-serif', fontWeight:'700', fontSize:'0.72rem', padding:'0.18rem 0.45rem', minHeight:'44px', cursor:'pointer', outline:'none', flexShrink:0 }}>
@@ -811,7 +716,7 @@
                         )}
                         {totalDraftCapital > 0 && (
                             <span style={{ fontFamily:'Inter,sans-serif', fontSize:'0.65rem', fontWeight:600, color:'var(--silver)', whiteSpace:'nowrap' }}>
-                                Capital: <span style={{ color:'var(--gold)' }}>{totalDraftCapital.toLocaleString()} DHQ</span>
+                                Capital: <span style={{ color:'var(--gold)' }}>{totalDraftCapital?.toLocaleString() ?? '—'} DHQ</span>
                             </span>
                         )}
                         {userAvatar && <img src={`https://sleepercdn.com/avatars/thumbs/${userAvatar}`} alt="" style={{ width:'28px', height:'28px', borderRadius:'4px', flexShrink:0 }} />}
@@ -865,7 +770,7 @@
                                                     <span style={{ fontSize:'0.62rem', color:'var(--silver)', opacity:0.5, flex:1 }}>
                                                         {pk.fromRosterId !== String(myRoster?.roster_id) ? '(acquired)' : '(own)'}
                                                     </span>
-                                                    <span style={{ fontSize:'0.65rem', fontWeight:700, color:'var(--gold)' }}>{pk.dhq.toLocaleString()} DHQ</span>
+                                                    <span style={{ fontSize:'0.65rem', fontWeight:700, color:'var(--gold)' }}>{pk.dhq?.toLocaleString() ?? '—'} DHQ</span>
                                                 </div>
                                             ))}
                                         </div>
@@ -873,7 +778,7 @@
                                         {/* Pick Value Summary */}
                                         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'0.4rem 0.5rem', background:'rgba(212,175,55,0.08)', border:'1px solid rgba(212,175,55,0.2)', borderRadius:'6px', marginBottom:'0.9rem' }}>
                                             <span style={{ fontFamily:'Inter,sans-serif', fontSize:'0.8rem', color:'var(--gold)', letterSpacing:'0.06em' }}>TOTAL DRAFT CAPITAL</span>
-                                            <span style={{ fontFamily:'Inter,sans-serif', fontSize:'1rem', color:'var(--gold)' }}>{totalDraftCapital.toLocaleString()} DHQ</span>
+                                            <span style={{ fontFamily:'Inter,sans-serif', fontSize:'1rem', color:'var(--gold)' }}>{totalDraftCapital?.toLocaleString() ?? '—'} DHQ</span>
                                         </div>
 
                                         {/* Current Roster Health */}
@@ -1058,7 +963,7 @@
                                                 AT YOUR NEXT PICK ({nextPick.year} Rd {nextPick.round})
                                             </div>
                                             <div style={{ fontSize:'0.62rem', color:'var(--silver)', opacity:0.5, marginBottom:'0.4rem' }}>
-                                                Pick value: <span style={{ color:'var(--gold)', fontWeight:700 }}>{getPickDHQ(nextPick.year, nextPick.round, totalTeams).toLocaleString()} DHQ</span>
+                                                Pick value: <span style={{ color:'var(--gold)', fontWeight:700 }}>{nextPick.dhq?.toLocaleString() ?? '—'} DHQ</span>
                                             </div>
                                             {autoRecs.map((r, i) => (
                                                 <div key={r.id} style={{ display:'flex', alignItems:'center', gap:'0.4rem', padding:'0.18rem 0.25rem', marginBottom:'0.1rem', borderRadius:'3px', background: i === 0 ? 'rgba(212,175,55,0.08)' : 'transparent' }}>
@@ -1076,7 +981,7 @@
                                     {nextPick && (
                                         <div style={{ display:'flex', alignItems:'center', gap:'0.5rem', padding:'0.3rem 0.45rem', marginBottom:'0.75rem', background:'rgba(255,255,255,0.02)', borderRadius:'4px', border:'1px solid rgba(212,175,55,0.1)' }}>
                                             <span style={{ fontSize:'0.68rem', color:'var(--silver)' }}>Your {nextPick.year} Rd {nextPick.round} is worth</span>
-                                            <span style={{ fontFamily:'Inter,sans-serif', fontSize:'0.9rem', color:'var(--gold)', marginLeft:'auto' }}>{getPickDHQ(nextPick.year, nextPick.round, totalTeams).toLocaleString()} DHQ</span>
+                                            <span style={{ fontFamily:'Inter,sans-serif', fontSize:'0.9rem', color:'var(--gold)', marginLeft:'auto' }}>{nextPick.dhq?.toLocaleString() ?? '—'} DHQ</span>
                                         </div>
                                     )}
 
@@ -1101,11 +1006,6 @@
                                         <div className="ai-output"
                                             dangerouslySetInnerHTML={{ __html: renderMarkdown(aiAnalysis) }} />
                                     )}
-                                    {!aiAnalysis && !aiLoading && !aiError && !autoRecs.length && (
-                                        <div style={{ textAlign:'center', padding:'2.5rem 1rem', color:'var(--silver)', opacity:0.28, fontSize:'0.73rem' }}>
-                                            Select a mode and run analysis
-                                        </div>
-                                    )}
                                     </React.Fragment>}
                                 </div>
                             </div>
@@ -1116,7 +1016,7 @@
             );
         }
 
-        ReactDOM.createRoot(document.getElementById('root')).render(<DraftWarRoom />);
+        if (!window.dhqForwarding) ReactDOM.createRoot(document.getElementById('root')).render(<DraftWarRoom />);
     })();
     </script>
 <footer style="text-align:center;padding:16px;font-size:12px;color:#666;border-top:1px solid #1a1a1a;margin-top:32px;">&copy; 2026 C2Football. All rights reserved.</footer>

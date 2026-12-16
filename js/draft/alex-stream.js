@@ -41,7 +41,7 @@
                         badge: '🔎',
                         color: 'var(--k-9b8afb, #9b8afb)',
                         title: playerName ? ('Scouting Report — ' + playerName + (pos ? ' (' + pos + ')' : '')) : 'Scouting Report',
-                        text: summary || text || 'Scouting report ready. Tap to expand.',
+                        text: summary || text || 'Scouting report ready.',
                         fullText: fullText || text || summary || '',
                         expandable: true,
                     },

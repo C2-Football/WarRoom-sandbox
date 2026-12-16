@@ -3,7 +3,7 @@ const path=require('node:path'),fs=require('node:fs');
 const H=require('../../reconai-shared/value-history.js');
 const runtime=require('../../reconai-shared/value-monitor-runtime.cjs');
 const ROOT=path.resolve(__dirname,'../..');
-function engineFiles(){return Object.fromEntries(['startsit-engine.js','weekly-proj.js','nfl-context.js','redraft-market.js','availability-forecast.js'].map(n=>[n,path.join(ROOT,'js/shared',n)]).concat([['player-value.js',path.join(ROOT,'js/utils/player-value.js')]]));}
+function engineFiles(){return Object.fromEntries(['startsit-engine.js','weekly-proj.js','nfl-context.js','redraft-market.js','availability-forecast.js','faab-policy.js'].map(n=>[n,path.join(ROOT,'js/shared',n)]).concat([['player-value.js',path.join(ROOT,'js/utils/player-value.js')]]));}
 async function checked(query){const {data,error}=await query;if(error)throw Error(error.message);return data;}
 async function collect(db,{calculate=runtime.calculate,fetcher=fetch,buildVersion='local-source:'+runtime.hash(fs.readFileSync(__filename,'utf8')+fs.readFileSync(path.join(ROOT,'reconai-shared/value-monitor-runtime.cjs'),'utf8')),maxCaptures=4}={}){
  const results=[];

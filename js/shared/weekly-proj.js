@@ -134,10 +134,12 @@
     // Published provider line for a pid, or null. Pre-season most rows are
     // all-zero shells until analysts publish — only trust lines with real
     // projected volume. A cold cache self-warms (fire-and-forget fetch).
+    // Require scorable volume. Aggregate platform point totals alone cannot
+    // be rescored for this league. A verified game may legitimately earn zero.
+    const statKey = /^(?:pass_|rush_|rec(?:_|$)|fum(?:_|$)|def_|fg|xp|idp_|tkl|sack|int(?:_|$)|ff$|fr(?:_|$)|safe|blk|st_|pts_allow|yds?_allow|kr_|pr_|bonus_)/;
     function meaningfulProviderLine(line) {
         if (!line || typeof line !== 'object') return null;
-        const vol = Number(line.pts_ppr) || Number(line.pts_std) || Number(line.pass_att) || Number(line.rush_att) || Number(line.rec_tgt) || Number(line.rec) || Number(line.idp_tkl) || Number(line.sack) || Number(line.int) || Number(line.fga) || Number(line.xpm) || 0;
-        return vol > 0 ? line : null;
+        return Object.keys(line).some(key=>statKey.test(key) && Number.isFinite(line[key]) && (line[key] !== 0 || Number(line.gp) > 0)) ? line : null;
     }
     function providerLine(pid, week) {
         const w = Number(week) || currentWeek();
@@ -153,7 +155,7 @@
         return [String(leagueId), String(season), JSON.stringify(Object.entries(scoring || {}).sort(([a], [b]) => a.localeCompare(b)))].join('|');
     }
     function playedStatLine(raw, scoring) {
-        if (!raw || typeof raw !== 'object') return false;
+        if (!raw || typeof raw !== 'object' || raw.gp != null && Number(raw.gp) <= 0) return false;
         if (['gp', 'off_snp', 'def_snp', 'st_snp', 'pass_att', 'rush_att', 'rec_tgt', 'fga', 'xpa'].some(key => Number(raw[key]) > 0)) return true;
         return Object.keys(scoring || {}).some(key => Number(scoring[key]) !== 0 && Number.isFinite(Number(raw[key])) && Number(raw[key]) !== 0);
     }
@@ -182,8 +184,9 @@
                 if (!matchupReady && Number.isFinite(previousPoints[week]?.[pid])) return;
                 // Raw stat keys match the league's scoring keys, including return
                 // yards, first downs and position bonuses. Keep full precision.
-                const total = root.calcFantasyPts?.(line, scoring, root.S?.players?.[pid]?.position);
-                if (Number.isFinite(total)) wk[pid] = Math.round(total * 100) / 100;
+                const total = root.calcFantasyPts?.(line, scoring, root.S?.players?.[pid]?.position, 'week');
+                if (Number.isFinite(total)) wk[pid] = total;
+                else delete wk[pid];
             });
             if (matchupReady) matchups.forEach(row => Object.entries(row?.players_points || {}).forEach(([pid, value]) => {
                 if (value == null || value === '' || !Number.isFinite(Number(value))) return;
@@ -209,6 +212,8 @@
         const state = root.S || {};
         if (state.weeklyPlayerPointsLeagueId != null && state.currentLeagueId != null && String(state.weeklyPlayerPointsLeagueId) !== String(state.currentLeagueId)) return [];
         if (state.weeklyPlayerPointsSeason != null && state.season != null && String(state.weeklyPlayerPointsSeason) !== String(state.season)) return [];
+        const league = state.leagues?.find(l => String(l.league_id) === String(state.currentLeagueId));
+        if (state.weeklyPlayerPointsScope && league?.scoring_settings && state.weeklyPlayerPointsScope !== weeklyPointsScope(state.currentLeagueId, state.season, league.scoring_settings)) return [];
         const wpp = state.weeklyPlayerPoints || {};
         const through = state.weeklyPlayerPointsThroughWeek ?? (Number(state.currentWeek) > 0 ? Number(state.currentWeek) - 1 : 18);
         return Object.keys(wpp).map(Number).filter(week => week > 0 && week <= through).sort((a, b) => a - b).flatMap(week => {
@@ -239,11 +244,11 @@
 
     // Build a per-game baseline STAT LINE for a player: blend current-season
     // and prior-season per-game lines, then nudge by recent-form ratio.
-    function buildBaseline(pid, season, prior, scoring, week) {
+    function buildBaseline(pid, season, prior, scoring, week, useRecent = true) {
         const ss = SS();
         const seasonGp = Number(season && season.gp) || 0;
-        const seasonLine = ss.perGameLine(season, seasonGp);
-        const priorLine = ss.perGameLine(prior, Number(prior && prior.gp) || 0);
+        const seasonLine = ss.perGameLine(meaningfulProviderLine(season), seasonGp);
+        const priorLine = ss.perGameLine(meaningfulProviderLine(prior), Number(prior && prior.gp) || 0);
 
         // Lean on prior early in the year; lean on this season as games accrue.
         const seasonW = Math.min(seasonGp, 6) / 6 * 0.75 + (seasonGp > 0 ? 0.05 : 0);
@@ -252,8 +257,8 @@
         if (!line) return null;
 
         // Recent-form multiplier (hot/cold) from weekly points vs season PPG.
-        if (App.calcPPG && season) {
-            const seasonPPG = App.calcPPG(season, scoring);
+        if (useRecent && App.calcPPG && season) {
+            const seasonPPG = App.calcPPG(season, scoring, root.S?.players?.[pid]?.position);
             const recent = recentPPG(pid, week, 3);
             if (seasonPPG > 2 && recent != null) {
                 const factor = Math.max(0.7, Math.min(1.4, recent / seasonPPG));
@@ -271,11 +276,11 @@
     // linearly to zero by 6 games played, mirroring buildBaseline's own
     // season ramp. Falls back cleanly: no projection row → historical blend;
     // no history (rookies) → pure projection line.
-    function buildSeasonBaseline(pid, season, prior, projSeason, scoring, week, preW) {
+    function buildSeasonBaseline(pid, season, prior, projSeason, scoring, week, preW, useRecent = true) {
         const ss = SS();
         if (!ss) return null;
-        const projLine = ss.perGameLine(projSeason, Number(projSeason && projSeason.gp) || 18);
-        const hist = buildBaseline(pid, season, prior, scoring, week);
+        const projLine = ss.perGameLine(meaningfulProviderLine(projSeason), Number(projSeason?.gp ?? 18));
+        const hist = buildBaseline(pid, season, prior, scoring, week, useRecent);
         if (!projLine) return hist;
         if (!hist) return projLine;
         const seasonGp = Number(season && season.gp) || 0;
@@ -305,29 +310,35 @@
         if (!hasNflTeam(player)) return 'FA';
         const byeWeek = App.NFLByes ? App.NFLByes.weekForPlayer(player, providerSeason()) : Number(player && player.bye_week);
         if (byeWeek === Number(week)) return 'BYE';
+        if (player?.active === false || ['INACTIVE','RETIRED'].includes(String(player?.status || '').toUpperCase())) return 'DNP';
         return ctxStatus || sleeperStatus || '';
     }
 
-    // Project one player for a given week, scored through `scoring`.
-    function projectPlayer(pid, { playersData, statsData, priorData, scoring, week, providerProjections, projectionsData }) {
-        const ss = SS();
-        if (!ss || !pid) return null;
-        const player = (playersData && playersData[pid]) || null;
-        const pos = (App.normPos && App.normPos(player && player.position)) || (player && player.position) || '';
-        const season = (statsData && statsData[pid]) || null;
-        const prior = (priorData && priorData[pid]) || null;
-        // Provider analyst line anchors the baseline when published (already a
-        // single-week line) — the internal season/prior blend is the fallback.
-        // Scenario callers supply an isolated provider snapshot. An explicit
-        // empty map deliberately uses the fallback without touching the live
-        // one-week cache or dispatching projection refresh events.
-        const prov = providerProjections !== undefined
-            ? meaningfulProviderLine(providerProjections && providerProjections[pid])
-            : providerLine(pid, week);
-        const baseline = prov || (projectionsData
-            ? buildSeasonBaseline(pid, season, prior, projectionsData[pid], scoring, week)
-            : buildBaseline(pid, season, prior, scoring, week));
+    function projectionBaseline(pid, opts) {
+        const {playersData,statsData,priorData,scoring,week,providerProjections} = opts;
+        const player = playersData?.[pid];
+        const pos = App.normPos?.(player?.position) || player?.position || '';
+        const current = root.S || {};
+        const sameLeague = opts.leagueId == null || current.currentLeagueId == null || String(opts.leagueId) === String(current.currentLeagueId);
+        const sameScope = sameLeague && (opts.season == null || String(opts.season) === providerSeason());
+        const local = sameScope && String(current.season ?? current.nflState?.season) === providerSeason();
+        const season = statsData?.[pid], prior = priorData?.[pid];
+        // Explicit maps, including empty maps, isolate simulation snapshots.
+        const projected = opts.projectionsData !== undefined ? opts.projectionsData?.[pid] : local ? current.projectionsData?.[pid] : null;
+        const prov = providerProjections !== undefined ? meaningfulProviderLine(providerProjections?.[pid]) : sameScope ? providerLine(pid,week) : null;
+        const seasonLine = meaningfulProviderLine(projected) && Number(projected.gp ?? 18) > 0 ? projected : null;
+        const baseline = prov || buildSeasonBaseline(pid, season, prior, seasonLine, scoring, week, undefined, sameScope);
+        const games = Number(season?.gp || 0);
+        const source = prov ? 'weekly-provider' : !baseline ? 'unavailable'
+            : seasonLine && (games < 6 || !meaningfulProviderLine(season)) ? 'season-model' : 'history';
+        return {player,pos,prov,baseline,source};
+    }
 
+    function projectPlayer(pid, opts) {
+        const ss=SS();
+        if (!ss || !pid) return null;
+        const {scoring,week}=opts;
+        const {player,pos,prov,baseline,source}=projectionBaseline(pid,opts);
         const team = player && player.team;
         const ctx = teamWeekCtx(team, week);
         const oppTeam = opponentTeam(team, week, ctx);
@@ -351,7 +362,10 @@
             injuryStatus,
             roleNote: ctx ? ctx.roleNote : '',
         });
-        return ss.scoreProjection(proj, scoring);
+        const result=ss.scoreProjection(proj, scoring);
+        if (!player || !pos) return {...result,available:false, source:'unavailable', coverage:'unavailable', fallback:false, points:{median:null,floor:null,ceiling:null},unavailableReason:'Player identity unavailable.'};
+        return {...result,source,fallback:source==='season-model'||source==='history',
+            coverage:result.available ? 'ready' : result.conditionalPoints ? 'conditional' : result.points.median===0 ? 'out' : 'unavailable'};
     }
 
     function projectRoster(playerIds, opts) {
@@ -375,15 +389,9 @@
     function explainPlayer(pid, opts) {
         const ss = SS();
         if (!ss || !pid) return null;
-        const { playersData, statsData, priorData, scoring } = opts || {};
-        const week = (opts && opts.week) || currentWeek();
-        const player = (playersData && playersData[pid]) || null;
-        const pos = (App.normPos && App.normPos(player && player.position)) || (player && player.position) || '';
-        const season = (statsData && statsData[pid]) || null;
-        const prior = (priorData && priorData[pid]) || null;
-        const prov = providerLine(pid, week);
-        const baseline = prov || buildBaseline(pid, season, prior, scoring, week);
-        if (!baseline) return null;
+        const week=opts?.week || currentWeek(),scoring=opts?.scoring;
+        const {player,pos,prov,baseline,source}=projectionBaseline(pid,{...opts,week});
+        if (!baseline || !player || !pos) return null;
 
         const team = player && player.team;
         const ctx = teamWeekCtx(team, week);
@@ -411,10 +419,10 @@
         })();
         stages.push({
             key: 'base',
-            label: prov ? 'Analyst line' : 'Usage baseline',
+            label: prov ? 'Analyst line' : source==='season-model' ? 'Season projection' : 'Usage baseline',
             detail: prov
                 ? 'Sleeper weekly projection — already matchup-aware'
-                : 'Season + prior-year per-game blend, recent-form adjusted',
+                : source==='season-model' ? 'Season forecast weighted by games played' : 'Per-game history adjusted for recent form',
             pts, delta: null,
         });
 
@@ -447,11 +455,12 @@
         // Round once, then derive the edge from the ROUNDED pair — the three
         // displayed numbers must reconcile exactly (17.8 − 13.1 = 4.7, never
         // 4.8 from hidden precision).
+        if (!Number.isFinite(pts) || !Number.isFinite(standardPts) || avail.unknown) return null;
         const leagueR = Math.round(pts * 10) / 10;
         const standardR = Math.round(standardPts * 10) / 10;
         return {
             pid, week, position: pos, opponent: oppTeam || null,
-            provider: !!prov,
+            provider: !!prov, source, fallback:!prov,
             injuryStatus: injuryStatus || '',
             stages,
             leaguePts: leagueR,
@@ -484,20 +493,20 @@
         const mode = opts.mode || modeFor(leagueId);
         const objective = opts.objective || objectiveForMode(mode);
 
-        const resSet = new Set((roster && roster.reserve) || []);
-        const taxiSet = new Set((roster && roster.taxi) || []);
-        const ids = ((roster && roster.players) || []).filter(id => id && !resSet.has(id) && !taxiSet.has(id));
+        const resSet = new Set([...(roster?.reserve || []), ...(roster?.ir || [])].map(String));
+        const taxiSet = new Set((roster?.taxi || []).map(String));
+        const ids = ((roster && roster.players) || []).filter(id => id && !resSet.has(String(id)) && !taxiSet.has(String(id)));
 
-        const projections = projectRoster(ids, { playersData: opts.playersData, statsData: opts.statsData, priorData: opts.priorData, scoring, week });
-        const scoreOf = pid => { const p = projections[pid]; return p && p.available ? (p.points[objective] || 0) : 0; };
+        const projections = projectRoster(ids, {...opts, leagueId, season:currentLeague?.season ?? opts.season, scoring, week });
+        const scoreOf = pid => projections[pid]?.points?.[objective] ?? null;
 
         const players = ids.map(pid => {
             const p = projections[pid];
             const pl = opts.playersData && opts.playersData[pid];
-            return { pid, pos: (App.normPos && App.normPos(pl && pl.position)) || (pl && pl.position) || '', available: !!(p && p.available), pts: scoreOf(pid) };
+            return { pid, position:pl?.position, fantasy_positions:pl?.fantasy_positions, available: !!p?.available, pts:p?.points?.[objective] };
         });
 
-        const optimal = ss.optimalLineupWeekly(players, rosterPositions);
+        const optimal = ss.optimalLineupWeekly(players, rosterPositions, roster || {});
         const delta = ss.lineupDelta((roster && roster.starters) || [], optimal, scoreOf);
         return { week, mode, objective, scoring, projections, optimal, delta };
     }
@@ -506,7 +515,7 @@
         gameStatusFor: (team, week) => App.NflContext?.gameStatus?.(teamWeekCtx(team, week)) || 'unknown',
         setContext, currentWeek, recentPPG, weeklyHistory, formStats, loadWeeklyPoints, weeklyPointsScope, buildBaseline, buildSeasonBaseline,
         projectPlayer, projectRoster, optimalForRoster, explainPlayer,
-        ensureWeekProjections, providerLine, freshness, invalidate, decisionHorizon, PROJECTION_TTL_MS, RETRY_MS,
+        ensureWeekProjections, providerLine, meaningfulProviderLine, freshness, invalidate, decisionHorizon, PROJECTION_TTL_MS, RETRY_MS,
         objectiveForMode, modeFor,
         _ctx,
     };

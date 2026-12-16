@@ -313,9 +313,14 @@
             return { ...initial, sources, notes, message: error.message || 'The playoff bracket could not load.' };
         }
     }
-    function race({ league, edition, remainingWeeks }) {
+    function race({ league, edition, remainingWeeks, ledger }) {
         const settings = league?.settings || {}, start = Math.max(1, Number(settings.start_week) || 1), end = Number(settings.playoff_week_start) - 1;
-        const throughWeek = Number(edition?.completedThrough), slots = Number(settings.playoff_teams), table = edition?.table;
+        const throughWeek = Number(edition?.completedThrough), slots = Number(settings.playoff_teams);
+        const posted = new Map((root.App?.LeagueLiveStandings?.posted?.(league, throughWeek) || []).map(t=>[str(t.rosterId), t]));
+        const table = Array.isArray(edition?.table) && edition.table.map(row => {
+            const official = posted.get(str(row.rid ?? row.id));
+            return official ? {...row, wins:official.wins, losses:official.losses, ties:official.ties, pf:official.pointsFor} : row;
+        });
         const baseResult = { supported: false, reason: '', throughWeek: Number.isInteger(throughWeek) ? throughWeek : null, remainingWeeks: null, slots: Number.isInteger(slots) ? slots : 0, rows: [], notes: [] };
         const no = reason => ({ ...baseResult, reason, forecastHold: edition?.forecastHold || reason, calendar: null });
         if (league?._portfolioStale) return no(root.WrWireFieldSeeding?.formatHold?.(league) || 'League refresh failed.');
@@ -330,15 +335,17 @@
         if (remainingWeeks != null && (!integer(remainingWeeks) || Number(remainingWeeks) !== left)) return no('The remaining schedule does not match the verified regular-season cutoff.');
         const decisions = (throughWeek - start + 1) * (median + 1), rosterIds = (league.rosters || []).map(r => str(r.roster_id));
         const tableIds = table.map(row => str(row.rid ?? row.id));
+        const byes = new Map((ledger?.rows || []).map(t => [str(t.rosterId), t.weekly?.filter(g=>g.opponentId === null).length ?? 0]));
         if (!rosterIds.length || new Set(rosterIds).size !== rosterIds.length || tableIds.length !== rosterIds.length || new Set(tableIds).size !== tableIds.length || rosterIds.some(id => !tableIds.includes(id))
-            || table.some(row => ![row.wins, row.losses, row.ties].every(integer) || Number(row.wins) + Number(row.losses) + Number(row.ties) !== decisions)) return no('Every team needs a complete, comparable regular-season record.');
+            || table.some(row => ![row.wins, row.losses, row.ties].every(integer) || Number(row.wins) + Number(row.losses) + Number(row.ties) !== decisions - (byes.get(str(row.rid ?? row.id)) || 0))) return no('Every team needs a complete, comparable regular-season record.');
         if (slots >= table.length) return no('This league does not have a competitive playoff cutline.');
         const divisions = Number(settings.divisions || 0), custom = ![0,1].includes(settings.playoff_seed_type) || (league.bracket_overrides_id != null && str(league.bracket_overrides_id) !== '0');
         const seedingRule = edition.forecastHold ? null : edition.seedingRule;
         const fieldRules = root.WrWireFieldSeeding;
         const ctbOverall = fieldRules?.isCtb?.(league) && slots === 6 && (!seedingRule || seedingRule.label === fieldRules.ctbRule.label && seedingRule.text === fieldRules.ctbRule.text)
             && !edition.seedReport && (league.bracket_overrides_id == null || str(league.bracket_overrides_id) === '0');
-        const supported = !edition.forecastHold && !fieldRules?.formatHold?.(league) && (ctbOverall || !seedingRule && divisions === 0 && !custom), futureDecisions = left * (median + 1);
+        const uneven = new Set(tableIds.map(id=>byes.get(id) || 0)).size > 1;
+        const supported = !uneven && !edition.forecastHold && !fieldRules?.formatHold?.(league) && (ctbOverall || !seedingRule && divisions === 0 && !custom), futureDecisions = left * (median + 1);
         const rows = table.map(row => {
             const id = str(row.rid ?? row.id), wins = Number(row.wins), ties = Number(row.ties);
             const minimum = wins + ties / 2, maximum = minimum + futureDecisions;
@@ -360,9 +367,10 @@
             const pointsFor = totals?.pf != null ? totals.pf / 100 : Number.isFinite(row.pf) ? row.pf : null;
             return { id, name: teamName(league, id), ownerName: root.WrWireIdentity?.resolve(league, id)?.ownerName || null, record: `${wins}–${Number(row.losses)}${ties ? '–' + ties : ''}`, wins, losses: Number(row.losses), ties, pointsFor, status, minWins: wins, maxWins: wins + futureDecisions, needed };
         });
-        rows.sort((a, b) => (b.wins + b.ties / 2) - (a.wins + a.ties / 2) ||
+        const rate = fieldRules?.rate || (t=>(t.wins+t.ties/2)/(t.wins+t.losses+t.ties || 1));
+        rows.sort((a, b) => rate(b) - rate(a) ||
             (a.pointsFor != null && b.pointsFor != null ? b.pointsFor - a.pointsFor : 0));
-        return { ...baseResult, supported, calendar: edition.forecastHold ? null : edition.calendar || null, forecastHold:edition.forecastHold || '', ruleRevision:edition.ruleRevision || '', seedingRule, seedReport: edition.forecastHold ? null : edition.seedReport, reason: edition.forecastHold || (supported ? '' : seedingRule ? seedingRule.text : divisions > 0 ? 'Division qualification rules can change the playoff field. These are record ranges, not clinch or elimination calls.' : 'Custom or unverified seeding can change the playoff field. These are record ranges, not clinch or elimination calls.'), remainingWeeks: left, futureDecisions, decisionsPerWeek: median + 1, rows,
+        return { ...baseResult, supported, calendar: edition.forecastHold ? null : edition.calendar || null, forecastHold:edition.forecastHold || '', ruleRevision:edition.ruleRevision || '', seedingRule, seedReport: edition.forecastHold ? null : edition.seedReport, reason: edition.forecastHold || (supported ? '' : uneven ? 'Byes affect games played. Teams are ranked by win percentage.' : seedingRule ? seedingRule.text : divisions > 0 ? 'Division qualification rules can change the playoff field. These are record ranges, not clinch or elimination calls.' : 'Custom or unverified seeding can change the playoff field. These are record ranges, not clinch or elimination calls.'), remainingWeeks: left, futureDecisions, decisionsPerWeek: median + 1, rows,
             notes: [`Based on complete results through Week ${throughWeek}. Win ranges include ${median ? 'a head-to-head and median decision' : 'one head-to-head decision'} per remaining week.`, ...(supported ? ['Clinch calls survive a winless finish. Elimination calls survive winning every remaining decision. Ties at the cutoff remain unresolved.'] : [])] };
     }
     function scenario({ race, teamId, wins }) {

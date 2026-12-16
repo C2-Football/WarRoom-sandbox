@@ -4,6 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
 
+  <script src="../js/shared/entry-intent.js?v=20261214gmc1"></script>
+  <script>window.dhqForwarding = window.WR.EntryIntent.forward('comparison', '../');</script>
   <title>Team Comps</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -27,7 +29,7 @@
       <label>League Season: <select id="seasonInput"></select></label>
       <label>Stats Season: <select id="statsSeasonInput"></select></label>
       <label>League: <select id="leagueSelect"></select></label>
-      <button id="mainBtn">← Dashboard</button>
+      <button id="mainBtn">← Compare</button>
       <button id="reloadBtn">Reload</button>
       <button id="draftBoardBtn">Draft War Room</button>
    </div>
@@ -90,7 +92,10 @@
   window.__jsLoaded = false;
 </script>
 
-<script src="./script.js?v=7"
+<script src="../reconai-shared/sleeper-api.js?v=20261213gmb1"></script>
+<script src="../reconai-shared/pick-value-model.js?v=20261213gmb1"></script>
+<script src="../js/utils/team-comparison.js?v=20261213gmb1"></script>
+<script src="./script.js?v=20261214gmc1"
         defer
         onload="window.__jsLoaded=true;"
         onerror="document.getElementById('status').textContent='Team comparison could not load. Refresh to try again.';">

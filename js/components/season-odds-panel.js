@@ -93,22 +93,22 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
         </div>
     );
 
-    if (noPlayoffs) return <Section title="Season Odds">No playoff bracket.</Section>;
+    if (noPlayoffs) return null;
     if (!pro) {
         return window.WrGatedMoreRow
             ? <window.WrGatedMoreRow title="Season odds" feature={(window.FEATURES && window.FEATURES.STARTSIT_DEPTH) || 'startsit_depth'} />
             : null;
     }
     if (so.status === 'loading' || so.status === 'idle') {
-        return <Section title="Season Odds"><div role="status" style={{ color: SILVER, fontSize: '0.78rem', ...mono }}>Loading season data…</div></Section>;
+        return <Section title="Season Odds"><div role="status" style={{ color: SILVER, fontSize: '0.78rem', ...mono }}>Loading…</div></Section>;
     }
     if (so.status === 'error' || so.status === 'unavailable') {
         return <Section title="Season Odds"><div style={{ color: SILVER, fontSize: '0.78rem' }}>Season data unavailable.</div></Section>;
     }
 
     const { ledger, sim, playedWeeks } = so;
-    if (!playedWeeks) {
-        return <Section title="Season Odds"><div style={{ color: SILVER, fontSize: '0.78rem', lineHeight: 1.5 }}>{so.reason || 'Two completed weeks are needed.'}</div></Section>;
+    if (!playedWeeks || ledger?.complete === false || ledger?.coverage?.status === 'partial') {
+        return <Section title="Season Odds"><div style={{ color: SILVER, fontSize: '0.78rem', lineHeight: 1.5 }}>{ledger?.reason || so.reason || 'Two completed weeks are needed.'}</div></Section>;
     }
 
     const luckRows = ledger?.rows || [];
@@ -184,7 +184,7 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
             ) : null}
 
             {sos && sos.coverage > 0 ? (
-                <Section title="Playoff NFL defenses" meta={'your starters vs Wk ' + so.playoffWeeks[0] + '–' + so.playoffWeeks[so.playoffWeeks.length - 1] + ' defenses'}>
+                <Section title="Playoff strength of schedule">
                     <div className="gd-odds-sos-grid" style={{ display: 'grid', gridTemplateColumns: '52px repeat(' + so.playoffWeeks.length + ', 1fr)', gap: '6px', maxWidth: '460px' }}>
                         <span />
                         {so.playoffWeeks.map(w => <span className="gd-odds-label" key={w} style={{ ...microHdr, textAlign: 'center' }}>WK {w}</span>)}
@@ -201,7 +201,7 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
                             })}
                         </React.Fragment>))}
                     </div>
-                    {sos.coverage < 0.7 ? <div className="gd-odds-note" style={{ ...microHdr, textTransform: 'none', letterSpacing: 0, marginTop: '8px' }}>Some opponents unresolved — the grid fills in as the NFL schedule context loads.</div> : null}
+                    {sos.coverage < 0.7 ? <div className="gd-odds-note" style={{ ...microHdr, textTransform: 'none', letterSpacing: 0, marginTop: '8px' }}>Some opponents unavailable.</div> : null}
                 </Section>
             ) : null}
 
@@ -246,7 +246,7 @@ function WrSeasonOdds({ active, currentLeague, myRoster, playersData, statsData,
                                     <span>{g.week}</span>
                                     <span style={{ textAlign: 'right', color: TEXT }}>{g.pts.toFixed(2)}</span>
                                     <span style={{ textAlign: 'right' }}>{g.median.toFixed(3).replace(/(\.\d{2})0$/, '$1')}</span>
-                                    <span style={{ textAlign: 'right', fontWeight: 700, color: g.result === 'W' ? GREEN : g.result === 'L' ? RED : SILVER }}>{g.result || '—'}</span>
+                                    <span style={{ textAlign: 'right', fontWeight: 700, color: g.result === 'W' ? GREEN : g.result === 'L' ? RED : SILVER }}>{g.opponentId === null ? 'Bye' : g.result || '—'}</span>
                                     <span style={{ textAlign: 'right' }}>{g.allPlayW}-{g.allPlayL}{g.allPlayT ? '-' + g.allPlayT : ''}</span>
                                 </div>
                             ))}

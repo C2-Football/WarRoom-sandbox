@@ -1,0 +1,168 @@
+--- a/dhq-providers.js
++++ b/dhq-providers.js
+@@ -50,37 +50,38 @@
+   },
+
+   async getDraftPicks(chainEntry) {
+-    const S = window.App.S || window.S;
++    const S = this._state || window.App.S || window.S;
+     const posMapLocal = p => { if (['DE','DT'].includes(p)) return 'DL'; if (['CB','S'].includes(p)) return 'DB'; return p; };
+     const drafts = await fetch(`${SLEEPER_BASE}/league/${chainEntry.id}/drafts`).then(r => r.json()).catch(() => []);
+     const completed = (drafts || []).filter(d => d.draft_id && d.status === 'complete');
+-    // DIAGNOSTIC (temporary — remove once the empty-draftOutcomes cause is confirmed
+-    // for the affected league): getDraftPicks silently returned [] for a whole draft
+-    // on two heuristics (>=20 rounds, >50% veteran picks) with zero visibility into
+-    // when/why that fired, or into drafts found-but-not-'complete'. Log both here.
+-    console.log(`[DHQ] getDraftPicks ${chainEntry.season} (league ${chainEntry.id}): ${(drafts || []).length} draft(s) found, ${completed.length} complete` + ((drafts || []).length && !completed.length ? ` — statuses: ${(drafts || []).map(d => d.status).join(',')}` : ''));
+     // Fetch every completed draft's picks concurrently — was awaited one draft
+     // at a time, serializing the round-trips on the DHQ cold path. Each draft is
+     // independent; flatten in chain order, so output is unchanged.
+     const perDraft = await Promise.all(completed.map(async d => {
+       const dpicks = await fetch(`${SLEEPER_BASE}/draft/${d.draft_id}/picks`).then(r => r.ok ? r.json() : []).catch(() => []);
+       const rounds = d.settings?.rounds || dpicks.reduce((m, p) => Math.max(m, p.round), 0);
+-      if (rounds >= 20) {
+-        console.log(`[DHQ] getDraftPicks ${chainEntry.season}: draft ${d.draft_id} EXCLUDED (startup: ${rounds} rounds >= 20), ${dpicks.length} raw picks`);
+-        return []; // startup draft
+-      }
+-      const veteranCount = dpicks.filter(p => { const pl = S?.players?.[p.player_id]; return pl && (pl.years_exp || 0) >= 2; }).length;
+-      if (veteranCount > dpicks.length * 0.5) {
+-        console.log(`[DHQ] getDraftPicks ${chainEntry.season}: draft ${d.draft_id} EXCLUDED (startup: ${veteranCount}/${dpicks.length} veteran picks > 50%)`);
+-        return []; // startup
+-      }
++      // Never infer a historical pool from today's years_exp. Sleeper's
++      // player_type 0 is all players, 1 rookies, 2 veterans. A short draft
++      // without metadata stays visible as unverified, including on reimport.
++      const pool = String(d.settings?.player_type ?? d.metadata?.player_type ?? '').toLowerCase();
++      const label = String(d.metadata?.draft_type || d.draft_type || '').toLowerCase();
++      const rookie = pool === '1' || pool === 'rookie' || pool === 'rookies' || label === 'rookie';
++      const startup = ['startup','veteran','veterans'].includes(label) || ['2','veteran','veterans'].includes(pool);
++      if (!rookie && (startup || rounds >= 20)) return [];
++      const draftYear = Number(chainEntry.season);
++      const isVeteran = p => {
++        const year = Number(p.metadata?.rookie_year || p.metadata?.draft_year || S?.players?.[p.player_id]?.rookie_year || S?.players?.[p.player_id]?.draft_year);
++        return year > 1900 && year < draftYear;
++      };
++      if (!rookie && dpicks.filter(isVeteran).length > dpicks.length / 2) return [];
++      const cohortBasis = rookie ? 'rookie' : 'unverified';
+       // Team count for this specific draft — needed to bucket draft_slot into
+       // early/mid/late thirds later (a slot-tier read only makes sense
+       // relative to how many teams were actually in that draft; a league's
+       // team count can itself change across seasons).
+       const teamCount = d.settings?.teams || Math.round(dpicks.length / (rounds || 1)) || 0;
+       const out = dpicks.filter(p => p.metadata?.position).map(p => ({
+-        season: chainEntry.season, round: p.round, pick_no: p.pick_no,
++        season: chainEntry.season, draftId: String(d.draft_id), cohortBasis, round: p.round, pick_no: p.pick_no,
+         // draft_slot: this team's position in THIS draft's snake order
+         // (1-indexed) — Sleeper's own field, not derived. teamCount rides
+         // alongside so a consumer can bucket it into thirds correctly even
+@@ -98,14 +99,16 @@
+   },
+
+   async getTransactions(chainEntry, currentSeason) {
+-    const S = window.App.S || window.S;
+-    const pPos = window.App.pPos || window.pPos || (id => S?.players?.[id]?.position || '');
++    const S = this._state || window.App.S || window.S;
++    const pPos = id => S?.players?.[id]?.position || '';
+     const posMapLocal = p => { if (['DE','DT'].includes(p)) return 'DL'; if (['CB','S'].includes(p)) return 'DB'; return p; };
+     const positions = ['QB','RB','WR','TE','DL','LB','DB'];
+     const trades = [];
+     const faab = [];
+-    const seasonNum = parseInt(chainEntry.season);
+-    const isFaabSeason = seasonNum >= currentSeason - 2;
++    const claims = [];
++    const league = (S?.leagues || []).concat(S?.league || []).find(l=>
++      String(l.league_id ?? l.id)===String(chainEntry.id) &&
++      String(l.season)===String(chainEntry.season) && String(l.season)===String(currentSeason));
+     const weeks = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18];
+
+     await Promise.all(weeks.map(w =>
+@@ -113,22 +116,17 @@
+         .then(r => r.ok ? r.json() : []).catch(() => [])
+         .then(txns => txns.forEach(t => {
+           if (t.status === 'failed') return;
+-          if (isFaabSeason && t.type === 'waiver' && (t.settings?.waiver_bid || 0) > 0) {
+-            Object.keys(t.adds || {}).forEach(pid => {
+-              const pos = posMapLocal(pPos(pid) || S?.players?.[pid]?.position || '');
+-              if (positions.includes(pos)) faab.push({ season: chainEntry.season, pid, pos, bid: t.settings.waiver_bid });
+-            });
+-          }
+-          if (t.type === 'trade') {
+-            const rids = t.roster_ids || [];
+-            const sides = {};
+-            rids.forEach(rid => sides[rid] = { players: [], picks: [] });
+-            Object.entries(t.adds || {}).forEach(([pid, rid]) => { if (sides[rid]) sides[rid].players.push(pid); });
+-            (t.draft_picks || []).forEach(pk => { if (sides[pk.owner_id]) sides[pk.owner_id].picks.push({ season: pk.season, round: pk.round }); });
+-            trades.push({ season: chainEntry.season, week: w, roster_ids: rids, sides, ts: t.created || t.status_updated || 0 });
++          if (league && t.type === 'waiver') claims.push(t);
++          if (t.type === 'trade' && t.status === 'complete') {
++            trades.push(window.App.TradeLedger.normalize({...t,season:chainEntry.season,week:w}));
+           }
+         }))
+     ));
++    const policy = window.App.FaabPolicy;
++    if (league && policy) for (const {pid,bid} of policy.completed(claims,league,policy.read(league).budget)) {
++      const pos = posMapLocal(pPos(pid));
++      if (positions.includes(pos)) faab.push({season:chainEntry.season,pid,pos,bid});
++    }
+     return { trades, faab };
+   },
+
+@@ -152,13 +150,9 @@
+       fetch(`${SLEEPER_BASE}/league/${chainEntry.id}/transactions/${w}`)
+         .then(r => r.ok ? r.json() : []).catch(() => [])
+         .then(txns => txns.forEach(t => {
+-          if (t.status === 'failed' || t.type !== 'trade') return;
+-          const rids = t.roster_ids || [];
+-          const sides = {};
+-          rids.forEach(rid => sides[rid] = { players: [], picks: [] });
+-          Object.entries(t.adds || {}).forEach(([pid, rid]) => { if (sides[rid]) sides[rid].players.push(pid); });
+-          (t.draft_picks || []).forEach(pk => { if (sides[pk.owner_id]) sides[pk.owner_id].picks.push({ season: pk.season, round: pk.round }); });
+-          trades.push({ season: chainEntry.season, week: w, roster_ids: rids, sides, ts: t.created || t.status_updated || 0 });
++          if (t.type === 'trade' && t.status === 'complete') {
++            trades.push(window.App.TradeLedger.normalize({...t,season:chainEntry.season,week:w}));
++          }
+         }))
+     ));
+     return trades;
+@@ -173,7 +167,7 @@
+   name: 'mfl',
+
+   _getMflConfig() {
+-    const S = window.App.S || window.S;
++    const S = this._state || window.App.S || window.S;
+     // Extract raw MFL league ID from our prefixed ID (mfl_41969_2026 → 41969)
+     // Also handles hash fragments like mfl_41969#0_2026
+     const rawId = (S?.mflLeagueId || '').replace(/^mfl_/, '').replace(/#.*$/, '') || S?.currentLeagueId?.replace(/^mfl_(\d+)[#_].*$/, '$1') || '';
+@@ -251,8 +245,8 @@
+       const units = data?.draftResults?.draftUnit;
+       if (!units) return [];
+       const unitArr = Array.isArray(units) ? units : [units];
+-      const cw = window.MFL?._crosswalk || {};
+-      const S = window.App.S || window.S;
++      const cw = this._state ? this._state.playerCrosswalk || {} : window.MFL?._crosswalk || {};
++      const S = this._state || window.App.S || window.S;
+       const picks = [];
+       unitArr.forEach(unit => {
+         const dpicks = unit?.draftPick || [];
+@@ -284,7 +278,7 @@
+       const data = await this._mflGet(this._mflUrl(yr, 'transactions', mflId, apiKey));
+       const txnArr = data?.transactions?.transaction || [];
+       const txns = Array.isArray(txnArr) ? txnArr : [txnArr];
+-      const cw = window.MFL?._crosswalk || {};
++      const cw = this._state ? this._state.playerCrosswalk || {} : window.MFL?._crosswalk || {};
+       const trades = [];
+
+       txns.filter(t => t?.type === 'TRADE').forEach(t => {
+@@ -311,10 +305,10 @@
+           (giveStr || '').split(',').map(s => s.trim()).forEach(item => {
+             if (item.startsWith('FP_')) {
+               const p = item.split('_'); // FP_<owner>_<year>_<round>
+-              if (p.length >= 4) sides[receiverRid].picks.push({ season: p[2], round: parseInt(p[3]) || 1 });
++              sides[receiverRid].picks.push({ season:p[2], round:Number(p[3]), roster_id:p[1] });
+             } else if (item.startsWith('DP_')) {
+               const p = item.split('_'); // DP_<round0>_<pickInRound>  (round is 0-indexed)
+-              if (p.length >= 2) sides[receiverRid].picks.push({ season: String(chainEntry.season), round: (parseInt(p[1]) || 0) + 1 });
++              sides[receiverRid].picks.push({ season: String(chainEntry.season), round:Number(p[1]) + 1, pickInRound:Number(p[2]) + 1 });
+             }
+           });
+         };

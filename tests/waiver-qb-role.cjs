@@ -6,6 +6,8 @@ const source = fs.readFileSync('js/free-agency.js', 'utf8');
 const scores = { mahomes: 5000, stafford: 3000, mendoza: 10000, starter: 6000, unknown: 9000 };
 const window = { App: { LI: { playerScores: scores }, PlayerValue: { getValue: pid => scores[pid] || 0 } }, WR: {}, S: {} };
 const c = vm.createContext({ window, localStorage: { getItem: () => null }, console });
+vm.runInContext(fs.readFileSync('js/shared/faab-policy.js','utf8'),c);
+vm.runInContext(fs.readFileSync('js/shared/startsit-engine.js','utf8'), c);
 vm.runInContext(fs.readFileSync('js/shared/waiver-roster-read.js','utf8'), c);
 vm.runInContext(source.slice(0, source.indexOf('    // ── UDFA craze')), c);
 const players = {
@@ -15,7 +17,7 @@ const players = {
   starter: { full_name: 'Available Starter', position: 'QB', team: 'OTHER', depth_chart_order: 1 },
   unknown: { full_name: 'Unknown Role', position: 'QB', team: 'OTHER' },
 };
-const roster = { roster_id: 1, players: ['mahomes','stafford'], settings: { waiver_budget_used: 0 } };
+const roster = { owner_id:'me', roster_id: 1, players: ['mahomes','stafford'], settings: { waiver_budget_used: 0 } };
 const league = { league_id: '1356311207652360192', total_rosters: 1, scoring_settings: { pass_yd: 0.04 }, settings: { type: 0, max_keepers: 1, waiver_budget: 100 }, roster_positions: ['QB','BN','BN'], rosters: [roster] };
 const build = type => c.buildFreeAgencyActionBoard({ currentLeague: { ...league, settings: { ...league.settings, type } }, leagueSkin: { type: type === 2 ? 'dynasty' : 'redraft' }, myRoster: roster, playersData: players });
 let board = build(0);

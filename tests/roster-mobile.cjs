@@ -37,10 +37,11 @@ const root = {
   RosterPlayerStats: 'roster-stats',
   wrIsPro: () => true,
   WR: { useViewport: () => ({ width, isPhone: width < 768 }), GmMode: { useGmEffects: () => ({ mode: 'compete', modeLabel: 'Compete' }), getPreset: () => ({}) }, AssetRow: 'asset-row', CardList: 'card-list', FilterSheet: 'filter-sheet', Sheet: 'sheet' },
-  App: { calcRawPts: s => s.pts || 0, normPos: p => p, POS_COLORS: {}, LI: { playerScores: { starter: 8000, bench: 100, ir: 4000, taxi: 2000 } }, NFLByes: { seasonFor: () => 2026, label: () => 'Bye 7', rosterWeeks: () => ({ weeks: [], unknown: [] }) } },
+  App: { calcPPG: s => s?.gp > 0 ? s.pts / s.gp : null, normPos: p => p, POS_COLORS: {}, LI: { playerScores: { starter: 8000, bench: 100, ir: 4000, taxi: 2000 } }, NFLByes: { seasonFor: () => 2026, label: () => 'Bye 7', rosterWeeks: () => ({ weeks: [], unknown: [] }) } },
 };
 const context = { window: root, React, console, CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } }, InlineCareerStats: 'career', getPlayerAnnotation: () => null, wrAlpha: color => color, setTimeout: fn => fn(), requestAnimationFrame: noop, document: { querySelector: () => null }, localStorage: { getItem: () => null, setItem: noop } };
 vm.createContext(context);
+vm.runInContext(fs.readFileSync('js/components/sports-score.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('js/shared/roster-review.js','utf8'),context);
 vm.runInContext(Babel.transform(fs.readFileSync('js/tabs/my-team.js', 'utf8'), { presets: ['react'] }).code, context);
 const props = {
@@ -60,7 +61,7 @@ render();
 assert.equal(tree.props.className, 'wr-roster-mobile');
 assert(text(find(tree, n => n.props.className === 'wr-roster-mobile-summary')).includes('2 / 3'), 'IR and taxi do not consume active capacity');
 assert(text(tree).includes('1 open'));
-assert(text(tree).includes('0–0 record'), 'An actual zero record stays visible');
+assert(text(tree).includes('0–0 official'), 'An actual zero record stays visible');
 assert.equal(rowPids().length, 4);
 props.playersData = {};
 render();
@@ -163,7 +164,7 @@ props.expandedPid = null;
 props.leagueSkin.features.showTaxi = false; render(); assert(!button('Taxi1'), 'Skin restrictions remove taxi scope');
 props.myRoster = { ...myRoster, settings: {} }; props.currentLeague = { ...props.currentLeague, roster_positions: [] }; render();
 const summary = text(find(tree, n => n.props.className === 'wr-roster-mobile-summary'));
-assert(!summary.includes('record') && !summary.includes('open') && !summary.includes('full'), 'Unknown record and capacity stay unknown');
+assert(!summary.includes('official') && !summary.includes('open') && !summary.includes('full'), 'Unknown record and capacity stay unknown');
 width = 1024; render(); assert.equal(tree.props.className, undefined); assert(!find(tree, n => n.props.className === 'wr-roster-mobile-players')); assert(text(tree).includes('Roster Board'), 'Desktop retains the full roster board');
 assert(text(tree).includes('GM’s Desk · Roster Review'), 'Desktop retains the GM desk planning panel');
 root.WR.SavedViews = { SavedViewBar: 'saved-roster-view' };
@@ -295,17 +296,20 @@ find(tree, n => n.type === 'select' && n.props.title === 'Points-per-game window
 click('Player list');
 chooseSort('listproj');
 assert.deepEqual(rowPids(), ['starter', 'bench', 'ir', 'taxi'], 'Projection follows the displayed median rather than the hidden table ceiling objective');
-assert.equal(metricText('bench', 'proj'), '0.0PROJ');
-assert.equal(metricText('ir', 'proj'), '-3.0PROJ');
-assert.equal(metricText('taxi', 'proj'), '—PROJ');
+assert.equal(metricText('bench', 'proj'), '0.0', 'The cell contains the value alone');
+const labeledTrigger = find(tree, n => n.props['data-roster-trigger'] === 'bench');
+assert.match(labeledTrigger.props['aria-label'], /Bench Runner.*Projection 0.0.*L5 PPG 0.0/, 'Row access retains metric labels when visual headings are shared');
+assert.equal(all(labeledTrigger, n => n.type === 'small').length, 0, 'No repeated headers beneath each number');
+assert.equal(metricText('ir', 'proj'), '-3.0');
+assert.equal(metricText('taxi', 'proj'), '—');
 find(tree, n => n.type === 'button' && n.props.title === 'Reverse the sort').props.onClick(); render();
 assert.deepEqual(rowPids(), ['ir', 'bench', 'starter', 'taxi'], 'Unknown projections stay last after a negative projection in either direction');
 chooseSort('l5ppg');
 assert.deepEqual(rowPids(), ['starter', 'bench', 'ir', 'taxi'], 'Last-five sort uses the displayed observation, retaining positive, zero, negative, then unknown');
-assert.equal(metricText('starter', 'ppg'), '12.0L5 PPG');
-assert.equal(metricText('bench', 'ppg'), '0.0L5 PPG');
-assert.equal(metricText('ir', 'ppg'), '-2.5L5 PPG');
-assert.equal(metricText('taxi', 'ppg'), '—L5 PPG', 'Missing rolling data does not inherit seasonal points or the saved table rolling window');
+assert.equal(metricText('starter', 'ppg'), '12.0');
+assert.equal(metricText('bench', 'ppg'), '0.0');
+assert.equal(metricText('ir', 'ppg'), '-2.5');
+assert.equal(metricText('taxi', 'ppg'), '—', 'Missing rolling data does not inherit seasonal points or the saved table rolling window');
 assert(text(find(tree, n => n.type === 'button' && n.props.title === 'Reverse the sort')).includes('High to low'));
 find(tree, n => n.type === 'button' && n.props.title === 'Reverse the sort').props.onClick(); render();
 assert.deepEqual(rowPids(), ['ir', 'bench', 'starter', 'taxi'], 'Unknown L5 observations remain last when the direction reverses');
@@ -320,9 +324,9 @@ assert.deepEqual(sortOptions(), [
 ], 'Selection changes refresh the menu and include every displayed metric');
 chooseSort('seasonppg');
 assert.deepEqual(rowPids(), ['bench', 'ir', 'starter', 'taxi'], 'Season sort uses the displayed season PPG with valid zero and negative values');
-assert.equal(metricText('bench', 'season'), '3.0SZN PPG');
-assert.equal(metricText('ir', 'season'), '0.0SZN PPG');
-assert.equal(metricText('taxi', 'season'), '—SZN PPG');
+assert.equal(metricText('bench', 'season'), '3.0');
+assert.equal(metricText('ir', 'season'), '0.0');
+assert.equal(metricText('taxi', 'season'), '—');
 find(tree, n => n.type === 'button' && n.props.title === 'Reverse the sort').props.onClick(); render();
 assert.deepEqual(rowPids(), ['starter', 'ir', 'bench', 'taxi'], 'Unknown season PPG remains last in both directions');
 chooseSort('bye');
@@ -340,7 +344,7 @@ assert.deepEqual(rowPids(), ['ir','starter','bench','taxi'], 'A second tap rever
 assert.equal(rosterSortHeader().props.sort.dir, 1);
 assert.equal(props.expandedPid, null, 'Sorting never opens a player dossier');
 root.wrIsPro = () => false; render();
-assert.equal(metricText('bench','matchup'), '—MATCH', 'Header sorting cannot reveal a Pro-only matchup grade');
+assert.equal(metricText('bench','matchup'), '—', 'Header sorting cannot reveal a Pro-only matchup grade');
 root.wrIsPro = () => true;
 props.leagueSkin.type = 'dynasty'; metricSelection = ['proj', 'ppg', 'dhq', 'age']; props.rosterSort = { key: 'name', dir: 1 }; render();
 assert(sortOptions().some(option => option.key === 'dhq' && option.label === 'Player value'), 'Dynasty sorts use the same value unit as the list');
@@ -363,7 +367,7 @@ root.wrIsPro = () => false; render();
 assert(!find(tree, n => n.props.className === 'wr-roster-player-call'), 'The compact dossier preserves the Pro boundary for roster explanations');
 assert(find(tree, n => n.type === 'roster-stats'), 'Raw player statistics remain available without Pro');
 root.wrIsPro = () => true; props.expandedPid = null; props.leagueSkin.type = 'chopped'; render();
-assert(!text(find(tree, n => n.props.className === 'wr-roster-mobile-summary')).includes('record'), 'Chopped does not present an unrelated head-to-head record');
+assert(!text(find(tree, n => n.props.className === 'wr-roster-mobile-summary')).includes('official'), 'Chopped does not present an unrelated head-to-head record');
 console.log('PASS shared roster metrics: visible-column sort options, separate table preferences, explicit saved sorts, L5/season/bye ordering, signed values and unavailable last in both directions');
 // IDP aliases share a color family without changing the player's visible role.
 const corePositionSource=fs.readFileSync('js/core.js','utf8');

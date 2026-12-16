@@ -18,6 +18,22 @@
         return Number.isFinite(parsed) ? parsed : null;
     }
 
+    // Keep the engine's priced denominator. Neither the trade count nor the
+    // graded win/loss record says how many packages had complete prices.
+    function tradePriceSummary(profile) {
+        const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+        const total = count(profile?.trades);
+        const sample = count(profile?.valuedTrades);
+        const known = sample !== null && total !== null && sample <= total;
+        const priced = known ? sample : 0;
+        const average = priced && Number.isFinite(profile.avgValueDiff) ? Math.round(profile.avgValueDiff) || 0 : null;
+        const label = average === null ? '—' : (average > 0 ? '+' : '') + average.toLocaleString('en-US') + ' DHQ';
+        const coverage = total === 0 ? 'No trades' : !known || (priced && average === null)
+            ? 'Pricing unavailable' : priced + ' of ' + total + ' priced';
+        return { average, priced, total, label, coverage };
+    }
+    App.tradePriceSummary = tradePriceSummary;
+
     function rosterIds(trade) {
         const ids = Array.isArray(trade?.roster_ids) ? trade.roster_ids : Object.keys(trade?.sides || {});
         return [...new Set(ids.filter(id => id !== null && id !== undefined && String(id)).map(String))];
@@ -120,7 +136,7 @@
         const sampleCopy = tradeCount === 0 ? 'No completed trades are on file for this owner.'
             : tradeCount === 1 ? 'Only 1 completed trade is on file; that is too little history to infer an owner style.'
                 : `${tradeCount} completed trades are on file; no clear owner DNA pattern stands out.`;
-        const neutralApproach = 'Lead with a clear roster need and fair value; there is not enough evidence to predict this owner’s response.';
+        const neutralApproach = 'There is not enough evidence to predict this owner’s response.';
         const reasoning = validSaved ? (saved.reasoning || (key === 'NONE' ? 'Owner DNA is intentionally unset.' : 'Saved owner DNA.'))
             : derived?.reasoning || sampleCopy;
         const result = {
@@ -128,7 +144,7 @@
             confidence: validSaved ? number(saved.confidence) : derived?.confidence ?? null,
             reasoning, tradeCount,
             facts: [{ code: 'trade_volume', label: 'Completed trades', detail: thin ? sampleCopy : `${tradeCount} completed trades on file.`, value: tradeCount, source: 'tradeHistory' }],
-            approach: thin ? neutralApproach : metadata.strategy || 'Use roster need and value clarity; no strong behavioral constraint dominates.',
+            approach: thin ? neutralApproach : metadata.strategy || '',
         };
         if (thin) return result;
 
@@ -154,10 +170,11 @@
         const facts = (behavior?.observedFacts || []).filter(fact => fact && typeof fact.detail === 'string'
             && (fact.code !== 'trade_value' || knownGrade));
         if (facts.length) result.facts = facts;
-        if (typeof behavior?.strategy?.offerFrame === 'string' && behavior.strategy.offerFrame.trim()) result.approach = behavior.strategy.offerFrame;
+        const frame = behavior?.strategy?.offerFrame;
+        if (typeof frame === 'string' && frame.trim() && !frame.includes('no strong behavioral constraint dominates')) result.approach = frame;
         return result;
     }
 
-    App.OwnerScouting = { types, infer, read };
+    App.OwnerScouting = { types, infer, read, tradePriceSummary };
     if (typeof module !== 'undefined' && module.exports) module.exports = App.OwnerScouting;
 })(typeof window !== 'undefined' ? window : globalThis);

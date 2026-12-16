@@ -17,10 +17,7 @@ const EXTENSIONS = new Set(['.html', '.js', '.css', '.json', '.csv', '.svg', '.p
   '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.woff', '.woff2', '.ttf', '.webmanifest']);
 const PRIVATE = new Set(['scripts', 'tests', 'reports', 'docs', 'supabase', 'node_modules',
   'ios', 'android', 'package.json', 'package-lock.json', 'capacitor.config.json', 'eslint.config.js']);
-const VAULT_BLOCKER = 'The Vault requires a distribution-cleared historical archive. ' +
-  'The current data/time-league corpus is excluded from native packaging by the existing data policy. ' +
-  'Native copy, sync and build remain blocked; staging is not a working native release. ' +
-  'See docs/native-packaging.md.';
+const { VAULT_BLOCKER, assertVaultDistribution } = require('./vault-distribution.cjs');
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
 function safePath(relative) {
@@ -127,7 +124,7 @@ function assertNativeReleaseReady(root) {
   inspectNativeArtifact(root);
   // Never trust an editable artifact flag or --include-time-league override.
   // Resolve the archive policy and validate the full Vault journey first.
-  throw new Error(VAULT_BLOCKER);
+  assertVaultDistribution();
 }
 
 module.exports = { OUTPUT, MANIFEST, FILES, DIRECTORIES, VAULT_BLOCKER, safePath,

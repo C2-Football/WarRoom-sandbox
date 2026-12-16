@@ -6,7 +6,7 @@ const ADVICE_CORE=path.join(ROOT,'server/generated/advice-scorecard.js');
 const A=require(ADVICE_CORE);
 const {engineFiles}=require('../value-monitor/worker.cjs');
 const hash=x=>crypto.createHash('sha256').update(typeof x==='string'?x:A.stable(x)).digest('hex');
-const APP_FILES=['js/shared/availability-forecast.js','js/utils/nfl-byes.js','js/shared/waiver-roster-read.js','js/shared/roster-lens-basis.js','js/shared/roster-waiver-lens.js','js/shared/roster-trade-lens.js'];
+const APP_FILES=['js/shared/availability-forecast.js','js/utils/nfl-byes.js','js/shared/faab-policy.js','js/shared/waiver-roster-read.js','js/shared/roster-lens-basis.js','js/shared/roster-waiver-lens.js','js/shared/roster-trade-lens.js'];
 const engineHash=()=>hash([...valueRuntime.MODULES.map(n=>engineFiles()[n]||path.join(shared,n)),...['trade-engine.js','value-monitor-runtime.cjs'].map(n=>path.join(shared,n)),ADVICE_CORE,...APP_FILES.map(n=>path.join(ROOT,n)),__filename].map(f=>fs.readFileSync(f,'utf8')).join('\n'));
 function tracker(fetcher=fetch,now=()=>new Date().toISOString()) {
  const sources=[],cache=new Map();return {sources,fetch:async(url,opts={})=>{

@@ -81,6 +81,20 @@
         return (rosters || []).filter(isEliminated);
     }
 
+    // Actions follow the latest roster. Historical scores separately use
+    // isAliveInWeek, including the game in which this team was eliminated.
+    function spectator(league, roster) {
+        if (!isChopped(league) || roster?.roster_id == null) return null;
+        const field = league.rosters || [];
+        const current = field.find(r => String(r.roster_id) === String(roster.roster_id));
+        const week = eliminatedWeek(current?.settings ? current : roster);
+        if (!week) return null;
+        const remaining = current && field.length === Number(league.total_rosters || field.length)
+            ? aliveRosters(field).length : null;
+        const action = remaining > 1 ? 'Follow the ' + remaining + ' remaining teams' : remaining === 1 ? 'View winner' : 'Survival standings';
+        return { week, remaining, label: 'Eliminated in Week ' + week, action };
+    }
+
     // The full picture for a league, in one call.
     function state(opts) {
         opts = opts || {};
@@ -157,7 +171,7 @@
             : atBottom ? 'The axe is circling, but the door is still open. Check your remaining starters before we light the candles.'
                 : 'Sweaty-palms territory. Check your remaining starters; let’s keep the axe somebody else’s problem. 😅';
         return {status:'projected',title,detail,message,tone:atBottom?'bad':'neutral',placesAbove,noMoves,
-            conditional:active.some(r=>App.LeagueLiveScores?.finishAssumption?.((board.rows||[]).find(row=>String(row.roster_id)===String(r.roster_id)),projections))};
+            conditional:active.some(r=>App.LeagueLiveScores?.finishAssumption?.((board.rows||[]).find(row=>String(row.roster_id)===String(r.roster_id)),projections,playersData,games))};
     }
 
     const api = {
@@ -165,7 +179,7 @@
         isChopped, lastChoppedLeg, finalChopWeek,
         eliminatedWeek, isEliminated, isAliveInWeek,
         aliveRosters, eliminatedRosters,
-        state, survivalInsight,
+        state, survivalInsight, spectator,
     };
     App.Chopped = api;
     /* global module */

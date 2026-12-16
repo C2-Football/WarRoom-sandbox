@@ -50,7 +50,7 @@ function WrWireBylawsEditor({ league, state, report, priorSeasons, retry }) {
         event.target.value = '';
         if (!file) return;
         act(async () => {
-            if (!/\.(txt|md|markdown)$/i.test(file.name)) throw Error('Choose a plain-text or Markdown file, or paste the text below.');
+            if (!/\.(txt|md|markdown)$/i.test(file.name)) throw Error('Choose a plain-text or Markdown file, or enter the text directly.');
             if (file.size > api.MAX_TEXT * 4) throw Error('Choose a document with up to 64,000 characters.');
             const value = (await file.text()).replace(/^\uFEFF/, '');
             if (!api.validText(value)) throw Error('Choose readable text up to 64,000 characters.');
@@ -66,14 +66,14 @@ function WrWireBylawsEditor({ league, state, report, priorSeasons, retry }) {
             if (!previous || previous.title !== title || previous.text !== draft || previous.category !== category) submission.current = { title, text: draft, category };
             await api.save(league, title, draft, category, submission.current);
             submission.current = null;
-            if (mounted.current) { setDraft(''); setTitle(''); setNotice('Imported.'); }
+            if (mounted.current) { setDraft(''); setTitle(''); setNotice('Source imported.'); }
         });
     };
     const verified = !api.forecastHold(league, state) && !window.App?.PlayoffSeeding?.formatHold?.(league, priorSeasons);
     const psycho = verified && window.WrWireSeventhSeed?.applies(league, priorSeasons);
     const docs = state?.docs || [];
     return <section className="wr-wire-bylaws-editor" aria-label="League rules and reporting notes">
-        <header><h3>League rules &amp; notes</h3></header>
+        <header><h3>League rules &amp; reporting notes</h3></header>
         {verified && window.WrWireFieldSeeding?.isCtb(league) && <section className="wr-wire-seed-rule"><h4>CTB playoff qualification</h4><p>{window.WrWireFieldSeeding.ctbRule.text}</p></section>}
         {psycho && <section className="wr-wire-seed-rule"><h4>Seventh-seed tiebreaker</h4><p>{window.WrWireSeventhSeed.qualification}</p>
             <ol>{window.WrWireSeventhSeed.tiebreakers.map(step => <li key={step}>{step}</li>)}</ol>
@@ -99,9 +99,10 @@ function WrWireBylawsEditor({ league, state, report, priorSeasons, retry }) {
         </li>)}</ul>}
         {window.App?.AccountStorage?.owner?.() ? <form onSubmit={save}>
             <label>Source type<select value={category} disabled={busy} onChange={e => setCategory(e.target.value)}><option value="bylaws">League bylaws</option><option value="general">Reporting note</option><option value="playoff_ruling">Playoff ruling</option></select></label>
-            {category!=='bylaws' && <p>{category === 'playoff_ruling' ? 'The newest ruling overrides this season’s playoff report until removed.' : 'Appears in the latest edition under its source title.'}</p>}
+            {category === 'playoff_ruling' && <p role="status">The latest ruling takes precedence in this season’s playoff report until removed.</p>}
+            {category === 'general' && <p role="status">Published under the source title in your latest edition.</p>}
             <label>Source title (optional)<input value={title} maxLength={100} onChange={e => setTitle(e.target.value)} disabled={busy} /></label>
-            <label>Source text (64,000 characters max)<textarea value={draft} maxLength={api.MAX_TEXT} onChange={e => setDraft(e.target.value)} disabled={busy} rows={5} /></label>
+            <label>{'Source text · ' + api.MAX_TEXT.toLocaleString('en-US') + ' characters max'}<textarea value={draft} maxLength={api.MAX_TEXT} onChange={e => setDraft(e.target.value)} disabled={busy} rows={5} /></label>
             <div className="wr-wire-source-actions"><input ref={fileInput} type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" aria-label="Choose a league rules file" hidden onChange={pick} />
                 <button type="button" disabled={busy} onClick={() => fileInput.current?.click()}>Choose .txt or .md file</button>
                 <button type="submit" disabled={busy || !draft.trim()}>Import for my account</button></div>

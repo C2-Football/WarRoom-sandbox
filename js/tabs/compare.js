@@ -20,7 +20,7 @@ function ComparePhoneSection({ phone, title, children }) {
 window._wrCompareRawCache = window._wrCompareRawCache || {};
 
 function CompareTab({
-    standardLeague, rosterReturnRef, setActiveTab,
+    standardLeague, rosterReturnRef, setActiveTab, routeView,
     currentLeague,
     leagueSkin,
     myRoster,
@@ -42,10 +42,12 @@ function CompareTab({
     const replacementIntent = window._wrPlayerCompareTarget;
     const pendingPlayerReplacement = playerHandoff?.matches(replacementIntent, currentLeague, sleeperUserId)
         && replacementIntent.playerIds.every(pid => !!playersData?.[pid]) ? replacementIntent : null;
-    const playerHandoffScope = JSON.stringify(playerHandoff?.context(currentLeague, sleeperUserId) || {});
+    const playerHandoffScope = playerHandoff?.scope(currentLeague, sleeperUserId);
+    const rosterReturnScope = JSON.stringify(playerHandoff?.context(currentLeague, sleeperUserId) || {});
     const intelReady = !!window.App?.LI_LOADED && String(window.App?.LI?.sourceLeagueId || '') === String(leagueId);
     function comparisonValues() {
         if (!seasonalFormat && !intelReady) return {};
+        if (window.App?.PlayerValue?.quote) return window.App.PlayerValue.valueMap({ league:currentLeague, skin:resolvedLeagueSkin });
         const raw = intelReady ? window.App?.LI?.playerScores || {} : {};
         if (resolvedLeagueSkin?.type === 'keeper' && typeof window.App?.PlayerValue?.getKeeperValue === 'function') {
             return new Proxy(raw, { get: (target, pid) => typeof pid === 'string' && Number.isFinite(target[pid]) && target[pid] >= 0
@@ -70,33 +72,14 @@ function CompareTab({
     }, [currentLeague, playersData, statsData, stats2025Data, priorStatsSeason, resolvedLeagueSkin, scoringRevision, intelReady]);
     const [compareTeamId, setCompareTeamId] = React.useState(() => {
         try {
-            const preselect = window._wrComparePreselect;
-            if (preselect != null && preselect !== '') return String(preselect);
-            const stored = localStorage.getItem('wr_compare_team_' + (leagueId || 'default'));
+            const stored = localStorage.getItem('wr_compare_team_' + playerHandoffScope);
             return stored || null;
         } catch { return null; }
     });
-    const [compareScope, setCompareScope] = React.useState(() => {
-        try {
-            if (pendingPlayerReplacement) return 'players';
-            // A player card deep-linked into compare → land directly in Players mode.
-            if (window._wrAddComparePlayer != null && window._wrAddComparePlayer !== '') return 'players';
-            return localStorage.getItem('wr_compare_scope_' + (leagueId || 'default')) || 'duel';
-        } catch { return 'duel'; }
-    });
-    // Players mode: up to 4 players compared straight on DHQ + signals.
-    const [comparePlayerIds, setComparePlayerIds] = React.useState(() => {
-        try {
-            if (pendingPlayerReplacement) return pendingPlayerReplacement.playerIds.slice();
-            const raw = localStorage.getItem('wr_compare_players_' + (leagueId || 'default'));
-            const list = raw ? JSON.parse(raw).map(String) : [];
-            // Merge any pending deep-link target so it survives a remount even if the
-            // ~50ms event misses a brief mount (e.g. tab churn).
-            const pending = window._wrAddComparePlayer;
-            if (pending != null && pending !== '' && !list.includes(String(pending))) list.push(String(pending));
-            return list.slice(0, 4);
-        } catch { return []; }
-    });
+    const routeScope = ['players', 'group', 'division', 'league'].includes(routeView) ? routeView : 'duel';
+    const [compareScope, setCompareScope] = React.useState(pendingPlayerReplacement ? 'players' : routeScope);
+    const [comparePlayerIds, setComparePlayerIds] = React.useState(() =>
+        pendingPlayerReplacement?.playerIds.slice() || playerHandoff?.read(currentLeague, sleeperUserId) || []);
     const [playerQuery, setPlayerQuery] = React.useState('');
     const playerSearchRef = React.useRef(null);
     // Phone (≤767) only: the add-player search opens in a WR.Sheet instead
@@ -104,19 +87,19 @@ function CompareTab({
     const [searchOpen, setSearchOpen] = React.useState(false);
     const [manualCompareIds, setManualCompareIds] = React.useState(() => {
         try {
-            const raw = localStorage.getItem('wr_compare_group_' + (leagueId || 'default'));
+            const raw = localStorage.getItem('wr_compare_group_' + playerHandoffScope);
             return raw ? JSON.parse(raw).map(String) : [];
         } catch { return []; }
     });
     const [selectedDivision, setSelectedDivision] = React.useState(() => {
-        try { return localStorage.getItem('wr_compare_division_' + (leagueId || 'default')) || ''; } catch { return ''; }
+        try { return localStorage.getItem('wr_compare_division_' + playerHandoffScope) || ''; } catch { return ''; }
     });
     const [h2hState, setH2hState] = React.useState({ loading: false, meetings: [], error: null, loadedFor: null });
     const [teamRankMetric, setTeamRankMetric] = React.useState(() => {
-        try { const saved = localStorage.getItem('wr_compare_team_metric_v1_' + leagueId); return ['total', 'starterTotal', 'totalAssets'].includes(saved) ? saved : 'total'; } catch { return 'total'; }
+        try { const saved = localStorage.getItem('wr_compare_team_metric_v1_' + playerHandoffScope); return ['total', 'starterTotal', 'totalAssets'].includes(saved) ? saved : 'total'; } catch { return 'total'; }
     });
     const [playerMetricIds, setPlayerMetricIds] = React.useState(() => {
-        try { const saved = JSON.parse(localStorage.getItem('wr_compare_metrics_v1_' + leagueId)); return Array.isArray(saved) && saved.length ? [...new Set(saved.filter(id => typeof id === 'string'))].slice(0, 6) : null; } catch { return null; }
+        try { const saved = JSON.parse(localStorage.getItem('wr_compare_metrics_v1_' + playerHandoffScope)); return Array.isArray(saved) && saved.length ? [...new Set(saved.filter(id => typeof id === 'string'))].slice(0, 6) : null; } catch { return null; }
     });
     const [draftData, setDraftData] = React.useState(null);
     const [draftRefresh, requestDraftRefresh] = React.useReducer(value => value + 1, 0);
@@ -169,13 +152,10 @@ function CompareTab({
     // earlier in the babel chain, so presence is fixed for the page's
     // lifetime; every kit-dependent phone branch gates on _phoneKit and
     // falls back to the existing desktop markup when the kit is absent.
-    const _kitReady = !!(window.WR && window.WR.HeroCard && window.WR.AssetRow && window.WR.FilterPill && window.WR.Sheet && window.WR.ActionBar);
+    const _kitReady = !!(window.WR && window.WR.FilterPill && window.WR.Sheet);
     const _phoneKit = isPhone && _kitReady;
-    const WrHeroCard = _kitReady ? window.WR.HeroCard : null;
-    const WrAssetRow = _kitReady ? window.WR.AssetRow : null;
     const WrFilterPill = _kitReady ? window.WR.FilterPill : null;
     const WrPhoneSheet = _kitReady ? window.WR.Sheet : null;
-    const WrPhoneActionBar = _kitReady ? window.WR.ActionBar : null;
     // Phone duel formatting (owner ask 2026-07-12): the Full-Roster-by-Position
     // section caps each room to the top rows with a per-position expander —
     // uncapped it ran 30+ rows × 9 rooms and the page scrolled forever.
@@ -192,50 +172,7 @@ function CompareTab({
         return { label: 'Hold Lens', hint: 'Strategy says stand pat — read the field before moving.', color: 'var(--silver)' };
     })();
 
-    React.useEffect(() => {
-        const onOpenCompare = (event) => {
-            const rid = event?.detail?.rosterId || window._wrComparePreselect;
-            if (rid != null && rid !== '') {
-                setCompareScope('duel');
-                setCompareTeamId(String(rid));
-            }
-        };
-        window.addEventListener('wr:open-compare', onOpenCompare);
-        return () => window.removeEventListener('wr:open-compare', onOpenCompare);
-    }, []);
-
-    // Players mode deep-link: a player card's Compare button sets
-    // window._wrAddComparePlayer then fires wr:add-compare-player. We consume the
-    // global on mount (covers the lazy-mount race) AND listen for the event
-    // (covers the already-mounted case). Adds dedupe + cap so double-fire is safe.
-    React.useEffect(() => {
-        const addId = (pid) => {
-            if (pid == null || pid === '') return;
-            const key = String(pid);
-            setComparePlayerIds(prev => {
-                const list = prev.map(String);
-                if (list.includes(key)) return prev;
-                return [...list, key].slice(0, 4);
-            });
-        };
-        const consumeGlobal = () => {
-            const pending = window._wrAddComparePlayer;
-            if (pending != null && pending !== '') {
-                addId(pending);
-                setCompareScope('players');
-            }
-            try { delete window._wrAddComparePlayer; } catch { window._wrAddComparePlayer = null; }
-        };
-        consumeGlobal();
-        const onAddCompare = (event) => {
-            const pid = event?.detail?.pid != null ? event.detail.pid : window._wrAddComparePlayer;
-            addId(pid);
-            setCompareScope('players');
-            try { delete window._wrAddComparePlayer; } catch { window._wrAddComparePlayer = null; }
-        };
-        window.addEventListener('wr:add-compare-player', onAddCompare);
-        return () => window.removeEventListener('wr:add-compare-player', onAddCompare);
-    }, []);
+    React.useEffect(() => { setCompareScope(routeScope); }, [routeScope]);
 
     // Scoped replacements seed an exact pair (or one player for an open roster
     // spot). The pending intent covers a lazy mount; the event covers a tab
@@ -263,32 +200,24 @@ function CompareTab({
 
     React.useEffect(() => {
         if (!leagueId || !compareTeamId) return;
-        try { localStorage.setItem('wr_compare_team_' + leagueId, String(compareTeamId)); } catch {}
+        try { localStorage.setItem('wr_compare_team_' + playerHandoffScope, String(compareTeamId)); } catch {}
     }, [leagueId, compareTeamId]);
     React.useEffect(() => {
         if (!leagueId) return;
-        try { localStorage.setItem('wr_compare_scope_' + leagueId, compareScope); } catch {}
-    }, [leagueId, compareScope]);
-    React.useEffect(() => {
-        if (!leagueId) return;
-        try { localStorage.setItem('wr_compare_group_' + leagueId, JSON.stringify(manualCompareIds)); } catch {}
+        try { localStorage.setItem('wr_compare_group_' + playerHandoffScope, JSON.stringify(manualCompareIds)); } catch {}
     }, [leagueId, manualCompareIds]);
     React.useEffect(() => {
         if (!leagueId) return;
-        try { localStorage.setItem('wr_compare_division_' + leagueId, selectedDivision); } catch {}
+        try { localStorage.setItem('wr_compare_division_' + playerHandoffScope, selectedDivision); } catch {}
     }, [leagueId, selectedDivision]);
     React.useEffect(() => {
         if (!leagueId) return;
-        try { localStorage.setItem('wr_compare_players_' + leagueId, JSON.stringify(comparePlayerIds)); } catch {}
-    }, [leagueId, comparePlayerIds]);
-    React.useEffect(() => {
-        if (!leagueId) return;
-        try { localStorage.setItem('wr_compare_team_metric_v1_' + leagueId, teamRankMetric); } catch {}
+        try { localStorage.setItem('wr_compare_team_metric_v1_' + playerHandoffScope, teamRankMetric); } catch {}
     }, [leagueId, teamRankMetric]);
     React.useEffect(() => {
         if (!leagueId) return;
         try {
-            const key = 'wr_compare_metrics_v1_' + leagueId;
+            const key = 'wr_compare_metrics_v1_' + playerHandoffScope;
             if (playerMetricIds === null) localStorage.removeItem(key);
             else localStorage.setItem(key, JSON.stringify(playerMetricIds));
         } catch {}
@@ -462,22 +391,11 @@ function CompareTab({
     const posRankMap = React.useMemo(() => {
         const np = window.App?.normPos || ((x) => x);
         const sc = comparisonValues();
-        const byPos = {};
-        Object.keys(sc).forEach(pid => {
-            const pl = playersData?.[pid] || playersData?.[String(pid)];
-            if (!pl) return;
-            const pos = np(pl.position);
-            const v = sc[pid];
-            if (!Number.isFinite(v) || v < 0) return;
-            (byPos[pos] = byPos[pos] || []).push([String(pid), v]);
-        });
-        const rank = {};
-        Object.keys(byPos).forEach(pos => {
-            const rows = byPos[pos].sort((a, b) => b[1] - a[1]);
-            rows.forEach(row => { rank[row[0]] = rows.findIndex(other => other[1] === row[1]) + 1; });
-        });
-        return rank;
-    }, [playersData, currentLeague, statsData, stats2025Data, resolvedLeagueSkin, scoringRevision, intelReady]);
+        return window.App?.PlayerValue?.positionRanks?.({
+            ids:Object.keys(sc), players:playersData, valueOf:pid=>sc[pid], normalize:np,
+            population:'all valued', measure:valueLabel, season:currentLeague?.season, cutoff:window.S?.currentWeek,
+        }) || {};
+    }, [playersData, currentLeague, statsData, stats2025Data, resolvedLeagueSkin, scoringRevision, intelReady, window.App?.LI?.playerScores, window.S?.currentWeek, window.App?.PlayerValue?.rosState?.()]);
 
     if (!myRoster) {
         return <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--silver)' }}>No roster found</div>;
@@ -497,17 +415,6 @@ function CompareTab({
         return user?.metadata?.team_name || user?.display_name || fallback || ('Team ' + (roster?.roster_id ?? ''));
     };
     const leagueSeason = parseInt(currentLeague?.season, 10) || new Date().getFullYear();
-    const draftRounds = Number(currentLeague?.settings?.draft_rounds || 5);
-    const leagueTeamCount = (currentLeague?.rosters || []).length || 12;
-    const pickMidSlot = Math.ceil(leagueTeamCount / 2);
-    const getPickValue = (year, round) => {
-        const rd = Number(round) || 1;
-        const pickNumber = (rd - 1) * leagueTeamCount + pickMidSlot;
-        if (typeof window.getIndustryPickValue === 'function') return window.getIndustryPickValue(pickNumber, leagueTeamCount, draftRounds);
-        const sharedValue = window.App?.PlayerValue?.getPickValue?.(year, rd, leagueTeamCount, pickMidSlot);
-        if (sharedValue != null) return sharedValue;
-        return null;
-    };
     const draftContextKey = String(currentLeague?.season || '') + ':' + String(leagueId);
     const scopedDraftData = draftData?.contextKey === draftContextKey ? draftData : null;
     const verifiedDraftLeague = scopedDraftData?.context ? { ...currentLeague, ...scopedDraftData.context }
@@ -515,20 +422,17 @@ function CompareTab({
         : { ...currentLeague, tradedPicks: undefined, _pickFeedState: 'unavailable', _draftInventory: undefined, _draftInventoryState: 'unavailable' };
     const getDraftCapital = roster => window.App.TeamComparison.draftCapital({
         roster, league: verifiedDraftLeague, skin: resolvedLeagueSkin,
-        rosterById, getOwnerName, getPickValue,
+        rosterById, getOwnerName,
     });
     const getFaab = (roster) => {
-        const isFaab = currentLeague?.settings?.waiver_type === 2 || Number(currentLeague?.settings?.waiver_budget || 0) > 0;
-        const budget = isFaab && Number.isFinite(currentLeague?.settings?.waiver_budget) ? Math.max(0, currentLeague.settings.waiver_budget) : null;
-        const spent = Number.isFinite(roster?.settings?.waiver_budget_used) ? Math.max(0, roster.settings.waiver_budget_used) : null;
-        const remaining = budget != null && spent != null ? Math.max(0, budget - spent) : null;
+        const {isFAAB:isFaab, budget,spent,remaining} = window.App.FaabPolicy.read(currentLeague,roster);
         return {
             isFaab,
             budget,
             spent,
             remaining,
             pct: budget && remaining != null ? Math.round(remaining / budget * 100) : null,
-            label: !isFaab ? 'No FAAB' : remaining == null ? 'FAAB unreported' : '$' + remaining + ' / $' + budget,
+            label: !isFaab && budget===0 ? 'No FAAB' : remaining == null ? 'FAAB unreported' : '$' + remaining + ' / $' + budget,
         };
     };
     const myName = getOwnerName(myRoster, 'You');
@@ -567,6 +471,7 @@ function CompareTab({
     const selectedLeagueTeams = opponentOptions;
     const setScope = (scope) => {
         setCompareScope(scope);
+        setActiveTab?.('compare', { view: scope === 'duel' ? 'teams' : scope });
         if (scope === 'duel' && !compareTeamId && opponentOptions[0]) setCompareTeamId(String(opponentOptions[0].rosterId));
     };
     const toggleManualTeam = (id) => {
@@ -579,14 +484,13 @@ function CompareTab({
         else if (preset === 'division') setManualCompareIds((divisions[myDivision] || []).map(t => String(t.rosterId)));
         else if (preset === 'clear') setManualCompareIds([]);
     };
-    const addComparePlayer = (pid) => {
-        if (pid == null || pid === '') return;
-        const key = String(pid);
-        setComparePlayerIds(prev => prev.map(String).includes(key) ? prev : [...prev.map(String), key].slice(0, 4));
-        setPlayerQuery('');
-    };
-    const removeComparePlayer = (pid) => setComparePlayerIds(prev => prev.filter(x => String(x) !== String(pid)));
-    const clearComparePlayers = () => setComparePlayerIds([]);
+    const savePlayers = ids => setComparePlayerIds(playerHandoff.save(currentLeague, sleeperUserId, ids));
+    const addComparePlayer = (pid, trigger) => playerHandoff.choose({
+        league: currentLeague, userId: sleeperUserId, playersData, pid, trigger,
+        commit: ids => { savePlayers(ids); setPlayerQuery(''); setSearchOpen(false); },
+    });
+    const removeComparePlayer = pid => savePlayers(comparePlayerIds.filter(id => id !== String(pid)));
+    const clearComparePlayers = () => savePlayers([]);
     // Mirrors tierFromDhq in player-card.js so the Players cards label tiers the
     // same way the full card does.
     const tierLabelFromDhq = (dhq) => dhq >= 7000 ? { label: 'Elite', color: 'var(--good)' }
@@ -602,12 +506,7 @@ function CompareTab({
     const calcFieldStats = pid => window.App.PlayerComparison.summarize({
         pid, statsData: statsRefForField, priorData: stats2025RefForField, season: leagueSeason, priorStatsSeason,
         position: normPos(playersData?.[pid]?.position),
-        calcPPG: row => {
-            const points = typeof window.App.LeagueStats?.score === 'function'
-                ? window.App.LeagueStats.score(row, scoringForField, normPos(playersData?.[pid]?.position))
-                : window.App.calcRawPts?.(row, scoringForField);
-            return points != null && row.gp > 0 ? points / row.gp : null;
-        },
+        scoring: scoringForField, nativeOnly: window.App.LeagueStats?.nativeOnly?.(currentLeague),
     });
     const enrichFieldPlayer = (pid) => {
         const p = playersData?.[pid] || playersData?.[String(pid)];
@@ -642,7 +541,7 @@ function CompareTab({
         const pickCapital = getDraftCapital(roster);
         const faab = getFaab(roster);
         const user = (currentLeague?.users || []).find(u => sameId(u.user_id, roster.owner_id));
-        const record = [summary.record.wins, summary.record.losses].map(n => n == null ? '—' : n).join('-') + (summary.record.ties > 0 ? '-' + summary.record.ties : '');
+        const record = window.App.SportsScore.record(summary.record);
         return {
             ...summary, roster, rosterId: String(roster.roster_id), isMine: !!isMine,
             name: isMine ? myName : (teamOption?.name || getOwnerName(roster, 'Team ' + roster.roster_id)),
@@ -709,10 +608,7 @@ function CompareTab({
     });
     const renderScopeControls = () => (
         isPhone ? (
-            // Phone (≤767): scope pills re-pour as the shared .wr-seg
-            // segmented sub-nav (P2) — same lenses, same setScope setters;
-            // the seg scrolls horizontally when the five don't fit.
-            <label className="la-view-select">Compare<select value={compareScope} onChange={event => setScope(event.target.value)}>{[['duel','Teams'],['players','Players'],['group','Group'],['division','Division'],['league','League']].map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+            <label className="la-view-select"><select aria-label="Compare mode" value={compareScope} onChange={event => setScope(event.target.value)}>{[['duel','Teams'],['players','Players'],['group','Group'],['division','Division'],['league','League']].map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         ) : (
         <div className="wr-module-nav">
             {[
@@ -734,10 +630,6 @@ function CompareTab({
             return (
                 <div className="tcmp-field-controls" style={{ ...panelStyle, padding: '12px', marginBottom: '14px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '10px' }}>
-                        <div>
-                            <div style={{ ...labelStyle, color: 'var(--gold)', opacity: 1 }}>Group Builder</div>
-                            <div style={{ fontSize: isPhone ? '14px' : '0.72rem', color: 'var(--silver)', opacity: 0.68 }}>Pick any 2 or more teams for a custom field. Your team is optional.</div>
-                        </div>
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                             <button onClick={() => pickManualPreset('threats')} style={smallButtonStyle(false)}>Top 4 {valueShortLabel}</button>
                             <button onClick={() => pickManualPreset('closest')} style={smallButtonStyle(false)}>Closest 4</button>
@@ -795,7 +687,7 @@ function CompareTab({
         if (profile) profilesById.set(profile.rosterId, profile);
       });
       const profiles = [...profilesById.values()];
-      if (profiles.length < 2) return <section className="tcmp-showcase tcmp-empty">{!standardLeague && <span className="tcmp-kicker">DYNASTY HQ / TEAM COMPARE</span>}<h2>{standardLeague ? 'Team comparison' : 'Build your rivalry.'}</h2><p>Select another team to compare rosters, starters, and position strengths.</p></section>;
+      if (profiles.length < 2) return opponentOptions.length ? null : <p role="status">No other teams available.</p>;
       const assetsAvailable = profiles.every(p => p.assetsComplete);
       const metric = teamRankMetric === 'totalAssets' && !assetsAvailable ? 'total' : teamRankMetric;
       const metricLabel = metric === 'starterTotal' ? 'Submitted starter value' : metric === 'totalAssets' ? 'Roster + draft value' : 'Roster value';
@@ -851,14 +743,14 @@ function CompareTab({
       };
       const cardStat = (label, value, note) => <div><dt>{label}</dt><dd>{value}</dd>{note ? <small>{note}</small> : null}</div>;
       return <section className="tcmp-showcase" aria-label={duel ? 'Team head-to-head comparison' : fieldLabel + ' team comparison'}>
-                <header className="tcmp-heading"><div>{!standardLeague && <span className="tcmp-kicker">DYNASTY HQ / TEAM COMPARE · {fieldLabel}</span>}<h2>{standardLeague ? fieldLabel : duel ? 'Who owns the edge?' : 'See the whole field.'}</h2>{(!standardLeague || compareScope === 'group' || compareScope === 'division') && <p>{fieldSub}</p>}</div><span className="tcmp-basis">{valueShortLabel} values · {leagueSeason}</span></header>
+                {fieldSub && <p className="tcmp-basis">{fieldSub}</p>}
                 {!intelReady && ['dynasty', 'keeper'].includes(resolvedLeagueSkin?.type) ? <p role="status">Player values are loading for this league. Records and reported scoring remain available.</p> : null}
-                <div className="tcmp-toolbar"><label>Compare by <select aria-label="Rank teams by" value={metric} onChange={event => setTeamRankMetric(event.target.value)}><option value="total">Roster value</option><option value="starterTotal">Submitted starter value</option>{assetsAvailable ? <option value="totalAssets">Roster + draft value</option> : null}</select></label><span>{profiles.length} teams · {metricLabel}</span></div>
+                <div className="tcmp-toolbar"><label>Compare by <select aria-label="Rank teams by" value={metric} onChange={event => setTeamRankMetric(event.target.value)}><option value="total">Roster value</option><option value="starterTotal">Submitted starter value</option>{assetsAvailable ? <option value="totalAssets">Roster + draft value</option> : null}</select></label><span>{!duel && profiles.length + ' teams · '}{leagueSeason}</span></div>
                 <div className="tcmp-deck" data-count={displayProfiles.length}>
                     {displayProfiles.map(profile => <article className="tcmp-team-card" key={profile.rosterId} style={{
             '--team-accent': accent(profile)
           }}>
-                        <div className="tcmp-card-top"><span>{profile.isMine ? 'Your franchise' : duel ? 'The challenger' : 'In the field'}</span><strong>{rankText(profile)}</strong></div>
+                        <div className="tcmp-card-top"><span>{profile.isMine ? 'Your team' : null}</span><strong>{rankText(profile)}</strong></div>
                         <div className="tcmp-card-identity"><span className="tcmp-avatar">{profile.name.split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase()}{profile.avatar ? <img src={profile.avatar} alt="" onError={event => {
                   event.currentTarget.style.display = 'none';
                 }} /> : null}</span><div><h3 className={profile.name.length > 36 ? 'tcmp-long-name' : undefined}>{profile.name}</h3><p>{profile.record} · {getDivisionName(profile.division)}</p></div></div>
@@ -866,7 +758,7 @@ function CompareTab({
                         <div className="tcmp-track"><i style={{
                 width: Math.min(100, profile[metric] / topValue * 100) + '%'
               }} /></div>
-                        <dl className="tcmp-card-stats">{cardStat('Starters', known(profile.starterTotal, profile.starterComplete), valueShortLabel + ' value')}{cardStat('Bench / reserves', known(profile.benchTotal, profile.complete && profile.starterComplete), valueShortLabel + ' value')}{cardStat('Avg. roster age', profile.averageAge == null ? '—' : number(profile.averageAge), 'Known player ages')}{cardStat('Points for', number(profile.pointsFor), leagueSeason + ' season')}</dl>
+                        <dl className="tcmp-card-stats">{cardStat('Starters', known(profile.starterTotal, profile.starterComplete))}{cardStat('Bench / reserves', known(profile.benchTotal, profile.complete && profile.starterComplete))}{cardStat('Avg. roster age', profile.averageAge == null ? '—' : number(profile.averageAge))}{cardStat('Points for', window.App.SportsScore.points(profile.pointsFor))}</dl>
                         <div className="tcmp-core" aria-label={profile.name + ' highest-value players'}>{profile.players.filter(player => Number.isFinite(scores[player.pid]) && scores[player.pid] >= 0).sort((a, b) => b.dhq - a.dhq).slice(0, 3).map(player => <button key={player.pid} title="Open player card" onClick={() => openPlayerCard(player.pid)} aria-label={'Open ' + player.p.full_name + ' player details'}><img src={'https://sleepercdn.com/content/nfl/players/thumb/' + player.pid + '.jpg'} alt="" onError={event => {
                   event.currentTarget.style.display = 'none';
                 }} /><span>{player.p.last_name || player.p.full_name}</span></button>)}</div>
@@ -874,10 +766,11 @@ function CompareTab({
                     </article>)}
                 </div>
                 {profiles.length > 4 ? <p className="tcmp-card-note">Featured: {focus.isMine ? 'your team' : focus.name} and three rivals. All {profiles.length} teams appear in the ranking below.</p> : null}
-                <div className="tcmp-read"><strong>The comparison read</strong><p>{read}</p>{gm.hasStrategy && focus.isMine ? <small title={gmPostureFrame.hint}>{gmPostureFrame.label}</small> : null}</div>
-                <div className="tcmp-strengths"><div><span>{focus.isMine ? 'Your' : focus.name + ' ·'} strongest advantage</span><strong>{strength ? posLabel(strength.pos) + ' · ' + signed(Math.round(strength.diff)) : 'No clear room advantage'}</strong><p>{strength ? 'Roster value over ' + (duel ? 'the opponent' : 'the other teams’ average') + '.' : 'No fully valued position has a positive gap.'}</p></div><div><span>{focus.isMine ? 'Your' : focus.name + ' ·'} biggest gap</span><strong>{exposure ? posLabel(exposure.pos) + ' · ' + signed(Math.round(exposure.diff)) : 'No clear room deficit'}</strong><p>{exposure ? 'Roster value below ' + (duel ? 'the opponent' : 'the other teams’ average') + '.' : 'No fully valued position has a negative gap.'}</p></div></div>
+                <div className="tcmp-read"><p>{read}</p>{gm.hasStrategy && focus.isMine ? <small title={gmPostureFrame.hint}>{gmPostureFrame.label}</small> : null}</div>
+                {!duel && <h3>Roster value vs. other teams’ average</h3>}
+                <div className="tcmp-strengths"><div><span>{focus.isMine ? 'Your' : focus.name + ' ·'} largest value lead</span><strong>{strength ? posLabel(strength.pos) + ' · ' + signed(Math.round(strength.diff)) : 'No lead in fully valued positions'}</strong></div><div><span>{focus.isMine ? 'Your' : focus.name + ' ·'} largest value gap</span><strong>{exposure ? posLabel(exposure.pos) + ' · ' + signed(Math.round(exposure.diff)) : 'No deficit in fully valued positions'}</strong></div></div>
                 <div className="tcmp-panels">
-                    <section className="tcmp-panel"><div className="tcmp-panel-heading"><div><h3>{duel ? 'Position advantages' : 'Position leaderboard'}</h3><p>Full-roster {valueShortLabel} value by room</p></div><span>{activePositions.length} rooms</span></div>
+                    <section className="tcmp-panel"><div className="tcmp-panel-heading"><div><h3>{duel ? 'Position advantages' : 'Position leaderboard'}</h3></div><span>{valueShortLabel}</span></div>
                         {duel ? <div className="tcmp-room-list">{activePositions.map(pos => {
                 const a = profiles[0],
                   b = profiles[1],
@@ -895,7 +788,7 @@ function CompareTab({
                       width: (p.posTotals[activePos] || 0) / roomMax * 100 + '%'
                     }} /></div><span>{known(p.posTotals[activePos] || 0, p.posComplete[activePos])}</span></div>)}</div>{!roomComplete ? <p>Some room values are partial; no position ranks are awarded.</p> : null}</React.Fragment>}
                     </section>
-                    <section className="tcmp-panel"><div className="tcmp-panel-heading"><div><h3>{duel ? 'The numbers side by side' : 'Team power board'}</h3><p>{duel ? 'Roster depth, capital, and waiver flexibility' : 'Ranked by ' + metricLabel.toLowerCase() + '. Open a rival to compare head to head.'}</p></div></div><div className="tcmp-ranking">{ranked.map(({
+                    <section className="tcmp-panel"><div className="tcmp-panel-heading"><div><h3>{duel ? 'Team totals' : 'Team rankings'}</h3></div></div><div className="tcmp-ranking">{ranked.map(({
                 profile: p,
                 rank,
                 tied
@@ -906,8 +799,8 @@ function CompareTab({
                   }} /></div></div>)}</div></section>
                 </div>
                 {duel ? renderTeamHistory(profiles[1]) : null}
-                <details className="tcmp-details"><summary>Draft capital & waiver budgets<small>Ownership, estimated values, and FAAB</small></summary><div className="tcmp-details-body">{['dynasty', 'keeper'].includes(resolvedLeagueSkin?.type) && window.App?.TeamComparisonData ? <div className="tcmp-draft-refresh"><button type="button" disabled={scopedDraftData?.loading} onClick={() => requestDraftRefresh()} style={smallButtonStyle(false)}>{scopedDraftData?.loading ? 'Checking draft ownership…' : 'Refresh draft data'}</button>{scopedDraftData?.error ? <p role="status">{scopedDraftData.error}</p> : null}</div> : null}<div className="tcmp-capital-grid">{profiles.map(p => <article key={p.rosterId}><h4>{p.name}</h4><p>{p.pickCapital.note}</p>{p.pickCapital.picks.length ? <React.Fragment><p>{p.pickCapital.count} picks{p.pickCapital.valued ? ' · ' + number(p.pickCapital.totalValue) + ' estimated ' + valueShortLabel : ' · unpriced rights'}</p><ul>{Object.entries(p.pickCapital.byYear).map(([year, count]) => <li key={year}>{year} · {count} picks</li>)}</ul><p>Top picks: {p.pickCapital.topPicks.map(pick => pick.label).join(' · ')}</p></React.Fragment> : null}<p>{p.faab.isFaab ? p.faab.remaining == null ? 'FAAB budget or spending is unreported.' : faabLeft(p) + ' of $' + p.faab.budget + ' FAAB remaining' : 'No FAAB budget in this league'}</p></article>)}</div></div></details>
-                <details className="tcmp-details"><summary>Full rosters by position<small>Open any player for the full card</small></summary><div className="tcmp-details-body">{profiles.length > 4 ? <p>Showing the four featured teams. Open a rival from the power board for a full head-to-head roster comparison.</p> : null}{activePositions.map(pos => {
+                <details className="tcmp-details"><summary>Draft capital & waiver budgets</summary><div className="tcmp-details-body">{['dynasty', 'keeper'].includes(resolvedLeagueSkin?.type) && window.App?.TeamComparisonData ? <div className="tcmp-draft-refresh"><button type="button" disabled={scopedDraftData?.loading} onClick={() => requestDraftRefresh()} style={smallButtonStyle(false)}>{scopedDraftData?.loading ? 'Checking draft ownership…' : 'Refresh draft data'}</button>{scopedDraftData?.error ? <p role="status">{scopedDraftData.error}</p> : null}</div> : null}<div className="tcmp-capital-grid">{profiles.map(p => <article key={p.rosterId}><h4>{p.name}</h4><p>{p.pickCapital.note}</p>{p.pickCapital.picks.length ? <React.Fragment><p>{p.pickCapital.count} picks{p.pickCapital.valued ? ' · ' + number(p.pickCapital.totalValue) + ' estimated ' + valueShortLabel : ' · unpriced rights'}</p><ul>{Object.entries(p.pickCapital.byYear).map(([year, count]) => <li key={year}>{year} · {count} picks</li>)}</ul><p>Top picks: {p.pickCapital.topPicks.map(pick => pick.label).join(' · ')}</p></React.Fragment> : null}<p>{p.faab.isFaab ? p.faab.remaining == null ? 'FAAB budget or spending is unreported.' : faabLeft(p) + ' of $' + p.faab.budget + ' FAAB remaining' : 'No FAAB budget in this league'}</p></article>)}</div></div></details>
+                <details className="tcmp-details"><summary>Full rosters by position</summary><div className="tcmp-details-body">{profiles.length > 4 ? <p>Four featured teams only.</p> : null}{activePositions.map(pos => {
               const atPos = detailProfiles.map(profile => ({
                 profile,
                 players: profile.players.filter(p => p.pos === pos).sort((a, b) => b.dhq - a.dhq)
@@ -929,8 +822,12 @@ function CompareTab({
                   return next;
                 })}>{expanded ? 'Show top ' + cap : 'Show all ' + posLabel(pos) + ' players'}</button> : null}</section>;
             })}</div></details>
-                <div className="tcmp-notes"><p>Values measure roster assets, not weekly projections or win probability. Starter value uses the submitted lineup; bench / reserves includes every other rostered player.</p>{profiles.some(p => !p.complete || !p.starterComplete || p.pickCapital.valued && !p.pickCapital.complete) ? <p>* Partial value: player values, starter slots, or draft ownership are unreported. Ranks require complete values.</p> : null}{profiles.some(p => p.pickCapital.valued) ? <p>Draft values are estimates using mid-round slots. Draft capital is separate from roster value unless you choose “Roster + draft value.”</p> : null}<p>Average age uses known player ages. Records and points for are reported season totals.</p></div>
-                <footer className="tcmp-footer"><span>DYNASTY HQ</span><span>Your league. Your scoring. Your edge.</span></footer>
+                {profiles.some(p => !p.complete || !p.starterComplete || p.pickCapital.valued && !p.pickCapital.complete) && <p role="status">* Partial values. Ranks require complete player, starter and draft data.</p>}
+                <details className="tcmp-details"><summary>Value definitions</summary><div className="tcmp-details-body">
+                    <p>Starter value uses the submitted lineup. Bench and reserves include every other rostered player.</p>
+                    {profiles.some(p => p.pickCapital.valued) && <p>Draft estimates use mid-round slots and count only in roster + draft value.</p>}
+                    <p>Average age excludes unknown ages. Records and points for use posted season totals.</p>
+                </div></details>
             </section>;
     };
     const renderTeamHistory = opponent => {
@@ -948,13 +845,28 @@ function CompareTab({
       }, { w: 0, l: 0 });
       const playoffMine = brackets.length && typeof playoffRecord === 'function' ? sumPlayoffs(myRoster.roster_id) : null;
       const playoffTheirs = playoffMine ? sumPlayoffs(opponent.rosterId) : null;
-      return <details className="tcmp-details"><summary>Rivalry history<small>{h2hState.loading ? 'Loading meetings…' : meetings.length ? wins + '-' + losses + (ties ? '-' + ties : '') + ' across ' + meetings.length + ' meetings' : 'Past meetings and championships'}</small></summary><div className="tcmp-details-body"><p>Completed regular-season meetings between the current owners in the linked Sleeper league history.</p>{h2hState.loading ? <p>Loading owner-vs-owner history…</p> : meetings.length ? meetings.slice(0, 12).map(m => <div className="tcmp-history-row" key={m.season + '-' + m.week + '-' + m.matchupId}><span>{m.season} · W{m.week}</span><strong>{m.result} · {m.myPoints.toFixed(2)} – {m.theirPoints.toFixed(2)}</strong><span>{m.margin > 0 ? '+' : ''}{m.margin.toFixed(2)}</span></div>) : <p>{h2hState.error || 'No completed meetings found in the available linked history.'}</p>}{meetings.length > 12 ? <p>{meetings.length - 12} older meetings also included in the record.</p> : null}<p>{championships && Object.keys(championships).length ? myName + ': ' + titleCount(myRoster.roster_id) + ' titles · ' + opponent.name + ': ' + titleCount(opponent.rosterId) + ' titles in the available league history.' : 'Championship history is not available.'}</p>{playoffMine ? <p>Franchise playoff records: {myName} {playoffMine.w}-{playoffMine.l} · {opponent.name} {playoffTheirs.w}-{playoffTheirs.l}. Championship-path games only, from the available history.</p> : null}</div></details>;
+      return <details className="tcmp-details"><summary>Rivalry history<small>{h2hState.loading ? 'Loading meetings…' : meetings.length ? wins + '–' + losses + (ties ? '–' + ties : '') : null}</small></summary><div className="tcmp-details-body"><p>Current owners · Regular season · Linked Sleeper history</p>{h2hState.loading ? <p>Loading owner-vs-owner history…</p> : meetings.length ? meetings.slice(0, 12).map(m => <div className="tcmp-history-row" key={m.season + '-' + m.week + '-' + m.matchupId}><span>{m.season} · W{m.week}</span><strong>{m.result} · {m.myPoints.toFixed(2)} – {m.theirPoints.toFixed(2)}</strong><span>{m.margin > 0 ? '+' : ''}{m.margin.toFixed(2)}</span></div>) : <p>{h2hState.error || 'No completed meetings found in the available linked history.'}</p>}{meetings.length > 12 ? <p>{meetings.length - 12} older meetings also included in the record.</p> : null}<p>{championships && Object.keys(championships).length ? myName + ': ' + titleCount(myRoster.roster_id) + ' titles · ' + opponent.name + ': ' + titleCount(opponent.rosterId) + ' titles in the available league history.' : 'Championship history is not available.'}</p>{playoffMine ? <p>Franchise playoff records: {myName} {playoffMine.w}-{playoffMine.l} · {opponent.name} {playoffTheirs.w}-{playoffTheirs.l}. Championship-path games only, from the available history.</p> : null}</div></details>;
     };
 
     // ── Players mode ─────────────────────────────────────────────────────────
     // Straight player-vs-player: up to 4 players, each as a focused compare card
     // anchored on DHQ, laid out across four quadrants. Best value in each row is
     // highlighted across the field.
+    const renderPlayerResults = (results, showOwner = false) => !results.length ? null : (
+        <div className="cmp-result-list">
+            <div className="cmp-result-heading"><span>Player</span><span>{valueShortLabel}</span></div>
+            {results.map(r => {
+                const detail = showOwner ? r.team + ' · ' + (r.owner || 'Unrostered') : r.team;
+                const value = Number.isFinite(scores[r.pid]) && scores[r.pid] >= 0 ? r.dhq.toLocaleString() : '—';
+                return <button type="button" key={r.pid} onClick={event => addComparePlayer(r.pid, event.currentTarget)}
+                    aria-label={[r.name, posLabel(r.pos), detail, valueLabel + ' ' + value].join(', ')}>
+                    {!isPhone && <img alt="" src={'https://sleepercdn.com/content/nfl/players/thumb/' + r.pid + '.jpg'} onError={event => { event.target.hidden = true; }} />}
+                    {window.WR?.PlayerMetrics?.identity?.(React.createElement, { position: posLabel(r.pos), name: r.name, color: posColors[r.pos] || 'var(--silver)', detail }) || r.name}
+                    <strong>{value}</strong>
+                </button>;
+            })}
+        </div>
+    );
     const renderPlayerSearch = () => {
         const q = playerQuery.trim().toLowerCase();
         let results = [];
@@ -973,7 +885,6 @@ function CompareTab({
             results.sort((a, b) => b.dhq - a.dhq);
             results = results.slice(0, 8);
         }
-        const atMax = comparePlayerIds.length >= 4;
         return (
             <div style={{ position: 'relative', minWidth: '230px', flex: '1 1 250px', maxWidth: '440px' }}>
                 <input
@@ -981,20 +892,12 @@ function CompareTab({
                     aria-label="Search players to compare"
                     value={playerQuery}
                     onChange={e => setPlayerQuery(e.target.value)}
-                    placeholder={atMax ? 'Four players max — remove one to swap' : 'Search a player to compare…'}
-                    disabled={atMax}
-                    style={{ ...selectStyle, width: '100%', opacity: atMax ? 0.5 : 1 }}
+                    placeholder="Search players…"
+                    style={{ ...selectStyle, width: '100%' }}
                 />
                 {results.length ? (
                     <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 40, background: 'var(--black, #0b0b0d)', border: '1px solid var(--acc-line2, rgba(212,175,55,0.32))', borderRadius: 'var(--card-radius-sm, 8px)', overflow: 'hidden', boxShadow: '0 14px 34px rgba(0,0,0,0.55)' }}>
-                        {results.map(r => (
-                            <button key={r.pid} onClick={() => addComparePlayer(r.pid)} style={{ display: 'flex', width: '100%', alignItems: 'center', gap: '9px', padding: '8px 10px', minHeight: isPhone ? '44px' : undefined, background: 'transparent', border: 'none', borderBottom: '1px solid var(--ov-3, rgba(255,255,255,0.04))', cursor: 'pointer', textAlign: 'left' }}>
-                                <img alt="" src={'https://sleepercdn.com/content/nfl/players/thumb/' + r.pid + '.jpg'} onError={e => e.target.style.display = 'none'} style={{ width: '26px', height: '26px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
-                                <span style={{ flex: 1, minWidth: 0, color: 'var(--white)', fontSize: isPhone ? '14px' : '0.8rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.name}</span>
-                                <span style={{ fontSize: 'var(--text-micro, 0.6875rem)', color: posColors[r.pos] || 'var(--silver)', fontWeight: 800 }}>{posLabel(r.pos)} · {r.team}</span>
-                                <span style={{ ...mono, fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', fontWeight: 800 }}>{Number.isFinite(scores[r.pid]) && scores[r.pid] >= 0 ? r.dhq.toLocaleString() : '—'}</span>
-                            </button>
-                        ))}
+                        {renderPlayerResults(results)}
                     </div>
                 ) : null}
             </div>
@@ -1011,19 +914,14 @@ function CompareTab({
             const meta = intelReady ? window.App?.LI?.playerMeta?.[pid] || {} : {};
             const stats = window.App.PlayerComparison.summarize({
                 pid, statsData, priorData: stats2025Data, season: leagueSeason, priorStatsSeason, meta, position: base.pos,
-                calcPPG: row => {
-                    const points = typeof window.App.LeagueStats?.score === 'function'
-                        ? window.App.LeagueStats.score(row, scoringForField, base.pos)
-                        : window.App.calcRawPts?.(row, scoringForField);
-                    return points != null && row.gp > 0 ? points / row.gp : null;
-                },
+                scoring: scoringForField, nativeOnly: window.App.LeagueStats?.nativeOnly?.(currentLeague),
                 weeklyHistory: typeof window.App?.WeeklyProj?.weeklyHistory === 'function' ? id => window.App.WeeklyProj.weeklyHistory(id) : undefined,
             });
             const curve = window.App?.getAgeCurve?.(base.pos) || { peak: [24, 29] };
             const phase = !base.age ? 'Age unavailable' : base.age < curve.peak[0] ? 'Rising' : base.age <= curve.peak[1] ? 'In prime' : 'Veteran';
             const action = isPro && skinFeatures.showTrades !== false && typeof window.getPlayerAction === 'function' ? window.getPlayerAction(pid) : null;
             return { ...base, ...stats, name: base.p.full_name || [base.p.first_name, base.p.last_name].filter(Boolean).join(' ') || 'Unknown player',
-                accent: accents[index], tier: tierLabelFromDhq(base.dhq), posRank: posRankMap[pid] || null,
+                accent: accents[index], tier: tierLabelFromDhq(base.dhq), posRank: posRankMap[pid]?.rank ?? null, posCount:posRankMap[pid]?.count,
                 phase, action, context: [meta.statusReason, meta.roleLabel, meta.opportunityLabel].filter(Boolean).join(' · ') };
         });
         const valid = players.filter(p => !p.missing);
@@ -1033,7 +931,6 @@ function CompareTab({
         const leader = knownValues.length === valid.length && knownValues.length > 1 && leaders.length === 1 ? leaders[0] : null;
         const sameSeason = new Set(valid.filter(p => p.ppg != null).map(p => p.season)).size <= 1;
         const fieldStyle = { '--cmp-count': Math.max(1, players.length) };
-        const focusSearch = () => { if (_phoneKit) setSearchOpen(true); else playerSearchRef.current?.focus(); };
         const formPoints = valid.flatMap(p => (p.recentGames || []).map(g => g.pts));
         const formHigh = Math.max(1, ...formPoints);
         const formLow = Math.min(0, ...formPoints);
@@ -1043,7 +940,7 @@ function CompareTab({
             if (!games.length) return <div className="cmp-form-empty">Completed-game scores unavailable</div>;
             const y = pts => 6 + (formHigh - pts) / (formHigh - formLow) * 38;
             const baseline = y(0);
-            const description = games.map(g => 'Week ' + g.week + ': ' + number(g.pts) + ' points').join('; ');
+            const description = games.map(g => 'Week ' + g.week + ': ' + window.App.SportsScore.points(g.pts) + ' points').join('; ');
             return <React.Fragment><svg className="cmp-form-chart" viewBox="0 0 200 46" preserveAspectRatio="none" role="img" aria-label={pl.name + ', recent completed games. ' + description}>
                 <line x1="0" x2="200" y1={baseline} y2={baseline} stroke="currentColor" opacity="0.22" />
                 {games.map((g, i) => {
@@ -1065,7 +962,7 @@ function CompareTab({
             const valueLead = leader?.pid === pl.pid && valid.length > 1;
             return <article key={pl.pid} className="cmp-feature-card" style={{ '--cmp-accent': pl.accent }} aria-label={pl.name + ' comparison'}>
                 <div className="cmp-feature-topline">
-                    <span className="cmp-feature-badge">{valueLead ? valueShortLabel + ' leader' : pl.tier.label + ' · ' + posLabel(pl.pos)}</span>
+                    <span className="cmp-feature-badge">{valueLead ? valueShortLabel + ' leader · ' + pl.tier.label : pl.tier.label}</span>
                     <button className="cmp-feature-remove" aria-label={'Remove ' + pl.name + ' from comparison'} title={'Remove ' + pl.name} onClick={() => removeComparePlayer(pl.pid)}>×</button>
                 </div>
                 <button className="cmp-feature-identity" onClick={() => openPlayerCard(pl.pid)} aria-label={'Open ' + pl.name + ' player details'}>
@@ -1074,15 +971,21 @@ function CompareTab({
                     <span className="cmp-feature-name"><small>{first}</small><strong>{last}</strong></span>
                     <span className="cmp-feature-bio">{posLabel(pl.pos)} · {pl.team}{pl.age ? ' · Age ' + pl.age : ''}</span>
                 </button>
-                <div className="cmp-feature-score"><span>{valueLabel}</span><strong>{pl.valueKnown ? pl.dhq.toLocaleString() : '—'}</strong><small>{pl.tier.label}</small></div>
+                <div className="cmp-feature-score"><span>{valueLabel}</span><strong>{pl.valueKnown ? pl.dhq.toLocaleString() : '—'}</strong></div>
                 <div className="cmp-feature-meter" aria-hidden="true"><i style={{ width: (maxValue ? pl.dhq / maxValue * 100 : 0) + '%' }} /></div>
                 <div className="cmp-feature-stats">
                     {stat(pl.ppgLabel, number(pl.ppg), pl.games != null ? pl.games + (pl.games === 1 ? ' game' : ' games') : 'Sample unavailable')}
-                    {stat('Value rank', pl.posRank ? '#' + pl.posRank : '—', posLabel(pl.pos) + ' only')}
+                    {stat('Value rank', pl.posRank ? '#' + pl.posRank : '—', pl.posCount ? 'of ' + pl.posCount + ' valued ' + posLabel(pl.pos) : posLabel(pl.pos))}
                     {isRedraft ? stat('Recent PPG', number(pl.recentPPG), (pl.recentGames || []).length + ' completed games') : stat('Runway', pl.age ? pl.valueYrs + ' yr' : '—', 'Age-curve estimate')}
                 </div>
                 {pl.usage?.length ? <div className="cmp-feature-usage"><div className="cmp-feature-stats" data-count="2">{pl.usage.map(u => <React.Fragment key={u.label}>{stat(u.label, number(u.value), u.unit)}</React.Fragment>)}</div></div> : null}
-                <div className="cmp-feature-form"><div><span>{leagueSeason} · Last {pl.recentGames?.length || 5} games</span>{pl.recentPPG != null ? <span>{number(pl.recentPPG)} PPG</span> : null}</div>{formChart(pl)}</div>
+                <div className="cmp-feature-form">
+                    {pl.recentGames?.length > 0 && <div><span>{leagueSeason} · Last {pl.recentGames.length} {pl.recentGames.length === 1 ? 'game' : 'games'}</span>{pl.recentPPG != null && !isRedraft ? <span>{number(pl.recentPPG)} PPG</span> : null}</div>}
+                    {formChart(pl)}
+                    {pl.recentGames?.length > 0 && <details className="cmp-game-log"><summary>Game scores</summary><dl>
+                        {pl.recentGames.map(game => <div key={game.week}><dt>W{game.week}</dt><dd>{window.App.SportsScore.points(game.pts)}</dd></div>)}
+                    </dl></details>}
+                </div>
                 <div className="cmp-feature-foot"><span>{pl.phase}</span>{isPro && pl.action?.label ? <strong>{pl.action.label}</strong> : null}</div>
             </article>;
         };
@@ -1097,7 +1000,7 @@ function CompareTab({
             { id: 'trend', label: 'YoY PPG change', values: valid.map(p => p.trend), format: n => (n > 0 ? '+' : '') + n + '%', comparable: false },
             { id: 'age', label: 'Age', values: valid.map(p => p.age), format: n => number(n), comparable: false },
             { id: 'games', label: 'Season games', values: valid.map(p => p.games), format: n => n.toLocaleString(), comparable: false },
-            { id: 'rank', label: 'Rank within position', values: valid.map(p => p.posRank), format: n => '#' + n, comparable: false },
+            { id: 'rank', label: 'Rank · all valued at position', values: valid.map(p => p.posRank), format: n => '#' + n, comparable: false },
             ...usageLabels.map(label => ({ id: 'usage:' + label, label: label + ' /game',
                 values: valid.map(p => p.usageMetrics.find(stat => stat.label === label)?.value ?? null),
                 format: n => number(n), comparable: sameSeason,
@@ -1126,22 +1029,25 @@ function CompareTab({
         const runwayLead = runwaySorted.length > 1 && runwaySorted[0].valueYrs > runwaySorted[1].valueYrs ? runwaySorted[0] : null;
         const verdict = leader
             ? leader.name + ' leads on ' + valueLabel + ' by ' + gap.toLocaleString() + '.' + (!isRedraft && runwayLead && runwayLead.pid !== leader.pid ? ' ' + runwayLead.name + ' offers the longer estimated runway (' + runwayLead.valueYrs + ' years).' : '')
-            : knownValues.length < valid.length ? 'Value data is incomplete for this field. Compare the reported scoring and role information below.'
-                : 'The leaders are tied on ' + valueLabel + '. Use scoring and role to weigh the tradeoff.';
+            : knownValues.length < valid.length ? 'Value data is incomplete for this field.'
+                : 'The leaders are tied on ' + valueLabel + '.';
 
+        if (!players.length) return null;
         return <section className="cmp-showcase" aria-label="Player comparison">
-            {!standardLeague && <div className="cmp-showcase-heading"><span>DYNASTY HQ / PLAYER COMPARE</span><span>{players.length} OF 4</span></div>}
-            {!intelReady && !isRedraft ? <p className="cmp-stat-note" role="status">Player values are loading for this league. Reported scoring remains available.</p> : null}
-            <div className="cmp-showcase-title"><div><h2>{standardLeague ? 'Player comparison' : valid.length === 2 ? 'Who gets your edge?' : valid.length > 2 ? 'Size up the field.' : 'Build your matchup.'}</h2><p>{standardLeague ? players.length + ' of 4 players' : isRedraft ? 'Rest-of-season value. Scoring. Role.' : 'Today’s production. Tomorrow’s value.'}</p></div>{players.length ? <button onClick={clearComparePlayers} style={smallButtonStyle(false)}>Clear all</button> : null}</div>
-            {isPhone && players.length > 2 ? <p className="cmp-stat-note" style={{ margin: '0 0 12px' }}>Swipe the cards to compare all {players.length} players →</p> : null}
-            {players.length ? <div className="cmp-showcase-deck" data-count={players.length} style={fieldStyle}>{players.map(renderCard)}</div> : <div style={{ ...panelStyle, padding: '28px', textAlign: 'center' }}><p>Add up to four players to compare value, scoring, and opportunity.</p><button onClick={focusSearch} style={smallButtonStyle(true)}>Add your first player</button></div>}
-            {players.length > 0 && players.length < 4 ? <button onClick={focusSearch} style={{ ...smallButtonStyle(false), marginTop: 12 }}>+ Add player</button> : null}
+            {!intelReady && !isRedraft ? <p className="cmp-stat-note" role="status">Player values are loading for this league.</p> : null}
+            {players.length ? <>
+                {!_phoneKit && players.length > 1 && <div className="cmp-showcase-title">
+                    <span>{players.length} / 4 selected</span>
+                    <button onClick={clearComparePlayers} style={smallButtonStyle(false)}>Clear all</button>
+                </div>}
+                <div className="cmp-showcase-deck" data-count={players.length} style={fieldStyle}>{players.map(renderCard)}</div>
+            </> : null}
             {valid.length > 1 ? <React.Fragment>
-                {isPro ? <div className="cmp-showcase-read"><strong>The matchup read</strong><p>{verdict}</p></div> : window.WrGatedMoreRow ? React.createElement(window.WrGatedMoreRow, { title: 'The Read — field verdict', sub: 'Who to value now vs later — Pro calls the field.', feature: 'analytics_depth' }) : null}
-                <details className="cmp-stat-picker"><summary>Choose comparison stats <small>{metrics.length} shown</small></summary><div className="cmp-stat-picker-body"><p>Choose 1–6 stats for the comparison below. Cards keep their key numbers.</p><div className="cmp-stat-choices">{metricOptions.map(metric => {
+                {isPro ? <div className="cmp-showcase-read"><p>{verdict}</p></div> : window.WrGatedMoreRow ? React.createElement(window.WrGatedMoreRow, { title: 'Comparison verdict', feature: 'analytics_depth' }) : null}
+                <details className="cmp-stat-picker"><summary>Comparison stats <small>{metrics.length} / 6</small></summary><div className="cmp-stat-picker-body"><div className="cmp-stat-choices">{metricOptions.map(metric => {
                     const checked = metrics.some(row => row.id === metric.id);
                     return <label key={metric.id}><input type="checkbox" checked={checked} disabled={checked ? metrics.length === 1 : metrics.length >= 6} onChange={() => toggleMetric(metric.id)} /><span>{metric.label}</span></label>;
-                })}</div><button type="button" onClick={() => setPlayerMetricIds(null)} style={smallButtonStyle(false)}>Reset to recommended</button><p>Usage stats use each player’s displayed season and sample. Missing stats show —; mixed seasons don’t receive a scoring edge.</p></div></details>
+                })}</div><button type="button" onClick={() => setPlayerMetricIds(null)} style={smallButtonStyle(false)}>Reset to recommended</button><p>Usage reflects each player’s displayed season and sample.</p></div></details>
                 <div className="cmp-overview-grid" style={{ '--cmp-count': valid.length }}>
                     <div className="cmp-edge-row"><span>Where they lead</span>{valid.map(p => <span key={p.pid} style={{ color: p.accent }}>{p.p.last_name || p.name}</span>)}</div>
                     {metrics.map(metric => {
@@ -1160,7 +1066,6 @@ function CompareTab({
                 {!sameSeason ? <p className="cmp-stat-note">¹ Season PPG uses different years. See each card’s year and sample; no scoring edge is awarded.</p> : null}
                 <details className="cmp-breakdown"><summary>Full stat breakdown</summary><div className="cmp-overview-grid" style={{ '--cmp-count': valid.length }}><div className="cmp-edge-row"><span>Metric</span>{valid.map(p => <span key={p.pid}>{p.p.last_name || p.name}</span>)}</div>{detailRows.map(([label, display]) => <div key={label} className="cmp-edge-row"><span>{label}</span>{valid.map(p => <span key={p.pid}>{display(p)}</span>)}</div>)}</div></details>
             </React.Fragment> : null}
-            <div className="cmp-showcase-footer">{!standardLeague && <span>DYNASTY HQ</span>}<span>League scoring · Charts share a scale · Rank within position{!isRedraft ? ' · Runway is an age-curve estimate' : ''}</span></div>
         </section>;
     };
 
@@ -1179,7 +1084,7 @@ function CompareTab({
     if (_phoneKit && compareScope === 'players' && searchOpen) {
         const q = playerQuery.trim().toLowerCase();
         const posOn = searchPos !== 'ALL', teamOn = searchTeam !== 'ALL';
-        if (comparePlayerIds.length < 4 && (q.length >= 2 || posOn || teamOn)) {
+        if (q.length >= 2 || posOn || teamOn) {
             const seen = new Set(comparePlayerIds.map(String));
             for (const pid of Object.keys(playersData || {})) {
                 const p = playersData[pid];
@@ -1198,40 +1103,27 @@ function CompareTab({
             phoneSearchResults = phoneSearchResults.slice(0, 40);
         }
     }
-    const phoneAtMax = comparePlayerIds.length >= 4;
-    const phonePickedName = (() => {
-        if (comparePlayerIds.length !== 1) return '';
-        const p = playersData?.[comparePlayerIds[0]] || playersData?.[String(comparePlayerIds[0])];
-        return p ? (p.full_name || ((p.first_name || '') + ' ' + (p.last_name || '')).trim()) : '1 of 4 picked';
-    })();
-
     return (
       <div data-league-compare={standardLeague || undefined} className={"compare-shell" + (isPhone ? " la-mobile la-compare" : "")} style={pageStyle}>
-        {/* Phone tier (≤767) only — hit-slop for the small × remove glyphs
-            (26px/22px visuals stay; the tap area grows to ≥44px, plan D7:
-            hit-padding, not bigger buttons). Buttons are position:absolute,
-            so the ::after anchors to them without layout impact. */}
-        <style>{`
-            @media (max-width: 767px) {
-                .cmp-remove-x::after { content: ''; position: absolute; top: -11px; right: -11px; bottom: -11px; left: -11px; }
-            }
-        `}</style>
-        {standardLeague && rosterReturnRef?.current?.scope === playerHandoffScope && rosterReturnRef.current.action !== 'trade' && <button type="button" className="wr-compare-roster-return"
+        {standardLeague && rosterReturnRef?.current?.scope === rosterReturnScope && rosterReturnRef.current.action !== 'trade' && <button type="button" className="wr-compare-roster-return"
           onClick={() => setActiveTab('myteam')}>‹ Back to {playersData?.[rosterReturnRef.current.pid]?.full_name || 'roster'}</button>}
         <div className="wr-module-strip">
-          <div className="wr-module-actions">
+          <div className="wr-module-actions" data-mode={compareScope}>
             {renderScopeControls()}
             {compareScope === 'duel' ? (
                 _cmpWrSelect ? React.createElement(_cmpWrSelect, {
-                  label: 'Team', value: compareTeamId ? String(compareTeamId) : '', placeholder: 'Select team…',
+                  label: '', value: compareTeamId ? String(compareTeamId) : '', placeholder: 'Select team…',
                   active: !!compareTeamId, title: 'Team to compare against',
                   onChange: v => setCompareTeamId(v || null),
-                  options: [{ value: '', label: 'Select team to compare...' }].concat(opponentOptions.map(t => ({
-                    value: String(t.rosterId), label: t.name, sub: (t.wins || 0) + '-' + (t.losses || 0),
+                  options: [{ value: '', label: 'Select team…' }].concat(opponentOptions.map(t => ({
+                    value: String(t.rosterId), label: t.name, sub: t.wins != null && t.losses != null ? t.wins + '–' + t.losses + (t.ties ? '–' + t.ties : '') : undefined,
                   }))),
                 }) : null
             ) : compareScope === 'players' ? (_phoneKit ? (
-                <WrFilterPill label="Add player" value={comparePlayerIds.length + '/4'} onClick={() => setSearchOpen(true)} />
+                <div className="cmp-phone-actions">
+                    <WrFilterPill label="Add player" value={comparePlayerIds.length + '/4'} onClick={() => setSearchOpen(true)} />
+                    {comparePlayerIds.length > 1 && <button type="button" onClick={clearComparePlayers} style={smallButtonStyle(false)}>Clear all</button>}
+                </div>
             ) : renderPlayerSearch()) : (
                 <div style={{ ...mono, color: 'var(--silver)', fontSize: isPhone ? '14px' : '0.76rem' }}>
                     {compareScope === 'group' ? (cleanManualIds.length >= 2 ? selectedGroupTeams.length + ' selected' : cleanManualIds.length ? cleanManualIds.length + ' of 2 needed' : 'default field')
@@ -1244,7 +1136,7 @@ function CompareTab({
 
         {compareScope === 'players' ? renderPlayerCompare() : compareScope === 'duel' ? (
         <React.Fragment>
-            {renderFieldAnalysis(opponentOptions.filter(team => sameId(team.rosterId, compareTeamId)), 'Head to head', 'Roster strength. Starting core. Room to build.', { duel: true })}
+            {renderFieldAnalysis(opponentOptions.filter(team => sameId(team.rosterId, compareTeamId)), 'Head to head', null, { duel: true })}
         </React.Fragment>
         ) : (
         <React.Fragment>
@@ -1253,56 +1145,41 @@ function CompareTab({
                 ? renderFieldAnalysis(
                     selectedGroupTeams,
                     'Custom Group',
-                    cleanManualIds.length >= 2 ? 'Your selected teams, compared on equal terms.' : 'Showing a default 3-team field until you pick at least 2 teams.',
+                    cleanManualIds.length >= 2 ? null : 'Default group until two teams are selected.',
                     { includeUser: false }
                 )
                 : compareScope === 'division'
                     ? renderFieldAnalysis(
                         selectedDivisionTeams,
                         getDivisionName(activeDivision),
-                        divisionIncludesUser ? 'Your division includes your roster and division rivals.' : 'Division-only lens; your roster is not added to this field.',
+                        divisionIncludesUser ? null : 'Your team is outside this division.',
                         { includeUser: divisionIncludesUser }
                     )
-                    : renderFieldAnalysis(selectedLeagueTeams, 'Full League', 'Every franchise. Every position. Find your next advantage.')}
+                    : renderFieldAnalysis(selectedLeagueTeams, 'Full League', null)}
         </React.Fragment>
         )}
 
-        {/* Phone (P6): players-mode selection bar + add-player sheet. The bar
-            shows ONLY at exactly 1 picked (never at 0 or ≥2); both the bar
-            and the sheet drive the exact same addComparePlayer /
-            setPlayerQuery seams as the desktop inline search. */}
         {_phoneKit && compareScope === 'players' ? (
         <React.Fragment>
-            <WrPhoneActionBar visible={comparePlayerIds.length === 1} label="1 SELECTED"
-                value={phonePickedName} tone="gold" actionLabel="ADD PLAYER"
-                onAction={() => setSearchOpen(true)} onOpen={() => setSearchOpen(true)} />
             <WrPhoneSheet open={searchOpen} onClose={() => setSearchOpen(false)} title="Add player to compare" desktop={null}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '8px 14px 4px' }}>
                     <input aria-label="Search players to compare" value={playerQuery} onChange={e => setPlayerQuery(e.target.value)}
-                        placeholder={phoneAtMax ? 'Four players max — remove one to swap' : 'Search players by name…'}
-                        disabled={phoneAtMax}
-                        style={{ ...selectStyle, width: '100%', fontSize: '16px', opacity: phoneAtMax ? 0.5 : 1 }} />
+                        placeholder="Search players…"
+                        style={{ ...selectStyle, width: '100%', fontSize: '16px' }} />
                     {/* Position-group filter */}
                     <div className="wr-hscroll" style={{ display: 'flex', gap: '5px', overflowX: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: '2px' }}>
-                        {['ALL', ...allPositions].map(pos => { const on = searchPos === pos, c = pos === 'ALL' ? 'var(--gold)' : (posColors[pos] || 'var(--silver)'); return <button key={pos} aria-pressed={on} onClick={() => setSearchPos(pos)} disabled={phoneAtMax} style={{ flex: 'none', minHeight: '38px', padding: '6px 11px', borderRadius: 'var(--card-radius-sm, 8px)', ...mono, fontSize: 'var(--text-micro, 0.6875rem)', fontWeight: 700, letterSpacing: '0.03em', textTransform: 'uppercase', cursor: 'pointer', whiteSpace: 'nowrap', color: on ? c : 'var(--silver)', background: on ? 'rgba(255,255,255,0.06)' : 'transparent', border: '1px solid ' + (on ? c : 'var(--ov-6, rgba(255,255,255,0.12))') }}>{pos === 'ALL' ? 'All pos' : posLabel(pos)}</button>; })}
+                        {['ALL', ...allPositions].map(pos => { const on = searchPos === pos, c = pos === 'ALL' ? 'var(--gold)' : (posColors[pos] || 'var(--silver)'); return <button key={pos} aria-pressed={on} onClick={() => setSearchPos(pos)} style={{ flex: 'none', minHeight: '44px', padding: '6px 11px', borderRadius: 'var(--card-radius-sm, 8px)', ...mono, fontSize: 'var(--text-micro, 0.6875rem)', fontWeight: 700, letterSpacing: '0.03em', textTransform: 'uppercase', cursor: 'pointer', whiteSpace: 'nowrap', color: on ? c : 'var(--silver)', background: on ? 'rgba(255,255,255,0.06)' : 'transparent', border: '1px solid ' + (on ? c : 'var(--ov-6, rgba(255,255,255,0.12))') }}>{pos === 'ALL' ? 'All pos' : posLabel(pos)}</button>; })}
                     </div>
                     {/* Owned-by-team filter */}
-                    <select aria-label="Filter players by owning team" value={searchTeam} onChange={e => setSearchTeam(e.target.value)} disabled={phoneAtMax} style={{ ...selectStyle, width: '100%', fontSize: '16px' }}>
-                        <option value="ALL">Any team — all rosters</option>
+                    <select aria-label="Filter players by owning team" value={searchTeam} onChange={e => setSearchTeam(e.target.value)} style={{ ...selectStyle, width: '100%', fontSize: '16px' }}>
+                        <option value="ALL">All rosters</option>
                         {searchTeams.map(t => <option key={t.rid} value={t.rid}>{t.name}</option>)}
                     </select>
                     {(searchPos !== 'ALL' || searchTeam !== 'ALL') ? (
                         <button type="button" onClick={() => { setSearchPos('ALL'); setSearchTeam('ALL'); }} style={{ ...smallButtonStyle(false), alignSelf: 'flex-start' }}>{'↺'} Clear filters</button>
                     ) : null}
-                    {phoneSearchResults.map(r => (
-                        <WrAssetRow key={r.pid} pos={r.pos} name={r.name} tag={r.team + (r.owner ? ' · ' + r.owner : ' · FA')}
-                            slots={[{ label: valueShortLabel, value: r.dhq > 0 ? r.dhq.toLocaleString() : '—' }]}
-                            onClick={() => { addComparePlayer(r.pid); setSearchOpen(false); }} />
-                    ))}
-                    {!phoneAtMax && playerQuery.trim().length < 2 && searchPos === 'ALL' && searchTeam === 'ALL' ? (
-                        <div style={{ fontSize: isPhone ? '14px' : '0.78rem', color: 'var(--silver)', opacity: 0.6, padding: '6px 2px' }}>Search by name, or filter by position or team above.</div>
-                    ) : null}
-                    {!phoneAtMax && (playerQuery.trim().length >= 2 || searchPos !== 'ALL' || searchTeam !== 'ALL') && !phoneSearchResults.length ? (
+                    {renderPlayerResults(phoneSearchResults, true)}
+                    {(playerQuery.trim().length >= 2 || searchPos !== 'ALL' || searchTeam !== 'ALL') && !phoneSearchResults.length ? (
                         <div style={{ fontSize: isPhone ? '14px' : '0.78rem', color: 'var(--silver)', opacity: 0.6, padding: '6px 2px' }}>No players match those filters.</div>
                     ) : null}
                 </div>

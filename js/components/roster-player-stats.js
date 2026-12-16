@@ -165,7 +165,7 @@
         }, [engine, requestKey, revision, latest, root.S?.nflState?.week, root.S?.nflState?.display_week, root.S?.nflState?.season_type, root.MFL?.loadPlayerStats]);
         const p = position(pos || player.position);
         const scoring = currentLeague.scoring_settings;
-        const points = (raw, year, week) => mfl ? finite(nativeScore(raw, scoring, year, week)?.points) : raw && engine?.score ? engine.score(raw, scoring, p) : null;
+        const points = (raw, year, week) => mfl ? finite(nativeScore(raw, scoring, year, week)?.points) : raw && engine?.score ? engine.score(raw, scoring, p, { period: week == null ? 'season' : 'week', season: year, week }) : null;
         const average = (raw, year, fpts, gp) => mfl ? finite(nativeScore(raw, scoring, year, null)?.average) : gp > 0 && finite(fpts) !== null ? fpts / gp : null;
         const cols = columns(p);
         const additional = detailMetrics(p).filter(col => !cols.some(visible => visible.title === col.title));
@@ -182,7 +182,7 @@
         else if (load.status === 'error') content = h('p', { role: 'alert', className: 'wr-player-stats-message' }, 'Stats could not load. ', h('button', { onClick: retry }, 'Retry'));
         else if (!rows.length) content = h('p', { className: 'wr-player-stats-message' }, 'No regular-season stats available yet.');
         else if (mode === 'season') {
-            const raw = rows[0].raw, fpts = points(raw, season, null), gp = finite(raw?.gp);
+            const raw = rows[0].raw, fpts = points(raw, season, null), gp = finite(raw?.gp ?? raw?.games_played);
             content = raw ? h(React.Fragment, null,
                 h('dl', { className: 'wr-player-stats-summary' }, [
                     ['FPTS', fmt(fpts, 1)], ['PPG', fmt(average(raw, season, fpts, gp), 1)], ['GP', fmt(gp)]
@@ -194,7 +194,7 @@
             content = h('table', null,
                 h('thead', null, h('tr', null, ['Year', 'GP', 'PPG', 'FPTS'].map(label => h('th', { key: label, scope: 'col' }, label)))),
                 h('tbody', null, rows.map(row => {
-                    const key = 'y' + row.season, gp = finite(row.raw?.gp), fpts = points(row.raw, row.season, null);
+                    const key = 'y' + row.season, gp = finite(row.raw?.gp ?? row.raw?.games_played), fpts = points(row.raw, row.season, null);
                     return h(React.Fragment, { key }, h('tr', null,
                         h('th', { scope: 'row' }, h('button', { onClick: () => toggleRow(key), 'aria-expanded': expanded === key, 'aria-label': row.season + ' stat line' }, row.season)),
                         h('td', null, fmt(gp)), h('td', null, fmt(average(row.raw, row.season, fpts, gp), 1)), h('td', { className: 'wr-player-fpts' }, fmt(fpts, 1))), details(row.raw, key, 4));

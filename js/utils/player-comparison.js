@@ -8,21 +8,22 @@
     const yearOf = value => /^\d{4}$/.test(String(value ?? '')) ? Number(value) : null;
     const metadata = new Set(['gp', 'season', 'season_type', 'week', 'player_id', 'team_id', 'game_id']);
 
-    function source(raw, expectedYear, calcPPG) {
+    function source(raw, expectedYear, calcPPG, scoring, position, nativeOnly) {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
         const native = raw._mflScoring;
         const reportedYear = yearOf(native?.season ?? raw.season);
         // A cache from another year must not acquire the requested year's label.
         if (reportedYear !== null && expectedYear !== null && reportedYear !== expectedYear) return null;
         if (native?.week != null || raw.week != null) return null;
-        const games = finite(raw.gp);
+        const games = finite(raw.gp ?? raw.games_played ?? native?.games);
         const hasRaw = Object.entries(raw).some(([key, value]) => !metadata.has(key) && finite(value) !== null);
         let ppg = null;
-        if (native) {
+        if (scoring != null) {
+            ppg = finite(root.calcFantasyPts?.observed?.(raw, scoring, position, { season: expectedYear, nativeOnly })?.ppg);
+        } else if (native) {
             // MFL's native season average remains usable when GP is unreported.
             // Missing native scoring must not become a zero from raw NFL stats.
             ppg = finite(native.average);
-            if (ppg === null && games > 0 && finite(native.points) !== null) ppg = native.points / games;
         } else if (games > 0 && hasRaw && typeof calcPPG === 'function') {
             try { ppg = finite(calcPPG(raw)); } catch (_) { /* unavailable */ }
         }
@@ -65,7 +66,7 @@
         const byWeek = new Map();
         history.forEach(game => {
             const week = finite(game?.week), pts = finite(game?.pts);
-            if (week !== null && Number.isInteger(week) && week > 0 && week <= 18 && pts !== null) byWeek.set(week, { week, pts });
+            if (game?.played !== false && week !== null && Number.isInteger(week) && week > 0 && week <= 18 && pts !== null) byWeek.set(week, { week, pts });
         });
         return [...byWeek.values()].sort((a, b) => a.week - b.week).slice(-5);
     }
@@ -77,8 +78,8 @@
         const { pid, statsData, priorData, season, priorStatsSeason, calcPPG, weeklyHistory, position } = options || {};
         const currentYear = yearOf(season);
         const priorYear = currentYear === null ? null : currentYear - 1;
-        const current = source(statsData?.[pid], currentYear, calcPPG);
-        const prior = priorStatsSeason != null && yearOf(priorStatsSeason) !== priorYear ? null : source(priorData?.[pid], priorYear, calcPPG);
+        const current = source(statsData?.[pid], currentYear, calcPPG, options?.scoring, position, options?.nativeOnly);
+        const prior = priorStatsSeason != null && yearOf(priorStatsSeason) !== priorYear ? null : source(priorData?.[pid], priorYear, calcPPG, options?.scoring, position, options?.nativeOnly);
         const selected = current?.ppg !== null && current?.ppg !== undefined ? current
             : prior?.ppg !== null && prior?.ppg !== undefined ? prior : current || prior;
         const selectedYear = selected?.season ?? currentYear;

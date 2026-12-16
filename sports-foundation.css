@@ -1,0 +1,325 @@
+/* Standard league. The host measures wrapped chrome, the page owns its clearance. */
+.wr-standard-league {
+    --sport-row: max(14px, .9375rem);
+    --sport-meta: max(12px, .8125rem);
+    --sport-title: max(18px, 1.25rem);
+    --sport-score: clamp(1.75rem, 3.2vw, 2.25rem);
+    --sport-hit: 32px;
+    --sport-line: var(--sl-line, #35475b);
+    --sport-action: #acd1ff;
+    --sport-surface: #182638;
+    --sport-edge-top: var(--sport-measured-top, 0px);
+    --sport-edge-bottom: 0px;
+    --font-body: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --font-title: var(--font-body);
+    font-variant-numeric: tabular-nums;
+}
+@media (any-pointer: coarse), (max-width: 1023px) {
+    .wr-standard-league { --sport-hit: 44px; }
+}
+.wr-standard-league :is(button, a, summary, input, select, [tabindex]):focus-visible {
+    outline: 2px solid #b5dbff;
+    outline-offset: -2px;
+}
+.wr-standard-league .wr-main-content :is(button, a, summary, select, input, [tabindex]) {
+    scroll-margin-block: calc(6px + var(--sport-edge-top)) calc(6px + var(--sport-edge-bottom));
+}
+.wr-standard-league :is(.wr-sheet, dialog, [role=dialog]) :is(button, a, summary, select, input, [tabindex]) {
+    scroll-margin-block: 6px;
+}
+.wr-standard-league .wr-workspace-header { padding-block: 8px 4px; }
+.wr-standard-league .wr-workspace-heading h1 { font-size: clamp(1.375rem, 1.9vw, 1.625rem); }
+.wr-standard-league :is(.wr-workspace-shortcuts button,.wr-workspace-views button,.wr-mobile-help) {
+    min-height: var(--sport-hit);
+    min-width: var(--sport-hit);
+    font-size: max(13px, .875rem);
+}
+.wr-standard-league .wr-main-content > .wr-content-frame[data-view] {
+    padding-bottom: calc(var(--sport-edge-bottom) + 16px) !important;
+}
+@media (min-width: 768px) {
+    .wr-standard-league:has(.wr-wire:not(.is-phone)) { --sport-edge-bottom: calc(var(--sport-hit) + 6px + var(--sab,0px)); }
+    .wr-standard-league .wr-wire:not(.is-phone) {
+        height: var(--sport-edge-bottom);
+        padding-bottom: var(--sab,0px);
+        border-color: var(--sport-line);
+        gap: 4px;
+    }
+    .wr-standard-league .wr-wire > :is(button,select) {
+        min-width: var(--sport-hit);
+        min-height: var(--sport-hit);
+        font-size: var(--sport-meta);
+    }
+    .wr-standard-league .wr-wire :is(.wr-wire-count,.wr-wire-tag) { font-size: max(12px,.75rem); letter-spacing: 0; }
+    .wr-standard-league .wr-wire .wr-wire-brand { letter-spacing: 0; }
+    .wr-standard-league .wr-wire .wr-wire-headline { min-width: 0; font-size: max(13px,.875rem); }
+    .wr-standard-league .wr-sidebar :is(.wr-sidebar-brand,.wr-sidebar-toggle,input,.wr-desktop-command-view,.wr-desktop-command-workspace,.wr-sidebar-refresh),
+    .wr-standard-league .sl-topbar :is(select,button) {
+        min-height: var(--sport-hit) !important;
+        min-width: var(--sport-hit);
+    }
+    .wr-standard-league .wr-sidebar .wr-sidebar-toggle { max-width: calc(100% - 8px); margin-inline: auto !important; }
+    .wr-standard-league .wr-sidebar :is(.wr-sidebar-toggle span,.wr-desktop-command-group h3) {
+        font-size: max(12px,.75rem) !important;
+        letter-spacing: .025em !important;
+    }
+    .wr-standard-league .wr-sidebar .wr-desktop-command-view { font-size: max(14px,.875rem); }
+    .wr-standard-league .sl-topbar .sl-season-select { padding-block: 4px; font-size: var(--sport-meta); }
+    .wr-standard-league .sl-topbar .mc-refresh-trigger { width: max(38px,var(--sport-hit)); }
+    .wr-standard-league .wr-main-content .wr-workspace-views { margin: 0; gap: 0 14px; }
+    /* Compact rail and tablet already label the current view in the tab row. */
+    .wr-standard-league:not(.wr-browser-command-expanded) .wr-workspace-header:has(.wr-workspace-views [aria-current]) {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 4px 12px;
+    }
+    .wr-standard-league:not(.wr-browser-command-expanded) .wr-workspace-header:has(.wr-workspace-views [aria-current]) .wr-workspace-heading {
+        order: 1;
+        margin-left: auto;
+    }
+    .wr-standard-league:not(.wr-browser-command-expanded) .wr-workspace-header:has(.wr-workspace-views [aria-current]) .wr-workspace-heading h1 {
+        position: absolute;
+        width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
+    }
+    .wr-standard-league .wr-workspace-views { flex: 1 1 auto; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+    .wr-standard-league .wr-main-content > .sl-topbar { position: sticky; z-index: 65; top: var(--wr-dev-banner-height,0px); }
+    .wr-standard-league .wr-hamburger { width: 44px; height: 44px; }
+}
+@media (max-width: 767px) {
+    .wr-standard-league:has(.wr-phone-dock) {
+        --sport-edge-bottom: calc(var(--sport-measured-dock,62px) + 8px + var(--sab,0px));
+    }
+    .wr-standard-league.wr-mission-v8 .wr-main-content .wr-workspace-header { padding-block: 6px 2px !important; }
+    .wr-standard-league.wr-mission-v8 .wr-phone-lhdr .mc-menu-trigger { display:flex; flex-direction:column; gap:0; padding:0 !important; }
+    .wr-standard-league .mc-menu-trigger span { font: 600 max(12px,.75rem)/1.1 var(--font-body); }
+    .wr-standard-league.wr-mission-v8 .mc-menu-trigger svg { width: 18px; height: 18px; }
+    .wr-standard-league.wr-mission-v8 .wr-phone-lhdr .mc-v8-league-identity strong {
+        display:-webkit-box !important; -webkit-line-clamp:2; -webkit-box-orient:vertical; text-wrap:balance;
+        white-space:normal !important; overflow-wrap:anywhere;
+        font-size: max(14px,.9375rem) !important; line-height:1.18 !important;
+    }
+    .wr-standard-league.wr-mission-v8 .wr-phone-dock { container: phone-dock / inline-size; height:auto !important; min-height:62px; background:#182638 !important; }
+    .wr-standard-league.wr-mission-v8 .wr-dock-chip span { font-size:max(12px,.75rem); white-space:normal; line-height:1.15; overflow-wrap:anywhere; }
+    .wr-standard-league.wr-mission-v8 .wr-dock-chip.is-active { background:#2a4666 !important; color:#fff !important; }
+    .wr-standard-league .wr-mobile-workspace .wr-mobile-help { min-height:44px; font-size:var(--sport-meta); }
+}
+
+/* Large text needs two rows of shortcuts rather than split words. */
+@container phone-dock (max-width:17rem) {
+    .wr-standard-league .wr-dock-strip:has(> :nth-child(3)) { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
+    .wr-standard-league .wr-dock-strip:has(> :nth-child(3)) .wr-dock-chip {
+        flex-direction:row; gap:4px;
+    }
+}
+
+/* On short screens preserve a full focused row between the two fixed bars. */
+@media (min-width:500px) and (max-width:767px) and (max-height:430px) {
+    @container phone-dock (max-width:17rem) {
+        .wr-standard-league .wr-dock-strip:has(> :nth-child(3)) {
+            grid-template-columns:repeat(4,minmax(0,1fr)) !important;
+        }
+        .wr-standard-league .wr-phone-dock .wr-dock-chip svg { display:none; }
+        .wr-standard-league .wr-phone-dock .wr-dock-chip { min-height:44px !important; padding-block:3px !important; }
+    }
+}
+
+/* Research. Keep the list above the fold and fit whole metric columns to its pane. */
+.wr-standard-league .wr-content-frame[data-view="stats"] { padding-top: 4px !important; }
+.wr-standard-league .wr-content-frame .dhq-stats {
+    padding:0;
+    --stats-bg: var(--sport-surface);
+    --stats-line: var(--sport-line);
+    color:#f1f6fc;
+    font-family:var(--font-body);
+}
+.wr-standard-league .dhq-stats > .dhs-title { margin:0; padding:0 0 8px; gap:8px; }
+.wr-standard-league .dhq-stats .sl-view-bar { margin-bottom:0; }
+.wr-standard-league .dhq-stats :is(.dhs-actions,.dhs-toolbar,.dhs-filters,.dhs-mobile-tools,.dhs-options,.dhs-active-filters,.mc-research-tabs,.sl-view-bar,.dhs-pagination,.mc-research-compare,.mc-research-actions) :is(button, input:not([type=checkbox]),select),
+.wr-standard-league .dhq-stats :is(summary, .dhs-metric-grid label) {
+    min-height:var(--sport-hit) !important;
+    font-size: max(13px,.875rem);
+}
+.wr-standard-league .dhq-stats .dhs-metric-grid label { cursor:pointer; }
+.wr-standard-league .dhq-stats :is(summary, .dhs-metric-grid label) { align-content:center; }
+.wr-standard-league .dhq-stats .dhs-browse {
+    justify-content: flex-start;
+    border:none; background:none; border-radius:0; gap:8px; padding:0;
+}
+.dhq-stats .dhs-browse .dhs-mobile-search { display:contents; }
+.wr-standard-league .dhq-stats aside.dhs-columns > .dhs-title { scroll-margin-top:calc(var(--sport-edge-top) + 8px); }
+.wr-standard-league .dhq-stats .dhs-browse input { flex:1 1 12rem; min-width:min(100%,10rem); }
+.wr-standard-league .dhq-stats .dhs-browse select { max-width:none; }
+.wr-standard-league .dhq-stats .dhs-browse button[aria-expanded=true] { color:#e4f1ff; background:#294766; }
+.wr-standard-league .dhq-stats :is(.dhs-toolbar,.dhs-filters) label { font-size:var(--sport-meta); }
+.wr-standard-league .dhq-stats :is(.dhs-options,.dhs-filters)[hidden] { display:none; }
+.wr-standard-league .dhq-stats .dhs-active-filters { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 0; }
+.wr-standard-league .dhq-stats .dhs-active-filters button { max-width:100%; overflow-wrap:anywhere; }
+.wr-standard-league .dhq-stats .dhs-count { padding:8px 2px; font-size:var(--sport-meta); color:#b9c9dc; gap:4px 12px; }
+.wr-standard-league .dhq-stats .mc-research-compare { background:transparent; border:none; margin:0 0 8px; padding:0; font-size:var(--sport-meta); }
+.wr-standard-league .dhq-stats .mc-research-compare button { min-width:var(--sport-hit); }
+.wr-standard-league .dhq-stats .dhs-ledger {
+    container: stats-ledger / inline-size;
+    --who:clamp(12rem,28cqi,16rem); --points:6rem;
+    scroll-padding-top: 52px;
+    min-height: 0; overscroll-behavior-x:contain;
+}
+@media (min-width:768px) {
+    .wr-standard-league .dhq-stats .dhs-ledger {
+        max-height:clamp(min(12rem, 40dvh), calc(100dvh - var(--ledger-top, 0px) - var(--sport-edge-bottom, 0px) - 8px), 68dvh);
+    }
+}
+.dhs-ledger table { --fit:2; }
+@container stats-ledger (min-width:36rem) { .dhs-ledger table { --fit:3; } }
+@container stats-ledger (min-width:40rem) { .dhs-ledger table { --fit:4; } }
+@container stats-ledger (min-width:46rem) { .dhs-ledger table { --fit:5; } }
+@container stats-ledger (min-width:54rem) { .dhs-ledger table { --fit:6; } }
+@container stats-ledger (min-width:62rem) { .dhs-ledger table { --fit:7; } }
+@container stats-ledger (min-width:70rem) { .dhs-ledger table { --fit:8; } }
+@container stats-ledger (min-width:78rem) { .dhs-ledger table { --fit:9; } }
+.wr-standard-league .dhs-ledger table {
+    --stat-width:max(5.375rem, (100cqi - var(--who) - var(--points)) / min(var(--fit),max(1,var(--stat-columns))));
+    table-layout:fixed; border-spacing:0;
+    width: calc(var(--who) + var(--points) + var(--stat-columns) * var(--stat-width));
+    min-width:0;
+}
+.wr-standard-league .dhs-ledger :is(th,td) {
+    font:500 var(--sport-row)/1.25 var(--font-body);
+    font-variant-numeric:tabular-nums;
+    min-width:0;
+    padding:0 10px;
+    text-align:right;
+    white-space:normal;
+    overflow-wrap:anywhere;
+}
+.wr-standard-league .dhs-ledger :is(th,td).dhs-player {
+    width: var(--who); min-width:0; max-width:none; padding:0 10px;
+    text-align:left; background:var(--sport-surface);
+}
+.wr-standard-league .dhs-ledger :is(th,td).dhs-points {
+    width:var(--points); min-width:0; left:var(--who); color:var(--sport-action); font-weight:680;
+}
+.wr-standard-league .dhs-ledger th button {
+    white-space:normal; width:100%; min-height:var(--sport-hit); padding:6px 0;
+    overflow-wrap:anywhere; font:600 var(--sport-meta)/1.15 var(--font-body); color:#c6d5e8; text-align:inherit;
+}
+.wr-standard-league .dhs-ledger th:is([aria-sort=ascending],[aria-sort=descending]) button { color:var(--sport-action); }
+.wr-standard-league .dhs-ledger td.dhs-player { padding-block:6px; }
+.wr-standard-league .dhs-ledger td.dhs-player button {
+    display:block; width:100%; border:none; padding:0; min-height:0;
+    font:620 var(--sport-row)/1.25 var(--font-body); color:#f5f8ff; text-align:left; white-space:normal; overflow-wrap:anywhere;
+}
+.wr-standard-league .dhs-ledger td.dhs-player button::after { content:''; position:absolute; inset:0; }
+.wr-standard-league .dhs-ledger td.dhs-player:focus-within { outline:2px solid var(--sport-action); outline-offset:-2px; }
+.wr-standard-league .dhs-ledger td.dhs-player small {
+    display:block; font:400 var(--sport-meta)/1.22 var(--font-body); margin:2px 0 0; color:#b5c7dd;
+}
+@container stats-ledger (max-width:32rem) {
+    .wr-standard-league .dhs-ledger table { --who:min(48cqi,11rem); --points:5rem; --fit:1; }
+    .wr-standard-league .dhs-ledger :is(th,td).dhs-points { position:static; }
+    .wr-standard-league .dhs-ledger th.dhs-points { position:sticky; left:auto; z-index:3; }
+}
+@media(max-width:767px) {
+    .wr-standard-league .dhq-stats.dhs-mobile { container: research-rows / inline-size; }
+    .wr-standard-league .dhq-stats.dhs-mobile .dhs-mobile-tools { flex-wrap:wrap; }
+    .wr-standard-league .dhq-stats .dhs-mobile-tools > select { flex:1 1 112px; }
+    .wr-standard-league .dhq-stats .dhs-mobile-controls { gap:6px; }
+    .wr-standard-league .dhq-stats .mc-research-table { overflow:auto; overscroll-behavior-x:contain; }
+    .wr-standard-league .dhq-stats .mc-research-table :is(.mc-research-row,.mc-research-heading) {
+        grid-template-columns:minmax(0,1fr) var(--stat-tracks);
+        padding:6px; gap:2px;
+    }
+    .wr-standard-league .dhq-stats .mc-research-table .mc-research-heading { padding-block:0; }
+    .wr-standard-league .dhq-stats .mc-research-heading button {
+        min-height:var(--sport-hit); font:600 max(12px,.75rem)/1.12 var(--font-body);
+        padding:0; color:#cbdbee; white-space:normal; overflow-wrap:anywhere;
+    }
+    .wr-standard-league .dhq-stats .mc-research-table .mc-research-row {
+        font:500 max(14px,.875rem)/1.2 var(--font-body); font-variant-numeric:tabular-nums; min-height:52px;
+    }
+    .wr-standard-league .dhq-stats .mc-research-row .mc-market-name strong {
+        font-size: max(14px,.875rem); display:block; line-height:1.2; overflow-wrap:anywhere; white-space:normal;
+    }
+    .wr-standard-league .dhq-stats .mc-research-row .mc-market-name small { font-size:max(12px,.75rem); line-height:1.25; }
+    .wr-standard-league .dhq-stats .mc-research-row > span:not(.mc-market-name) {
+        text-align:right; font-family:var(--font-body); color:#e8f1fa; font-size:max(14px,.875rem); white-space:nowrap;
+    }
+    .wr-standard-league .dhq-stats .mc-research-row > span.mc-research-score { font-weight:700; color:var(--sport-action); }
+}
+/* At large text sizes let identity and values occupy separate grid rows.
+   Give each pinned metric the width of its widest number on this page. */
+@container research-rows (max-width:17.75rem) {
+    .wr-standard-league .dhq-stats .mc-research-table {
+        display:grid; grid-template-columns:repeat(var(--stat-count), 1fr); column-gap:6px;
+    }
+    .wr-standard-league .dhq-stats .mc-research-table :is(.mc-research-row,.mc-research-heading) {
+        grid-column:1 / -1; grid-template-columns:subgrid; column-gap:inherit; row-gap:4px;
+    }
+    .wr-standard-league .dhq-stats .mc-research-heading button { min-width:44px; }
+    .wr-standard-league .dhq-stats .mc-research-table :is(.mc-research-row,.mc-research-heading) > :first-child {
+        grid-column:1 / -1; text-align:left;
+    }
+}
+@container research-rows (max-width:10rem) {
+    .wr-standard-league .dhq-stats .mc-research-table { column-gap:3px; }
+    .wr-standard-league .dhq-stats .mc-research-table :is(.mc-research-row,.mc-research-heading) { padding-inline:4px; }
+}
+/* WebKit native menus can ignore min-height. Retain native picker behavior. */
+@media (any-pointer:coarse), (max-width:1023px) {
+    .wr-standard-league :is(.sl-topbar,.wr-wire,.wr-mobile-workspace,.wr-content-frame:is([data-view=stats],[data-view=myteam],[data-view=central],[data-view=dashboard],[data-view=lineup],[data-view=compare],
+        [data-view=trades],[data-view=targets],[data-view=fa],[data-view=draft],[data-view=draft-review],
+        [data-view=research-reports],[data-view=research-players],[data-view=mock-draft],
+        [data-view=calendar],[data-view=trophies],[data-view=market-review],[data-view=team-outlook],[data-view=strategy],[data-view=decisions],[data-view=patterns])) select:not([multiple]):not([size]),
+    select.empire-sort-select:not([multiple]):not([size]),
+    .empire-shell select[aria-label="Compare by"]:not([multiple]):not([size]),
+    :is(.wr-field-desk, .sl-start-setting, .tl-root.tl-play .tl-entry, .duat-game .duat-setup-grid) select:not([multiple]):not([size]) {
+        appearance:none !important;
+        -webkit-appearance:none !important;
+        min-height:var(--sport-hit,44px) !important;
+        min-width:var(--sport-hit,44px);
+        box-sizing:border-box;
+        padding-inline-end:26px !important;
+        background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 5 5-5' fill='none' stroke='%23c3d5e9' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.7'/%3E%3C/svg%3E") !important;
+        background-size:14px 14px !important;
+        background-position:right 7px center !important;
+        background-repeat:no-repeat !important;
+    }
+    .wr-standard-league .wr-wire:not(.is-phone) > select { max-width:9rem; }
+}
+@media (max-height:480px) and (min-width:768px) {
+    .wr-standard-league .wr-main-content > .sl-topbar { position:static; }
+    .wr-standard-league .wr-hamburger[aria-expanded=false] { position:absolute !important; }
+}
+
+/* Landscape phones can fit both control groups beside each other. */
+@media (min-width: 640px) and (max-width: 767px) and (max-height: 500px) {
+    .wr-standard-league .wr-content-frame .dhq-stats.dhs-mobile:has(> .mc-research-tabs) {
+        display:grid;
+        grid-template-columns:minmax(0, 1fr) minmax(0, 1.2fr);
+        column-gap:12px;
+    }
+    .wr-standard-league .dhq-stats.dhs-mobile > :not(.dhs-title, .mc-research-tabs) {
+        grid-column:1 / -1;
+        min-width:0;
+    }
+    .wr-standard-league .dhq-stats.dhs-mobile > :is(.dhs-title, .mc-research-tabs) {
+        margin-block:0 6px;
+        min-width:0;
+    }
+    .wr-standard-league .dhq-stats.dhs-mobile > .dhs-title {padding:0;}
+    .wr-standard-league .dhq-stats.dhs-mobile .dhs-mobile-controls {
+        grid-template-columns:minmax(0, 1fr) minmax(310px, 1.2fr);
+        column-gap:12px;
+        align-items:end;
+    }
+    .wr-standard-league .dhq-stats.dhs-mobile .dhs-count {padding-block:4px;}
+}
+
+.game-recovery { display:flex; flex-wrap:wrap; gap:12px; justify-content:center; margin-block:16px; }
+.game-recovery button {
+    font:600 1rem/1.25 var(--font-body, system-ui); min-height:44px; padding:10px 16px;
+    border:1px solid #597289; border-radius:10px; background:#182638; color:#e7f2ff; cursor:pointer;
+}
+.game-recovery button:focus-visible { outline:2px solid #acd1ff; outline-offset:3px; }

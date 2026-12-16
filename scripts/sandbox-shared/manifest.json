@@ -1,0 +1,98 @@
+{
+  "generated": {
+    "dhq-ai.js": {
+      "source": "2fc085c04133a9b3f654a2018c2cc407f6d0258c69a0a4175c542199f290d860",
+      "result": "66c68c4f86f6e11bfe8fe71b7bbb9971e5ea89753356538da8ca3a60491e0763"
+    },
+    "dhq-engine.js": {
+      "source": "de7949563f73dff15f0fdbf68d7a289e1eef8550993623d12bb64d5965019f75",
+      "result": "62aa59bf216a2258114d4feafadb34032d5ed0eca8c7f9bfa7ca7ed9b8450dee"
+    },
+    "player-modal.js": {
+      "source": "e55220d27d7af83f914b1c7aaa533800ada7de7805c64460ec2befb2109c0876",
+      "result": "2cbcd34dc6aeca63ea433c009d8b079d482c043f619d897314fab7db801c51c2"
+    },
+    "sleeper-api.js": {
+      "source": "e8f1d0ee58b9c13c981a4027fe775629704daa8afd5575e21cda5746d4274cde",
+      "result": "573d9721868e10e82da839cf7e02c1947095be28792f35cd93784e9d60c510de"
+    },
+    "team-assess.js": {
+      "source": "2d995ee723d9958888a3c3c47f7d6b5428f035d4a6599018c5a31fe2d4777f35",
+      "result": "f341e615ed3128aa56104bc4509bdab82141f79e08726e0d69515ebd0e98bf93"
+    },
+    "utils.js": {
+      "source": "d53aafce2e6150f5d4343f47557e6e385cf802e034f7baca7ca69b043501e353",
+      "result": "690b42a35c57e5f89c411840b2bebf60431e76b6ebcc01af2a01bf5a6f113e12"
+    },
+    "analytics-engine.js": {
+      "source": "e0aad56be83b5b253e67207b0edab5db9e452c42f7a3800bb18657091b77d21f",
+      "result": "2066b54025906942e57ddee815bd9dd7648706f5ab20a39bd4a547d704dd3bf2"
+    },
+    "dhq-providers.js": {
+      "source": "34f7123df6862be5ef10855fdad387f0a946976400e8723c2fae0f2dbe5e817f",
+      "result": "3e69281a5ecaf9a83c213325e7117d90dd794bb5186781a9ac5a78ca8d3212cf"
+    },
+    "espn-api.js": {
+      "source": "b8797e4368adc085862407e9911f22badb5fc01e3c5de82137bf8ab791713274",
+      "result": "e96c4a79591447aa2e6c406881e318e6a987c784dd16bba4ac1e9dd0a2cec5bd"
+    },
+    "mfl-api.js": {
+      "source": "94116e5d1013acf0fa58f1887ac4f2b030d9ad4d850db4db38395be779702e8d",
+      "result": "b6116fda7a82802d0eab3f772ff07d627b5a9d4bef1db69ff84046b47a7c0ffc"
+    },
+    "pick-value-model.js": {
+      "source": "1ca60486229f3b2807541651cfc0635f0d7dd0f6ab01326916b6c46fd87b990c",
+      "result": "f9c6564c764ed6286ffc8e0721c1affc357ee18702fcdb9b0258378c46462d1f"
+    },
+    "platform-provider.js": {
+      "source": "9e964779761616b195750fa7dd69ae1ac26d88c10d8dcb8328bef56c1c1785b1",
+      "result": "7c11ae75b92a58b8a811dafc5fe2ac6901bcc07f4118c2d8e41c691c53a9137d"
+    },
+    "storage.js": {
+      "source": "869ad86c63b1afaaee9d0a2ccf4e4a2e9e5e9a6c7daac71c21783bab0cbf1933",
+      "result": "2e7809c11cbcb4342923afc3e4da92a0f64dab48d5ec42cc12435c0440b739fb"
+    },
+    "yahoo-api.js": {
+      "source": "353efc2019193035f5f16c09ea5adb5291f06b44d8e87c7e99f840c541b667b9",
+      "result": "caf294a511b1fc947c6b2c455bd400047042b3ee65a17646ecc07b9cde013629"
+    },
+    "player-value.js": {
+      "source": "3854e4722040a071ce62fde5a5d816410fdfd1a8e457a2829cbe4f9fda1501e0",
+      "result": "36927df1a41088c940993d8f7c45ddefe2fc99ff5acd6a5e3957b33596e66150"
+    },
+    "intelligence-context.js": {
+      "source": "b7a1e89d71d02baf60797073ab0bc488377542a67f232f5f164f211772975f47",
+      "result": "c858f8dcbf5de5de49e364861b249d0d8dc37cd6f43ab76739ab6a74001ba804"
+    },
+    "nfl-fit.js": {
+      "source": "1108c64cf6731afc894246166b89d25daeafbc9b2ee294122d2b504870d6b6b3",
+      "result": "ab6c6f4f62cac2f3a86e5a20a1836f6aa1b21d0253caa16775b299871d41511a"
+    },
+    "supabase-client.js": {
+      "source": "14e7cead8c865da2d5d1435ee14673830abce92fae62ae92677a2de527569aae",
+      "result": "9c710e551e0b21e7dba2816901c18efef99142bd96a1633ab56cbb90f497e25d"
+    },
+    "assistant-tutorial.js": {
+      "source": "105d520709324c7123ce97069e6585f9ee336e8229942cea031a43da6a2bb70a",
+      "result": "f73461dede7d81161a6aef62810da14a800dbf2982810163d57e608fff9a8df0"
+    },
+    "value-monitor-runtime.cjs": {
+      "source": "1d5fb4788ea3f68afe6e7b4a4aa9758a9b3176eeb8b2053c0028a0ea2b212ca6",
+      "result": "e441d3ac5aec605bf381feb9bb68dd2c7b8fdd0d39a3cee81280eb5228d80b21"
+    }
+  },
+  "local": {
+    "startsit-engine.js": "f26089c47c70bb0693ea0151f8bd2d91f51f7d8cd9805488045a53064ae50fb7",
+    "weekly-proj.js": "5ff96106bb1866fd09d8912272630e24965506574e3b87d178e73fe7b92551aa",
+    "roster-trade-lens.js": "22231bf79e8b1dff9ef575235e3c652dda96cee59cdd23d3bfcbb2c663bf64df",
+    "waiver-roster-read.js": "fd3cb5b1f910794492ba75c0f8a7a0af9d8ba746a80aa6c45abe548665a968f5",
+    "roster-lens-basis.js": "1500ec0a34359bfd0d7c595762c6c5831db72250df4b341d25f69d507cce3e9d"
+  },
+  "localResults": {
+    "startsit-engine.js": "b4547e2aa5facb4cbbe338e89a5d68724bf49c728ecef4fec0bedf6692efc2ce",
+    "weekly-proj.js": "8840e77598928273b4844ec0f055209a4ad58328f07742113356265caab76ad7",
+    "roster-trade-lens.js": "ced6b0b7e884067a1a52cb5b2d58fcd0981e8122c24796840463e9a31d9e0c68",
+    "waiver-roster-read.js": "3d095d996d8d5cd11fc7301fe0f4b4feeb14a092ef4a8aad5ed23069815478d9",
+    "roster-lens-basis.js": "3478d3c44c695b702ec6d101f6033545ba1e36ace27cca22badf83b6bfda0704"
+  }
+}

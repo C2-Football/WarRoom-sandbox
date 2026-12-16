@@ -17,7 +17,7 @@ test('server canonical calculations match separately loaded app dynasty and redr
   const state={currentLeagueId:'L',season:2026,leagues:[f.league],rosters:f.rosters,players:f.players,nflState:f.nflState,platform:'sleeper'};
   const b={App:{S:state},S:state,console:{log(){},warn(){}},Date,URL,URLSearchParams,performance,setTimeout,clearTimeout,fetch:async url=>String(url).startsWith('draft-war-room/')?new Response(fs.readFileSync(String(url))):f.fetcher(url),DhqStorage:{get:(_,d)=>d,set(){}},STORAGE_KEYS:{HIST_KEY:id=>'h'+id},isSandbox:()=>true};b.window=b;b.globalThis=b;vm.createContext(b);
   for(const name of runtime.MODULES)vm.runInContext(fs.readFileSync(engineFiles()[name]||path.join('reconai-shared',name),'utf8'),b);
-  vm.runInContext(fs.readFileSync(engineFiles()['availability-forecast.js'],'utf8'),b);
+  for(const name of ['availability-forecast.js','faab-policy.js'])vm.runInContext(fs.readFileSync(engineFiles()[name],'utf8'),b);
   let values;
   if(type==='dynasty'){await b.App.loadRookieProspects();await b.App.loadLeagueIntel();values=b.App.LI.playerScores;}else{
    b.App.LeagueSkin={getCurrent:()=>({type:'redraft'})};const market=Object.fromEntries(f.market.map(r=>[r.player.sleeperId,r.value]));
@@ -87,4 +87,15 @@ test('malformed provider structures are rejected even when the canonical dynasty
  const f=fixture('dynasty'),run={...config(),id:'fixture',value_type:'dynasty',capture_index:0};
  const r=await runtime.calculate({run,files:engineFiles(),dataDir:process.cwd(),fetcher:url=>String(url).includes('/stats/')?Promise.resolve(new Response(JSON.stringify({error:'invalid response'}))):f.fetcher(url)});
  assert(r.rows.every(r=>r.calculation_status==='error'||r.value==null));assert(r.rows[0].provenance.failures.some(f=>f.error.includes('structure')));
+});
+
+test('headless and browser engines load identical budget rules and version inputs',()=>{
+ const files=engineFiles();
+ const host=runtime.createHost({state:{},files});
+ assert.equal(host.b.App.FaabPolicy.toDhq(23),46);
+ const client={App:{}};
+ vm.runInNewContext(fs.readFileSync('js/shared/value-engine-version.js','utf8'),{window:client});
+ assert.equal(host.engineVersion,client.App.ValueEngineVersion);
+ delete files['faab-policy.js'];
+ assert.notEqual(runtime.createHost({state:{},files}).engineVersion,host.engineVersion);
 });

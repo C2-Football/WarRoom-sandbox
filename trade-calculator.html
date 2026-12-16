@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://c2-football.github.io https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://sxshiqyxhhifvtfqawbq.supabase.co https://api.sleeper.app https://api.myfantasyleague.com https://*.myfantasyleague.com https://lm-api-reads.fantasy.espn.com https://fantasysports.yahooapis.com https://*.sentry.io; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; object-src 'none';">
 
+  <script src="js/shared/entry-intent.js?v=20261214gmc1"></script>
+  <script>window.dhqForwarding = window.WR.EntryIntent.forward('trade', '');</script>
     <title>Behavioral Trade Calculator - Dynasty HQ</title>
     <link rel="preconnect" href="https://cdn.jsdelivr.net">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -399,26 +401,13 @@
         /* Source badge */
         .source-badge { font-size:0.45rem; background:rgba(240,165,0,0.15); border:1px solid rgba(240,165,0,0.35); color:var(--amber); padding:0.05rem 0.25rem; border-radius:2px; margin-left:0.2rem; letter-spacing:0.05em; }
 
-        /* ── Guide Tab ─────────────────────────────────────────────────────── */
-        .guide-hero { background:linear-gradient(135deg,rgba(154,196,240,0.08),rgba(154,196,240,0.02)); border:1px solid rgba(154,196,240,0.2); border-radius:10px; padding:1.25rem 1.5rem; margin-bottom:1.25rem; }
-        .guide-hero-title { font-family:'Inter',sans-serif; font-size:1.6rem; color:var(--gold); letter-spacing:0.12em; margin-bottom:0.3rem; }
-        .guide-hero-sub { font-size:0.72rem; color:var(--silver); opacity:0.75; line-height:1.55; max-width:700px; }
-        .guide-grid { display:grid; grid-template-columns:1fr; gap:0.9rem; }
-        @media(min-width:640px){ .guide-grid { grid-template-columns:1fr 1fr; } }
-        @media(min-width:1024px){ .guide-grid { grid-template-columns:1fr 1fr 1fr; } }
-        .guide-card { background:var(--off-black); border:1px solid rgba(154,196,240,0.15); border-radius:8px; padding:0.9rem 1rem; display:flex; flex-direction:column; gap:0.5rem; }
-        .guide-card-title { font-family:'Inter',sans-serif; font-size:0.95rem; color:var(--gold); letter-spacing:0.1em; }
-        .guide-step { display:flex; gap:0.6rem; align-items:flex-start; }
-        .guide-step-num { font-family:'Inter',sans-serif; font-size:1.5rem; color:var(--gold); opacity:0.4; line-height:1; min-width:1.4rem; }
-        .guide-step-body { flex:1; }
-        .guide-step-title { font-size:0.75rem; font-weight:700; color:var(--white); margin-bottom:0.15rem; }
-        .guide-step-desc { font-size:0.65rem; color:var(--silver); opacity:0.72; line-height:1.5; }
-        .guide-metric-row { display:flex; gap:0.5rem; align-items:flex-start; margin-bottom:0.25rem; }
-        .guide-metric-label { font-size:0.62rem; font-weight:700; color:var(--gold); min-width:80px; flex-shrink:0; }
-        .guide-metric-val { font-size:0.62rem; color:var(--silver); opacity:0.75; line-height:1.45; flex:1; }
-        .guide-tier-row { display:flex; align-items:center; gap:0.5rem; margin-bottom:0.25rem; }
-        .guide-color-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
-        .guide-dot-legend { display:flex; align-items:center; gap:0.4rem; margin-bottom:0.2rem; }
+        .trade-key { display:grid; grid-template-columns: minmax(7rem,auto) 1fr; gap: 1rem; max-width: 46rem; margin: 1rem auto; padding: 0 1rem; font-size: .9rem; line-height: 1.45; }
+        .trade-key dt { color: var(--gold); font-weight: 600; }
+        .trade-key dd { margin: 0; }
+        @media (max-width: 520px) {
+            .trade-key { display:block; padding: 0; }
+            .trade-key dd { margin: .25rem 0 1rem; }
+        }
 
         /* ── Featured / Expanded Team Card ─────────────────────────────────── */
         .featured-wrap { display:grid; grid-template-columns:1fr; gap:1rem; background:var(--off-black); border:2px solid var(--gold); border-radius:10px; padding:1rem; margin-bottom:1.25rem; box-shadow:0 0 24px rgba(154,196,240,0.1); }
@@ -611,7 +600,7 @@
 <div id="root"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="js/shared/shared-loader.js?v=20260918forecast1"></script>
+<script src="js/shared/shared-loader.js?v=20261213gmb1"></script>
 <script>
 if (['localhost', '127.0.0.1'].includes(window.location.hostname || '')) {
   const existingConfig = window.DYNASTY_HQ_CONFIG || {};
@@ -634,22 +623,34 @@ WRShared.loadMany([
   ['supabase-client.js', '20261028history1'],
   'tier.js',
   'pick-value-model.js',
+  'dhq-providers.js',
   'dhq-core.js',
   'intelligence-context.js',
-  'dhq-engine.js',
+  ['dhq-engine.js', '20261216gmy12'],
   'nfl-fit.js',
   'trade-engine.js',
   'dhq-ai.js',
   'ai-dispatch.js',
   'player-modal.js',
-  'team-assess.js',
+  ['team-assess.js', '20261216gmy11'],
   'rookie-data.js',
 ]);
 </script>
 <!-- Scout-free vs Pro gate: wrIsPro() + chrome + lock card; boots loadUserTier().
      Must come after the tier chain above (storage.js → tier.js) and also arms the
      OD.callAI free-type tripwire, which is inert when window.isScoutPro is absent. -->
-<script src="js/shared/career-presentation.js?v=20261212career1"></script>
+<script src="js/shared/faab-policy.js?v=20261213gmb1"></script>
+<script src="js/utils/team-comparison.js?v=20261213gmb1"></script>
+<script src="js/league-skin.js?v=20261213gmb1"></script>
+<script src="js/utils/nfl-byes.js?v=20261213gmb1"></script>
+<script src="js/shared/weekly-proj.js?v=20261213gmb1"></script>
+<script src="js/shared/availability-forecast.js?v=20261213gmb1"></script>
+<script src="js/shared/redraft-market.js?v=20261213gmb1"></script>
+<script src="js/shared/cbs-market-store.js?v=20261213gmb1"></script>
+<script src="js/utils/player-value.js?v=20261213gmb1"></script>
+<script src="js/shared/startsit-engine.js?v=20261213gmb1"></script>
+<script src="js/shared/chopped.js?v=20261213gma1"></script>
+<script src="js/shared/career-presentation.js?v=20261213gma1"></script>
 <script src="js/shared/standalone-player-dialog.js?v=20261212career1"></script>
 <script src="js/shared/pro-gate.js?v=20260909free1"></script>
     <script src="js/shared/ai-access.js?v=20260909free1"></script>
@@ -664,33 +665,9 @@ WRShared.loadMany([
     (() => {
 const { useState, useEffect, useMemo, useCallback, useRef } = React;
 
-// ─── DEV MODE ────────────────────────────────────────────────────────────────
-const DEV_MODE = new URLSearchParams(window.location.search).has('dev') || window.location.hostname.includes('sandbox');
-if (DEV_MODE) {
-    console.log('%c[DEV MODE] All features unlocked, auth bypassed','color:#D4AF37;font-weight:bold;font-size:14px');
-    const b = document.createElement('div');
-    b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#D4AF37;color:#000;font-size:11px;font-weight:700;text-align:center;padding:3px;letter-spacing:.05em;font-family:monospace';
-    b.textContent = '⚡ SANDBOX — changes here do not affect production';
-    document.body.prepend(b);
-}
-
-// ─── AUTH ───────────────────────────────────────────────────────────────────
-const AUTH_KEY = 'od_auth_v1';
-const authRaw = localStorage.getItem(AUTH_KEY);
-const isAuthed = !!authRaw;
-if (!isAuthed && !DEV_MODE) window.location.href = 'login.html';
-let sleeperUsername = '';
-if (DEV_MODE) {
-    sleeperUsername = new URLSearchParams(window.location.search).get('user') || 'bigloco';
-}
-try {
-    if (authRaw && !sleeperUsername) {
-        sleeperUsername = JSON.parse(authRaw).username || '';
-    }
-} catch(e) {
-    localStorage.removeItem(AUTH_KEY);
-    if (!DEV_MODE) window.location.href = 'login.html';
-}
+const entry = window.WR.EntryIntent;
+const requested = entry.read();
+const sleeperUsername = entry.username();
 
 // ─── SLEEPER API ─────────────────────────────────────────────────────────────
 const TC_SLEEPER = 'https://api.sleeper.app/v1';
@@ -729,10 +706,8 @@ async function fetchSeasonStats(year) {
 }
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const SEASON           = '2026';
-const AVAILABLE_YEARS  = ['2023', '2024', '2025', '2026'];
-// NFL regular season runs Sept–Jan; before Sept, stats year is the prior calendar year
-const STATS_YEAR = (() => { const d = new Date(); return String(d.getMonth() >= 8 ? d.getFullYear() : d.getFullYear() - 1); })();
+const SEASON = String(new Date().getFullYear());
+const AVAILABLE_YEARS = entry.seasons(requested.season);
 
 // Psycho League baseline — will be overwritten dynamically after rosters load
 let WEEKLY_TARGET = 243;
@@ -741,7 +716,7 @@ let ANNUAL_TARGET = 3402;
 // Dynamic weekly target: median of all teams' optimal PPG × 1.05
 function computeWeeklyTarget(rosters, playersData, statsData, scoring, rosterPositions) {
     const ppgs = rosters.map(r => {
-        return calcOptimalLineup(r.players || [], r.reserve || [], r.taxi || [], playersData, statsData, scoring, rosterPositions);
+        return calcOptimalLineup(r, playersData, statsData, scoring, rosterPositions);
     }).filter(v => v > 0).sort((a,b) => a - b);
     if (!ppgs.length) return 150;
     return Math.round(ppgs[Math.floor(ppgs.length / 2)] * 1.05);
@@ -750,12 +725,7 @@ function computeWeeklyTarget(rosters, playersData, statsData, scoring, rosterPos
 // Ideal dynasty roster depth per position
 const IDEAL_ROSTER = { QB:3, RB:7, WR:7, TE:4, K:2, DL:7, LB:6, DB:6 };
 
-// Number of draft rounds in this league (Psycho League = 7)
-const DRAFT_ROUNDS  = 7;
-// Number of future draft years to assess pick capital across (2026 + 2027 + 2028)
-const PICK_HORIZON  = 3;
-// Ideal total picks across the full horizon: one per round per year = 21
-const PICK_IDEAL    = DRAFT_ROUNDS * PICK_HORIZON;
+const PICK_HORIZON = 3;
 
 // Dedicated lineup starters per position (drives NFL-starter-quality demand)
 // 32 NFL teams × starters/team = how many "NFL starters" exist at each position
@@ -1092,40 +1062,20 @@ function mergeValues(fcValues, internalValues) {
     return merged;
 }
 
-// Get player value — prefer DHQ engine scores, fall back to merged index
-function getPlayerValue(pid, valueIndex) {
-    const dhqScore = window.App?.LI?.playerScores?.[pid];
-    if (dhqScore != null && dhqScore > 0) {
-        return { value: dhqScore, source: 'dhq' };
-    }
-    if (valueIndex) {
-        return valueIndex[String(pid)] || { value: 0, source: 'none' };
-    }
-    return { value: 0, source: 'none' };
+function getPlayerValue(pid) {
+    const quote = window.App.PlayerValue.quote(pid);
+    return { ...quote, source: quote.value == null ? 'unavailable' : quote.basis };
 }
 
 // Max value for bar scale (top player ~9500 in FC)
 const MAX_VALUE = 10000;
 
-// Dynasty pick values by round (SF, calibrated from FantasyCalc API March 2026)
-// Mid-round values: avg of base (1st pick in round) and end (last pick in round)
-// 1.01=7016→1.12=2073 avg≈4545 | 2.01=1957→2.12=1213 avg≈1585 | 3.01=1172→3.12=857 avg≈1015
-const PICK_VALUES = { 1:4545, 2:1585, 3:1015, 4:750, 5:400, 6:200, 7:100 };
 const PICK_COLORS  = { 1:'#D4AF37', 2:'#5DADE2', 3:'#2ECC71', 4:'#BB8FCE', 5:'#95A5A6', 6:'#7F8C8D', 7:'#6C7A7D' };
-
-// Prefer DHQ engine's per-pick-slot values when available, fall back to blended scale
-function getPickValue(season, round, totalTeams) {
-    if (window.App?.LI?.dhqPickValueFn) {
-        const val = window.App.LI.dhqPickValueFn(season, round, Math.ceil((totalTeams || 12) / 2));
-        if (val > 0) return val;
-    }
-    return PICK_VALUES[round] || 100;
-}
 
 // FAAB: dynasty value per $1 of FAAB budget remaining.
 // Full $1000 budget ≈ a mid 3rd-round pick (1500), so $1 ≈ 1.5 pts.
 // Rounded slightly higher to reflect in-season utility.
-const FAAB_RATE = 2.0;
+const FAAB_RATE = window.App.FaabPolicy.rate;
 
 // ─── IDP TIER CONFIG ──────────────────────────────────────────────────────────
 // Tiers are assigned per-position by total season points rank (lower rank = better).
@@ -1190,160 +1140,18 @@ function posColor(pos) {
     return c[pos] || 'var(--silver)';
 }
 
-function calcRawPts(stats, scoring) {
-    if (!stats) return null;
-    if (scoring) {
-        let t = 0;
-        for (const [f, w] of Object.entries(scoring)) {
-            if (typeof w !== 'number') continue;
-            if (stats[f] != null) t += Number(stats[f]) * w;
-        }
-        return t;
-    }
-    const p = stats.pts_half_ppr ?? stats.pts_ppr ?? stats.pts_std ?? null;
-    return p !== null ? Number(p) : null;
+function calcPPG(pid, statsData, scoring, position) {
+    return window.calcFantasyPts.observed(statsData[pid], scoring, position).ppg;
 }
 
-function calcPPG(pid, statsData, scoring) {
-    const s = statsData[pid];
-    if (!s) return 0;
-    const total = calcRawPts(s, scoring);
-    const gp = s.gp || 0;
-    if (total === null || gp === 0) return 0;
-    return Math.max(0, total / gp);
+function calcSeasonPts(pid, statsData, scoring, position) {
+    return window.calcFantasyPts.observed(statsData[pid], scoring, position).points;
 }
 
-function calcSeasonPts(pid, statsData, scoring) {
-    const s = statsData[pid];
-    if (!s) return 0;
-    const total = calcRawPts(s, scoring);
-    return total !== null ? Math.max(0, total) : 0;
-}
-
-function parseStarterSlots(rosterPositions) {
-    const slots = {};
-    for (const s of (rosterPositions || [])) {
-        if (s === 'BN' || s === 'TAXI') continue;
-        slots[s] = (slots[s] || 0) + 1;
-    }
-    return slots;
-}
-
-const FLEX_ALLOWED = {
-    REC_FLEX:   ['WR','TE'],
-    FLEX:       ['RB','WR','TE'],
-    WRTQ:       ['QB','RB','WR','TE'],
-    SUPER_FLEX: ['QB','RB','WR','TE'],
-    IDP_FLEX:   ['DL','LB','DB'],
-    WILDCARD:   ['QB','RB','WR','TE','K','DL','LB','DB'],
-};
-
-function calcOptimalLineup(playerIds, reserve, taxi, playersData, statsData, scoring, rosterPositions) {
-    const resSet  = new Set(reserve || []);
-    const taxiSet = new Set(taxi    || []);
-    const active  = playerIds
-        .filter(id => !resSet.has(id) && !taxiSet.has(id))
-        .map(id => {
-            const p = playersData[id];
-            if (!p) return null;
-            return { id, np: normPos(p.position), ppg: calcPPG(id, statsData, scoring) };
-        })
-        .filter(Boolean)
-        .sort((a,b) => b.ppg - a.ppg);
-
-    const slots = parseStarterSlots(rosterPositions);
-    let total = 0;
-    const used = new Set();
-
-    // Specific position slots first
-    for (const slot of ['QB','RB','WR','TE','K','DL','LB','DB','DEF']) {
-        const count = slots[slot] || 0;
-        let filled = 0;
-        for (const p of active) {
-            if (filled >= count) break;
-            if (!used.has(p.id) && p.np === slot) { total += p.ppg; used.add(p.id); filled++; }
-        }
-    }
-
-    // Flex slots — most restrictive first
-    for (const [slot, allowed] of Object.entries(FLEX_ALLOWED)) {
-        const count = slots[slot] || 0;
-        for (let i = 0; i < count; i++) {
-            for (const p of active) {
-                if (!used.has(p.id) && allowed.includes(p.np)) {
-                    total += p.ppg; used.add(p.id); break;
-                }
-            }
-        }
-    }
-    return Math.round(total * 10) / 10;
-}
-
-// ─── PICK RESOLUTION (Team Comp–style) ───────────────────────────────────────
-// Detects whether traded_picks.owner_id is a roster_id or user_id.
-function detectPickIdMode(rosters, tradedPicks) {
-    const rosterIds = new Set(rosters.map(r => String(r.roster_id)));
-    const userIds   = new Set(rosters.map(r => String(r.owner_id)));
-    let rosterHits = 0, userHits = 0;
-    for (const tp of tradedPicks || []) {
-        const oid = String(tp.owner_id ?? '');
-        if (rosterIds.has(oid)) rosterHits++;
-        if (userIds.has(oid))   userHits++;
-    }
-    return rosterHits >= userHits ? 'roster' : 'user';
-}
-
-// Builds a map of userId → [{year, round}] for every team in the league.
-// Initialises each team with all their own picks then applies traded_picks on top.
-function buildPicksByOwner(rosters, tradedPicks, leagueSeason) {
-    const PICK_YEARS_INT = Array.from({ length: PICK_HORIZON }, (_, i) => leagueSeason + i);
-    const mode           = detectPickIdMode(rosters, tradedPicks);
-    const rosterById     = {};
-    for (const r of rosters) rosterById[String(r.roster_id)] = r;
-
-    // ownerByKey["year-round-originRosterId"] = currentOwnerUserId
-    const ownerByKey = {};
-    for (const r of rosters) {
-        const originRosterId = String(r.roster_id);
-        const ownerUserId    = String(r.owner_id);
-        for (const y of PICK_YEARS_INT) {
-            for (let rd = 1; rd <= DRAFT_ROUNDS; rd++) {
-                ownerByKey[`${y}-${rd}-${originRosterId}`] = ownerUserId;
-            }
-        }
-    }
-
-    // Apply trades
-    for (const tp of tradedPicks || []) {
-        const y  = Number(tp.season);
-        if (!PICK_YEARS_INT.includes(y)) continue;
-        const rd = Number(tp.round);
-        if (!Number.isFinite(rd) || rd < 1 || rd > DRAFT_ROUNDS) continue;
-        const originRosterId = String(tp.roster_id);
-        let newOwnerUserId;
-        if (mode === 'user') {
-            newOwnerUserId = String(tp.owner_id ?? '');
-        } else {
-            const r = rosterById[String(tp.owner_id ?? '')];
-            newOwnerUserId = r?.owner_id ? String(r.owner_id) : null;
-        }
-        if (!newOwnerUserId) continue;
-        const key = `${y}-${rd}-${originRosterId}`;
-        if (key in ownerByKey) ownerByKey[key] = newOwnerUserId;
-    }
-
-    // Aggregate by current owner — preserve fromRosterId so we can label "via [Owner]"
-    const picksByOwner = {};
-    for (const [key, ownerUserId] of Object.entries(ownerByKey)) {
-        const parts = key.split('-');
-        const y = Number(parts[0]), rd = Number(parts[1]), fromRosterId = parts[2];
-        if (!picksByOwner[ownerUserId]) picksByOwner[ownerUserId] = [];
-        picksByOwner[ownerUserId].push({ year: y, round: rd, fromRosterId });
-    }
-    for (const oid of Object.keys(picksByOwner)) {
-        picksByOwner[oid].sort((a, b) => a.year - b.year || a.round - b.round);
-    }
-    return picksByOwner;
+function calcOptimalLineup(roster, playersData, statsData, scoring, rosterPositions) {
+    const ids = roster.players || [];
+    const stats = Object.fromEntries(ids.map(id => [id,{ seasonAvg:calcPPG(id,statsData,scoring,playersData[id]?.position) }]));
+    return window.App.calcOptimalPPG(ids,playersData,stats,rosterPositions,roster);
 }
 
 function assessTeam(roster, playersData, statsData, leagueInfo, users, nflStarterSet = {}, ownerPicks = []) {
@@ -1359,11 +1167,8 @@ function assessTeam(roster, playersData, statsData, leagueInfo, users, nflStarte
     const ties   = roster.settings?.ties   || 0;
     const pf     = Number(roster.settings?.fpts || 0) + Number(roster.settings?.fpts_decimal || 0) / 100;
 
-    const waiverBudget  = Number(leagueInfo?.settings?.waiver_budget || 1000);
-    const waiverUsed    = Number(roster.settings?.waiver_budget_used || 0);
-    const faabRemaining = Math.max(0, waiverBudget - waiverUsed);
+    const { budget:waiverBudget, remaining:faabRemaining } = window.App.FaabPolicy.read(leagueInfo, roster);
 
-    // Group all players by normalized position (depth assessment)
     const posGroups = {};
     for (const id of (roster.players || [])) {
         const np = normPos(playersData[id]?.position);
@@ -1386,7 +1191,8 @@ function assessTeam(roster, playersData, statsData, leagueInfo, users, nflStarte
 
         // Projected pts from this position (top starters by PPG — still useful for scoring calc)
         const withPPG = playerIds
-            .map(id => ({ id, ppg: calcPPG(id, statsData, scoring) }))
+            .map(id => ({ id, ppg: calcPPG(id, statsData, scoring, playersData[id]?.position) }))
+            .filter(p => Number.isFinite(p.ppg))
             .sort((a,b) => b.ppg - a.ppg);
         const projectedPts = withPPG.slice(0, startingReq).reduce((s, p) => s + p.ppg, 0);
 
@@ -1457,14 +1263,14 @@ function assessTeam(roster, playersData, statsData, leagueInfo, users, nflStarte
         // Sort display order by current season total points — same signal as green/gray.
         // (Note: depth override above may have changed status from ok/surplus to thin.)
         const sortedIds = [...playerIds]
-            .map(id => ({ id, score: calcSeasonPts(id, statsData, scoring) }))
+            .map(id => ({ id, score: calcSeasonPts(id, statsData, scoring, pos) }))
             .sort((a,b) => b.score - a.score)
             .map(p => p.id);
         posAssessment[pos] = { actual, ideal, diff, nflStarters, nflStarterIds, sortedIds, startingReq, minQuality, ptTarget, projectedPts, status };
     }
 
-    // Draft picks assessment — ownerPicks is pre-computed by buildPicksByOwner()
-    // and contains [{year, round}] for every pick this team currently holds.
+    const DRAFT_ROUNDS = Number(leagueInfo?.settings?.draft_rounds) || 0;
+    const PICK_IDEAL = window.App.TeamComparison.standardCount(leagueInfo,roster);
     const leagueSeason = parseInt(leagueInfo?.season || new Date().getFullYear());
     const pickYears    = Array.from({ length: PICK_HORIZON }, (_, i) => String(leagueSeason + i));
 
@@ -1488,16 +1294,16 @@ function assessTeam(roster, playersData, statsData, leagueInfo, users, nflStarte
     const totalPicks    = Object.values(pickCountByRound).reduce((a, b) => a + b, 0);
     const roundsMissing = Object.values(pickCountByRound).filter(c => c === 0).length; // rounds with zero picks across all years
     let picksStatus;
-    if (totalPicks === 0)            picksStatus = 'deficit'; // no picks at all
-    else if (totalPicks < PICK_IDEAL) picksStatus = 'thin';   // fewer than 21 across 3 years
-    else if (totalPicks === PICK_IDEAL) picksStatus = 'ok';   // exactly 21 — full coverage
-    else                             picksStatus = 'surplus'; // more than 21 — strong capital
+    if (PICK_IDEAL == null) picksStatus = 'unknown';
+    else if (totalPicks === 0) picksStatus = 'deficit'; // no picks at all
+    else if (totalPicks < PICK_IDEAL) picksStatus = 'thin';
+    else if (totalPicks === PICK_IDEAL) picksStatus = 'ok';
+    else                             picksStatus = 'surplus';
     const picksAssessment = { pickCountByRound, pickCountByYear, pickCountByYearRound, totalPicks, draftRounds: DRAFT_ROUNDS, idealTotal: PICK_IDEAL, pickYears, roundsMissing, status: picksStatus };
 
     // Optimal weekly scoring
     const weeklyPts = calcOptimalLineup(
-        roster.players || [], roster.reserve || [], roster.taxi || [],
-        playersData, statsData, scoring, rosterPos
+        roster, playersData, statsData, scoring, rosterPos
     );
 
     // Health score: 60% scoring + 40% coverage  (kept as a diagnostic 0-100 number)
@@ -1552,10 +1358,10 @@ function assessTeam(roster, playersData, statsData, leagueInfo, users, nflStarte
     panic = Math.min(5, panic);
 
     // Trade window
-    let window;
-    if      (tier === 'ELITE' || (tier === 'CONTENDER' && panic <= 1))  window = 'CONTENDING';
-    else if (tier === 'REBUILDING')                                      window = 'REBUILDING';
-    else                                                                 window = 'TRANSITIONING';
+    let tradeWindow;
+    if      (tier === 'ELITE' || (tier === 'CONTENDER' && panic <= 1))  tradeWindow = 'CONTENDING';
+    else if (tier === 'REBUILDING')                                      tradeWindow = 'REBUILDING';
+    else                                                                 tradeWindow = 'TRANSITIONING';
 
     const needs     = Object.entries(posAssessment)
         .filter(([,v]) => v.status === 'deficit' || v.status === 'thin')
@@ -1571,7 +1377,7 @@ function assessTeam(roster, playersData, statsData, leagueInfo, users, nflStarte
         .map(([pos]) => pos);
 
     return { rosterId:roster.roster_id, ownerId:roster.owner_id, teamName, ownerName, avatar, wins, losses, ties, pf,
-             posGroups, posAssessment, picksAssessment, weeklyPts, healthScore, tier, tierColor, tierBg, panic, window, needs, strengths,
+             posGroups, posAssessment, picksAssessment, weeklyPts, healthScore, tier, tierColor, tierBg, panic, window: tradeWindow, needs, strengths,
              faabRemaining, waiverBudget };
 }
 
@@ -1580,7 +1386,7 @@ function assessTeam(roster, playersData, statsData, leagueInfo, users, nflStarte
 //   • PPG scaled to the same 0–10 000 range is the fallback for players
 //     absent from FC (e.g., injured starters with no current-year entry)
 // Pool = LINEUP_STARTERS[pos] × 32 NFL teams (original strict sizing).
-// Rank every player in playersData by STATS_YEAR total season points and return
+// Rank every player in playersData by selected season total season points and return
 // a Set of the top-N ids per position, where N = NFL_STARTER_POOL[pos].
 function calcNflStarterSet(playersData, valueIndex, statsData, scoring) {
     const byPos = {};
@@ -1589,7 +1395,7 @@ function calcNflStarterSet(playersData, valueIndex, statsData, scoring) {
         if (!pos || !(pos in NFL_STARTER_POOL)) continue;
         if (!p.team) continue; // skip released/cut players — no active NFL team
         if (!byPos[pos]) byPos[pos] = [];
-        const score = calcSeasonPts(id, statsData || {}, scoring || {});
+        const score = calcSeasonPts(id, statsData || {}, scoring || {}, p.position);
         if (score > 0) byPos[pos].push({ id, score });
     }
     const result = {};
@@ -1611,7 +1417,7 @@ function calcElitePlayers(assessments, statsData, scoring) {
             if (pos === 'FB') continue;
             if (!byPos[pos]) byPos[pos] = [];
             for (const id of ids) {
-                const pts = calcSeasonPts(id, statsData, scoring);
+                const pts = calcSeasonPts(id, statsData, scoring, pos);
                 byPos[pos].push({ id, pts });
             }
         }
@@ -1630,13 +1436,13 @@ function countElite(assessment, eliteSet) {
 // Generate narrative commentary for a team
 function teamCommentary(assessment, eliteSet) {
     const { weeklyPts, tier, needs, strengths, posAssessment, picksAssessment, panic,
-            faabRemaining = 0, waiverBudget = 1000 } = assessment;
+            faabRemaining = null, waiverBudget = null } = assessment;
     const eliteCount = countElite(assessment, eliteSet);
     const diff = weeklyPts - WEEKLY_TARGET;
 
     // Scoring
     let scoring;
-    if (weeklyPts === 0) scoring = 'Weekly scoring data not yet available.';
+    if (weeklyPts == null) scoring = 'Weekly scoring data not yet available.';
     else if (diff >= 30) scoring = `Projecting ${weeklyPts} pts/week — ${diff.toFixed(0)} above the ${WEEKLY_TARGET} target. Elite-level output. Trade from a position of strength.`;
     else if (diff >= 10) scoring = `At ${weeklyPts} pts/week, you're ${diff.toFixed(0)} above the ${WEEKLY_TARGET} target. Comfortable floor. Stay the course.`;
     else if (diff >= -10) scoring = `Projecting ${weeklyPts} pts/week — right on the ${WEEKLY_TARGET} bubble. One key upgrade could push you into contention.`;
@@ -1665,7 +1471,7 @@ function teamCommentary(assessment, eliteSet) {
     else if (criticals.length > 0) needsText = `Critical shortage at ${criticals.map(n=>n.pos).join(', ')}${thins.length > 0 ? ` and running thin at ${thins.map(n=>n.pos).join(', ')}` : ''}. These are your priority targets.`;
     else needsText = `Running thin at ${thins.map(n=>n.pos).join(', ')} — not critical yet, but worth addressing before these become liabilities.`;
 
-    // Draft pick capital — evaluated across next PICK_HORIZON drafts (ideal = PICK_IDEAL = 21)
+    // Draft pick capital — evaluated across next PICK_HORIZON drafts
     let picksText;
     const pa      = picksAssessment;
     const years   = pa?.pickYears || [];
@@ -1695,19 +1501,8 @@ function teamCommentary(assessment, eliteSet) {
     };
 
     // FAAB
-    const faabPct  = waiverBudget > 0 ? faabRemaining / waiverBudget : 0;
-    let faabText;
-    if (waiverBudget === 0) {
-        faabText = 'This league does not use a FAAB waiver system.';
-    } else if (faabRemaining === 0) {
-        faabText = `FAAB fully depleted ($0 of $${waiverBudget.toLocaleString()} remaining). No budget to win bidding wars for waiver wire pickups.`;
-    } else if (faabPct > 0.6) {
-        faabText = `$${faabRemaining.toLocaleString()} of $${waiverBudget.toLocaleString()} FAAB remaining (${Math.round(faabPct*100)}%). Strong budget — well-positioned to win key waiver wire battles or include FAAB in a trade.`;
-    } else if (faabPct > 0.3) {
-        faabText = `$${faabRemaining.toLocaleString()} of $${waiverBudget.toLocaleString()} FAAB remaining (${Math.round(faabPct*100)}%). Moderate budget — enough flexibility for a key pickup or to sweeten a trade.`;
-    } else {
-        faabText = `$${faabRemaining.toLocaleString()} of $${waiverBudget.toLocaleString()} FAAB remaining (${Math.round(faabPct*100)}%). Budget is running thin — prioritize high-impact pickups only.`;
-    }
+    const faabText = faabRemaining == null ? 'Balance unavailable' :
+        '$'+faabRemaining.toLocaleString()+' of $'+waiverBudget.toLocaleString()+' left';
 
     return { scoring, elite, strengthText, needsText, picksText, faabText, faabRemaining, waiverBudget, identity: identities[tier] || '', eliteCount };
 }
@@ -1779,7 +1574,7 @@ function PanicMeter({ level }) {
 function TeamCard({ assessment, isMyTeam, ownerDna }) {
     const { teamName, ownerName, wins, losses, ties, pf, weeklyPts, healthScore, tier, tierColor, tierBg,
             posAssessment, picksAssessment, panic, window: tradeWindow, needs, strengths,
-            faabRemaining = 0, waiverBudget = 1000 } = assessment;
+            faabRemaining = null, waiverBudget = null } = assessment;
 
     const dna   = DNA_TYPES[ownerDna] || DNA_TYPES.NONE;
     const pct   = Math.round((weeklyPts / WEEKLY_TARGET) * 100);
@@ -1814,14 +1609,14 @@ function TeamCard({ assessment, isMyTeam, ownerDna }) {
                     <div className="score-bar-wrap">
                         <div className="score-bar-fill" style={{ width:`${Math.min(100,pct)}%`, background:scoreBarColor }} />
                     </div>
-                    <span className={`score-val ${projClass}`}>{weeklyPts > 0 ? weeklyPts : '—'}</span>
+                    <span className={`score-val ${projClass}`}>{weeklyPts != null ? weeklyPts : '—'}</span>
                 </div>
                 {weeklyPts > 0 && (
                     <div className={`proj-target ${projClass}`} style={{ fontSize:'0.58rem', marginTop:'-0.3rem' }}>
                         {weeklyPts >= WEEKLY_TARGET ? `+${(weeklyPts-WEEKLY_TARGET).toFixed(1)} vs ${WEEKLY_TARGET} target` : `-${(WEEKLY_TARGET-weeklyPts).toFixed(1)} below ${WEEKLY_TARGET} target`}
                     </div>
                 )}
-                {weeklyPts === 0 && <div style={{ fontSize:'0.58rem', color:'var(--silver)', opacity:0.4 }}>No stats available yet</div>}
+                {weeklyPts == null && <div style={{ fontSize:'0.58rem', color:'var(--silver)', opacity:0.4 }}>No stats available yet</div>}
 
                 <div className="divider" />
 
@@ -1857,7 +1652,7 @@ function TeamCard({ assessment, isMyTeam, ownerDna }) {
                         ))}
                     </div>
                 )}
-                {waiverBudget > 0 && (
+                {waiverBudget > 0 && faabRemaining != null && (
                     <div className="chip-row">
                         <span className="chip chip-strength">
                             ${faabRemaining.toLocaleString()} FAAB
@@ -1898,7 +1693,7 @@ function TradeCalculator() {
     const [phase, setPhase]   = useState('boot');
     const [errMsg, setErrMsg] = useState('');
     const [userId,  setUserId]  = useState('');
-    const [selectedYear, setSelectedYear] = useState(SEASON);
+    const [selectedYear, setSelectedYear] = useState(requested.season || SEASON);
     const [leagues, setLeagues] = useState([]);
     const [leagueId, setLeagueId] = useState('');
 
@@ -1910,7 +1705,10 @@ function TradeCalculator() {
     const [tradedPicks, setTradedPicks] = useState([]);
     const [loading,     setLoading]     = useState(false);
 
-    const [activeTab,    setActiveTab]    = useState(() => sessionStorage.getItem('tc_activeTab') || 'guide');
+    const [activeTab, setActiveTab] = useState(() => {
+        const saved = window.history.state?.tradeView;
+        return ['analyzer', 'audit', 'dna', 'ai', 'guide'].includes(saved) ? saved : 'analyzer';
+    });
     const [myRosterId,   setMyRosterId]   = useState(null);
     const [ownerDna,      setOwnerDna]      = useState({});   // { ownerId: DNA_TYPE_KEY }
     const [ownerDraftDna, setOwnerDraftDna] = useState({});  // { ownerId: { label, tendency, ... } }
@@ -1972,10 +1770,13 @@ function TradeCalculator() {
     // Load AI history when league changes (must be at top level, not inside
     // renderAIScout). Pro-only: free must not browse saved AI analyses.
     useEffect(() => {
+        let active = true;
+        setAiHistory([]);
         if (leagueId && isPro) {
-            window.OD.loadAIHistory(leagueId).then(h => setAiHistory(h || [])).catch(() => {});
+            window.OD.loadAIHistory(leagueId).then(h => { if (active) setAiHistory(h || []); }).catch(() => {});
         }
-    }, [leagueId, tierTick]);
+        return () => { active = false; };
+    }, [leagueId, userId, tierTick]);
 
     // Bootstrap — fetch user once, then leagues for the selected year
     useEffect(() => { boot(); }, []);
@@ -1984,10 +1785,14 @@ function TradeCalculator() {
     // Only re-fetch leagues when user explicitly changes the year (not on boot)
     useEffect(() => {
         if (!userIdRef.current) return;
+        let active = true;
+        setLeagueId('');
         fetchLeagues(userIdRef.current, selectedYear).then(lgs => {
+            if (!active) return;
             setLeagues(lgs || []);
             if (lgs?.length) setLeagueId(lgs[0].league_id);
         }).catch(() => {});
+        return () => { active = false; };
     }, [selectedYear]);
 
     async function boot() {
@@ -1995,10 +1800,13 @@ function TradeCalculator() {
             const user = await fetchUser(sleeperUsername);
             setUserId(user.user_id);
             const lgs = await fetchLeagues(user.user_id, selectedYear);
-            setLeagues(lgs || []);
-            if (lgs?.length) {
-                setLeagueId(lgs[0].league_id);
+            const match = entry.matchLeague(lgs, requested.league);
+            if (!match) {
+                window.location.replace(entry.back("trade", requested.league, selectedYear));
+                return;
             }
+            setLeagues(lgs);
+            setLeagueId(match.league_id);
             setPhase('ready');
         } catch(e) {
             setErrMsg('Failed to connect to Sleeper. Check your network and try again.');
@@ -2008,24 +1816,37 @@ function TradeCalculator() {
 
     useEffect(() => {
         if (!leagueId || !userId || phase !== 'ready') return;
-        loadLeague();
-    }, [leagueId, userId, phase]);
+        let active = true;
+        const account = window.OD?.getCurrentUserId?.() ?? null;
+        loadLeague(() => active && account === (window.OD?.getCurrentUserId?.() ?? null));
+        return () => {
+            active = false;
+            window.App?.invalidateLeagueIntel?.();
+        };
+    }, [leagueId, userId, phase, selectedYear]);
 
-    async function loadLeague() {
+    async function loadLeague(isCurrent) {
         setLoading(true);
         setAllRosters([]); setLeagueUsers([]); setPlayersData({}); setStatsData({});
         setTradeIds({ A:[], B:[] }); setTradePickIds({ A:[], B:[] }); setTradeFaab({ A:0, B:0 }); setSearchText({ A:'', B:'' }); setShowSearch({ A:false, B:false });
         try {
-            const [rosters, info, users, stats, fc, tPicks] = await Promise.all([
+            const [rosters, info, users, stats, fc, tPicks, nfl] = await Promise.all([
                 fetchRosters(leagueId),
                 fetchLeagueInfo(leagueId),
                 fetchLeagueUsers(leagueId),
-                fetchSeasonStats(STATS_YEAR),
+                fetchSeasonStats(selectedYear),
                 fetchFantasyCalcValues(),
                 fetchTradedPicks(leagueId),
+                window.Sleeper?.fetchNflState?.().catch(() => null),
             ]);
+            if (!isCurrent() || (info?.season && String(info.season) !== String(selectedYear))) return;
             const resolvedStats = stats || {};
             const scoring = info?.scoring_settings;
+            const progress = await window.App.TeamComparison.readDraftProgress({ ...info, rosters });
+            if (!isCurrent()) return;
+            Object.assign(info, { rosters, tradedPicks: Array.isArray(tPicks) ? tPicks : undefined,
+                _pickFeedState: Array.isArray(tPicks) ? 'ready' : 'unavailable',
+                _draftInventory: progress.inventory, _draftInventoryState: progress.status });
             setAllRosters(rosters || []);
             setLeagueInfo(info);
             setLeagueUsers(users || []);
@@ -2034,6 +1855,7 @@ function TradeCalculator() {
             setFcValues(fc);
             // Load player names in background — large payload, non-blocking
             fetchPlayers().then(players => {
+                if (!isCurrent()) return;
                 const resolvedPlayers = players || {};
                 setPlayersData(resolvedPlayers);
 
@@ -2045,27 +1867,31 @@ function TradeCalculator() {
                         window.S.playerStats = {};
                         window.S.rosters = rosters || [];
                         window.S.leagueUsers = users || [];
-                        window.S.leagues = [{ league_id: leagueId, name: info?.name, scoring_settings: scoring, roster_positions: info?.roster_positions, settings: info?.settings }];
+                        window.S.leagues = [{ ...info, league_id: leagueId, name: info?.name, scoring_settings: scoring, roster_positions: info?.roster_positions, settings: info?.settings }];
                         window.S.currentLeagueId = leagueId;
                         window.S.season = info?.season || SEASON;
-                        window.S.nflState = { season: info?.season || SEASON };
+                        window.S.nflState = nfl || { season: info?.season || selectedYear };
+                        window.S.currentWeek = nfl?.week || nfl?.display_week || info?.settings?.leg;
+                        window.S.platform = 'sleeper';
+                        window.S.myUserId = userId;
                         window.S.tradedPicks = tPicks || [];
                         const mine = (rosters || []).find(r => r.owner_id === userId);
                         window.S.myRosterId = mine?.roster_id;
 
                         // Bridge stats data
                         Object.entries(resolvedStats).forEach(([pid, s]) => {
-                            if (!window.S.playerStats[pid]) window.S.playerStats[pid] = {};
-                            const pts = calcRawPts(s, scoring);
-                            const gp = s.gp || 0;
-                            window.S.playerStats[pid].prevTotal = pts ? Math.round(pts * 10) / 10 : 0;
-                            window.S.playerStats[pid].prevAvg = gp > 0 ? Math.round(pts / gp * 10) / 10 : 0;
-                            window.S.playerStats[pid].prevRawStats = s;
+                            const observed = window.calcFantasyPts.observed(s,scoring,resolvedPlayers[pid]?.position,{season:info?.season});
+                            window.S.playerStats[pid] = { seasonTotal:observed.points, seasonAvg:observed.ppg, curRawStats:s };
                         });
 
+                        window.App.PlayerValue.hydrateStandalone(window.S.leagues[0], resolvedStats, isCurrent)
+                            .then(() => { if (isCurrent()) setStatsData(prev => ({...prev})); })
+                            .catch(e => console.warn('[Trade Calc] Season value unavailable',e));
+
                         // Trigger DHQ engine (non-blocking)
-                        if (typeof window.App.loadLeagueIntel === 'function' && !window.App.LI_LOADED) {
+                        if (typeof window.App.loadLeagueIntel === 'function' && !window.App.leagueIntelReady?.()) {
                             window.App.loadLeagueIntel().then(() => {
+                                if (!isCurrent() || !window.App.leagueIntelReady?.()) return;
                                 console.log('[Trade Calc] DHQ engine loaded:', Object.keys(window.App.LI?.playerScores || {}).length, 'players valued');
                                 // Recompute dynamic weekly target with DHQ data available
                                 if (rosters?.length && info) {
@@ -2097,26 +1923,29 @@ function TradeCalculator() {
             if (mine) setMyRosterId(mine.roster_id);
 
             // Load saved DNA profiles + grudge log (Supabase-backed, falls back to localStorage)
-            setOwnerDna(await window.OD.loadDNA(leagueId));
+            const dna = await window.OD.loadDNA(leagueId);
+            if (!isCurrent()) return;
+            setOwnerDna(dna);
             setOwnerDraftDna(window.DraftHistory?.loadDraftDNA(leagueId) || {});
             // Auto-refresh draft DNA in background; update state when done
             if (window.DraftHistory) {
                 window.DraftHistory.syncDraftDNA(leagueId)
-                    .then(map => setOwnerDraftDna(map))
+                    .then(map => { if (isCurrent()) setOwnerDraftDna(map); })
                     .catch(() => {});
             }
             setGrudges(loadGrudges(leagueId));
         } catch(e) {
+            if (!isCurrent()) return;
             console.error(e);
             setErrMsg('Failed to load league data. Check your connection and try again.');
             setPhase('error');
         } finally {
-            setLoading(false);
+            if (isCurrent()) setLoading(false);
         }
     }
 
     // Merged market value index (FC preferred, internal fallback — kept for compatibility)
-    // DHQ engine is now the primary source; getPlayerValue checks DHQ first.
+    // Market data remains separate from league prices.
     const valueIndex = useMemo(() => mergeValues(fcValues, internalVals), [fcValues, internalVals]);
 
     // Prefer shared team assessment when DHQ engine is loaded
@@ -2131,7 +1960,7 @@ function TradeCalculator() {
 
     // Compute all team assessments
     const assessments = useMemo(() => {
-        if (!allRosters.length || !leagueInfo) return [];
+        if (!allRosters.length || !leagueInfo || window.App.Chopped.isChopped(leagueInfo)) return [];
         // Build the global NFL-starter set once (value-ranked, position-pooled),
         // then pass it into every team's assessment so starter quality is consistent.
         const scoring = leagueInfo?.scoring_settings;
@@ -2139,7 +1968,7 @@ function TradeCalculator() {
             ? calcNflStarterSet(playersData, valueIndex, statsData, scoring)
             : {};
         const leagueSeason  = parseInt(leagueInfo?.season || new Date().getFullYear());
-        const picksByOwner  = buildPicksByOwner(allRosters, tradedPicks, leagueSeason);
+        const picksByOwner  = window.App.TeamComparison.picksByOwner(leagueInfo || {});
         return allRosters.map(r => {
             const ownerPicks = picksByOwner[String(r.owner_id)] || [];
             return assessTeamShared(r, playersData, statsData, leagueInfo, leagueUsers, nflStarterSet, ownerPicks);
@@ -2168,7 +1997,7 @@ function TradeCalculator() {
     const picksByOwner = useMemo(() => {
         if (!allRosters.length || !leagueInfo) return {};
         const leagueSeason = parseInt(leagueInfo?.season || new Date().getFullYear());
-        return buildPicksByOwner(allRosters, tradedPicks, leagueSeason);
+        return window.App.TeamComparison.picksByOwner(leagueInfo || {});
     }, [allRosters, tradedPicks, leagueInfo]);
 
     // Player search across all loaded players — QBs first, then sorted by value within each position group
@@ -2193,21 +2022,21 @@ function TradeCalculator() {
             .slice(0, 20);
     }, [playersData, valueIndex]);
 
+    const valueForPick = useCallback((year, round, from) => Object.values(picksByOwner).flat()
+        .find(p => p.year === Number(year) && p.round === Number(round) && String(p.fromRosterId) === String(from))?.value, [picksByOwner]);
     // Total trade value for a side
     const tradeSideValue = useCallback((ids, pickIds = [], faab = 0) => {
-        const playerSum = ids.reduce((sum, id) => {
-            const v = getPlayerValue(id, valueIndex);
-            // Non-IDP internal values are already capped at 200 in buildInternalValues.
-            const val = v.value || 0;
-            return sum + val;
-        }, 0);
+        const values = ids.map(id => getPlayerValue(id).value);
+        if (!values.every(Number.isFinite)) return null;
+        const playerSum = values.reduce((sum, value) => sum + value, 0);
         const pickSum = pickIds.reduce((sum, pkId) => {
             const parts = pkId.split('-');
             const season = parts[1], round = Number(parts[2]);
-            return sum + getPickValue(season, round, allRosters.length);
+            const amount = valueForPick(season, round, parts[3]);
+            return Number.isFinite(amount) ? sum + amount : NaN;
         }, 0);
-        return playerSum + pickSum + Math.round(faab * FAAB_RATE);
-    }, [valueIndex, playersData]);
+        return Number.isFinite(pickSum) ? playerSum + pickSum + Math.round(faab * FAAB_RATE) : null;
+    }, [valueIndex, playersData, valueForPick]);
 
     // Sorted + filtered assessments for audit tab
     const sortedAssessments = useMemo(() => {
@@ -2253,152 +2082,42 @@ function TradeCalculator() {
     if (phase === 'error') return (
         <div className="center-screen">
             <div style={{ color:'var(--loss-red)', fontSize:'0.9rem', textAlign:'center', padding:'0 1rem' }}>{errMsg}</div>
-            <button className="back-btn" onClick={() => window.location.href='index.html'}>← Back to Dashboard</button>
+            <button className="back-btn" onClick={() => window.location.href = entry.back('trade', leagueId || (phase === 'error' ? requested.league : ''), selectedYear)}>← Back to Dashboard</button>
         </div>
     );
 
-    // ── HOW-TO GUIDE TAB ──────────────────────────────────────────────────────
+    if (leagueId && String(leagueInfo?.league_id) !== String(leagueId)) return <main role="status" aria-busy="true">Loading league…</main>;
+    const spectator = window.App.Chopped.spectator({ ...leagueInfo, rosters:allRosters }, allRosters.find(r => r.owner_id === userId || r.co_owners?.includes(userId)));
+    if (window.App.Chopped.isChopped(leagueInfo)) return (
+        <main style={{ minHeight:'100vh', display:'flex', flexDirection:'column', gap:12, alignItems:'center', justifyContent:'center', padding:16 }}>
+            <select aria-label="Season" value={selectedYear} onChange={e=>setSelectedYear(e.target.value)}>
+                {AVAILABLE_YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
+            <select aria-label="League" className="league-select" value={leagueId} onChange={e=>setLeagueId(e.target.value)}>
+                {leagues.map(l => <option key={l.league_id} value={l.league_id}>{l.name}</option>)}
+            </select>
+            <h2>{spectator?.label || 'Chopped'}</h2>
+            <a className="back-btn" href={entry.hub({ league: leagueId, season: selectedYear, tab: 'central' })}>{spectator?.action || 'Survival standings'}</a>
+        </main>
+    );
+
+    // Keep the meaning of scores available within the calculator.
     function renderGuide() {
-        return (
-            <div>
-                <div className="guide-hero">
-                    <div className="guide-hero-title">Welcome to the Behavioral Trade Calculator</div>
-                    <div className="guide-hero-sub">
-                        This tool goes beyond raw player values — it analyzes your roster health, identifies ideal trading partners based on positional fit, profiles the psychology of each owner, and helps you understand not just <em>whether</em> to make a trade but <em>how</em> to win the negotiation. Here's how to use it.
-                    </div>
-                </div>
-
-                <div className="guide-grid">
-                    {/* Step 1 — League */}
-                    <div className="guide-card">
-                        <div className="guide-card-title">Step 1 — Select Your League</div>
-                        <div className="guide-step">
-                            <span className="guide-step-num">1</span>
-                            <div className="guide-step-body">
-                                <div className="guide-step-title">Choose a League</div>
-                                <div className="guide-step-desc">Use the league selector in the top header to pick which Sleeper league to analyze. All data — rosters, stats, player values — loads automatically from Sleeper and FantasyCalc.</div>
-                            </div>
-                        </div>
-                        <div className="guide-step">
-                            <span className="guide-step-num">2</span>
-                            <div className="guide-step-body">
-                                <div className="guide-step-title">Wait for Data to Load</div>
-                                <div className="guide-step-desc">First load takes a few seconds. Dynasty player values are pulled live from FantasyCalc (2QB/SF, full PPR). IDP and kickers fall back to an internal stats-based ranking.</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Step 2 — Roster Audit */}
-                    <div className="guide-card">
-                        <div className="guide-card-title">Step 2 — Roster Audit</div>
-                        <div className="guide-step">
-                            <span className="guide-step-num">1</span>
-                            <div className="guide-step-body">
-                                <div className="guide-step-title">Your Team is Featured at the Top</div>
-                                <div className="guide-step-desc">Your roster card sits prominently at the top with a full breakdown and commentary on scoring, strengths, needs, and elite player count. This is your baseline for every trade decision.</div>
-                            </div>
-                        </div>
-                        <div className="guide-step">
-                            <span className="guide-step-num">2</span>
-                            <div className="guide-step-body">
-                                <div className="guide-step-title">Read the Position Depth Grid</div>
-                                <div className="guide-step-desc">
-                                    Each row shows <strong>X / Y</strong> — starter-quality players you hold vs. the minimum required at that position. The arrow to the right is your status:<br />
-                                    <span style={{ color:'var(--gold)' }}>↑ Surplus</span> · <span style={{ color:'var(--win-green)' }}>✓ Met</span> · <span style={{ color:'var(--amber)' }}>~ Thin</span> · <span style={{ color:'var(--loss-red)' }}>✗ Deficit</span><br />
-                                    A ★ marks elite players (top 5 at their position league-wide).
-                                </div>
-                            </div>
-                        </div>
-                        <div className="guide-step">
-                            <span className="guide-step-num">3</span>
-                            <div className="guide-step-body">
-                                <div className="guide-step-title">View Any Team's Detail</div>
-                                <div className="guide-step-desc">Click any team card in the grid to expand their full assessment — position depth, commentary, picks, and DNA. Click again to collapse. Useful for scouting potential trading partners.</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Step 3 — Owner DNA */}
-                    <div className="guide-card">
-                        <div className="guide-card-title">Step 3 — Owner DNA</div>
-                        <div className="guide-step">
-                            <span className="guide-step-num">1</span>
-                            <div className="guide-step-body">
-                                <div className="guide-step-title">Profile Each Owner</div>
-                                <div className="guide-step-desc">Select the DNA type that best fits how each owner behaves in trades. Five archetypes: Fleecer, Dominator, Stalwart, Acceptor, Desperate. These unlock psychological tax calculations throughout the app.</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Step 4 — Trade Analyzer */}
-                    <div className="guide-card">
-                        <div className="guide-card-title">Step 4 — Build and Analyze the Trade</div>
-                        <div className="guide-step">
-                            <span className="guide-step-num">1</span>
-                            <div className="guide-step-body">
-                                <div className="guide-step-title">Your Team is Pre-Loaded on the Left</div>
-                                <div className="guide-step-desc">Side A is always your roster. Select the other owner on Side B, then click players from each roster list to build the deal. Players are organized by position group for easy browsing.</div>
-                            </div>
-                        </div>
-                        <div className="guide-step">
-                            <span className="guide-step-num">2</span>
-                            <div className="guide-step-body">
-                                <div className="guide-step-title">Read the Full Analysis</div>
-                                <div className="guide-step-desc">The verdict panel shows: raw DHQ value differential, acceptance drivers that affect real-world likelihood, a buyer target line, and a DNA-based approach strategy.</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Key Metrics */}
-                    <div className="guide-card">
-                        <div className="guide-card-title">Key Metrics &amp; Tiers</div>
-                        <div style={{ marginBottom:'0.5rem' }}>
-                            <div className="guide-metric-row"><span className="guide-metric-label">Health Score</span><span className="guide-metric-val">0–100 rating: 60% weekly scoring potential + 40% roster depth coverage</span></div>
-                            <div className="guide-metric-row"><span className="guide-metric-label">Elite Players</span><span className="guide-metric-val">Top 5 players at each position across the entire league (marked ★)</span></div>
-                            <div className="guide-metric-row"><span className="guide-metric-label">Panic Meter</span><span className="guide-metric-val">0–5 scale of trade urgency. High panic = willing to overpay</span></div>
-                            <div className="guide-metric-row"><span className="guide-metric-label">Weekly Target</span><span className="guide-metric-val">{WEEKLY_TARGET} pts/week · {ANNUAL_TARGET} pts/season</span></div>
-                        </div>
-                        <div className="divider" />
-                        <div style={{ marginTop:'0.4rem', marginBottom:'0.15rem', fontSize:'0.62rem', fontWeight:700, color:'var(--gold)', letterSpacing:'0.05em' }}>STARTER REQUIREMENTS (X / Y)</div>
-                        <div style={{ display:'flex', flexWrap:'wrap', gap:'0.25rem 0.7rem' }}>
-                            {[['QB',2],['RB',3],['WR',3],['TE',2],['K',1],['DL',4],['LB',5],['DB',4]].map(([pos, req]) => (
-                                <span key={pos} style={{ fontSize:'0.6rem', color:'var(--silver)', opacity:0.8 }}>
-                                    <span style={{ color: posColor(pos), fontWeight:700 }}>{pos}</span> needs {req}
-                                </span>
-                            ))}
-                        </div>
-                        <div className="divider" />
-                        <div style={{ marginTop:'0.4rem' }}>
-                            {[
-                                { tier:'ELITE',      color:'#D4AF37', score:`${WEEKLY_TARGET + 11}+ pts/wk`, desc:`More than 10 above the ${WEEKLY_TARGET} target. Trading from strength.` },
-                                { tier:'CONTENDER',  color:'#2ECC71', score:`${WEEKLY_TARGET - 15}–${WEEKLY_TARGET + 10} pts/wk`, desc:`Within 15 pts below to 10 pts above target. Playoff-caliber.` },
-                                { tier:'CROSSROADS', color:'#F0A500', score:`${Math.round(WEEKLY_TARGET*0.85)}+ pts/wk`, desc:`Within 15% of target. Competitive but decisions loom.` },
-                                { tier:'REBUILDING', color:'#E74C3C', score:`<${Math.round(WEEKLY_TARGET*0.85)} pts/wk`, desc:`>15% below target. Build mode — willing sellers.` },
-                            ].map(t => (
-                                <div key={t.tier} className="guide-tier-row">
-                                    <span className="guide-color-dot" style={{ background:t.color }} />
-                                    <span style={{ fontSize:'0.65rem', fontWeight:700, color:t.color, minWidth:85 }}>{t.tier}</span>
-                                    <span style={{ fontSize:'0.6rem', color:'var(--silver)', opacity:0.5, minWidth:40 }}>{t.score}</span>
-                                    <span style={{ fontSize:'0.62rem', color:'var(--silver)', opacity:0.7 }}>{t.desc}</span>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                </div>
-
-                <div style={{ textAlign:'center', marginTop:'1.5rem' }}>
-                    <button className="outcome-btn primary" onClick={() => { sessionStorage.setItem('tc_activeTab', 'audit'); setActiveTab('audit'); }} style={{ fontSize:'0.8rem', padding:'0.5rem 1.5rem' }}>
-                        Start with Roster Audit →
-                    </button>
-                </div>
-            </div>
-        );
+        return <dl className="trade-key">
+            <dt>Health</dt><dd>Up to 60 points for scoring and 40 for depth. Meeting the weekly target adds 1 point. Beating it by more than 10 adds 3 instead. Maximum 100.</dd>
+            <dt>Weekly target</dt><dd>{WEEKLY_TARGET} points</dd>
+            <dt>Tier cutoffs</dt><dd>Elite above {WEEKLY_TARGET + 10}. Contender from {WEEKLY_TARGET - 15}. Crossroads from {Number((WEEKLY_TARGET * .85).toFixed(2))}. Rebuilding below that.</dd>
+            <dt>Without scores</dt><dd>Depth determines the tier. Contender starts at 36 points and Crossroads at 26.</dd>
+            <dt>Starter depth</dt><dd>Starter-quality players held / position target. {Object.entries(MIN_STARTER_QUALITY).map(([pos, count]) => pos + ' ' + count).join(' · ')}</dd>
+            <dt>★ Elite</dt><dd>Top five at the position</dd>
+            <dt>Panic meter</dt><dd>Estimated trade urgency, 0–5. Scoring and position deficits each contribute up to 2 points. Losing over 60% of games adds 1.</dd>
+        </dl>;
     }
 
     // ── ROSTER AUDIT TAB ──────────────────────────────────────────────────────
     function renderAudit() {
-        if (loading) return <div className="center-screen"><div className="load-title">LOADING ROSTERS</div><div className="load-sub">Crunching {STATS_YEAR} stats…</div></div>;
-        if (!assessments.length) return <div className="no-data-msg">No rosters found. Select a league above.</div>;
+        if (loading) return <div className="center-screen"><div className="load-title">LOADING ROSTERS</div></div>;
+        if (!assessments.length) return <div className="no-data-msg">No rosters available.</div>;
 
         // Helper: render commentary panel for any assessment
         function CommentaryPanel({ assessment }) {
@@ -2483,7 +2202,7 @@ function TradeCalculator() {
                                 </div>
                             );
                         })()}
-                        {commentary.waiverBudget > 0 && (() => {
+                        {commentary.waiverBudget > 0 && commentary.faabRemaining != null && (() => {
                             const fp = commentary.faabRemaining / commentary.waiverBudget;
                             const faabColor = commentary.faabRemaining === 0 ? '#444444'
                                 : fp > 0.6 ? '#2ECC71'
@@ -2652,7 +2371,7 @@ function TradeCalculator() {
                                     <div className="score-bar-wrap">
                                         <div className="score-bar-fill" style={{ width:`${Math.min(100,Math.round((myAssessment.weeklyPts/WEEKLY_TARGET)*100))}%`, background: myAssessment.weeklyPts>=WEEKLY_TARGET?'var(--win-green)':'var(--loss-red)' }} />
                                     </div>
-                                    <span className="score-val" style={{ color: myAssessment.weeklyPts>=WEEKLY_TARGET?'var(--win-green)':'var(--loss-red)' }}>{myAssessment.weeklyPts||'—'}</span>
+                                    <span className="score-val" style={{ color: myAssessment.weeklyPts>=WEEKLY_TARGET?'var(--win-green)':'var(--loss-red)' }}>{myAssessment.weeklyPts??'—'}</span>
                                 </div>
 
                                 <div className="divider" style={{ marginBottom:'0.5rem' }} />
@@ -2709,7 +2428,7 @@ function TradeCalculator() {
                             <div className="score-row" style={{ marginBottom:'0.4rem' }}>
                                 <span className="score-label">WEEKLY</span>
                                 <div className="score-bar-wrap"><div className="score-bar-fill" style={{ width:`${Math.min(100,Math.round((selectedDetail.weeklyPts/WEEKLY_TARGET)*100))}%`, background:selectedDetail.tierColor }} /></div>
-                                <span className="score-val" style={{ color:selectedDetail.tierColor }}>{selectedDetail.weeklyPts||'—'}</span>
+                                <span className="score-val" style={{ color:selectedDetail.tierColor }}>{selectedDetail.weeklyPts??'—'}</span>
                             </div>
                             <div className="pos-grid">
                                 {Object.entries(selectedDetail.posAssessment)
@@ -2785,7 +2504,7 @@ function TradeCalculator() {
     // ── OWNER DNA TAB ─────────────────────────────────────────────────────────
     function renderOwnerDna() {
         if (loading) return <div className="center-screen"><div className="load-title">LOADING</div></div>;
-        if (!assessments.length) return <div className="no-data-msg">No roster data. Select a league above.</div>;
+        if (!assessments.length) return <div className="no-data-msg">Roster data unavailable.</div>;
 
         return (
             <div>
@@ -2964,7 +2683,7 @@ function TradeCalculator() {
                                         <div style={{ fontSize:'0.52rem', color:'var(--silver)', opacity:0.5 }}>RECORD</div>
                                     </div>
                                     <div style={{ textAlign:'center' }}>
-                                        <div style={{ fontFamily:'Inter,sans-serif', fontSize:'1rem', color:'var(--silver)' }}>{a.weeklyPts > 0 ? a.weeklyPts : '—'}</div>
+                                        <div style={{ fontFamily:'Inter,sans-serif', fontSize:'1rem', color:'var(--silver)' }}>{a.weeklyPts != null ? a.weeklyPts : '—'}</div>
                                         <div style={{ fontSize:'0.52rem', color:'var(--silver)', opacity:0.5 }}>WK/PTS</div>
                                     </div>
                                 </div>
@@ -2980,16 +2699,17 @@ function TradeCalculator() {
     // ── TRADE ANALYZER TAB ────────────────────────────────────────────────────
     function renderTradeAnalyzer() {
         if (loading) return <div className="center-screen"><div className="load-title">LOADING</div></div>;
-        if (!Object.keys(playersData).length) return <div className="no-data-msg">No player data. Select a league above.</div>;
+        if (!Object.keys(playersData).length) return <div className="no-data-msg">Player data unavailable.</div>;
 
-        const fcReady   = Object.keys(fcValues).length > 0;
+        const basis = window.App.LeagueSkin.getCurrent()?.vocabulary?.valueShortLabel || 'DHQ';
         const totalA    = tradeSideValue(tradeIds.A, tradePickIds.A, tradeFaab.A);
         const totalB    = tradeSideValue(tradeIds.B, tradePickIds.B, tradeFaab.B);
         // userGain = totalB - totalA = value YOU gain (used for display)
         const userGain  = totalB - totalA;
         const absDiff   = Math.abs(userGain);
-        const hasTrade  = tradeIds.A.length > 0 || tradeIds.B.length > 0 || tradePickIds.A.length > 0 || tradePickIds.B.length > 0 || tradeFaab.A > 0 || tradeFaab.B > 0;
+        const hasAssets = tradeIds.A.length > 0 || tradeIds.B.length > 0 || tradePickIds.A.length > 0 || tradePickIds.B.length > 0 || tradeFaab.A > 0 || tradeFaab.B > 0;
 
+        const hasTrade = hasAssets && totalA != null && totalB != null;
         // DNA for the other owner
         const otherOwnerId  = tradeOwner.B;
         const otherDnaKey   = otherOwnerId ? (ownerDna[otherOwnerId] || 'NONE') : 'NONE';
@@ -3120,7 +2840,7 @@ function TradeCalculator() {
                                                 <span style={{ flex:1, fontWeight:600, fontSize:'0.8rem', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{r.name}</span>
                                                 <span className="ta-player-meta" style={{ fontSize:'0.68rem' }}>{r.team}</span>
                                                 <span className="ta-player-val">
-                                                    {r.value > 0 ? r.value.toLocaleString() : '—'}
+                                                    {r.value != null ? r.value.toLocaleString() : '—'}
                                                     {r.source === 'internal' && <span className="source-badge">{r.tier || 'INT'}</span>}
                                                     {elitePlayerSet.has(r.id) && <span style={{ marginLeft:'0.2rem', color:'var(--gold)' }}>★</span>}
                                                 </span>
@@ -3140,7 +2860,7 @@ function TradeCalculator() {
 
                     {/* Owner selector — both sides */}
                     <select
-                        className="ta-owner-select"
+                        className="ta-owner-select" aria-label={label + " team"}
                         value={tradeOwner[side] || ''}
                         onChange={e => {
                             setTradeOwner(prev => ({ ...prev, [side]: e.target.value || null }));
@@ -3169,7 +2889,7 @@ function TradeCalculator() {
                                         <div className="ta-val-bar-fill" style={{ width:`${pct}%`, background: color }} />
                                     </div>
                                     <span style={{ fontSize:'0.7rem', fontWeight:700, color }}>
-                                        {v.value > 0 ? v.value.toLocaleString() : '—'}
+                                        {v.value != null ? v.value.toLocaleString() : '—'}
                                         {v.source === 'internal' && <span className="source-badge">{v.tier || 'INT'}</span>}
                                     </span>
                                 </div>
@@ -3181,7 +2901,7 @@ function TradeCalculator() {
                     {pickIds.map(pkId => {
                         const parts = pkId.split('-');
                         const yr = parts[1], rd = Number(parts[2]), fromRid = parts[3];
-                        const val = getPickValue(yr, rd, allRosters.length);
+                        const val = valueForPick(yr, rd, fromRid);
                         const pct = Math.round((val / MAX_VALUE) * 100);
                         const pickColor = PICK_COLORS[rd] || 'var(--silver)';
                         const via = ownerNameForRosterId(fromRid);
@@ -3198,7 +2918,7 @@ function TradeCalculator() {
                                     <div className="ta-val-bar-wrap">
                                         <div className="ta-val-bar-fill" style={{ width:`${pct}%`, background: pickColor }} />
                                     </div>
-                                    <span style={{ fontSize:'0.7rem', fontWeight:700, color: pickColor }}>{val.toLocaleString()}</span>
+                                    <span style={{ fontSize:'0.7rem', fontWeight:700, color: pickColor }}>{val?.toLocaleString() ?? '—'}</span>
                                 </div>
                             </div>
                         );
@@ -3221,20 +2941,20 @@ function TradeCalculator() {
                                         {ownerPicks.map(({ year, round, fromRosterId }) => {
                                             const pkId = makePickId(year, round, fromRosterId);
                                             const added = pickIds.includes(pkId);
-                                            const val   = getPickValue(year, round, allRosters.length);
+                                            const val   = valueForPick(year, round, fromRosterId);
                                             const pickColor = PICK_COLORS[round] || 'var(--silver)';
                                             const via   = ownerNameForRosterId(fromRosterId);
                                             const r = allRosters.find(x => x.owner_id === ownerId);
                                             const isOwn = r && String(r.roster_id) === String(fromRosterId);
                                             return (
-                                                <button type="button" key={pkId} className={`ta-roster-item${added?' added':''}`} disabled={added}
+                                                <button type="button" key={pkId} className={`ta-roster-item${added?' added':''}`} disabled={added || val == null}
                                                     aria-label={`Add ${year} ${pickLabel(round)} pick${via ? ' from ' + via : ''} to side ${side}`} onClick={() => { addPick(side, pkId); document.getElementById('tc-asset-search-' + side)?.focus({ preventScroll:true }); }}>
                                                     <span className="ta-pos-dot" style={{ background: pickColor }} />
                                                     <span style={{ flex:1, fontWeight:600, fontSize:'0.8rem' }}>
                                                         {year} {pickLabel(round)}
                                                         {!isOwn && via && <span style={{ fontSize:'0.62rem', color:'var(--silver)', opacity:0.6, marginLeft:'0.3rem' }}>via {via}</span>}
                                                     </span>
-                                                    <span className="ta-player-val" style={{ color: pickColor }}>{val.toLocaleString()}</span>
+                                                    <span className="ta-player-val" style={{ color: pickColor }}>{val?.toLocaleString() ?? '—'}</span>
                                                 </button>
                                             );
                                         })}
@@ -3267,7 +2987,7 @@ function TradeCalculator() {
                                             <span className="ta-pos-dot" style={{ background: posColor(r.pos) }} />
                                             <span className="ta-player-name">{r.name}</span>
                                             <span className="ta-player-meta">{r.pos} · {r.team}</span>
-                                            <span className="ta-player-val">{r.value > 0 ? r.value.toLocaleString() : '—'}</span>
+                                            <span className="ta-player-val">{r.value != null ? r.value.toLocaleString() : '—'}</span>
                                         </button>
                                     ))}
                                 </div>
@@ -3288,18 +3008,19 @@ function TradeCalculator() {
                                     <input
                                         type="number"
                                         min={0}
-                                        max={faabCap || 9999}
+                                        max={faabCap} disabled={!faabCap} aria-label={label + ' FAAB amount'}
                                         value={faab || ''}
-                                        onChange={e => setTradeFaab(prev => ({ ...prev, [side]: Math.max(0, Number(e.target.value)) }))}
+                                        onChange={e => setTradeFaab(prev => ({ ...prev, [side]: Math.min(faabCap,Math.max(0,Math.trunc(Number(e.target.value)||0))) }))}
                                         placeholder="0"
                                         style={{ width:70, background:'rgba(0,0,0,0.3)', border:'1px solid rgba(46,204,113,0.35)', color:'var(--win-green)', padding:'0.2rem 0.4rem', borderRadius:4, fontSize:'0.75rem', fontWeight:700 }}
                                     />
                                     {faab > 0 && <button className="ta-remove" onClick={() => setTradeFaab(prev => ({ ...prev, [side]: 0 }))}>✕</button>}
-                                    {faabCap > 0 && <span style={{ fontSize:'0.58rem', color:'var(--silver)', opacity:0.5 }}>of <span style={{ color: capColor }}>${faabCap.toLocaleString()}</span> avail</span>}
+                                    {ownerId && ownerAssessment?.faabRemaining == null && <span>Balance unavailable</span>}
+                                    {ownerAssessment?.faabRemaining != null && <span style={{ fontSize:'0.58rem', color:'var(--silver)', opacity:0.5 }}>of <span style={{ color: capColor }}>${faabCap.toLocaleString()}</span> avail</span>}
                                 </div>
                                 {faab > 0 && (
                                     <div style={{ fontSize:'0.58rem', color:'var(--silver)', opacity:0.6, marginTop:'0.2rem' }}>
-                                        ≈ {Math.round(faab * FAAB_RATE).toLocaleString()} dynasty pts
+                                        {window.App.FaabPolicy.transfer(faab,ownerAssessment?.waiverBudget)?.label}
                                     </div>
                                 )}
                             </div>
@@ -3309,7 +3030,7 @@ function TradeCalculator() {
                     {/* Total */}
                     <div className="ta-total-row" style={{ background:`${color}12`, border:`1px solid ${color}30` }}>
                         <span className="ta-total-label">Total Value</span>
-                        <span className="ta-total-val" style={{ color }}>{tot > 0 ? tot.toLocaleString() : '—'}</span>
+                        <span className="ta-total-val" style={{ color }}>{tot != null ? tot.toLocaleString() : '—'}</span>
                     </div>
                 </div>
             );
@@ -3317,13 +3038,8 @@ function TradeCalculator() {
 
         return (
             <div>
-                {/* Source indicator */}
-                <div style={{ fontSize:'0.62rem', color:'var(--silver)', opacity:0.45, marginBottom:'0.75rem', lineHeight:1.5 }}>
-                    {fcReady
-                        ? <>Values sourced from <strong style={{ color:'var(--gold)' }}>FantasyCalc</strong> (dynasty 2QB/SF, full PPR). IDP defenders use {STATS_YEAR} total-points tiers <span className="source-badge">ELITE</span><span className="source-badge">T1</span><span className="source-badge">T2</span><span className="source-badge">T3</span>; kickers use percentile rank <span className="source-badge">INT</span>.</>
-                        : <>FantasyCalc unavailable — showing internal stats-based values only. IDP defenders use {STATS_YEAR} total-points tiers <span className="source-badge">ELITE</span><span className="source-badge">T1</span><span className="source-badge">T2</span><span className="source-badge">T3</span>.</>
-                    }
-                </div>
+                <div className="source-badge">{basis}</div>
+                {hasAssets && !hasTrade && <div role="status">Unpriced assets · Analysis unavailable</div>}
 
                 {/* Trade sides + scouting panel */}
                 <div className="ta-3col">
@@ -3334,11 +3050,6 @@ function TradeCalculator() {
                     <div className="scout-panel">
                         <div style={{ fontFamily:'Inter,sans-serif', fontSize:'0.92rem', color:'var(--gold)', letterSpacing:'0.1em', marginBottom:'0.2rem' }}>
                             LEAGUE TEAMS
-                        </div>
-                        <div style={{ fontSize:'0.62rem', color:'var(--silver)', opacity:0.5, marginBottom:'0.3rem', lineHeight:1.4 }}>
-                            {isPro
-                                ? 'Click a team to set as Side B trading partner. Shows their key needs and surpluses.'
-                                : 'Click a team to set as Side B trading partner. Needs, surpluses, tiers, and fit scouting are Pro.'}
                         </div>
                         {assessments
                             .filter(a => a.rosterId !== myRosterId)
@@ -3367,7 +3078,7 @@ function TradeCalculator() {
                                         {/* Weekly pts vs target */}
                                         <div style={{ fontSize:'0.65rem', display:'flex', alignItems:'center', gap:'0.4rem' }}>
                                             <span style={{ color: a.weeklyPts >= WEEKLY_TARGET ? 'var(--win-green)' : 'var(--loss-red)', fontWeight:700 }}>
-                                                {a.weeklyPts > 0 ? `${a.weeklyPts} pts` : '—'}
+                                                {a.weeklyPts != null ? `${a.weeklyPts} pts` : '—'}
                                             </span>
                                             <span style={{ color:'var(--silver)', opacity:0.4 }}>/ {WEEKLY_TARGET} target</span>
                                             {isPro && compat > 0 && (
@@ -3420,7 +3131,7 @@ function TradeCalculator() {
                             <span className="verdict-diff" style={{ color: verdictColor }}>{diffDisplay}</span>
                             <span style={{ fontFamily:'Inter,sans-serif', fontSize:'1.1rem', color: verdictColor }}>{verdictText}</span>
                             <span style={{ fontSize:'0.62rem', color:'var(--silver)', opacity:0.55 }}>
-                                (raw DHQ only: gave {totalA.toLocaleString()} · received {totalB.toLocaleString()})
+                                ({basis} · Gave {totalA.toLocaleString()} · Received {totalB.toLocaleString()})
                             </span>
                         </div>
 
@@ -3436,7 +3147,7 @@ function TradeCalculator() {
 
                         {/* Psychological Tax Breakdown — Pro (psych layer) */}
                         {isPro && <div>
-                            <div className="log-section-hdr" style={{ marginBottom:'0.35rem' }}>Acceptance Drivers</div>
+                            <div className="log-section-hdr" style={{ marginBottom:'0.35rem' }}>Negotiation factors</div>
                             <div style={{ fontSize:'0.58rem', color:'var(--silver)', opacity:0.5, margin:'-0.15rem 0 0.35rem', lineHeight:1.35 }}>
                                 These are percentage-point odds modifiers only. They do not change the raw DHQ won/lost above.
                             </div>
@@ -3483,17 +3194,17 @@ function TradeCalculator() {
                                 <div className="buyer-target-body">
                                     {buyerTarget.status === 'short' && (
                                         <>
-                                            To get this buyer to roughly <strong>{buyerTarget.targetLikelihood}%</strong>, Side A needs to send about <strong>{buyerTarget.targetTotalA.toLocaleString()} DHQ</strong>. That is about <strong>{buyerTarget.adjustment.toLocaleString()} more DHQ</strong> to their side, or the same amount removed from what you receive.
+                                            To get this buyer to roughly <strong>{buyerTarget.targetLikelihood}/100</strong>, Side A needs to send about <strong>{buyerTarget.targetTotalA.toLocaleString()} DHQ</strong>. That is about <strong>{buyerTarget.adjustment.toLocaleString()} more DHQ</strong> to their side, or the same amount removed from what you receive.
                                         </>
                                     )}
                                     {buyerTarget.status === 'met' && (
                                         <>
-                                            This offer already clears the <strong>{buyerTarget.targetLikelihood}%</strong> buyer line. Side A could pull back about <strong>{buyerTarget.cushion.toLocaleString()} DHQ</strong> and still sit near that threshold.
+                                            This offer already clears the <strong>{buyerTarget.targetLikelihood}/100</strong> buyer line. Side A could pull back about <strong>{buyerTarget.cushion.toLocaleString()} DHQ</strong> and still sit near that threshold.
                                         </>
                                     )}
                                     {buyerTarget.status === 'out_of_range' && (
                                         <>
-                                            This buyer profile is still below <strong>{buyerTarget.targetLikelihood}%</strong> after a large sweetener. You likely need a different asset type, a clearer need fit, or a different trade partner.
+                                            This buyer profile is still below <strong>{buyerTarget.targetLikelihood}/100</strong> after a large sweetener. You likely need a different asset type, a clearer need fit, or a different trade partner.
                                         </>
                                     )}
                                 </div>
@@ -3506,8 +3217,8 @@ function TradeCalculator() {
                         {/* Likelihood of acceptance — Pro (optimizer output) */}
                         {isPro && <div>
                             <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:'0.3rem' }}>
-                                <span style={{ fontSize:'0.65rem', color:'var(--silver)', opacity:0.7, textTransform:'uppercase', letterSpacing:'0.06em' }}>Likelihood of Acceptance</span>
-                                <span style={{ fontFamily:'Inter,sans-serif', fontSize:'1.4rem', color: likelihoodColor }}>{likelihood}%</span>
+                                <span style={{ fontSize:'0.65rem', color:'var(--silver)', opacity:0.7, textTransform:'uppercase', letterSpacing:'0.06em' }}>Negotiation score</span>
+                                <span style={{ fontFamily:'Inter,sans-serif', fontSize:'1.4rem', color: likelihoodColor }}>{likelihood}/100</span>
                             </div>
                             <div className="likelihood-bar-wrap">
                                 <div className="likelihood-bar-fill" style={{ width:`${likelihood}%`, background: likelihoodColor }} />
@@ -3516,8 +3227,8 @@ function TradeCalculator() {
 
                         {/* Free teaser: raw DHQ verdict above stays; psych layer is Pro */}
                         {!isPro && (
-                            <ProLockPanel title="Acceptance Intelligence"
-                                desc="Acceptance likelihood, psychological drivers, owner posture, and the buyer line are Pro. The raw DHQ value verdict above stays free." />
+                            <ProLockPanel title="Negotiation score"
+                                desc="Manager tendencies and buyer thresholds require Pro." />
                         )}
 
                     </div>
@@ -3529,7 +3240,7 @@ function TradeCalculator() {
     // ── AI SCOUT TAB (hidden beta) ────────────────────────────────────────────
     function renderAIScout() {
         if (loading) return <div className="center-screen"><div className="load-title">LOADING DATA</div><div className="load-sub">Need roster data before AI analysis…</div></div>;
-        if (!assessments.length) return <div className="no-data-msg">Select a league to begin AI analysis.</div>;
+        if (!assessments.length) return <div className="no-data-msg">League assessment required.</div>;
 
         // Simple markdown renderer — converts **bold** and headers to styled HTML
         function renderMarkdown(text) {
@@ -3730,10 +3441,7 @@ function TradeCalculator() {
                     </div>
                 ) : !aiLoading && (
                     <div className="ai-output">
-                        <div className="ai-placeholder">
-                            <div className="ai-placeholder-icon">◈</div>
-                            <div className="ai-placeholder-text">Select a mode above and click Run to get AI analysis.<br/>Results are saved to your account history below.</div>
-                        </div>
+                        <div className="ai-placeholder-text">Results may be saved to your account history.</div>
                     </div>
                 )}
 
@@ -3758,7 +3466,7 @@ function TradeCalculator() {
         <div style={{ display:'flex', flexDirection:'column', minHeight:'100vh' }}>
             {/* Header */}
             <div className="page-header">
-                <button className="back-btn" onClick={() => window.location.href='index.html'}>← Dashboard</button>
+                <button className="back-btn" onClick={() => window.location.href = entry.back('trade', leagueId || (phase === 'error' ? requested.league : ''), selectedYear)}>← League</button>
                 <div className="page-title">Trade Calculator</div>
                 <select
                     value={selectedYear}
@@ -3776,22 +3484,26 @@ function TradeCalculator() {
                         <option key={l.league_id} value={l.league_id}>{l.name}</option>
                     ))}
                 </select>
-                <button className="back-btn" onClick={() => window.open('team-comps/', '_blank')}>Team Comp</button>
+                <button className="back-btn" onClick={() => window.open(entry.toolUrl('comparison', leagueId, selectedYear), '_blank', 'noopener')}>Team Comp</button>
             </div>
 
             {/* Tab Bar */}
             <div className="tab-bar">
                 {[
-                    { key:'guide',   label:'How to Use'    },
+                    { key:'analyzer',label:'Trade Analyzer'},
                     { key:'audit',   label:'Roster Audit'  },
                     { key:'dna',     label:'Owner DNA'     },
-                    { key:'analyzer',label:'Trade Analyzer'},
                     { key:'ai', label:'AI Scout' },
+                    { key:'guide', label:'Metrics' },
                 ].map(t => (
                     <button
                         key={t.key}
                         className={`tab-btn${activeTab===t.key?' active':''}`}
-                        onClick={() => { sessionStorage.setItem('tc_activeTab', t.key); setActiveTab(t.key); }}
+                        aria-pressed={activeTab === t.key}
+                        onClick={() => {
+                            window.history.replaceState({ ...window.history.state, tradeView: t.key }, '');
+                            setActiveTab(t.key);
+                        }}
                     >
                         {t.label}
                     </button>
@@ -3815,7 +3527,7 @@ function TradeCalculator() {
     );
 }
 
-ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(TradeCalculator));
+if (!window.dhqForwarding) ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(TradeCalculator));
     })();
 </script>
 <footer style="text-align:center;padding:16px;font-size:12px;color:#666;border-top:1px solid #1a1a1a;margin-top:32px;">&copy; 2026 C2Football. All rights reserved.</footer>

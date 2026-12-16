@@ -4,17 +4,10 @@
 //
 //   <WrChopBlock active currentLeague myRoster compact? phone? onOpenLeague? />
 //
-// Renders three things and nothing else:
-//   1. YOUR number — chance of being chopped this week, and how many more
-//      weeks you can expect to play.
-//   2. The block — every living team ordered by danger. This doubles as the
-//      corpse preview: the team at the top is the one whose entire roster is
-//      most likely to hit the waiver pool next.
-//   3. The chopped, in the order they went.
+// The personal outlook, all living teams and past eliminations share the
+// same survival model. Without scores or seeded means, living teams have
+// equal probabilities for each possible elimination rank.
 //
-// Data: App.Luck.build gives the weekly-score matrix, App.ChopOdds simulates
-// forward. Preseason (no played weeks) is labelled as projection-based rather
-// than presented as if it were form.
 //
 // Shared by desktop Home, phone Overview, and the full League view.
 // ══════════════════════════════════════════════════════════════════
@@ -52,8 +45,8 @@ function WrChopBlock({ active, currentLeague, myRoster, compact = false, phone =
         setSt({ status: 'loading' });
         (async () => {
             try {
-                let ledger = { rows: [] };
-                try { ledger = await Luck.build({ league: currentLeague }); } catch (e) { /* preseason */ }
+                let ledger = { rows: [] }, historyUnavailable = false;
+                try { ledger = await Luck.build({ league: currentLeague }); } catch (e) { historyUnavailable = true; }
                 if (!live()) return;
                 const sim = CO.simulate({
                     league: currentLeague,
@@ -61,7 +54,7 @@ function WrChopBlock({ active, currentLeague, myRoster, compact = false, phone =
                     ledger, week, myRosterId: myRoster?.roster_id,
                 });
                 if (!live()) return;
-                setSt(sim ? { status: 'ready', sim } : { status: 'unavailable' });
+                setSt(sim ? { status: 'ready', sim, historyUnavailable } : { status: 'unavailable' });
             } catch (e) { window.wrLog?.('chopBlock', e); if (live()) setSt({ status: 'error' }); }
         })();
     }, [active, st.status, modelKey, currentLeague, myRoster]);
@@ -99,17 +92,27 @@ function WrChopBlock({ active, currentLeague, myRoster, compact = false, phone =
     }
 
     const { sim } = st;
-    const me = sim.me;
+    const spectator = window.App?.Chopped?.spectator?.(currentLeague, myRoster);
+    const me = spectator ? { alive:false, eliminatedWeek:spectator.week } : sim.me;
     const alive = sim.rows.filter(r => r.alive);
     const dead = sim.rows.filter(r => !r.alive);
     const riskCol = p => (p >= 25 ? RED : p >= 12 ? AMBER : p >= 5 ? GOLD : GREEN);
-    const projected = sim.basis === 'projected';
+    const equal = sim.basis === 'equal';
+    const partial = sim.basis === 'played' && alive.some(r => r.basis === 'league-average');
+    const basis = equal ? (st.historyUnavailable ? 'Scores unavailable' : 'No scoring history') + ' · Equal-strength baseline'
+        : sim.basis === 'projected' ? 'Projected roster strength'
+        : partial ? 'Scoring form · League average for teams without scores' : 'Scoring form';
+    const method = (
+        <div className={phone ? 'mc-chop-method' : undefined} style={{ ...microHdr, textTransform: 'none', letterSpacing: 0, marginTop: '9px', lineHeight: 1.55 }}>
+            {basis}{sim.simCount > 0 ? ' · ' + sim.simCount.toLocaleString() + ' simulations' : ''}. Estimates, not live-score odds.
+        </div>
+    );
 
     return (
         <div className={phone ? 'mc-chop-panel mc-chop-home' : undefined} aria-label={compact ? 'Survival summary' : 'Survival odds'}>
             {phoneBranding}
             {me && me.alive ? (
-                <Section title={phone && compact ? 'The Chopping Block' : 'Your Survival'} kind="survival" meta={phone ? (sim.weeks?.[0] ? 'Next chop · Wk ' + sim.weeks[0] + ' · ' : '') + alive.length + ' alive · ' + dead.length + ' chopped' : (projected ? 'projected form · ' : '') + sim.simCount.toLocaleString() + ' simulations'}>
+                <Section title={phone && compact ? 'The Chopping Block' : 'Your Survival'} kind="survival" meta={phone ? (sim.weeks?.[0] ? 'Next chop · Wk ' + sim.weeks[0] + ' · ' : '') + alive.length + ' alive · ' + dead.length + ' chopped' : sim.weeks?.[0] ? 'Next chop · Wk ' + sim.weeks[0] : null}>
                     <div className={phone ? 'mc-chop-metrics' : undefined} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px' }}>
                         {[
                             { lbl: 'Chopped this week', val: me.chopThisWeekPct + '%', col: riskCol(me.chopThisWeekPct) },
@@ -123,23 +126,14 @@ function WrChopBlock({ active, currentLeague, myRoster, compact = false, phone =
                             </div>
                         ))}
                     </div>
-                    <div className={phone ? 'mc-chop-method' : undefined} style={{ ...microHdr, textTransform: 'none', letterSpacing: 0, marginTop: '9px', lineHeight: 1.55 }}>
-                        {phone ? (projected ? 'No scoring history · equal-strength baseline' : 'Scoring form') + ' · ' + sim.simCount.toLocaleString() + ' simulations. Estimates, not live-score odds.' : compact ? (alive.length + ' teams remain. ' + (projected ? 'Based on projected roster strength.' : 'Weekly odds use scoring form.')) : projected
-                            ? 'No games played yet — these run off projected roster strength, not form. They will sharpen every week.'
-                            : 'Every week the lowest score is chopped. Trust the this-week number most: the season-long figures assume nobody rebuilds off the waiver pool, and in this format everybody does.'}
-                    </div>
+                    {method}
                     {phone && leagueAction()}
                 </Section>
             ) : me && !me.alive ? (
-                <Section title="Your Survival" kind="survival" meta={'chopped in week ' + me.eliminatedWeek}>
-                    <div style={{ color: SILVER, fontSize: '0.8rem', lineHeight: 1.6 }}>
-                        You were chopped in <b style={{ color: TEXT }}>week {me.eliminatedWeek}</b> and your roster went back to the waiver pool. {phone ? alive.length + ' teams remain in the survival race below.' : compact ? 'The remaining field is in League.' : 'The block below is still live.'}
-                    </div>
-                    {phone && leagueAction()}
-                </Section>
+                <div className="mc-chop-heading"><strong>Eliminated in Week {me.eliminatedWeek}</strong>{leagueAction()}</div>
             ) : null}
 
-            {!compact && <Section title="The Block" kind="block" meta={alive.length + ' alive · most at risk first'}>
+            {!compact && <Section title="The Block" kind="block" meta={phone && me?.alive ? null : alive.length + ' alive'}>
                 <div className={phone ? 'mc-chop-block-table-wrap' : undefined} style={{ overflowX: 'auto' }}>
                     <table className={phone ? 'mc-chop-block-table' : undefined} style={{ width: '100%', borderCollapse: 'collapse' }}>
                         <thead><tr>
@@ -151,7 +145,7 @@ function WrChopBlock({ active, currentLeague, myRoster, compact = false, phone =
                             {alive.map(r => {
                                 const isMe = me && String(r.rosterId) === String(me.rosterId);
                                 return (
-                                    <tr key={r.rosterId} className={phone ? (isMe ? 'is-own' : '') + (r.chopThisWeekPct > 0 && r.chopThisWeekPct === alive[0]?.chopThisWeekPct ? ' is-most-risk' : '') : undefined} style={{ '--chop-risk-color': riskCol(r.chopThisWeekPct), '--chop-win-color': r.winPct >= 10 ? GOLD : SILVER, background: isMe ? 'var(--co-accent-fill, #12212B)' : 'transparent' }}>
+                                    <tr key={r.rosterId} className={phone ? (isMe ? 'is-own' : '') + (!equal && r.chopThisWeekPct > 0 && r.chopThisWeekPct === alive[0]?.chopThisWeekPct ? ' is-most-risk' : '') : undefined} style={{ '--chop-risk-color': riskCol(r.chopThisWeekPct), '--chop-win-color': r.winPct >= 10 ? GOLD : SILVER, background: isMe ? 'var(--co-accent-fill, #12212B)' : 'transparent' }}>
                                         <td style={{ padding: '6px 8px', fontSize: '0.78rem', color: isMe ? TEXT : SILVER, fontWeight: isMe ? 700 : 500, fontFamily: 'var(--font-body)', maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}{phone && isMe && <small className="mc-chop-own-marker">You</small>}</td>
                                         <td style={{ ...mono, padding: '6px 8px', textAlign: 'right', fontSize: '0.8rem', fontWeight: 700, color: riskCol(r.chopThisWeekPct) }}>{r.chopThisWeekPct}%</td>
                                         <td style={{ ...mono, padding: '6px 8px', textAlign: 'right', fontSize: '0.78rem', color: SILVER }}>{r.survivePct}%</td>
@@ -163,11 +157,7 @@ function WrChopBlock({ active, currentLeague, myRoster, compact = false, phone =
                         </tbody>
                     </table>
                 </div>
-                {alive.length > 1 ? (
-                    <div className={phone ? 'mc-chop-method' : undefined} style={{ ...microHdr, textTransform: 'none', letterSpacing: 0, marginTop: '8px', lineHeight: 1.55 }}>
-                        <b style={{ color: TEXT }}>{alive[0].name}</b> is most likely to go this week — that roster is the one about to hit the waiver pool. Plan your bids before it does.
-                    </div>
-                ) : null}
+                {!me?.alive && method}
             </Section>}
 
             {!compact && dead.length ? (
@@ -181,8 +171,8 @@ function WrChopBlock({ active, currentLeague, myRoster, compact = false, phone =
                     </div>
                 </Section>
             ) : null}
-            {compact && !phone && <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '12px', color: SILVER, fontSize: '.75rem' }}><span>{alive.length} alive · {dead.length} chopped</span>{leagueAction()}</div>}
-            {phone && !me && <Section title="The Chopping Block" meta={alive.length + ' alive · ' + dead.length + ' chopped'}><div className="mc-chop-method">Choose your team to see your survival outlook. Follow the field below.</div>{leagueAction()}</Section>}
+            {compact && !phone && <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '12px', color: SILVER, fontSize: '.75rem' }}><span>{alive.length} {alive.length === 1 ? 'team remains' : 'teams remain'} · {dead.length} chopped</span>{leagueAction()}</div>}
+            {phone && !me && <Section title="The Chopping Block" meta={alive.length + ' alive · ' + dead.length + ' chopped'}><div className="mc-chop-method">Choose a team for personal odds.</div>{leagueAction()}</Section>}
         </div>
     );
 }

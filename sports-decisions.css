@@ -1,0 +1,90 @@
+/* Standard league. Data and actions share the sports type and input scales. */
+.wr-standard-league :is(.fa-page, .tc-trade-root, .mc-trade-builder, .draft-cc-scope, .dashboard-lenses, .gm-office-shell, .analytics-draft-summary, .analytics-player-tools, .analytics-dna-tabs, .la-player-controls, .draft-position-table) {
+    min-inline-size: 0;
+    font-family: var(--font-body);
+    font-variant-numeric: tabular-nums;
+}
+.wr-standard-league :is(.fa-section-tabs, .mc-horizon, .mc-waiver-hold, .mc-board-method, .mc-trade-side-switch, .tc-trade-root .wr-module-nav, .mc-trade-builder-toolbar, .mc-draft-navigation, .draft-cc-scope .wr-module-strip, .draft-setup-choice, .draft-setup-panel, .mc-market-summary, .analytics-dna-tabs, .analytics-embed-controls, .analytics-player-toolbar, .la-player-controls, .dashboard-lenses, .gm-office-shell) :is(button, summary, select, input[type="search"]) {
+    min-height: var(--sport-hit);
+    min-width: var(--sport-hit);
+    font-size: var(--sport-meta);
+}
+.wr-standard-league :is(.analytics-draft-summary, .mc-board-method, .draft-position-table, .gm-interpretation, .gm-plan-basis) summary {
+    cursor: pointer;
+    min-height: var(--sport-hit);
+    font-size: var(--sport-meta);
+    line-height: var(--sport-hit);
+    color: var(--sport-action);
+}
+.wr-standard-league .mc-waiver-board { padding: 6px 0 0; border:0; background:none; margin-block:0; }
+.wr-standard-league .mc-waiver-board > .mc-horizon { margin:0 0 6px; }
+.wr-standard-league .mc-waiver-board > .mc-waiver-hold {
+    padding:0; margin:0; border:0; display:flex; align-items:center; justify-content:space-between;
+    flex-wrap:wrap; gap:4px 12px; background:none;
+}
+.wr-standard-league .mc-waiver-board .mc-waiver-hold strong { font: 500 var(--sport-meta)/1.25 var(--font-body); }
+.wr-standard-league .mc-waiver-board .mc-waiver-hold button { margin:0; font-size: var(--sport-meta); }
+.wr-standard-league .mc-waiver-board > .mc-board-method { margin:0; padding:0; }
+.wr-standard-league .fa-market-shell .fa-market-head p { color:var(--silver); font-size:var(--sport-meta); }
+.wr-standard-league .fa-market-shell .fa-market-table :is(.fa-market-name,.fa-market-number) strong { font-size:var(--sport-row); }
+.wr-standard-league .mc-trade-builder .mc-trade-builder-sides { display:block; }
+.mc-trade-builder #mc-builder-assets { grid-template-columns:minmax(0,1fr); }
+.mc-trade-side-switch {
+    display:grid; grid-template-columns: repeat(2,minmax(0,1fr));
+    background:var(--sport-surface,#182638); padding:3px; gap:4px; border-radius:10px;
+}
+.mc-trade-side-switch button {
+    font:600 var(--sport-meta,14px)/1.2 var(--font-body);
+    min-height:44px; border:0; border-radius:8px; color:var(--silver); background:none;
+}
+.mc-trade-side-switch button[aria-pressed="true"] { background:#304968; color:white; }
+.wr-standard-league .mc-trade-builder-sides :is(.tc-ta-owner-select,.tc-ta-roster-filter) { font-size:16px !important; width:100%; }
+.wr-standard-league .tc-basis { font-size:var(--sport-meta); margin-bottom:8px; color:var(--silver); }
+.wr-standard-league .dashboard-lenses-header-actions { display:flex; gap:6px; max-width:100%; flex-wrap:wrap; }
+.dashboard-lenses-stepper[data-multiple=false] { display:none; }
+.wr-standard-league .dashboard-lenses .dashboard-lenses-header { padding-block: 4px 8px; }
+.wr-standard-league .dashboard-lenses .dashboard-lenses-canvas:empty { min-height:0; border:0; background:none; }
+.gm-plan-save, .gm-pattern-heading, .draft-result-list > header, .mc-draft-brief {
+    display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:6px 0;
+}
+.gm-plan-save { justify-content:flex-end; }
+.gm-pattern-heading h3 { margin:0; font:650 var(--sport-title,18px)/1.2 var(--font-body); }
+.gm-partner-sample, .draft-sample, .draft-result-list small { font:500 var(--sport-meta,13px)/1.3 var(--font-body); color:var(--silver); }
+.draft-sample { margin-block:10px; }
+.draft-result-list small { display:block; margin-top:3px; }
+.draft-result-list, .draft-position-table { min-width:0; }
+.draft-result-list table, .draft-position-table table { width:100%; border-collapse:collapse; }
+.draft-result-list table { table-layout:fixed; }
+.draft-result-list th:first-child { width:3.5rem; }
+:is(.draft-position-table, .draft-result-list) :is(th,td) {
+    font:500 var(--sport-row,14px)/1.3 var(--font-body); text-align:left; padding:10px 6px;
+    border-bottom:1px solid var(--sport-line,#35475b); overflow-wrap:anywhere;
+}
+:is(.draft-position-table,.draft-result-list) thead th { font-size:var(--sport-meta,13px); color:var(--silver); }
+.draft-position-table td { font-variant-numeric:tabular-nums; }
+.draft-result-list .is-mine { background:var(--sport-surface,#182638); color:var(--sport-action,#acd1ff); }
+.wr-standard-league .asset-owner { font-size:var(--sport-meta); max-width:100%; min-height:var(--sport-hit); }
+@media(max-width:767px) {
+    .wr-standard-league .la-player-controls .asset-owner { width:100%; font-size:16px; }
+    .wr-standard-league .mc-trade-builder .mc-trade-builder-side { width:100%; max-width:none; }
+    .wr-standard-league .draft-cc-scope.la-mobile { padding: 4px 0 !important; }
+}
+.wr-standard-league :is(.tc-finder-method summary,.wr-content-frame[data-view="research-reports"] button) { min-height:var(--sport-hit); font-size:var(--sport-meta) !important; }
+.wr-standard-league .tc-finder-method summary { display:list-item; line-height:1.35; padding-block:12px; cursor:pointer; }
+.mc-trade-builder-sides .mc-builder-table :is(.mc-builder-head,.tc-ta-roster-item) {
+    display:grid; grid-template-columns:minmax(0,1fr) repeat(var(--metric-count),minmax(38px,14%)); gap:4px;
+    align-items:center; padding-inline:6px; text-align:right;
+}
+.mc-trade-builder-sides .mc-builder-table .tc-ta-roster-item { min-height:48px; padding-block:6px; }
+.mc-builder-table .mc-builder-head {
+    position:sticky; top:0; z-index:1; font:600 11px/1.2 var(--font-body); color:var(--silver);
+    padding-block:8px; background:var(--sport-surface,#182638);
+}
+.mc-builder-table .mc-builder-head span:first-child { text-align:left; }
+.mc-trade-builder-sides .mc-builder-table .tc-ta-roster-item>.tc-ta-asset-name {
+    grid-column:auto; text-align:left; font:600 14px/1.2 var(--font-body); white-space:normal !important;
+}
+.mc-trade-builder-sides .mc-builder-table .mc-trade-row-metrics { display:contents; }
+.mc-trade-builder-sides .mc-builder-table .mc-trade-row-metrics>span { text-align:right; }
+.mc-trade-builder-sides .mc-builder-table .mc-trade-row-metrics b { font-size:13px; }
+.mc-builder-team { display:block; font:500 12px/1.3 var(--font-body); color:var(--silver); }

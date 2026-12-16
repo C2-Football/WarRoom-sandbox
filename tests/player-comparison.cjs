@@ -60,7 +60,7 @@ for (const [average, displayed] of [[0, 0], [-1.25, -1.3], [10.125, 10.1]]) {
     assert.deepEqual(result.usage, []);
 }
 result = summarize({ statsData: { p: { gp: 4, _mflScoring: { average: null, points: -8, season: '2026' } } } });
-assert.equal(result.ppg, -2, 'reported native total can use actual reported games');
+assert.equal(result.ppg, null, 'an unreported native average must not be reconstructed from NFL games');
 result = summarize({ statsData: { p: { gp: 4, pts_ppr: 999, _mflScoring: { average: null, points: null, season: '2026' } } }, calcPPG: score });
 assert.equal(result.ppg, null, 'missing native MFL scoring cannot fall back to generic NFL fantasy fields');
 result = summarize({ statsData: { p: { _mflScoring: { average: 99, season: '2025' } } }, priorData: { p: { gp: 2, pts_ppr: 8 } }, calcPPG: score });

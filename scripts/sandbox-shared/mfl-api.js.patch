@@ -1,0 +1,184 @@
+--- a/mfl-api.js
++++ b/mfl-api.js
+@@ -496,77 +496,17 @@
+
+ // ── Player crosswalk ──────────────────────────────────────────────
+
+-function _normalizeName(name) {
+-  return (name || '')
+-    .toLowerCase()
+-    .replace(/\s+(jr\.?|sr\.?|ii|iii|iv|v)$/i, '')
+-    .replace(/[^a-z\s]/g, '')
+-    .replace(/\s+/g, ' ')
+-    .trim();
+-}
+-
+-/**
+- * Build MFL playerId → Sleeper playerId crosswalk.
+- * Matches by normalized full name + NFL team abbreviation.
+- * Result cached in localStorage per year.
+- */
+ function buildCrosswalk(sleeperPlayers, mflPlayers, year) {
+-  const cacheKey = 'mfl_crosswalk_' + year;
+-
+-  try {
+-    const raw = localStorage.getItem(cacheKey);
+-    if (raw) {
+-      const cached = JSON.parse(raw);
+-      if (Date.now() - (cached._ts || 0) < 24 * 60 * 60 * 1000) {
+-        _crosswalk = cached.map;
+-        _crosswalkYear = year;
+-        return cached.map;
+-      }
+-    }
+-  } catch (e) {}
+-
+-  // Build Sleeper name+team index
+-  const nameTeamIndex = {};
+-  const nameOnlyIndex = {};
+-
+-  Object.entries(sleeperPlayers || {}).forEach(([sid, p]) => {
+-    const name = _normalizeName(p.full_name || (p.first_name + ' ' + p.last_name));
+-    if (!name) return;
+-    const team = (p.team || 'FA').toUpperCase();
+-    nameTeamIndex[name + '|' + team] = sid;
+-    if (!nameOnlyIndex[name]) nameOnlyIndex[name] = [];
+-    nameOnlyIndex[name].push(sid);
+-  });
+-
+-  // Match MFL players → Sleeper IDs
+-  const map = {};
+-  (mflPlayers || []).forEach(p => {
+-    if (!p || !p.id) return;
+-    const { full_name } = _parseMFLName(p.name);
+-    const name = _normalizeName(full_name);
+-    const team = _normTeam(p.team).toUpperCase();
+-
+-    let sleeperPid = nameTeamIndex[name + '|' + team];
+-    if (!sleeperPid && nameOnlyIndex[name]) {
+-      sleeperPid = nameOnlyIndex[name][0];
+-    }
+-    if (sleeperPid) map[p.id] = sleeperPid;
+-  });
+-
+-  // Skip caching empty maps — callers sometimes pass an empty sleeperPlayers
+-  // dict (e.g., War Room's handleMFLConnect before LeagueDetail loads the DB).
+-  // Caching that would poison the cache for 24h and prevent rebuild against
+-  // the real Sleeper DB. Only persist maps that actually resolved at least
+-  // one player.
+-  try {
+-    if (Object.keys(map).length > 0) {
+-      localStorage.setItem(cacheKey, JSON.stringify({ map, _ts: Date.now() }));
+-    }
+-  } catch (e) {}
+-
+-  _crosswalk = map;
++  const rows = (mflPlayers || []).map(p => p && ({
++    id:p.id, name:_parseMFLName(p.name).full_name, position:p.position, team:_normTeam(p.team),
++  }));
++  _crosswalk = window.App?.Platforms?.playerCrosswalk?.('mfl', sleeperPlayers, rows) || Object.create(null);
+   _crosswalkYear = year;
+-  return map;
++  return _crosswalk;
++}
++
++function _crosswalkForYear(year) {
++  return String(year) === String(_crosswalkYear) ? _crosswalk : null;
+ }
+
+ function lookupSleeperPlayerId(mflId) {
+@@ -580,12 +520,12 @@
+  * Fetch MFL transactions and map to Sleeper-compatible format.
+  * MFL TYPE=transactions returns trades, adds, drops, IR moves.
+  */
+-async function fetchTransactions(leagueId, year, apiKey) {
++async function fetchTransactions(leagueId, year, apiKey, crosswalk = _crosswalkForYear(year)) {
+   try {
+     const data = await _mflGet(_mflUrl(year, 'transactions', leagueId, apiKey));
+     const txnArr = data?.transactions?.transaction || [];
+     const txns = Array.isArray(txnArr) ? txnArr : [txnArr];
+-    const cw = _crosswalk || {};
++    const cw = crosswalk || {};
+
+     // Helper: parse comma-separated items, skip picks (FP_*, DP_*), resolve player IDs
+     function _parseItems(str) {
+@@ -643,13 +583,13 @@
+  * Fetch MFL draft results and map to Sleeper-compatible format.
+  * Handles large drafts (100+ picks for mega-leagues).
+  */
+-async function fetchDraftResults(leagueId, year, apiKey) {
++async function fetchDraftResults(leagueId, year, apiKey, crosswalk = _crosswalkForYear(year)) {
+   try {
+     const data = await _mflGet(_mflUrl(year, 'draftResults', leagueId, apiKey));
+     const units = data?.draftResults?.draftUnit;
+     if (!units) return [];
+     const unitArr = Array.isArray(units) ? units : [units];
+-    const cw = _crosswalk || {};
++    const cw = crosswalk || {};
+     const allPicks = [];
+
+     unitArr.forEach(unit => {
+@@ -690,7 +630,7 @@
+  * `_slots` for rendering an upcoming/pre-draft board.
+  */
+ function mapDraftStatus(draftResultsRaw, leagueId, year, league, crosswalk) {
+-  const cw = crosswalk || _crosswalk || {};
++  const cw = crosswalk || _crosswalkForYear(year) || {};
+   const units = draftResultsRaw?.draftResults?.draftUnit;
+   if (!units) return [];
+   const unitArr = Array.isArray(units) ? units : [units];
+@@ -880,7 +820,9 @@
+       const season = parseInt(p.year, 10);
+       const round = parseInt(p.round, 10) || 1;
+       if (!season) return;
+-      (out[owner] = out[owner] || []).push({ season, round, roster_id: String(p.originalPickFor || owner) });
++      const native = p.pick_id ?? p.id;
++      (out[owner] = out[owner] || []).push({ season, round, roster_id: String(p.originalPickFor || owner),
++        ...(native != null ? {nativePickId:String(native)} : {}) });
+     });
+   });
+   return out;
+@@ -892,7 +834,7 @@
+  * Map raw MFL API responses → { players, rosters, league, leagueUsers, drafts }.
+  */
+ function mapToSleeperState(raw, leagueId, year, crosswalk) {
+-  const cw = crosswalk || _crosswalk || {};
++  const cw = crosswalk || _crosswalkForYear(year) || {};
+   const { leagueData, rostersData, playersData, rulesData, draftResultsData } = raw;
+
+   // ── League settings ──
+@@ -1024,7 +966,7 @@
+
+   // Fetch transactions (non-blocking — don't fail connect). Drafts already came
+   // through mapToSleeperState as status-bearing objects (incl. their made picks).
+-  const txns = await fetchTransactions(leagueId, year, apiKey).catch(() => []);
++  const txns = await fetchTransactions(leagueId, year, apiKey, crosswalk).catch(() => []);
+
+   // Store transactions keyed by week (consistent with Sleeper format).
+   // MFL doesn't expose which week a transaction belongs to, so we bucket
+@@ -1200,7 +1142,7 @@
+     // without an API key can still render rosters even if these fail). Drafts
+     // already came back from mapToSleeperState as status-bearing objects.
+     const [txns, futureRaw] = await Promise.all([
+-      fetchTransactions(leagueId, year, apiKey).catch(e => {
++      fetchTransactions(leagueId, year, apiKey, crosswalk).catch(e => {
+         console.warn('[MFL] transactions fetch failed:', e?.message || e);
+         return [];
+       }),
+@@ -1219,6 +1161,7 @@
+
+     return {
+       league: mapped.league,
++      playerCrosswalk: crosswalk,
+       rosters: mapped.rosters,
+       leagueUsers: mapped.leagueUsers,
+       players: mapped.players || {},
+@@ -1227,7 +1170,7 @@
+       drafts: mapped.drafts || [],
+       matchups: [],
+       nflState: {},
+-      _extras: { mflFuturePicks: mapFuturePicksByOwner(futureRaw) },
++      _extras: { mflFuturePicks: futureRaw?.futureDraftPicks ? mapFuturePicksByOwner(futureRaw) : null },
+     };
+   },
+ };

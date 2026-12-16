@@ -43,7 +43,10 @@ for (const options of [
     { isPhone: true, leagueType: 'dynasty' },
 ]) {
     const result = groups(options), actual = tabs(result);
-    assert.deepEqual(result.map(group => group.label), ['Your team', 'Market & draft', 'League & research', 'Alex & tools']);
+    assert.deepEqual(result.map(group => group.label), ['Your team', 'Market & draft', 'League & research', 'Tools']);
+    for (const tab of ['strategy', 'decisions', 'patterns']) {
+        if (actual.includes(tab)) assert(result[0].views.some(view => view.tab === tab), tab + ' belongs with Roster');
+    }
     assert.equal(new Set(actual).size, actual.length, 'Every allowed destination appears once');
     assert.deepEqual([...actual].sort(), allowedTabs(options).sort(), 'Groups retain every permitted route for this format and viewport');
 }
@@ -111,7 +114,7 @@ context.window.WR.LeagueWorkspaces = {
     views: (workspace, options) => workspace === 'future' ? [{ tab: 'future-report', label: 'Future report' }, { tab: 'future-audit', label: 'Future audit' }] : workspaces.views(workspace, options),
 };
 const future = groups({ isPhone: false });
-assert(future.find(group => group.label === 'Alex & tools').views.some(view => view.tab === 'future-report'), 'New allowed destinations remain reachable');
+assert(future.find(group => group.label === 'Tools').views.some(view => view.tab === 'future-report'), 'New allowed destinations remain reachable');
 assert.equal(tabs(future).filter(tab => tab === 'future-report').length, 1);
 const futureTree = render('lenses', { isPhone: false });
 const futureGroup = walk(futureTree).find(node => node.type === 'section' && node.props['aria-label'] === 'Tools');

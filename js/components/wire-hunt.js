@@ -1,12 +1,17 @@
-window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, postseason, refresh, openStudio, teamFilter, openForecast, showRuleStory = true, matchupWeek, leagueLabel, search = ''}) {
+window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race:edition, seasons, postseason, refresh, openStudio, teamFilter, openForecast, showRuleStory = true, matchupWeek, leagueLabel, search = ''}) {
     const api = window.WrWireHunt, odds = window.App.PlayoffOdds;
-    const through = race.throughWeek, left = race.remainingWeeks;
+    const through = edition.throughWeek, left = edition.remainingWeeks;
     const fieldDesk = window.WrWireFieldDesk && !postseason && !openForecast;
     const Standings = fieldDesk ? 'details' : React.Fragment;
-    const scheduleKey = [league.league_id || league.id, league.season, through, left, refresh, race.ruleRevision,
-        race.forecastHold, window.App.LeagueLiveScores?.scoreScope?.(league)].join('|');
+    const scheduleKey = [league.league_id || league.id, league.season, through, left, refresh, edition.ruleRevision,
+        edition.forecastHold, window.App.LeagueLiveScores?.scoreScope?.(league)].join('|');
     const [loadedSchedule, setSchedule] = React.useState(null);
     const schedule = loadedSchedule?.key === scheduleKey ? loadedSchedule.pairs : null;
+    const race = React.useMemo(() => {
+        if (!left || !schedule || window.WrWireFieldSeeding?.balanced?.(edition,schedule) !== false) return edition;
+        const note = 'Complete, equal game counts are required for record guarantees.';
+        return {...edition, supported:false, reason:note, rows:edition.rows.map(t=>({...t,status:'Record range',needed:note}))};
+    }, [edition,schedule,left]);
     const [bracket, setBracket] = React.useState(null);
     const [priorBracket, setPriorBracket] = React.useState(null);
     const priorLeague = seasons.filter(s => Number(s.league.season) < Number(league.season) && s.league.status === 'complete')
@@ -26,11 +31,11 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
         let active = true;
         if (odds && left && !postseason) {
             const publish = pairs => { if (active) setSchedule({key:scheduleKey, pairs}); };
-            odds.fetchFuturePairs({league, fromWeek:through+1, toWeek:through+(fieldDesk || race.supported ? left : 1)})
+            odds.fetchFuturePairs({league, fromWeek:through+1, toWeek:through+(fieldDesk || edition.supported ? left : 1)})
                 .then(publish).catch(() => publish({}));
         }
         return () => { active = false; };
-    }, [league, scheduleKey, through, left, postseason, fieldDesk, race.supported, refresh, odds]);
+    }, [league, scheduleKey, through, left, postseason, fieldDesk, edition.supported, refresh, odds]);
     React.useEffect(() => {
         if (!postseason) return;
         const controller = new AbortController();
@@ -42,8 +47,8 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
         return () => { clearInterval(timer); controller.abort(); };
     }, [league, postseason, refresh]);
     const forecast = React.useMemo(() => data && odds && !window.WrWireFieldDesk && race.supported && left && !postseason && api.fullSchedule(schedule, race)
-        ? odds.simulate({league, race, ledger:data, futurePairs:schedule}) : null,
-        [data, odds, league, race, left, through, schedule, postseason]);
+        ? odds.simulate({league, race, ledger:data, futurePairs:schedule, priorSeasons:seasons}) : null,
+        [data, odds, league, race, seasons, left, through, schedule, postseason]);
     const projections = new Map((forecast?.rows || []).map(t => [String(t.rosterId), t]));
     const ranks = race.rows, inside = ranks[race.slots-1], outside = ranks[race.slots];
     const selected = ranks.find(t => t.id === String(teamFilter));
@@ -100,7 +105,7 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
         const recentAvg = recent.reduce((sum,g) => sum + g.pts, 0) / recent.length;
         const draw = projections.get(team.id)?.firstOpponent;
         const opponent = ranks.find(r => r.id === draw?.id);
-        const meeting = opponent ? ' Most frequent first-round opponent: '+opponent.name+' ('+draw.pct+'% of all simulations).' : '';
+        const meeting = opponent ? ' Most frequent first-round opponent: '+opponent.name+' ('+format(draw.pct)+' of all simulations).' : '';
         return (scoringRank(team) ? 'No. ' + scoringRank(team) + ' in points. ' : '') + ((team.pointsFor ?? t.pf)/t.weekly.length).toFixed(2) + ' standings points per week. Last ' + recent.length + ' matchups averaged ' + recentAvg.toFixed(2) + '.' + meeting;
     };
     const exit = (selected ? [selected] : [...ranks].reverse()).find(t => t.status === 'Eliminated' && historyLine(t));
@@ -123,8 +128,8 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
     const historyMethod = data && Number(league.settings?.playoff_round_type ?? -1) === 0 &&
         <details className="wr-hunt-method"><summary>Score comparison method</summary><p>Each regular-season score is compared with every score by the opponent. Ties count half for each team.</p></details>;
     const format = odds?.formatPct || (value=>value+'%');
-    const model = React.useMemo(()=>data && !postseason && !race.forecastHold && window.App.PlayoffSeeding?.prepare({league,race,ledger:data,priorSeasons:seasons}),
-        [data,postseason,race,league,seasons]);
+    const model = React.useMemo(()=>data && !postseason && !race.forecastHold && window.App.PlayoffSeeding?.prepare({league,race,ledger:data,schedule,priorSeasons:seasons}),
+        [data,postseason,race,league,schedule,seasons]);
     const field = model?.current?.seeds?.map(id=>ranks.find(t=>t.id===id)) || [];
     const byes = model?.bracket?.byes ?? 0;
     const pairs = field.slice(byes);

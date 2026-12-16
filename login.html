@@ -106,7 +106,7 @@
       filter: drop-shadow(0 0 16px rgba(154,196,240,.25));
     }
 
-    .login-title-row { display: flex; align-items: center; justify-content: center; gap: 10px; }
+    .login-title-row { margin-bottom:18px; display: flex; align-items: center; justify-content: center; gap: 10px; }
     .login-title {
       margin: 0;
       color: var(--gold);
@@ -270,7 +270,7 @@
         <h1 class="login-title" id="loginTitle">Dynasty HQ</h1>
         <span class="beta-tag">Beta</span>
       </div>
-      <p class="login-subtitle">Sign in to your fantasy front office</p>
+      <p class="login-subtitle" hidden></p>
 
       <div id="message" class="message" role="status" aria-live="polite"></div>
 
@@ -286,11 +286,11 @@
       <form id="panelSignin" class="auth-panel" role="tabpanel" aria-labelledby="tabSignin">
         <div class="form-group">
           <label class="form-label" for="identifier">Email or Sleeper username</label>
-          <input type="text" id="identifier" class="form-input" placeholder="you@example.com or username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+          <input type="text" id="identifier" class="form-input" autocomplete="username" autocapitalize="none" spellcheck="false" required>
         </div>
         <div class="form-group">
           <label class="form-label" for="password">Password</label>
-          <input type="password" id="password" class="form-input" placeholder="Enter your password" autocomplete="current-password" required>
+          <input type="password" id="password" class="form-input" autocomplete="current-password" required>
         </div>
         <button type="submit" id="btnSignin" class="login-btn">Sign in</button>
         <button type="button" id="btnReset" class="text-btn">Forgot password?</button>
@@ -312,13 +312,13 @@
         <button type="submit" id="btnSignup" class="login-btn">Create free account</button>
       </form>
 
-      <p class="helper-text">Secure account access powered by Dynasty HQ.</p>
     </section>
     <footer class="footer">© 2026 C2Football. All rights reserved.</footer>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.101.1/dist/umd/supabase.min.js"></script>
   <script src="js/shared/dashboard-reminders.js?v=20261023reminders3"></script>
+  <script src="js/shared/entry-intent.js?v=20261214gmx1"></script>
   <script src="js/shared/account-storage.js?v=20261023reminders3"></script>
   <script>
     const FW_API_BASE = 'https://sxshiqyxhhifvtfqawbq.supabase.co/functions/v1';
@@ -329,14 +329,24 @@
     const LEGACY_AUTH_KEY = 'od_auth_v1';
     const loginParams = new URLSearchParams(window.location.search);
     const pendingInvite = key => { try { return sessionStorage.getItem(key) || ''; } catch { return ''; } };
-    const duatInvite = loginParams.get('duat_invite') || pendingInvite('duat-pending-invite');
-    const vaultInvite = loginParams.get('tl_invite') || pendingInvite('tl-pending-invite-v1');
+    const returnTo = window.WR?.EntryIntent?.destination(loginParams);
+    const upgradeOffer = loginParams.get('upgrade') === '1' ? window.WR?.EntryIntent?.offer() : null;
+    const setupUrl = returnTo ? window.WR.EntryIntent.withReturn('onboarding.html', returnTo) : 'onboarding.html';
+    // A gift URL identifies the intended sign-in, never an authenticated user.
+    // A pending game invite from a previous visitor must not take it over.
+    const giftRecipient = loginParams.get('for') || '';
+    const giftEntry = loginParams.getAll('for').length === 1
+      && /^[A-Za-z0-9_.-]{1,64}$/.test(giftRecipient)
+      && !['duat','duat_invite','tl_invite','vault','return','upgrade','mode','password'].some(key => loginParams.has(key));
+    if (giftEntry) document.getElementById('identifier').value = giftRecipient;
+    const duatInvite = loginParams.get('duat_invite') || !giftEntry && !returnTo && !upgradeOffer && pendingInvite('duat-pending-invite');
+    const vaultInvite = loginParams.get('tl_invite') || !giftEntry && !returnTo && !upgradeOffer && pendingInvite('tl-pending-invite-v1');
     const DUAT_LOGIN = loginParams.get('duat') === '1' || Boolean(loginParams.get('duat_invite')) || (!loginParams.has('vault') && !loginParams.has('tl_invite') && Boolean(duatInvite));
     const VAULT_LOGIN = !DUAT_LOGIN && (loginParams.get('vault') === '1' || Boolean(vaultInvite));
     const GAME_LOGIN = DUAT_LOGIN || VAULT_LOGIN;
     const GAME_NAME = DUAT_LOGIN ? 'The Duat' : 'The Vault';
     const WARROOM_URL = DUAT_LOGIN ? 'index.html?duat=1' + (loginParams.get('duat_friends') === '1' ? '&duat_friends=1' : '') + (duatInvite ? '&duat_invite=' + encodeURIComponent(duatInvite) : '')
-      : VAULT_LOGIN ? 'index.html?vault=1' + (vaultInvite ? '&tl_invite=' + encodeURIComponent(vaultInvite) : '') : 'index.html';
+      : VAULT_LOGIN ? 'index.html?vault=1' + (vaultInvite ? '&tl_invite=' + encodeURIComponent(vaultInvite) : '') : upgradeOffer?.checkout || returnTo || 'index.html';
     const messageEl = document.getElementById('message');
     const signinForm = document.getElementById('panelSignin');
     const signupForm = document.getElementById('panelSignup');
@@ -344,9 +354,11 @@
     let accountRequestPending = false;
     let accountRequestVersion = 0;
 
+    if (returnTo) document.querySelector('.back-link').href = returnTo;
     if (GAME_LOGIN) {
       document.title = GAME_NAME + ' · Sign in';
       document.getElementById('loginTitle').textContent = GAME_NAME;
+      document.querySelector('.login-subtitle').hidden = false;
       document.querySelector('.login-subtitle').textContent = 'Use email and password for ' + GAME_NAME + '. No Sleeper account or subscription required.';
       document.querySelector('.back-link').href = WARROOM_URL;
       document.querySelector('.back-link').textContent = '← Back to ' + GAME_NAME;
@@ -360,17 +372,27 @@
       document.querySelector('.auth-or').hidden = true;
     }
 
+    if (upgradeOffer && !GAME_LOGIN) {
+      // Checkout requires the app account, not an OAuth-only or Sleeper session.
+      document.querySelector('label[for="identifier"]').textContent = 'Email';
+      document.getElementById('identifier').type = 'email';
+      document.getElementById('identifier').placeholder = 'you@example.com';
+      document.getElementById('btnGoogle').hidden = true;
+      document.getElementById('btnApple').hidden = true;
+      document.querySelector('.auth-or').hidden = true;
+    }
+
     function getSbClient() {
       if (!sbClient && window.supabase) sbClient = window.supabase.createClient(SUPABASE_URL, FW_ANON_KEY);
       return sbClient;
     }
 
     function destination() {
-      if (GAME_LOGIN) return WARROOM_URL;
+      if (GAME_LOGIN || upgradeOffer) return WARROOM_URL;
       try {
         const profile = JSON.parse(localStorage.getItem('od_profile_v1') || 'null');
-        return (!profile || !profile.onboardingComplete) ? 'onboarding.html' : WARROOM_URL;
-      } catch { return 'onboarding.html'; }
+        return (!profile || !profile.onboardingComplete) ? setupUrl : WARROOM_URL;
+      } catch { return setupUrl; }
     }
 
     function showMessage(message, type = 'error') {
@@ -478,7 +500,7 @@
       const data = await authenticate(endpoint, body, document.getElementById('btnSignin'), 'Signing in…');
       if (!data) return;
 
-      showMessage('Welcome back. Opening Dynasty HQ…', 'success');
+      showMessage('Signed in.', 'success');
       setTimeout(() => { window.location.href = WARROOM_URL; }, 500);
     });
 
@@ -489,10 +511,10 @@
       const displayName = document.getElementById('displayName').value.trim();
       if (!email || !password) { showMessage('Email and password are required.'); return; }
       if (password.length < 8) { showMessage('Password must be at least 8 characters.'); return; }
-      const data = await authenticate('fw-signup', { email, password, displayName, productSlug: 'war_room' }, document.getElementById('btnSignup'), 'Creating account…');
+      const data = await authenticate('fw-signup', { email, password, displayName, productSlug: !GAME_LOGIN && upgradeOffer ? upgradeOffer.productSlug : 'war_room' }, document.getElementById('btnSignup'), 'Creating account…');
       if (!data) return;
       showMessage('Account created. Setting up Dynasty HQ…', 'success');
-      setTimeout(() => { window.location.href = GAME_LOGIN ? WARROOM_URL : 'onboarding.html'; }, 500);
+      setTimeout(() => { window.location.href = GAME_LOGIN || upgradeOffer ? WARROOM_URL : setupUrl; }, 500);
     });
 
     async function startOAuth(provider, button) {
@@ -510,7 +532,7 @@
         // after timeout must not redirect over a subsequent email sign-in.
         const { data, error } = await Promise.race([
           db.auth.signInWithOAuth({ provider, options: {
-            redirectTo: window.location.origin + window.location.pathname,
+            redirectTo: window.location.origin + window.location.pathname + (returnTo ? '?return=' + encodeURIComponent(returnTo) : ''),
             skipBrowserRedirect: true,
           } }),
           new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Secure sign-in timed out. Please try again.')), 15000); }),
@@ -556,7 +578,7 @@
     (async function restoreSession() {
       // An explicit recovery link follows a server-rejected session. Preserve
       // local work, but do not automatically redirect with that same credential.
-      if (new URLSearchParams(window.location.search).get('reauth') === '1') return;
+      if (giftEntry || loginParams.get('reauth') === '1') return;
       // Automatic restoration owns neither the account nor navigation once the
       // user starts a sign-in. Keep that cancellation even if the attempt fails.
       const restoreVersion = accountRequestVersion;
@@ -575,13 +597,13 @@
         legacyBefore = localStorage.getItem(LEGACY_SESSION_KEY);
         snapshotCaptured = true;
         const session = JSON.parse(sessionBefore || 'null');
-        if (session?.token && session?.user && (!GAME_LOGIN || session.user.id)
+        if (session?.token && session?.user && ((!GAME_LOGIN && !upgradeOffer) || session.user.id)
             && window.App.AccountSession.identityOf(session)) {
           window.location.href = destination();
           return;
         }
         const db = getSbClient();
-        if (db && !GAME_LOGIN) {
+        if (db && !GAME_LOGIN && !upgradeOffer) {
           const { data } = await db.auth.getSession();
           // getSession can refresh over the network. A late result must not
           // overwrite an explicit sign-in or a session installed by another tab.
@@ -600,7 +622,7 @@
         if (!mayRestore()) return;
         const legacySession = JSON.parse(localStorage.getItem(LEGACY_SESSION_KEY) || 'null');
         const legacyAuth = JSON.parse(localStorage.getItem(LEGACY_AUTH_KEY) || 'null');
-        if (!GAME_LOGIN && legacySession?.token && legacyAuth?.username
+        if (!GAME_LOGIN && !upgradeOffer && legacySession?.token && legacyAuth?.username
             && window.App.AccountSession.identityOf(legacySession)) window.location.href = WARROOM_URL;
       } catch {
         if (mayRestore()) showMessage('Your previous session could not be restored. Sign in again, or free some browser storage and retry.');

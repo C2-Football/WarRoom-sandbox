@@ -42,7 +42,6 @@
             const n = (counts && counts[hub]) || 0;
             return (
                 <button key={hub} aria-current={isActive ? 'page' : undefined} onClick={() => { onSelect(hub); if (phone && onClose) onClose(); }}
-                    title={dormant ? 'Wakes at Week 1' : undefined}
                     style={{
                         display: 'flex', alignItems: 'center', gap: '8px', width: '100%', textAlign: 'left',
                         padding: '9px 12px', cursor: 'pointer', border: 'none',
@@ -53,7 +52,6 @@
                         minHeight: '44px',
                     }}>
                     <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
-                    {dormant ? <span style={{ ...chip, color: MUTED }}>WK 1</span> : null}
                     {n ? (
                         <span style={{ ...chip, ...num, padding: '1px 6px', borderRadius: '999px', background: isActive ? BAD : 'var(--co-fill-bad, #2A1512)', color: isActive ? '#121217' : BAD }}>{n}</span>
                     ) : null}
@@ -83,7 +81,7 @@
                         <button type="button" aria-current={selected ? 'page' : undefined} onClick={() => { onSelect(g.hubs[0].hub); if (phone && onClose) onClose(); }}
                             style={{ width: '100%', minHeight: '44px', textAlign: 'left', display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 12px', border: '1px solid ' + (selected ? ACC_LINE : 'transparent'), borderRadius: 'var(--card-radius-sm, 8px)', background: selected ? ACC_FILL : 'transparent', color: selected ? ACCENT : SILVER, font: '500 0.875rem ' + MONO, cursor: 'pointer' }}>
                             <span style={{ flex: 1 }}>{g.name}</span>
-                            {count ? <span style={{ ...chip, color: BAD }}>{count}</span> : g.dormant ? <span style={{ ...chip, color: MUTED }}>WK 1</span> : null}
+                            {count ? <span style={{ ...chip, color: BAD }}>{count}</span> : g.dormant ? <span style={{ ...chip, color: MUTED }}>Preseason</span> : null}
                         </button>
                         {selected && !phone ? g.hubs.map(h => <Row key={h.hub} hub={h.hub} name={h.name} dormant={h.dormant} />) : null}
                     </div>;
@@ -410,9 +408,9 @@
 
         return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-                <Section title="Leagues you manage here" meta={managedN + ' of ' + (leagues || []).length + ' on'}>
+                <Section title="Managed leagues" meta={managedN + ' of ' + (leagues || []).length + ' on'}>
                     <div style={{ font: '400 var(--co-readable-small, 0.8125rem) var(--font-body)', color: TEXT, lineHeight: 1.55, marginBottom: '8px', maxWidth: '68ch' }}>
-                        Every league you commission is on by default. Switching one off removes it from the queue, the grid and every desk count — it does not leave the league or change anything on Sleeper.
+                        Excluded leagues stay connected to Sleeper.
                     </div>
                     {(leagues || []).map(l => {
                         const lid = String(l.league_id || l.id);
@@ -420,14 +418,14 @@
                     })}
                     {managedN === 0 ? (
                         <div style={{ marginTop: '12px', background: 'var(--co-fill-warn, #2A2010)', border: `1px solid ${WARN}`, borderRadius: 'var(--card-radius-sm, 8px)', padding: '10px 12px', font: '400 var(--co-readable-small, 0.8125rem) var(--font-body)', color: TEXT, lineHeight: 1.5 }}>
-                            Every league is switched off, so the office has nothing to show. Turn at least one back on.
+                            Choose a league to restore office results.
                         </div>
                     ) : null}
                 </Section>
 
-                <Section title="What you want to be told about">
+                <Section title="Task alerts">
                     <div style={{ font: '400 var(--co-readable-small, 0.8125rem) var(--font-body)', color: TEXT, lineHeight: 1.55, marginBottom: '8px', maxWidth: '68ch' }}>
-                        These control the Command queue and the desk badges. Switching a category off never hides data from its own desk — the desk is the place built to show it.
+                        Muted categories remain available in their workspaces.
                     </div>
                     {(domainLabels || []).map(d => (
                         <Toggle key={d.key} on={alerts.domains[d.key] !== false} onChange={v => onToggleDomain(d.key, v)} sub={d.sub}>{d.label}</Toggle>
@@ -443,9 +441,9 @@
                     </div>
                 </Section>
 
-                <Section title="Ignored tasks" meta={ignoredRows.length + ' ignored'}>
+                <Section title="Ignored tasks" meta={ignoredRows.length || null}>
                     <div data-testid="commish-ignored-tasks">
-                        <div style={{ font: '400 var(--co-readable-small, 0.8125rem)/1.55 var(--font-body)', color: TEXT, marginBottom: '8px' }}>Account choices follow you across your signed-in devices. Restore a task here to allow it back on every device.</div>
+                        <div style={{ font: '400 var(--co-readable-small, 0.8125rem)/1.55 var(--font-body)', color: TEXT, marginBottom: '8px' }}>Account choices sync across your signed-in devices.</div>
                         {!ignoredRows.length ? <div style={{ font: '400 var(--co-readable-small, 0.8125rem)/1.55 var(--font-body)', color: MUTED }}>No ignored tasks.</div> : ignoredRows.map(s => (
                             <div key={s.item.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '9px 0', borderBottom: `1px solid var(--co-line-soft, #201F27)` }}>
                                 <span style={{ flex: 1, minWidth: 0 }}>
@@ -462,9 +460,9 @@
                     </div>
                 </Section>
 
-                <Section title="Done and snoozed tasks" meta={dismissedRows.length + ' set aside'}>
+                <Section title="Done and snoozed tasks" meta={dismissedRows.length || null}>
                     {!dismissedRows.length ? (
-                        <div style={{ font: '400 var(--co-readable-small, 0.8125rem) var(--font-body)', color: TEXT, lineHeight: 1.55 }}>Nothing marked done or snoozed. You can restore those tasks here.</div>
+                        <div style={{ font: '400 var(--co-readable-small, 0.8125rem) var(--font-body)', color: TEXT, lineHeight: 1.55 }}>No completed or snoozed tasks.</div>
                     ) : (
                         dismissedRows.map(s => (
                             <div key={s.item.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '9px 0', borderBottom: `1px solid var(--co-line-soft, #201F27)` }}>
@@ -476,9 +474,9 @@
                     )}
                 </Section>
 
-                <Section title="Follow-up history" meta={(followups || []).length + ' tracked'}>
+                <Section title="Follow-up history" meta={followups?.length || null}>
                     {!(followups || []).length ? (
-                        <div style={{ font: '400 var(--co-readable-small, 0.8125rem) var(--font-body)', color: TEXT, lineHeight: 1.55 }}>No follow-ups yet. Open any Command item to draft outreach, leave a private note or set a review date.</div>
+                        <div style={{ font: '400 var(--co-readable-small, 0.8125rem) var(--font-body)', color: TEXT, lineHeight: 1.55 }}>No follow-ups yet.</div>
                     ) : (
                         (followups || []).slice(0, 50).map(f => {
                             const last = (f.history || [])[f.history.length - 1];

@@ -138,7 +138,7 @@
         const [phBoardPanel, setPhBoardPanel] = useState(null);
         const [scoutDrawerPid, setScoutDrawerPid] = useState(null);
         const [depthReadPos, setDepthReadPos] = useState(null); // Class Depth row with the full Alex read expanded
-        const [nflFitAI, setNflFitAI] = useState({}); // pid -> live web-search "Alex NFL Fit" read (premium)
+        const [nflFitNews, setNflFitNews] = useState(null);
         const [dragPid, setDragPid] = useState(null); // currently dragging pid
         const [draftStrategyEditing, setDraftStrategyEditing] = useState(false);
         const draftStrategyKey = 'wr_draft_strategy_' + leagueKey;
@@ -409,30 +409,7 @@
         // re-simulating; cleared if the live draft is reset. { previewReports, pressureReport }.
         const [frozenMock, setFrozenMock] = useState(null);
 
-        const tradedPicks = useMemo(() => {
-            const leagueRows = Array.isArray(currentLeague?.tradedPicks) ? currentLeague.tradedPicks : [];
-            const globalRows = Array.isArray(window.S?.tradedPicks) ? window.S.tradedPicks : [];
-            const taggedGlobalRows = globalRows.filter(p => {
-                const pickLeague = p?.league_id || p?.leagueId;
-                return pickLeague && sameId(pickLeague, leagueKey);
-            });
-            const rosterIds = new Set((currentLeague?.rosters || []).map(r => String(r?.roster_id ?? '')).filter(Boolean));
-            const activeSeasons = new Set([leagueSeason, leagueSeason + 1, leagueSeason + 2].map(String));
-            const untaggedGlobalRows = globalRows.filter(p => {
-                if (p?.league_id || p?.leagueId) return false;
-                if (!activeSeasons.has(String(p?.season ?? ''))) return false;
-                return rosterIds.has(String(p?.roster_id ?? '')) || rosterIds.has(String(p?.owner_id ?? ''));
-            });
-            const exactRows = [...leagueRows, ...taggedGlobalRows];
-            const sourceRows = exactRows.length ? exactRows : untaggedGlobalRows;
-            const seen = new Set();
-            return sourceRows.filter(p => {
-                const key = [p?.season, p?.round, p?.roster_id, p?.owner_id].map(v => String(v ?? '')).join(':');
-                if (seen.has(key)) return false;
-                seen.add(key);
-                return true;
-            });
-        }, [currentLeague?.tradedPicks, currentLeague?.rosters, leagueKey, leagueSeason, timeRecomputeTs]);
+        const tradedPicks = Array.isArray(currentLeague?.tradedPicks) ? currentLeague.tradedPicks : [];
 
         // Any user-driven draft navigation this session suppresses the completed-
         // draft auto-open below — never yank a view the user deliberately chose.
@@ -461,28 +438,6 @@
             openPickFocus({ detail: window._wrDraftPickFocus });
             return () => window.removeEventListener('wr:open-draft-pick-context', openPickFocus);
         }, []);
-
-        // On-demand "Alex NFL Fit" live read: when a board row is expanded, fetch a
-        // premium web-search-enriched fit blurb. fetchNFLFitNews dedupes/caches and
-        // returns null on the free tier, so the deterministic narrative stays the
-        // baseline. Only fires for the currently-expanded player to limit LLM cost.
-        useEffect(() => {
-            // Own trigger gate (BYOK bypasses fetchNFLFitNews's internal tier
-            // check path) — the whole "Alex NFL Fit" read is Pro-only below.
-            if (typeof window.wrIsPro === 'function' && !window.wrIsPro()) return;
-            const pid = expandedDraftPid;
-            if (!pid || typeof window.App?.fetchNFLFitNews !== 'function') return;
-            const row = (draftPoolRows || []).find(x => String(x.pid) === String(pid));
-            if (!row) return;
-            const cs = row.csv || {};
-            let cancelled = false;
-            window.App.fetchNFLFitNews(pid, {
-                player: row.p, dhq: row.dhq, isRookie: isRookieDraft,
-                capital: { round: Number(cs.draftRound) || 0, pick: Number(cs.draftPick) || 0, nflTeam: cs.nflTeam || row.p?.team || '', isUDFA: !!cs.isUDFA },
-            }).then(text => { if (!cancelled && text) setNflFitAI(prev => (prev[pid] === text ? prev : { ...prev, [pid]: text })); })
-              .catch(() => {});
-            return () => { cancelled = true; };
-        }, [expandedDraftPid]);
 
         // Jump straight into Follow Live Draft when the league header draft chip
         // is clicked (live "Draft Live" AND completed "View Results" — the chip
@@ -544,6 +499,7 @@
         const posLabel = pos => window.App?.posLabel?.(pos) || (pos === 'DEF' ? 'D/ST' : pos);
         const rosterState = window.App?.getRosterDataState?.({ roster: myRoster, currentLeague, rosters: currentLeague?.rosters }) || { isUsable: true };
         const leagueSize = currentLeague?.rosters?.length || currentLeague?.settings?.num_teams || window.S?.rosters?.length || 12;
+        const rookieScope = JSON.stringify([leagueKey, leagueSeason, resolvedLeagueSkin?.type, timeRecomputeTs]);
         const [rookieMarket, setRookieMarket] = useState({ rows: {}, ladders: {}, scaleFactor: 1 });
 
         useEffect(() => {
@@ -565,7 +521,7 @@
                     if (cancelled || !Array.isArray(data) || !data.length) return;
                     const PV = window.App?.PlayerValue;
                     const rosLive = isRedraftLg && PV?.isRedraftActive?.();
-                    const localValue = sid => rosLive ? Number(PV.getValue(sid) || 0) : Number(window.App?.LI?.playerScores?.[sid] || 0);
+                    const localValue = sid => window.App?.LeagueSkin?.getCurrent?.()?.type === 'keeper' ? PV?.getKeeperValue?.(sid) : rosLive ? Number(PV.getValue(sid) || 0) : Number(window.App?.LI?.playerScores?.[sid] || 0);
                     const matched = data
                         .filter(d => {
                             const sid = d.player?.sleeperId;
@@ -608,11 +564,11 @@
                             .map(([, score]) => score);
                     });
                     window.App._rookieMarketRows = rows;
-                    setRookieMarket({ rows, ladders, scaleFactor });
+                    setRookieMarket({ rows, ladders, scaleFactor, scope: rookieScope });
                 })
                 .catch(e => { if (window.wrLog) window.wrLog('draft.rookieMarket', e); });
             return () => { cancelled = true; };
-        }, [currentLeague?.league_id, currentLeague?.id, currentLeague?.season, playersData, timeRecomputeTs]);
+        }, [rookieScope, playersData]);
 
         const rookiePeerMultiplier = (pos, positionRank) => {
             if (pos === 'RB') {
@@ -640,17 +596,15 @@
             return 0.90;
         };
 
-        const calibratedRookieDHQ = (pid, player, engineDHQ, csv) => {
+        const rookieGrade = (pid, player, csv) => {
             const pos = normPos(player?.position);
-            // IDP (non-QB/RB/WR/TE): the league score isn't draft-capital-aware, so a
-            // late-round defender otherwise sits near first-round value. Use the
-            // RookieData capital-blended dynasty value (80/20 round-vs-scouting blend)
-            // when we have a prospect match; fall back to the engine score otherwise.
-            if (!['QB', 'RB', 'WR', 'TE'].includes(pos)) return (csv && csv.dynastyValue) || engineDHQ || 0;
+            // Use the capital-blended scouting grade for defenders. No grade without evidence.
+            if (!['QB', 'RB', 'WR', 'TE'].includes(pos)) return csv?.dynastyValue || null;
+            if (rookieMarket.scope !== rookieScope) return null;
             const row = rookieMarket.rows?.[pid];
-            if (!row) return engineDHQ || 0;
+            if (!row) return null;
             const marketDHQ = row.scaled || row.value || 0;
-            if (!marketDHQ) return engineDHQ || 0;
+            if (!marketDHQ) return null;
             const ladder = rookieMarket.ladders?.[pos] || [];
             const peerDHQ = ladder[Math.max(0, row.positionRank - 1)] || 0;
             const peerTarget = peerDHQ ? Math.round(peerDHQ * rookiePeerMultiplier(pos, row.positionRank)) : 0;
@@ -660,31 +614,15 @@
             return Math.min(10000, Math.max(marketGuard, calibrated));
         };
 
-        // Build my picks
-        const myPicks = useMemo(() => {
-            const picks = [];
-            const myRid = myRoster?.roster_id;
-            if (myRid == null) return picks;
-            pickYears.forEach(yr => {
-                for (let rd = 1; rd <= draftRounds; rd++) {
-                    const tradedAway = tradedPicks.find(p =>
-                        parseInt(p.season, 10) === yr
-                        && Number(p.round) === rd
-                        && sameId(p.roster_id, myRid)
-                        && !sameId(p.owner_id, myRid)
-                    );
-                    if (!tradedAway) picks.push({ year: yr, round: rd, own: true, originalRosterId: myRid });
-                    const acquired = tradedPicks.filter(p =>
-                        parseInt(p.season, 10) === yr
-                        && Number(p.round) === rd
-                        && sameId(p.owner_id, myRid)
-                        && !sameId(p.roster_id, myRid)
-                    );
-                    acquired.forEach(a => picks.push({ year: yr, round: rd, own: false, from: a.roster_id, originalRosterId: a.roster_id }));
-                }
-            });
-            return picks;
-        }, [tradedPicks, myRoster?.roster_id, pickYears, draftRounds]);
+        const rights = useMemo(() => window.App.TeamComparison.draftCapital({
+            league:currentLeague, roster:myRoster, skin:resolvedLeagueSkin, includeSeasonal:true,
+        }), [currentLeague, currentLeague?.tradedPicks, currentLeague?._draftInventory, currentLeague?._draftInventoryState,
+            myRoster, resolvedLeagueSkin, timeRecomputeTs]);
+        const myPicks = useMemo(() => rights.picks.filter(pk => {
+            if (!liveDraftSnapshot.active || pk.year !== leagueSeason) return true;
+            if (liveDraftSnapshot.status === 'complete') return false;
+            return !pk.slot || (pk.round - 1) * leagueSize + pk.slot > liveDraftSnapshot.maxOverall;
+        }), [rights, liveDraftSnapshot, leagueSeason, leagueSize]);
 
         // Find rookies — Sleeper + CSV enrichment from The Beast
         const rookies = useMemo(() => {
@@ -716,26 +654,18 @@
                         const macroGroup = pos => { const n = normPos(pos); return ['QB', 'RB', 'WR', 'TE'].includes(n) ? 'off' : ['DL', 'LB', 'DB'].includes(n) ? 'idp' : n; };
                         if (macroGroup(p.position) !== macroGroup(csv.mappedPos || csv.pos)) csv = null;
                     }
-                    // The DHQ engine is the canonical value. Consensus rank and NFL
-                    // capital are context on the card, not a second scoring pass.
-                    const fcVal = window.App?.LI?.playerScores?.[pid] || 0;
-                    const hasCapital = !!(csv && (Number(csv.draftRound) > 0 || Number(csv.draftPick) > 0));
-                    let dhq;
-                    if (csv && !hasCapital) {
-                        // Not drafted → treat as UDFA: use the RookieData value, which floors
-                        // undrafted players to baseDynastyValue once the draft is in (and ranks
-                        // them on scouting pre-draft). Never the league/market score.
-                        dhq = csv.dynastyValue || 0;
-                    } else if (fcVal > 0) {
-                        dhq = calibratedRookieDHQ(pid, p, fcVal, csv);
-                    } else if (csv) {
-                        // No engine/market score yet: fall back to the scouting model.
-                        dhq = csv.dynastyValue || 0;
-                    } else {
-                        dhq = 0;
-                    }
-                    dhq = Math.min(10000, Math.max(0, dhq));
-                    return { pid, p, dhq, csv };
+                    // A draft model can change the scouting order but never a league quote.
+                    const app = window.App;
+                    const price = app?.PlayerValue?.quote?.(pid, { league: currentLeague, skin: resolvedLeagueSkin });
+                    const li = app?.LI;
+                    const scoped = app?.LI_LOADED !== false && (!li?.sourceLeagueId || sameId(li.sourceLeagueId, leagueKey))
+                        && (!li?.season || sameId(li.season, leagueSeason));
+                    const raw = price ? price.value : scoped && (!resolvedLeagueSkin?.type || resolvedLeagueSkin.type === 'dynasty')
+                        ? li?.playerScores?.[pid] : null;
+                    const dhq = Number.isFinite(raw) && raw >= 0 ? raw : null;
+                    const hasCapital = Number(csv?.draftRound) > 0 || Number(csv?.draftPick) > 0;
+                    const estimate = csv && (!hasCapital || !dhq) ? csv.dynastyValue : rookieGrade(pid, p, csv);
+                    return { pid, p, dhq, csv, grade: estimate > 0 ? Math.min(10000, estimate) : null };
                 });
 
             // Step 2: CSV-only prospects (from enrichment but not in Sleeper)
@@ -779,7 +709,8 @@
                             // draftScore is a 0–~15 scale and would sort these to the
                             // bottom as if worthless. Fall back to draftScore only if no
                             // canonical value exists.
-                            dhq: Math.min(10000, Math.max(0, csv.dynastyValue || csv.baseDynastyValue || csv.draftCapitalValue || csv.draftScore || 0)),
+                            dhq: null,
+                            grade: Math.min(10000, Math.max(0, csv.dynastyValue || csv.baseDynastyValue || csv.draftCapitalValue || csv.draftScore || 0)),
                             csv,
                             isCSVOnly: true,
                         });
@@ -809,7 +740,7 @@
                 if (aRank !== bRank) return aRank - bRank;
                 return b.dhq - a.dhq;
             });
-        }, [playersData, timeRecomputeTs, rookieMarket, recordedPickIds]);
+        }, [playersData, timeRecomputeTs, rookieMarket, rookieScope, currentLeague, recordedPickIds, window.App?.LI_LOADED, window.App?.LI?.playerScores]);
 
         const draftPoolRows = useMemo(() => {
             if (isRookieDraft) return rookies;
@@ -851,6 +782,26 @@
                 };
             });
         }, [isRookieDraft, rookies, draftVariant, playersData, draftInfo, draftRounds, currentLeague?.settings, leagueSize, timeRecomputeTs]);
+
+        // Never show a previous league, week or injury read while a replacement loads.
+        const fitRow = isPro && expandedDraftPid && draftPoolRows.find(r => String(r.pid) === String(expandedDraftPid));
+        const fitOptions = fitRow && {
+            player: fitRow.p, dhq: fitRow.dhq, isRookie: isRookieDraft,
+            leagueId: currentLeague?.league_id, season: currentLeague?.season,
+            ...(isRookieDraft ? { capital: { round: Number(fitRow.csv?.draftRound) || 0, pick: Number(fitRow.csv?.draftPick) || 0,
+                nflTeam: fitRow.csv?.nflTeam || fitRow.p?.team || '', isUDFA: !!fitRow.csv?.isUDFA } } : {}),
+        };
+        const fitSnapshot = fitOptions && window.App.computeNFLFit?.(fitRow.pid, fitOptions);
+        const fitKey = fitSnapshot && window.App.nflFitScope?.(fitRow.pid, fitSnapshot, fitOptions);
+        const fitNews = pid => fitKey && fitKey === nflFitNews?.key && String(pid) === String(expandedDraftPid) ? nflFitNews.text : null;
+        useEffect(() => {
+            if (!fitKey || typeof window.App.fetchNFLFitNews !== 'function') return;
+            let cancelled = false;
+            window.App.fetchNFLFitNews(fitRow.pid, { ...fitOptions, fit: fitSnapshot })
+                .then(text => { if (!cancelled) setNflFitNews(text ? { key: fitKey, text } : null); })
+                .catch(() => { if (!cancelled) setNflFitNews(null); });
+            return () => { cancelled = true; };
+        }, [fitKey]);
 
         const posColors = window.App.POS_COLORS;
 
@@ -918,7 +869,7 @@
                 if (boardData.notes) setBoardNotes(boardData.notes);
                 if (boardData.drafted) setDraftedPids(new Set(boardData.drafted));
                 if (boardData.myOrder) setMyBoardOrder(boardData.myOrder);
-                if (['dhq', 'ai', 'my'].includes(boardData.activeLane || boardData.boardMode)) setBoardMode(boardData.activeLane || boardData.boardMode);
+                if (['dhq', 'ai', 'my', ...(isRookieDraft ? ['grade'] : [])].includes(boardData.activeLane || boardData.boardMode)) setBoardMode(boardData.activeLane || boardData.boardMode);
             }
         }, [boardData]);
 
@@ -963,20 +914,14 @@
             } catch (e) { return []; }
         }, [leagueKey, recapPullTick, showDraftHistory, liveDraftStatus]);
 
-        // The just-completed draft's recap (grade chip in the results banner).
+        // No cross-draft fallback. An unrelated archived recap may be a simulated draft.
         const lastDraftRecap = useMemo(() => {
-            const did = String(draftInfo?.draft_id || '');
-            return draftHistoryRecaps.find(r => did && String(r.sleeperDraftId || '') === did)
-                || draftHistoryRecaps.find(r => r.mode === 'live-sync')
-                || draftHistoryRecaps[0] || null;
-        }, [draftHistoryRecaps, draftInfo]);
-        // Banner honesty: "saved" is only true when we actually hold the finished
-        // board locally (live-sync state) or an archived recap for THIS draft —
-        // strict id match, not lastDraftRecap's any-recap fallback. Otherwise the
-        // button rebuilds the board from the platform, so say that instead.
+            const did = String(liveDraftId || draftInfo?.draft_id || '');
+            return draftHistoryRecaps.find(r => did && String(r.sleeperDraftId || '') === did && r.mode !== 'mock') || null;
+        }, [draftHistoryRecaps, liveDraftId, draftInfo]);
         const completedBoardSaved = liveDraftSnapshot.active
             || draftHistoryRecaps.some(r => {
-                const did = draftInfo?.draft_id || liveDraftId;
+                const did = liveDraftId || draftInfo?.draft_id;
                 return did && sameId(r.sleeperDraftId, did);
             });
 
@@ -1367,107 +1312,27 @@
             return () => window.removeEventListener('wr:draft-player-context', receive);
         }, [leagueKey, openInBigBoard]);
 
-        const slotMap = useMemo(() => {
-            const mappedFromDraft = {};
-            Object.entries(draftProjectionMeta?.slotToRoster || {}).forEach(([slot, info]) => {
-                if (info?.rosterId != null) mappedFromDraft[String(info.rosterId)] = Number(slot);
-            });
-            if (Object.keys(mappedFromDraft).length) return mappedFromDraft;
-
-            const rosters = currentLeague?.rosters || window.S?.rosters || [];
-            const sorted = [...rosters].sort((a, b) => {
-                const aW = a.settings?.wins || 0;
-                const bW = b.settings?.wins || 0;
-                if (aW !== bW) return aW - bW;
-                const aP = (a.settings?.fpts || 0) + (a.settings?.fpts_decimal || 0) / 100;
-                const bP = (b.settings?.fpts || 0) + (b.settings?.fpts_decimal || 0) / 100;
-                return aP - bP;
-            });
-            const m = {};
-            sorted.forEach((r, i) => { m[String(r.roster_id)] = i + 1; });
-            return m;
-        }, [draftProjectionMeta?.slotToRoster, currentLeague?.rosters, timeRecomputeTs]);
-
-        const slotFor = useCallback((pk) => {
-            if (!pk) return null;
-            const src = pk.own ? myRoster?.roster_id : pk.from;
-            return src != null ? slotMap[String(src)] : null;
-        }, [slotMap, myRoster?.roster_id]);
-
-        // Pick-in-round for round.pick labels + value lookups: slotFor() returns the
-        // team's draft COLUMN, which snake even rounds reverse.
-        const pickPosInRound = useCallback((round, slot) => {
-            if (!slot) return null;
-            const snake = (draftProjectionMeta?.draftType || 'snake') === 'snake';
-            return snake && Number(round) % 2 === 0 ? leagueSize - slot + 1 : slot;
-        }, [draftProjectionMeta?.draftType, leagueSize]);
-
-        const fmtPick = useCallback((pk) => {
-            if (!pk) return '--';
-            const pos = pickPosInRound(pk.round, slotFor(pk));
-            return pk.year + ' ' + pk.round + '.' + (pos ? String(pos).padStart(2, '0') : '??');
-        }, [slotFor, pickPosInRound]);
-
-        const fmtDhq = n => Number(n || 0).toLocaleString();
-        const pickValueFor = useCallback((pk) => {
-            const slot = slotFor(pk);
-            if (!slot) return 0;
-            try {
-                const resolved = window.DraftCC?.state?.resolveDraftPickValue?.({
-                    season: pk.year,
-                    round: pk.round,
-                    pickInRound: pickPosInRound(pk.round, slot) || slot,
-                    totalTeams: leagueSize,
-                    leagueSize,
-                    draftRounds,
-                });
-                return Number(resolved?.value || 0) || 0;
-            } catch (_) {
-                return 0;
-            }
-        }, [slotFor, pickPosInRound, leagueSize, draftRounds]);
-        const pickCapitalRows = useMemo(() => {
-            return pickYears.map(yr => {
-                const picks = myPicks
-                    .filter(pk => pk.year === yr)
-                    // Snake-mirror the position within the round, not the raw
-                    // draft-column slot — otherwise even rounds sort backwards
-                    // whenever two picks in the same round came from different
-                    // original slots (e.g. an owned pick + one acquired by trade).
-                    .sort((a, b) => {
-                        if (a.round !== b.round) return a.round - b.round;
-                        return (pickPosInRound(a.round, slotFor(a)) || 99) - (pickPosInRound(b.round, slotFor(b)) || 99);
-                    })
-                    .map(pk => ({ ...pk, slot: slotFor(pk), value: pickValueFor(pk) }));
-                return {
-                    year: yr,
-                    picks,
-                    totalValue: picks.reduce((sum, pk) => sum + Number(pk.value || 0), 0),
-                };
-            });
-        }, [pickYears, myPicks, slotFor, pickValueFor, pickPosInRound]);
-        const currentCapitalRow = pickCapitalRows.find(row => row.year === leagueSeason) || { year: leagueSeason, picks: [], totalValue: 0 };
+        // Inventory positions already account for snake order and round reversals.
+        const fmtPick = useCallback(pk => pk
+            ? pk.year + ' ' + (pk.slot ? pk.round + '.' + String(pk.slot).padStart(2,'0') : 'R' + pk.round)
+            : '—', []);
+        const fmtDhq = n => n == null ? '—' : n.toLocaleString();
+        const pickCapitalRows = useMemo(() => pickYears.map(year => {
+            const picks = myPicks.filter(pk => pk.year === year)
+                .sort((a,b) => a.round - b.round || (a.slot ?? Infinity) - (b.slot ?? Infinity));
+            const totalValue = rights.valued && (year !== leagueSeason || currentLeague?._draftInventoryState === 'ready')
+                ? picks.reduce((sum,pk) => sum + pk.value,0) : null;
+            return {year,picks,totalValue};
+        }), [pickYears, myPicks, rights.valued, leagueSeason, currentLeague?._draftInventoryState]);
+        const currentCapitalRow = pickCapitalRows.find(row => row.year === leagueSeason) || { year: leagueSeason, picks: [], totalValue: null };
         const futureCapitalRows = pickCapitalRows.filter(row => row.year !== leagueSeason);
-        const totalPickCapital = pickCapitalRows.reduce((sum, row) => sum + row.totalValue, 0);
-        const futurePickCapital = futureCapitalRows.reduce((sum, row) => sum + row.totalValue, 0);
-
-        // Next pick info
-        const nextPick = useMemo(() => {
-            return myPicks
-                .filter(pk => pk.year === leagueSeason)
-                .slice()
-                // Same snake-mirror fix as pickCapitalRows above.
-                .sort((a, b) => {
-                    if (a.round !== b.round) return a.round - b.round;
-                    return (pickPosInRound(a.round, slotFor(a)) || 99) - (pickPosInRound(b.round, slotFor(b)) || 99);
-                })[0] || null;
-        }, [myPicks, leagueSeason, slotFor, pickPosInRound]);
-
-        const nextSlot = nextPick ? slotFor(nextPick) : null;
-        // Snake even rounds reverse the column → position-in-round mapping; without
-        // the mirror every even-round "gone before your pick" cutoff is wrong.
+        const aggregate = rows => rows.every(row => row.totalValue != null) ? rows.reduce((sum,row) => sum + row.totalValue,0) : null;
+        const totalPickCapital = rights.complete ? aggregate(pickCapitalRows) : null;
+        const futurePickCapital = aggregate(futureCapitalRows);
+        const nextPick = currentCapitalRow.picks[0] || null;
+        const nextSlot = nextPick?.slot ?? null;
         const nextPickOverall = nextPick
-            ? ((nextPick.round - 1) * leagueSize) + (pickPosInRound(nextPick.round, nextSlot) || Math.ceil(leagueSize / 2))
+            ? ((nextPick.round - 1) * leagueSize) + (nextSlot || Math.ceil(leagueSize / 2))
             : null;
         const picksBeforeNext = nextPickOverall ? Math.max(0, nextPickOverall - 1) : 0;
         const highestCurrentPickRound = Math.max(1, ...myPicks.filter(pk => pk.year === leagueSeason).map(pk => Number(pk.round || 1)));
@@ -2305,13 +2170,8 @@
                     .slice()
                     .sort((a, b) => (Number(a.overall) || 0) - (Number(b.overall) || 0))
                 : [];
-            // Future = your owned picks after the ones already used. You draft your picks in
-            // draft order and your owned picks are listed in draft order, so the count of your
-            // actual picks tells us how many of your owned slots are spoken for; show the next 5.
-            // Pre-draft (not active) keeps the original first-5 behavior.
-            const futureSlots = snap.active
-                ? currentCapitalRow.picks.slice(myActualPicks.length, myActualPicks.length + 5)
-                : currentCapitalRow.picks.slice(0, 5);
+            // Consumed selections were removed before the inventory was priced.
+            const futureSlots = currentCapitalRow.picks.slice(0, 5);
             if (!futureSlots.length && !myActualPicks.length) return [];
 
             const targetPos = (strategyRec?.type === 'target' && strategyRec?.label)
@@ -2462,7 +2322,7 @@
 
             const futureRows = futureSlots.map((pk, idx) => {
                 const pickOverall = ((Number(pk.round || 1) - 1) * leagueSize)
-                    + (pickPosInRound(pk.round, slotFor(pk)) || draftProjectionMeta.mySlot || idx + 1);
+                    + (pk.slot || Math.ceil(leagueSize / 2));
 
                 // Pids the room has consumed before this pick. Skip my own roster's
                 // projected picks because Alex's plan overrides them.
@@ -2542,7 +2402,7 @@
         }, [
             rosterState.isUsable, currentCapitalRow.picks, draftPredictionReport,
             myRoster?.roster_id, topProspects, draftedPids, assess, strategyRec,
-            leagueSize, slotFor, pickPosInRound, draftProjectionMeta.mySlot, normPos,
+            leagueSize, normPos,
             compactPickLabel, needLabels, liveDraftSnapshot,
         ]);
 
@@ -2797,7 +2657,7 @@
                     compact header focused on the active Draft-room views. */}
                 {_phone && activeView !== 'mock' && (
                     <div className="mc-draft-navigation">
-                        <nav className="mc-section-tabs" aria-label="Draft views">{[...(commandTabAllowed ? [['command', 'War Room']] : []), ['board', 'Big Board'], ['live', 'Live']].map(([key, label]) => <button type="button" key={key} aria-pressed={!showDraftHistory && activeView === key} onClick={() => { setShowDraftHistory(false); if (key === 'live') launchLiveDraft(); else navDraftView(key); }}>{label}</button>)}</nav>
+                        <nav className="mc-section-tabs" aria-label="Draft views">{[...(commandTabAllowed ? [['command', draftLocked ? 'Recap' : 'War Room']] : []), ['board', 'Big Board'], ['live', draftLocked ? 'Results' : 'Live']].map(([key, label]) => <button type="button" key={key} aria-pressed={!showDraftHistory && activeView === key} onClick={() => { setShowDraftHistory(false); if (key === 'live') launchLiveDraft(); else navDraftView(key); }}>{label}</button>)}</nav>
                         <div className="mc-context-actions"><button type="button" aria-pressed={showDraftHistory} onClick={openHistory}>History &amp; recaps</button><button type="button" onClick={() => window.wrNavigateTab?.('draft-review')}>Draft research →</button></div>
                     </div>
                 )}
@@ -2805,7 +2665,7 @@
                 <div className={'wr-module-strip' + (activeView === 'live' || activeView === 'mock' ? ' is-compact' : '')}>
                     <div className="wr-module-actions">
                     <div className="wr-module-nav" role="group" aria-label="Draft views">
-                    {commandTabAllowed && <button type="button" aria-pressed={!showDraftHistory && activeView === 'command'} className={activeView === 'command' ? 'is-active' : ''} onClick={() => navDraftView('command')}>War Room</button>}
+                    {commandTabAllowed && <button type="button" aria-pressed={!showDraftHistory && activeView === 'command'} className={activeView === 'command' ? 'is-active' : ''} onClick={() => navDraftView('command')}>{draftLocked ? 'Recap' : 'War Room'}</button>}
                     <button type="button" aria-pressed={!showDraftHistory && activeView === 'board'} className={activeView === 'board' ? 'is-active' : ''} onClick={() => navDraftView('board')}>Big Board</button>
                     <button type="button" aria-pressed={!showDraftHistory && activeView === 'mock'} className={activeView === 'mock' ? 'is-active' : ''} onClick={() => navDraftView('mock')}>Mock Draft Center</button>
                     <button type="button" aria-pressed={showDraftHistory} onClick={openHistory} title="Archived drafts — grades, picks, and recaps">Draft History</button>
@@ -2836,7 +2696,7 @@
                     above stay; the planning shell returns automatically when a
                     new draft is scheduled. */}
                 {activeView === 'command' && draftLocked && (
-                    <div className="draft-hq-shell">
+                    <div className="draft-hq-shell draft-completed-recap">
                         {(window.DraftCC?.DraftRecapReport && lastDraftRecap) ? (
                             React.createElement(window.DraftCC.DraftRecapReport, {
                                 recap: lastDraftRecap,
@@ -2847,11 +2707,31 @@
                                 isDynasty: skinFeatures.showDraftClassTools,
                             })
                         ) : (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--acc-line2, rgba(212,175,55,0.35))', background: 'var(--acc-fill2, rgba(212,175,55,0.08))', flexWrap: 'wrap' }}>
-                                <strong style={{ color: 'var(--gold)', fontSize: _phone ? '16px' : '0.8rem', letterSpacing: '0.04em', textTransform: 'uppercase' }}>Draft Complete</strong>
-                                <span style={{ color: 'var(--silver)', fontSize: _phone ? '14px' : '0.8rem' }}>{standardLeague ? [currentLeague?.season, currentLeague?.total_rosters && currentLeague.total_rosters + ' teams'].filter(Boolean).join(' · ') : 'Open your draft results and graded report.'}</span>
-                                <button type="button" onClick={launchLiveDraft} style={{ marginLeft: 'auto', padding: '4px 12px', minHeight: 32, borderRadius: 6, cursor: 'pointer', fontFamily: 'var(--font-body)', fontSize: '0.76rem', fontWeight: 800, border: 'none', background: 'var(--gold)', color: 'var(--black)' }}>View Draft Results</button>
-                            </div>
+                            <section className="draft-result-list">
+                                <header><strong>Draft complete</strong><span>{currentLeague?.season}</span></header>
+                                {(() => {
+                                    const board = completedBoardId && histBoards[completedBoardId];
+                                    if (!completedBoardId) return <button type="button" onClick={launchLiveDraft}>View draft results</button>;
+                                    if (board === 'error') return <button type="button" onClick={launchLiveDraft}>Reload draft results</button>;
+                                    if (!Array.isArray(board)) return <p role="status">Loading picks…</p>;
+                                    const ordered = board.slice().sort((a,b) => a.pick_no - b.pick_no);
+                                    const names = new Map((currentLeague.users || []).map(u => [String(u.user_id), u.metadata?.team_name || u.display_name || u.username]));
+                                    const teams = new Map((currentLeague.rosters || []).map(r => [String(r.roster_id), names.get(String(r.owner_id))]));
+                                    return <table aria-label="Draft results">
+                                        <thead><tr><th scope="col">Pick</th><th scope="col">Player</th><th scope="col">Team</th></tr></thead>
+                                        <tbody>{ordered.map((pick,i) => {
+                                            const meta = pick.metadata || {};
+                                            const player = playersData?.[pick.player_id];
+                                            const owner = teams.get(String(pick.roster_id)) || names.get(String(pick.picked_by));
+                                            return <tr key={pick.pick_no ?? i} className={pick.roster_id != null && sameId(pick.roster_id,myRoster?.roster_id) ? 'is-mine' : undefined}>
+                                                <th scope="row">{pick.pick_no ?? '—'}</th>
+                                                <td>{[meta.first_name,meta.last_name].filter(Boolean).join(' ') || player?.full_name || pick.player_id || '—'}<small>{[meta.position || player?.position,meta.team || player?.team].filter(Boolean).join(' · ')}</small></td>
+                                                <td>{owner || (pick.roster_id != null ? 'Team ' + pick.roster_id : '—')}</td>
+                                            </tr>;
+                                        })}</tbody>
+                                    </table>;
+                                })()}
+                            </section>
                         )}
                     </div>
                 )}
@@ -2879,38 +2759,7 @@
                             (nextPick / pick capital / live status); the desktop
                             hero grid below stacks 1-col at this width already. */}
                         {_phone && (() => {
-                            const _phKpi = (label, value, sub) => (
-                                <div key={label} style={{ background: 'var(--black, #121217)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 'var(--card-radius, 10px)', padding: '9px 11px' }}>
-                                    <div style={{ fontFamily: 'var(--font-mono, "JetBrains Mono", monospace)', fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--text-muted, #8B8B96)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</div>
-                                    <div style={{ fontFamily: 'Rajdhani, sans-serif', fontSize: '1.3rem', fontWeight: 700, color: 'var(--white)', lineHeight: 1.15, marginTop: '2px', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
-                                    {sub ? <div style={{ fontFamily: 'var(--font-mono, "JetBrains Mono", monospace)', fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', opacity: 0.65, whiteSpace: 'nowrap' }}>{sub}</div> : null}
-                                </div>
-                            );
-                            const _liveNow = liveDraftOn && liveDraftStatus !== 'complete';
-                            const _classLine = _liveNow ? 'LIVE DRAFT IN PROGRESS'
-                                : liveDraftStatus === 'complete' ? 'DRAFT COMPLETE'
-                                : (isRookieDraft ? leagueSeason + ' rookie class' : leagueSeason + ' draft board');
-                            const _futurePickCount = futureCapitalRows.reduce((sum, row) => sum + row.picks.length, 0);
-                            return (
-                                <div className="mc-draft-brief" style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '10px' }}>
-                                    {React.createElement(window.WR.HeroCard, {
-                                        kicker: 'Draft war room',
-                                        headline: nextPick ? 'NEXT PICK ' + fmtPick(nextPick) : 'NO ' + String(currentCapitalRow.year) + ' PICKS HELD',
-                                        facts: _classLine + ' · ' + myPicks.length + ' pick' + (myPicks.length === 1 ? '' : 's') + ' · ' + fmtDhq(totalPickCapital) + ' ' + valueShortLabel,
-                                        cta: _liveNow ? 'Follow Live Draft' : null,
-                                        onCta: _liveNow ? launchLiveDraft : undefined,
-                                        ctaGhost: 'Big Board',
-                                        onCtaGhost: () => navDraftView('board'),
-                                    })}
-                                    <div className="wr-kpi-strip">
-                                        {_phKpi('Picks', myPicks.length, String(currentCapitalRow.year))}
-                                        {_phKpi('Capital', fmtDhq(totalPickCapital), valueShortLabel)}
-                                        {_phKpi('Next', nextPick ? fmtPick(nextPick) : '—', nextPick ? (nextPick.own ? 'native' : 'acquired') : null)}
-                                        {skinFeatures.showFuturePicks !== false && _phKpi('Future', _futurePickCount, fmtDhq(futurePickCapital) + ' ' + valueShortLabel)}
-                                        {_phKpi('Class', leagueSeason, isRookieDraft ? 'rookies' : 'redraft')}
-                                    </div>
-                                </div>
-                            );
+                            return nextPick && !liveDraftOn ? <div className="mc-draft-brief"><strong>Next pick · {fmtPick(nextPick)}</strong><span>{nextPick.own ? 'Original' : 'Acquired'}</span></div> : null;
                         })()}
                         {(() => {
                         // Draft Capital + Roster Targeting is a multi-year rookie-capital
@@ -2975,7 +2824,7 @@
                         <div className="draft-hq-hero">
                             <section className="draft-hq-panel draft-hq-capital-targeting">
                                 <div className="draft-hq-panel-head">
-                                    <span>Draft Capital + Roster Targeting</span>
+                                    <span>{rights.complete ? 'Draft capital' : 'Known draft capital'}</span>
                                     <em>{myPicks.length} picks - {fmtDhq(totalPickCapital)} {valueShortLabel}</em>
                                 </div>
                                 <div className="draft-pick-group">
@@ -2991,7 +2840,7 @@
                                                             return <span key={row.year + '-' + pk.round + '-' + i} className={cls.trim()} title={(pk.own ? 'Your native pick' : ('Acquired from roster ' + pk.from)) + (pk.value ? ' - ' + fmtDhq(pk.value) + ' ' + valueShortLabel : '')}>{fmtPick(pk)}{pk.value ? ' - ' + fmtDhq(pk.value) : ''}</span>;
                                                         })}
                                                     </div>
-                                                ) : <div className="draft-empty">No picks in this year.</div>}
+                                                ) : null}
                                             </div>
                                         );
                                     })}
@@ -2999,7 +2848,7 @@
                                     <button type="button" className="draft-future-toggle" onClick={() => setShowFuturePickCapital(v => !v)}>
                                         <strong>{showFuturePickCapital ? 'v' : '>'}</strong>
                                         <span>{showFuturePickCapital ? (skinFeatures.showFuturePicks === false ? 'Hide other pick years' : 'Hide future picks') : (skinFeatures.showFuturePicks === false ? 'Show other pick years' : 'Show future picks')}</span>
-                                        <em>{futureCapitalRows.reduce((sum, row) => sum + row.picks.length, 0)} picks - {fmtDhq(futurePickCapital)} {valueShortLabel}</em>
+                                        {currentCapitalRow.picks.length > 0 && <em>{futureCapitalRows.reduce((sum, row) => sum + row.picks.length, 0)} picks · {fmtDhq(futurePickCapital)} {valueShortLabel}</em>}
                                     </button>
                                     )}
                                     {showFuturePickCapital && futureCapitalRows.map(row => {
@@ -3014,7 +2863,7 @@
                                                             return <span key={row.year + '-' + pk.round + '-' + i} className={cls} title={(pk.own ? 'Your native pick' : ('Acquired from roster ' + pk.from)) + (pk.value ? ' - ' + fmtDhq(pk.value) + ' ' + valueShortLabel : '')}>{fmtPick(pk)}{pk.value ? ' - ' + fmtDhq(pk.value) : ''}</span>;
                                                         })}
                                                     </div>
-                                                ) : <div className="draft-empty">No picks in this year.</div>}
+                                                ) : null}
                                             </div>
                                         );
                                     })}
@@ -3254,12 +3103,12 @@
                                             <button type="button" className="draft-scout-drawer-close" onClick={() => setScoutDrawerPid(null)} aria-label="Close scouting card">×</button>
                                         </div>
                                         <div className="draft-scout-drawer-body">
-                                            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 0.72fr) minmax(420px, 1.28fr)', gap: 10, marginBottom: 12 }}>
+                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 270px), 1fr))', gap: 10, marginBottom: 12 }}>
                                                 <div style={detailBox}>
-                                                    <span style={detailLabel}>Card Snapshot</span>
                                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 5 }}>
                                                         {[
-                                                            [valueShortLabel, r.dhq > 0 ? r.dhq.toLocaleString() : '-'],
+                                                            [valueShortLabel, r.dhq != null && (isRookieDraft || r.dhq > 0) ? r.dhq.toLocaleString(undefined, { maximumFractionDigits: 0 }) : '-'],
+                                                            ...(isRookieDraft && boardMode !== 'grade' && r.grade > 0 ? [['Rookie grade', r.grade.toLocaleString()]] : []),
                                                             ['Rank', rankStr],
                                                             ['Tier', tierStr],
                                                             ['Draft', draftStr],
@@ -3269,18 +3118,20 @@
                                                         ].map(([label, value]) => (
                                                             <div key={label} style={{ border: '1px solid var(--ov-4, rgba(255,255,255,0.055))', borderRadius: 6, padding: '6px 7px', background: 'var(--ov-1, rgba(255,255,255,0.02))' }}>
                                                                 <em style={{ display: 'block', color: 'var(--silver)', opacity: 0.58, fontStyle: 'normal', fontSize: 'var(--text-micro)', textTransform: 'uppercase' }}>{label}</em>
-                                                                <strong style={{ display: 'block', color: label === valueShortLabel ? dhqC : 'var(--white)', fontSize: 'var(--text-micro, 0.6875rem)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{value}</strong>
+                                                                <strong style={{ display: 'block', color: label === valueShortLabel ? dhqC : 'var(--white)', fontSize: 'max(14px, .875rem)', marginTop: 2, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{value}</strong>
                                                             </div>
                                                         ))}
                                                     </div>
                                                 </div>
                                                 <div style={detailBox}>
-                                                    <span style={detailLabel}>Scouting Report</span>
+                                                    <details>
+                                                    <summary style={{ ...detailLabel, cursor: 'pointer', minHeight: 44, display: 'list-item' }}>{!isSeasonalDraft && summaryBits.length ? 'Scouting report · Imported CSV' : 'Scouting report'}</summary>
                                                     <div style={{ display: 'grid', gap: 6 }}>
                                                         {reportBits.map((bit, bi) => (
                                                             <div key={bi} style={{ color: 'var(--white)', opacity: 0.92, fontSize: '0.72rem', lineHeight: 1.45, border: '1px solid var(--ov-4, rgba(255,255,255,0.055))', borderRadius: 6, padding: '7px 8px', background: 'var(--ov-1, rgba(255,255,255,0.018))' }}>{bit}</div>
                                                         ))}
                                                     </div>
+                                                    </details>
                                                     {compText && <div style={{ color: 'var(--white)', opacity: 0.82, fontSize: 'var(--text-micro, 0.6875rem)', marginTop: 7 }}>Comp: {compText}</div>}
                                                 </div>
                                             </div>
@@ -3382,7 +3233,10 @@
                         dhqBoardPlayers.sort((a, b) => {
                             let va, vb;
                             const k = boardSort.key;
-                            if (k === 'dhq') { va = a.dhq; vb = b.dhq; }
+                            if (k === 'dhq') {
+                                if (a.dhq == null || b.dhq == null) return Number(a.dhq == null) - Number(b.dhq == null);
+                                va = a.dhq; vb = b.dhq;
+                            }
                             else if (k === 'name') { va = (a.p.full_name || '').toLowerCase(); vb = (b.p.full_name || '').toLowerCase(); }
                             else if (k === 'pos') { va = normPos(a.p.position) || ''; vb = normPos(b.p.position) || ''; }
                             else if (k === 'age') { va = a.p.age || (a.p.birth_date ? Math.floor((Date.now() - new Date(a.p.birth_date).getTime()) / 31557600000) : 99); vb = b.p.age || (b.p.birth_date ? Math.floor((Date.now() - new Date(b.p.birth_date).getTime()) / 31557600000) : 99); }
@@ -3464,7 +3318,7 @@
                     const myBoardPlayers = applyActiveFilters(buildOrderedPlayers(myOrder));
 
                     // Compact board renderer (used for both sides)
-                    const sortArrow = (key) => boardSort.key === key ? (boardSort.dir === -1 ? ' \u25BC' : ' \u25B2') : '';
+                    const sortArrow = (key) => boardMode === 'dhq' && boardSort.key === key ? (boardSort.dir === -1 ? ' \u25BC' : ' \u25B2') : '';
                     const toggleSort = (key) => setBoardSort(prev => prev.key === key ? { ...prev, dir: prev.dir * -1 } : { key, dir: ['name','school','team','rank','tier','draft','speed','age'].includes(key) ? 1 : -1 });
                     const sortHdr = { cursor: 'pointer', userSelect: 'none' };
                     const renderCompactBoard = (players, isDhq) => {
@@ -3472,7 +3326,7 @@
                             ? '58px minmax(220px, 1.25fr) 96px 88px 68px 72px 64px minmax(156px, 0.95fr) 92px'
                             : '58px minmax(205px, 1.15fr) minmax(128px, 0.82fr) 88px 64px 58px 82px 64px 58px minmax(156px, 0.95fr) 92px';
                         const boardHeaderCell = (label, key, extra = {}) => (
-                            <div onClick={key ? () => toggleSort(key) : undefined} style={{ ...sortHdr, ...extra }}>
+                            <div onClick={key && boardMode === 'dhq' ? () => toggleSort(key) : undefined} style={{ ...(boardMode === 'dhq' ? sortHdr : {}), ...extra }}>
                                 {label}{key ? sortArrow(key) : ''}
                             </div>
                         );
@@ -3494,7 +3348,7 @@
                                 <div style={{ textAlign: 'center' }}>#</div>
                                 {boardHeaderCell('Player', 'name', { padding: '0 8px' })}
                                 {boardHeaderCell(isSeasonalDraft ? 'NFL Team' : 'College', isSeasonalDraft ? 'team' : 'school', { padding: '0 8px' })}
-                                {boardHeaderCell(valueShortLabel, 'dhq', { padding: '0 8px' })}
+                                {boardMode === 'grade' && isRookieDraft ? <span>Grade</span> : boardHeaderCell(valueShortLabel, 'dhq', { padding: '0 8px' })}
                                 {boardHeaderCell('Rank', 'rank', { padding: '0 8px' })}
                                 {boardHeaderCell('Tier', 'tier', { padding: '0 8px' })}
                                 {showDraftCapitalColumn && boardHeaderCell('Draft', 'draft', { padding: '0 8px' })}
@@ -3505,7 +3359,7 @@
                             </div>
                             {players.map((r, idx) => {
                                 const pos = normPos(r.p.position) || r.p.position;
-                                const dhqC = r.dhq >= 7000 ? 'var(--good)' : r.dhq >= 4000 ? 'var(--k-3498db, #3498db)' : r.dhq >= 2000 ? 'var(--silver)' : 'var(--ov-8, rgba(255,255,255,0.3))';
+                                const dhqC = r.dhq >= 7000 ? 'var(--good)' : 'var(--white)';
                                 const isDrafted = isRowDrafted(r);
                                 const tag = boardTags[r.pid];
                                 const note = boardNotes[r.pid] || '';
@@ -3534,27 +3388,14 @@
                                     : (valueRank ? '#' + valueRank : '-');
                                 const tierStr = isRookieDraft ? (cs.tier || '—') : tierMeta.label;
                                 const compText = cs.nflComp || cs.comp || '';
-                                // "Alex NFL Fit" — real-situation read built from the signals the DHQ
-                                // engine already computes (depth-chart role, the specific teammates
-                                // blocking him + their PPG, status, trend) plus NFL draft capital /
-                                // landing spot. Premium users get a live web-search read layered on
-                                // via the nflFitAI effect (rendered below). Falls back to a terse line
-                                // when no signals are available (e.g. a CSV-only prospect with no role).
-                                // Compute the fit UNCONDITIONALLY and gate on the narrative (like the
-                                // player card does). Previously the whole block was gated on `team`, so
-                                // most rookie-draft prospects (no NFL team yet) got no fit read at all —
-                                // that's why "Alex NFL Fit" fired inconsistently. computeNFLFit returns a
-                                // narrative even with no landing spot (its "Unsettled" branch).
+                                // Preserve scouting signals without inventing a role for unranked prospects.
                                 const _nflFit = (typeof window.App.computeNFLFit === 'function')
                                     ? window.App.computeNFLFit(r.pid, {
                                         pos, player: r.p, dhq: r.dhq, isRookie: isRookieDraft,
-                                        capital: { round: draftRound, pick: draftPick, nflTeam: team, isUDFA: isTrueUdfa(cs) },
+                                        ...(isRookieDraft && !showDraftCapitalColumn ? { capital: { round: draftRound, pick: draftPick, nflTeam: team, isUDFA: isTrueUdfa(cs) } } : {}),
                                     })
                                     : null;
-                                const teamFitInsight = (_nflFit && _nflFit.narrative)
-                                    || (team
-                                        ? ('On ' + team + ", the role isn't settled yet — I'd trust the board value over the situation until it clears.")
-                                        : "The landing spot isn't set yet — I'd trust the board value until it clears.");
+                                const teamFitInsight = [_nflFit?.narrative, fitNews(r.pid)].filter(Boolean).join(' · ');
                                 const summaryBits = String(cs.summary || '')
                                     .split(/(?<=[.!?])\s+/)
                                     .map(s => s.trim())
@@ -3585,7 +3426,7 @@
                                         onDragOver={!isDhq ? handleDragOver : undefined}
                                         onDrop={!isDhq ? () => handleDrop(r.pid) : undefined}
                                         onClick={openPlayerDetail}
-                                        style={{ display: 'grid', gridTemplateColumns: boardGridCols, alignItems: 'center', minHeight: '42px', opacity: isDrafted ? 0.35 : 1, borderBottom: isExp ? 'none' : '1px solid var(--ov-3, rgba(255,255,255,0.035))', cursor: 'pointer', background: isExp ? 'var(--acc-fill1, rgba(212,175,55,0.065))' : idx % 2 === 1 ? 'var(--ov-1, rgba(255,255,255,0.016))' : 'transparent', transition: 'background 0.1s', position: 'relative' }}
+                                        style={{ display: 'grid', gridTemplateColumns: boardGridCols, alignItems: 'center', minHeight: '42px', opacity: isDrafted && !isExp ? 0.85 : 1, borderBottom: isExp ? 'none' : '1px solid var(--ov-3, rgba(255,255,255,0.035))', cursor: 'pointer', background: isExp ? 'var(--acc-fill1, rgba(212,175,55,0.065))' : idx % 2 === 1 ? 'var(--ov-1, rgba(255,255,255,0.016))' : 'transparent', transition: 'background 0.1s', position: 'relative' }}
                                         onMouseEnter={e => { if (!isExp) e.currentTarget.style.background = 'var(--acc-fill1, rgba(212,175,55,0.04))'; }}
                                         onMouseLeave={e => { if (!isExp) e.currentTarget.style.background = idx % 2 === 1 ? 'var(--ov-1, rgba(255,255,255,0.016))' : 'transparent'; }}>
                                         <div className="wr-brd-numcell" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3, fontFamily: 'var(--font-body)', fontSize: '0.74rem', color: idx < 3 ? 'var(--gold)' : 'var(--silver)', fontWeight: 800 }}>
@@ -3616,7 +3457,7 @@
                                             </div>
                                         </div>
                                         {snapshotCell(isSeasonalDraft ? (team || 'FA') : (college || 'School TBD'), isSeasonalDraft && team ? 'var(--good)' : 'var(--silver)')}
-                                        {snapshotCell(r.dhq > 0 ? r.dhq.toLocaleString() : '-', dhqC)}
+                                        {snapshotCell(boardMode === 'grade' && isRookieDraft ? (r.grade > 0 ? r.grade.toLocaleString() : '—') : r.dhq != null && (isRookieDraft || r.dhq > 0) ? r.dhq.toLocaleString(undefined, { maximumFractionDigits: 0 }) : '-', boardMode === 'grade' ? 'var(--white)' : dhqC)}
                                         {snapshotCell(rankStr)}
                                         {snapshotCell(tierStr)}
                                         {showDraftCapitalColumn && snapshotCell(draftStr || 'Capital TBD', draftCol)}
@@ -3638,39 +3479,38 @@
                                     </div>
                                     {isExp && (
                                         <div style={{ borderBottom: '2px solid var(--acc-line1, rgba(212,175,55,0.25))', background: 'rgba(0,0,0,0.28)', padding: '13px 14px 15px', animation: 'wrFadeIn 0.2s ease' }}>
-                                            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 0.72fr) minmax(420px, 1.28fr)', gap: 9, marginBottom: 10 }}>
+                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 270px), 1fr))', gap: 9, marginBottom: 10 }}>
                                                 <div style={detailBox}>
-                                                    <span style={detailLabel}>Card Snapshot</span>
                                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 5 }}>
                                                         {[
-                                                            [valueShortLabel, r.dhq > 0 ? r.dhq.toLocaleString() : '-'],
-                                                            ['Rank', rankStr],
-                                                            ['Tier', tierStr],
-                                                            ...(showDraftCapitalColumn ? [['Draft', draftStr || 'Capital TBD']] : []),
-                                                            ['Team', team || 'TBD'],
-                                                            ['Age', age || '-'],
-                                                            ['Profile', [sizeStr, wtStr && wtStr + ' lb', speedStr && speedStr + ' 40'].filter(Boolean).join(' / ') || '-'],
+                                                            [valueShortLabel, r.dhq != null && (isRookieDraft || r.dhq > 0) ? r.dhq.toLocaleString(undefined, { maximumFractionDigits: 0 }) : '—'],
+                                                            ...(isRookieDraft && boardMode !== 'grade' && r.grade > 0 ? [['Rookie grade', r.grade.toLocaleString()]] : []),
+                                                            ...(sizeStr ? [['Height', sizeStr]] : []),
+                                                            ...(wtStr ? [['Weight', wtStr + ' lb']] : []),
+                                                            ...(speedStr ? [['40 yd', speedStr + ' s']] : []),
                                                         ].map(([label, value]) => (
                                                             <div key={label} style={{ border: '1px solid var(--ov-4, rgba(255,255,255,0.055))', borderRadius: 6, padding: '6px 7px', background: 'var(--ov-1, rgba(255,255,255,0.02))' }}>
                                                                 <em style={{ display: 'block', color: 'var(--silver)', opacity: 0.58, fontStyle: 'normal', fontSize: 'var(--text-micro)', textTransform: 'uppercase' }}>{label}</em>
-                                                                <strong style={{ display: 'block', color: label === valueShortLabel ? dhqC : 'var(--white)', fontSize: 'var(--text-micro, 0.6875rem)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{value}</strong>
+                                                                <strong style={{ display: 'block', color: label === valueShortLabel ? dhqC : 'var(--white)', fontSize: 'max(14px, .875rem)', marginTop: 2, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{value}</strong>
                                                             </div>
                                                         ))}
                                                     </div>
                                                 </div>
                                                 <div style={detailBox}>
-                                                    <span style={detailLabel}>Scouting Report</span>
+                                                    <details>
+                                                    <summary style={{ ...detailLabel, cursor: 'pointer', minHeight: 44, display: 'list-item' }}>{!isSeasonalDraft && summaryBits.length ? 'Scouting report · Imported CSV' : 'Scouting report'}</summary>
                                                     <div style={{ display: 'grid', gap: 6 }}>
                                                         {reportBits.map((bit, bi) => (
                                                             <div key={bi} style={{ color: 'var(--silver)', fontSize: '0.72rem', lineHeight: 1.45, border: '1px solid var(--ov-4, rgba(255,255,255,0.055))', borderRadius: 6, padding: '7px 8px', background: 'var(--ov-1, rgba(255,255,255,0.018))' }}>{bit}</div>
                                                         ))}
                                                     </div>
+                                                    </details>
                                                     {compText && <div style={{ color: 'var(--white)', opacity: 0.82, fontSize: 'var(--text-micro, 0.6875rem)', marginTop: 7 }}>Comp: {compText}</div>}
                                                     {/* fit READ is interpretation → Pro; raw scouting bits above stay free */}
                                                     {isPro && teamFitInsight && (
                                                         <div style={{ border: '1px solid rgba(46,204,113,0.18)', background: 'rgba(46,204,113,0.045)', borderRadius: 6, padding: '7px 8px', marginTop: 7 }}>
-                                                            <span style={{ display: 'block', color: 'var(--good)', fontSize: 'var(--text-micro)', fontWeight: 900, letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 4 }}>Alex NFL Fit{nflFitAI[r.pid] ? ' · Live' : ''}</span>
-                                                            <div style={{ color: 'var(--silver)', fontSize: '0.7rem', lineHeight: 1.42 }}>{nflFitAI[r.pid] || teamFitInsight}</div>
+                                                            <span style={{ display: 'block', color: 'var(--good)', fontSize: 'var(--text-micro)', fontWeight: 900, letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 4 }}>Alex NFL Fit{fitNews(r.pid) ? ' · News' : ''}</span>
+                                                            <div style={{ color: 'var(--silver)', fontSize: '0.7rem', lineHeight: 1.42 }}>{teamFitInsight}</div>
                                                         </div>
                                                     )}
                                                 </div>
@@ -3734,13 +3574,14 @@
                     draftPoolRows.forEach(r => { const t = r.csv?.nflTeam || r.p?.team; if (t) teamSet.add(t); });
                     const availableTeams = Array.from(teamSet).sort();
                     const boardModeOptions = [
-                        { k: 'dhq', label: 'Default Board', sub: valueShortLabel + ' value rank', detail: 'Canonical value order from the value engine.' },
-                        // Strategy-fit re-rank lane is an optimizer output → Pro-only lane.
-                        ...(isPro ? [{ k: 'ai', label: 'AI Recommended', sub: 'GM strategy fit', detail: 'Re-ranked for your strategy, roster pressure, and league format.' }] : []),
-                        { k: 'my', label: 'User Board', sub: 'editable front office board', detail: myBoardOrder.length ? 'Manual order with your notes, tags, and draft prep.' : (isPro ? 'Starts from AI Recommended, then becomes yours when edited.' : 'Starts from the value order, then becomes yours when edited.') },
+                        { k: 'dhq', label: 'Default Board' },
+                        ...(isRookieDraft ? [{ k: 'grade', label: 'Rookie grade' }] : []),
+                        ...(isPro ? [{ k: 'ai', label: 'AI Recommended' }] : []),
+                        { k: 'my', label: 'User Board' },
                     ];
-                    const activeBoardInfo = boardModeOptions.find(opt => opt.k === boardMode) || boardModeOptions[0];
-                    const allBoardPlayers = boardMode === 'my' ? myBoardPlayers : boardMode === 'ai' ? aiBoardPlayers : dhqBoardPlayers;
+                    const allBoardPlayers = boardMode === 'my' ? myBoardPlayers : boardMode === 'ai' ? aiBoardPlayers
+                        : boardMode === 'grade' && isRookieDraft ? [...dhqBoardPlayers].sort((a,b) =>
+                            (b.grade || 0) - (a.grade || 0)) : dhqBoardPlayers;
                     const isRowDrafted = r => draftedPids.has(r.pid) || recordedPickIds.has(String(r.pid));
                     const boardQuery = boardSearch.trim().toLowerCase();
                     let visibleBoardPlayers = allBoardPlayers;
@@ -3772,13 +3613,14 @@
                             const draftRound = Number(cs.draftRound) || 0;
                             const draftPick = Number(cs.draftPick) || 0;
                             const _fit = (typeof window.App.computeNFLFit === 'function')
-                                ? window.App.computeNFLFit(r.pid, { pos, player: r.p, dhq: r.dhq, isRookie: isRookieDraft, ...(isRookieDraft ? { capital: { round: draftRound, pick: draftPick, nflTeam: team, isUDFA: isTrueUdfa(cs) } } : {}) })
+                                ? window.App.computeNFLFit(r.pid, { pos, player: r.p, dhq: r.dhq, profile: true, isRookie: isRookieDraft, ...(isRookieDraft ? { capital: { round: draftRound, pick: draftPick, nflTeam: team, isUDFA: isTrueUdfa(cs) } } : {}) })
                                 : null;
-                            const fitText = nflFitAI[r.pid] || (_fit && _fit.narrative) || '';
+                            const fitText = [_fit?.narrative, fitNews(r.pid)].filter(Boolean).join(' · ');
                             const note = boardNotes[r.pid] || '';
                             const tag = boardTags[r.pid];
                             return (
                                 <div style={{ display: 'grid', gap: 8 }}>
+                                    {isRookieDraft && boardMode !== 'grade' && r.grade > 0 && <div style={{ color: 'var(--silver)', fontSize: '0.9rem' }}>Rookie grade <strong>{r.grade.toLocaleString()}</strong></div>}
                                     {typeof window.PlayerCard === 'function' && React.createElement(window.PlayerCard, {
                                         key: r.pid, pid: r.pid, playersData, statsData,
                                         scoringSettings: currentLeague?.scoring_settings,
@@ -3824,7 +3666,7 @@
                                     <button type="button" className="mc-prospect-row" aria-expanded={isExp} onClick={toggle}>
                                         <span className="mc-prospect-rank">{idx + 1}</span>
                                         <span className="mc-prospect-player"><strong>{pName(r.p)}</strong><small><b style={{ color: posColors[pos] }}>{window.App?.posLabel?.(pos) || pos}</b> · {isSeasonalDraft ? (team || 'FA') : (college || team || 'School TBD')}{isDrafted ? ' · Gone' : tagDef ? ' · ' + tagDef.label : ''}</small></span>
-                                        <span className="mc-prospect-value">{r.dhq > 0 ? r.dhq.toLocaleString() : '—'}</span>
+                                        <span className="mc-prospect-value">{boardMode === 'grade' && isRookieDraft ? (r.grade > 0 ? r.grade.toLocaleString() : '—') : r.dhq != null && (isRookieDraft || r.dhq > 0) ? r.dhq.toLocaleString(undefined, { maximumFractionDigits: 0 }) : '—'}</span>
                                         <span className="mc-prospect-value">{rankStr}</span>
                                     </button>
                                     {isExp && <div className="mc-prospect-detail">{phDossier(r)}</div>}
@@ -3854,7 +3696,6 @@
                                     {boardModeOptions.map(opt => (
                                         <button key={opt.k} type="button" style={{ ...phChipBtn(boardMode === opt.k), textAlign: 'left' }} onClick={() => { setBoardMode(opt.k); setPhBoardPanel(null); }}>
                                             <strong style={{ display: 'block', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{opt.label}</strong>
-                                            <span style={{ display: 'block', opacity: 0.66, fontSize: MICRO, marginTop: 2, textTransform: 'none', letterSpacing: 0 }}>{opt.sub}</span>
                                         </button>
                                     ))}
                                 </div>
@@ -3899,8 +3740,8 @@
                         return (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
-                                    <span style={{ color: 'var(--gold)', fontFamily: 'var(--font-body)', fontSize: MICRO, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>{isRookieDraft ? 'Draft Big Board' : 'Redraft Big Board'}</span>
-                                    <span style={{ color: 'var(--silver)', opacity: 0.6, fontSize: MICRO, fontFamily: MONO, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{activeBoardInfo.label} · {visibleBoardPlayers.length} players</span>
+                                    <span style={{ color: 'var(--gold)', fontFamily: 'var(--font-body)', fontSize: MICRO, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>{isRookieDraft ? 'Rookies' : String(draftVariant).replace(/_/g, ' ')}</span>
+                                    <span style={{ color: 'var(--silver)', opacity: 0.6, fontSize: MICRO, fontFamily: MONO, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{visibleBoardPlayers.length} {visibleBoardPlayers.length === 1 ? 'player' : 'players'}</span>
                                 </div>
                                 <nav className="mc-section-tabs mc-board-lanes" aria-label="Big Board source">{boardModeOptions.map(opt => <button type="button" key={opt.k} aria-pressed={boardMode === opt.k} onClick={() => { setBoardMode(opt.k); setPhBoardPanel(null); }}>{opt.k === 'my' ? 'My Board' : opt.label}</button>)}</nav>
                                 <div className="mc-board-tools"><input type="search" aria-label="Search draft prospects" value={boardSearch} onChange={event => setBoardSearch(event.target.value)} placeholder="Find a prospect…"/><button type="button" aria-expanded={phBoardPanel === 'filters'} onClick={() => setPhBoardPanel(p => p === 'filters' ? null : 'filters')}>Filters{boardPosFilter || boardTeamFilter || boardRoundFilter ? ' •' : ''}</button></div>
@@ -3908,11 +3749,10 @@
                                 {phBoardPanelEl}
                                 {boardMode === 'my' ? (
                                     <React.Fragment>
-                                        <div style={{ color: 'var(--gold)', opacity: 0.72, fontSize: MICRO, fontFamily: MONO }}>{'↕'} Hold the ≡ grip in the # column and drag to reorder your board</div>
                                         {renderCompactBoard(visibleBoardPlayers, false)}
                                     </React.Fragment>
                                 ) : phGroups.length ? (
-                                    <div className="mc-prospect-table"><div className="mc-prospect-row mc-table-head" aria-hidden="true"><span>#</span><span>Player</span><span>{valueShortLabel}</span><span>Rank</span></div>{phGroups.flatMap(group => group.rows)}</div>
+                                    <div className="mc-prospect-table"><div className="mc-prospect-row mc-table-head" aria-hidden="true"><span>#</span><span>Player</span><span>{boardMode === 'grade' && isRookieDraft ? 'Grade' : valueShortLabel}</span><span>Rank</span></div>{phGroups.flatMap(group => group.rows)}</div>
                                 ) : (
                                     <div style={{ padding: '14px', border: '1px dashed var(--ov-6, rgba(255,255,255,0.12))', borderRadius: 'var(--card-radius, 10px)', color: 'var(--silver)', opacity: 0.7, fontSize: '0.78rem' }}>No players match filter</div>
                                 )}
@@ -3951,12 +3791,11 @@
                         <section style={{ border: '1px solid var(--acc-fill3, rgba(212,175,55,0.18))', borderRadius: 'var(--card-radius)', background: 'linear-gradient(135deg, var(--acc-fill2, rgba(212,175,55,0.08)), var(--ov-1, rgba(255,255,255,0.018)))', padding: '14px 15px', marginBottom: 12 }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap', marginBottom: 12 }}>
                                 <div style={{ minWidth: 0 }}>
-	                                    <div style={{ color: 'var(--gold)', fontFamily: 'var(--font-body)', fontSize: 'var(--text-micro, 0.6875rem)', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 3 }}>{isRookieDraft ? 'Draft Big Board' : 'Redraft Big Board'}</div>
-                                    <h3 style={{ margin: 0, color: 'var(--white)', fontFamily: 'var(--font-title)', fontSize: '1.22rem', lineHeight: 1.05 }}>{activeBoardInfo.label}</h3>
+	                                    <div style={{ color: 'var(--gold)', fontFamily: 'var(--font-body)', fontSize: 'var(--text-micro, 0.6875rem)', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 3 }}>{isRookieDraft ? 'Rookies' : String(draftVariant).replace(/_/g, ' ')}</div>
                                 </div>
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(74px,1fr))', gap: 6, minWidth: 250 }}>
                                     {[
-                                        { label: 'Players', value: visibleBoardPlayers.length },
+                                        { label: 'Players', value: boardVisibleCount < visibleBoardPlayers.length ? boardVisibleCount + ' / ' + visibleBoardPlayers.length : visibleBoardPlayers.length },
                                         { label: 'Notes/Tags', value: manualSignalCount },
                                         { label: 'AI Seed', value: aiBoardPlayers.length ? 'Ready' : 'Build' },
                                     ].map(item => (
@@ -3967,9 +3806,9 @@
                                     ))}
                                 </div>
                             </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 8 }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(164px,1fr))', gap: 8 }}>
                                 {boardModeOptions.map(opt => (
-                                    <button key={opt.k} type="button" onClick={() => setBoardMode(opt.k)} style={{
+                                    <button key={opt.k} type="button" aria-pressed={boardMode === opt.k} onClick={() => setBoardMode(opt.k)} style={{ minHeight: 44,
                                         padding: '9px 11px',
                                         borderRadius: 'var(--card-radius-sm)',
                                         border: '1px solid ' + (boardMode === opt.k ? 'var(--acc-line4, rgba(212,175,55,0.52))' : 'var(--ov-5, rgba(255,255,255,0.08))'),
@@ -3980,7 +3819,6 @@
                                         fontFamily: 'var(--font-body)',
                                     }}>
                                         <strong style={{ display: 'block', color: boardMode === opt.k ? 'var(--gold)' : 'var(--white)', fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{opt.label}</strong>
-                                        <span style={{ display: 'block', opacity: 0.66, fontSize: 'var(--text-micro, 0.6875rem)', marginTop: 2 }}>{opt.sub}</span>
                                     </button>
                                 ))}
                             </div>
@@ -4016,7 +3854,6 @@
                             {[...(typeof getLeaguePositions === 'function' ? getLeaguePositions() : ['QB','RB','WR','TE','K','DEF','DL','LB','DB']), ...(window.App?.getLeagueFlexGroups?.() || [])].map(pos => (
                                 <button key={pos} onClick={() => setBoardPosFilter(boardPosFilter === pos ? '' : pos)} style={{ padding: '4px 10px', minHeight: '44px', fontSize: '0.72rem', fontFamily: 'var(--font-body)', borderRadius: 'var(--card-radius-lg, 14px)', cursor: 'pointer', border: '1px solid ' + (boardPosFilter === pos ? (posColors[pos] || 'var(--k-666666, #666666)') + '55' : 'var(--ov-5, rgba(255,255,255,0.08))'), background: boardPosFilter === pos ? (posColors[pos] || 'var(--k-666666, #666666)') + '18' : 'transparent', color: boardPosFilter === pos ? posColors[pos] : 'var(--silver)' }}>{window.App?.posLabel?.(pos) || (pos === 'DEF' ? 'D/ST' : pos)}</button>
                             ))}
-                            <span style={{ marginLeft: 'auto', fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', opacity: 0.4 }}>Click row to expand {'\u00B7'} Hold ≡ to drag and reorder My Board</span>
                         </div>
 
                         {/* Team & Round filters */}
@@ -4052,10 +3889,6 @@
                         </div>
 
                         <div style={{ marginBottom: '14px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', marginBottom: 8, color: 'var(--silver)', opacity: 0.65, fontSize: 'var(--text-micro, 0.6875rem)' }}>
-                                <span>{activeBoardInfo.label} - {Math.min(boardVisibleCount, visibleBoardPlayers.length)} of {visibleBoardPlayers.length} visible players</span>
-                                <span>{boardMode === 'my' ? 'Hold ≡ (or drag a row) to reorder - click a player for notes' : 'Switch to User Board to edit rank order'}</span>
-                            </div>
                             <div style={{ maxHeight: '640px', overflowY: 'auto', borderRadius: 'var(--card-radius-sm)' }}>
                                 {renderCompactBoard(visibleBoardPlayers.slice(0, boardVisibleCount), boardMode !== 'my')}
                             </div>

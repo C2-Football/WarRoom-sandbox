@@ -1,0 +1,27 @@
+--- a/supabase-client.js
++++ b/supabase-client.js
+@@ -862,17 +862,22 @@
+ // GIFT USERS + PASSWORD (War Room)
+ // ══════════════════════════════════════════════════════════════════
+
+-window.OD.createGiftUser = async function({ sleeperUsername, password, displayName }) {
++window.OD.createGiftUser = async function({ sleeperUsername, sleeperUserId, password, displayName }) {
++    if (typeof sleeperUserId !== 'string' || !sleeperUserId.trim()) throw new Error('Verify the recipient again.');
+     if (!isConfigured()) throw new Error('Supabase not configured');
+     const token = getSessionToken();
+     if (!token) throw new Error('You must be logged in to gift a dashboard');
+     const resp = await fetch(BACKEND_ENDPOINTS.setPassword, {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}`, 'apikey': SUPABASE_ANON },
+-        body: JSON.stringify({ username: sleeperUsername, password, displayName: displayName || undefined }),
++        body: JSON.stringify({ username: sleeperUsername, sleeperUserId, password, displayName: displayName || undefined }),
+     });
+     const result = await resp.json();
+     if (!resp.ok) throw new Error(result.error || 'Failed to create gift user');
++    if (result?.success !== true || result.username !== sleeperUsername || result.sleeperUserId !== sleeperUserId) {
++        throw new Error('Gift could not be confirmed. Check the recipient before retrying.');
++    }
++    return result;
+ };
+
+ window.OD.checkUsersAccess = async function(usernames) {

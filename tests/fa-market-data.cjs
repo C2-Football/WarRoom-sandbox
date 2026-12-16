@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 require('../js/shared/stat-catalog.js');
+require('./helpers/production-scorer.cjs')();
 require('../js/shared/league-stats.js');
 require('../js/shared/fa-market-data.js');
 const M = globalThis.App.FAMarketData;

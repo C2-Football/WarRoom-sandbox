@@ -376,16 +376,40 @@ function LensCanvas({ layout, canvasProps, includeLegacyExtras = false }) {
 function LeagueOverviewHome(props) {
     const { currentLeague, leagueSkin, myRoster, standings = [], transactions = [], activeDraft, setActiveTab, weeklyView } = props;
     const phase = leagueSkin?.phase;
+    const spectator = window.App.Chopped?.spectator?.(currentLeague, myRoster);
     const teamId = myRoster?.roster_id;
     const leagueId = String(currentLeague.league_id || currentLeague.id);
     const week = window.App.LeagueLiveScores.currentWeek(currentLeague);
-    const board = window.App.LeagueLiveScores.useScores({ league: currentLeague, week, enabled: !!weeklyView && teamId != null });
-    const match = board.groups?.find(group => group.teams.some(row => String(row.roster_id) === String(teamId)));
+    const board = window.App.LeagueLiveScores.useScores({ league: currentLeague, week, enabled: !spectator && !!weeklyView && teamId != null });
+    const match = spectator ? null : board.groups?.find(group => group.teams.some(row => String(row.roster_id) === String(teamId)));
     const myScore = match?.teams.find(row => String(row.roster_id) === String(teamId));
     const opponent = match?.teams.length === 2 && match.matchupId != null && leagueSkin?.type !== 'chopped'
         ? match.teams.find(row => String(row.roster_id) !== String(teamId)) : null;
     const [insightsOpen, setInsightsOpen] = React.useState(false);
     const [finishedPlayersTarget, setFinishedPlayersTarget] = React.useState(null);
+    const [standingTarget, setStandingTarget] = React.useState(null);
+    const [ownTarget, setOwnTarget] = React.useState(null);
+    const [rivalTarget, setRivalTarget] = React.useState(null);
+
+    if (spectator) return <div className="league-sports-overview">
+        <div className="league-sports-layout">
+            <section className="league-sports-fixture" aria-label="Chopped">
+                <div className="league-sports-name"><h2>{spectator.label}</h2></div>
+                <div className="league-sports-fixture-foot">
+                    <button type="button" onClick={() => setActiveTab('central')}>{spectator.action} <span aria-hidden="true">→</span></button>
+                </div>
+            </section>
+            {typeof weeklyView === 'function' ? weeklyView(null) : weeklyView}
+            <section className="league-sports-activity" aria-label="League activity">
+                {transactions.length > 0 && <details className="sports-activity-disclosure">
+                    <summary>Recent activity</summary>
+                    <DashboardCanvas {...props} activityOnly disclosure />
+                </details>}
+                <nav aria-label="League shortcuts"><button type="button" onClick={() => setActiveTab('wire')}>The Wire</button>
+                    <button type="button" onClick={() => setActiveTab('trophies')}>History</button></nav>
+            </section>
+        </div>
+    </div>;
 
     const draftPhase = phase === 'pre_draft' || phase === 'drafting';
     const draft = activeDraft && (!activeDraft.league_id || String(activeDraft.league_id) === leagueId) ? activeDraft : null;
@@ -408,19 +432,20 @@ function LeagueOverviewHome(props) {
         const name = identity?.teamName || standing?.teamName || standing?.displayName || currentLeague.name || 'League';
         const record = currentLeague.rosters?.find(row => String(row.roster_id) === String(id))?.settings;
         const showRecord = !draftPhase && leagueSkin?.type !== 'chopped' && record?.wins != null && record?.losses != null;
-        const logo = id == null ? null : window.WrWireIdentity?.logoSources(currentLeague, id)?.[0];
-        const initials = (name.match(/[\p{L}\p{N}]+/gu) || []).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase();
         const actual = window.App.LeagueLiveScores.rosterPoints(scoreRow);
         const metadata = [yourTeam && teamId != null ? 'Your team' : null,
-            showRecord ? [record.wins, record.losses, ...(Number(record.ties) ? [record.ties] : [])].join('–') + ' official' : null,
+            showRecord ? window.App.SportsScore.record(record) + ' official' : null,
             yourTeam && !weeklyView && rosterCount != null ? rosterCount + (rosterCount === 1 ? ' player' : ' players') : null].filter(Boolean);
-        return <div className="league-sports-team">
-            <span className="league-sports-mark" aria-hidden="true">{initials || '•'}{logo && <img key={logo} src={logo} alt="" onError={e => { e.currentTarget.hidden = true; }} />}</span>
-            <div className="league-sports-name"><h2>{name}</h2>{metadata.length > 0 && <small>{metadata.join(' · ')}</small>}</div>
-            {(opponent || myScore) && <strong className="league-sports-score" aria-label={name + (actual == null ? ' score unavailable' : ' score ' + actual.toFixed(2))}>{actual == null ? '—' : actual.toFixed(2)}</strong>}
-        </div>;
+        return window.App.SportsScore.team({ league: currentLeague, rosterId: id, name,
+            metadata: metadata.join(' · '), actual, showScore: !!(opponent || myScore),
+            target: opponent ? (yourTeam ? setOwnTarget : setRivalTarget) : null });
     }
 
+    const featured = gameDay && opponent && ownTarget && rivalTarget ? {
+        playerResults: finishedPlayersTarget, standingTarget, week,
+        teams: { [teamId]: ownTarget, [opponent.roster_id]: rivalTarget },
+    } : finishedPlayersTarget;
+    const fixtureRows = <>{teamRow(teamId, myScore, true)}{opponent && teamRow(opponent.roster_id, opponent, false)}</>;
     const records = weeklyView && leagueSkin?.type !== 'chopped' ? standings.filter(team => {
         const record = currentLeague.rosters?.find(row => String(row.roster_id) === String(team.rosterId))?.settings;
         return record?.wins != null && record?.losses != null;
@@ -434,33 +459,39 @@ function LeagueOverviewHome(props) {
         <div className="league-sports-layout">
             <section className="league-sports-fixture" aria-label={opponent ? 'Your matchup' : 'Team overview'}>
                 <div className="league-sports-kicker"><strong>{headline || 'Your team'}</strong>{(opponent || myScore) && <span>{scoreNote}</span>}</div>
-                {teamRow(teamId, myScore, true)}
-                {opponent && teamRow(opponent.roster_id, opponent, false)}
+                {gameDay && opponent ? <button type="button" className="sports-open-matchup" onClick={() => setActiveTab('lineup', { view: 'matchup' })}>
+                    {fixtureRows}
+                    <span className="sports-matchup-link">Game Day <span aria-hidden="true">→</span></span>
+                </button> : fixtureRows}
+                {gameDay && opponent && <div className="sports-standing-target" ref={setStandingTarget} />}
                 {weeklyView && !noManagedTeam && <div className="league-sports-finished" ref={setFinishedPlayersTarget} />}
-                <div className="league-sports-fixture-foot">
+                {!(gameDay && opponent) && <div className="league-sports-fixture-foot">
                     <span>{hasStart ? new Date(start).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
                         : phase === 'pre_draft' ? 'Draft preparation' : phase === 'drafting' ? 'Draft in progress'
                         : noManagedTeam ? 'No team is linked to this account.'
                         : !myScore && weeklyView && board.supported && teamId != null ? ['idle','loading'].includes(board.status) ? 'Loading weekly scores…' : board.error ? 'Weekly scores could not refresh.' : 'No weekly score reported yet.' : null}</span>
                     <button type="button" onClick={() => setActiveTab(primaryTab, gameDay && opponent ? { view: 'matchup' } : undefined)}>{primaryLabel} <span aria-hidden="true">→</span></button>
-                </div>
+                </div>}
             </section>
-            {typeof weeklyView === 'function' ? weeklyView(finishedPlayersTarget) : weeklyView}
+            {typeof weeklyView === 'function' ? weeklyView(featured) : weeklyView}
             <section className="league-sports-activity" aria-label="Around the league">
                 <div className="league-sports-section-title"><h2>Around the league</h2><button type="button" onClick={() => setActiveTab('wire')}>The Wire <span aria-hidden="true">→</span></button></div>
                 {records.length > 0 && <table className="league-sports-records" aria-label="Season records">
                     <thead><tr><th scope="col">Team</th><th scope="col">Official record</th></tr></thead>
                     <tbody>{records.slice(0,3).map(team => <tr key={team.rosterId}>
                         <th scope="row"><button type="button" onClick={() => props.onOpenTeam(team.rosterId)}>{team.teamName || team.displayName}</button></th>
-                        <td>{[team.wins, team.losses, ...(Number(team.ties) ? [team.ties] : [])].join('–')}</td>
+                        <td>{window.App.SportsScore.record(team)}</td>
                     </tr>)}</tbody>
                 </table>}
-                {transactions.length > 0 && <DashboardCanvas {...props} activityOnly />}
+                {transactions.length > 0 && <details className="sports-activity-disclosure">
+                    <summary>Recent activity</summary>
+                    <DashboardCanvas {...props} activityOnly disclosure />
+                </details>}
                 <nav aria-label="League shortcuts">{tools.map(([tab, label]) => <button key={tab} type="button" onClick={() => setActiveTab(tab)}>{label}<span aria-hidden="true">›</span></button>)}</nav>
             </section>
         </div>
         <details className="league-sports-insights" onToggle={e => setInsightsOpen(e.currentTarget.open)}>
-            <summary>League dashboard<span>Briefing, metrics &amp; pinned items</span></summary>
+            <summary>League dashboard</summary>
             {insightsOpen && <DashboardCanvas {...props} includeLegacyExtras={true} />}
         </details>
     </div>;
@@ -468,13 +499,13 @@ function LeagueOverviewHome(props) {
 
 function DashboardPanel(props) {
     if (props.readOnly) return <DashboardCanvas {...props} />;
-    if (props.sportsOverview) return <LeagueOverviewHome {...props} />;
+    if (props.sportsOverview || (props.overview && window.App?.Chopped?.spectator?.(props.currentLeague, props.myRoster))) return <LeagueOverviewHome {...props} />;
     if (props.overview) return <DashboardCanvas {...props} includeLegacyExtras={true} />;
     const builder = window.WR.DashboardBuilder;
     const scope = builder.scopeFor(window.App.DashboardLeagueLayout.leagueId(props.currentLeague), props.sleeperUserId);
     const catalog = builder.catalog(WIDGET_MODULES);
     const legacyLayout = legacyDashboardLensLayout(props.selectedWidgets, catalog);
-    return <window.WR.DashboardLenses key={scope} scope={scope} legacyLayout={legacyLayout}
+    return <window.WR.DashboardLenses openReports={props.setActiveTab ? () => props.setActiveTab('research-reports') : undefined} key={scope} scope={scope} legacyLayout={legacyLayout}
         catalog={catalog} league={props.currentLeague}
         dataContext={{ currentLeague: props.currentLeague, myRoster: props.myRoster,
             playersData: props.viewPlayersData || props.playersData, transactions: props.transactions,
@@ -545,7 +576,9 @@ function DashboardCanvas(props) {
         return () => window.removeEventListener('wr_theme_changed', handler);
     }, []);
 
-    const widgets = selectedWidgets || [];
+    const spectator = window.App?.Chopped?.spectator?.(currentLeague, myRoster);
+    const widgets = (selectedWidgets || []).filter(widget => !spectator ||
+        !['intel-brief','lineup-check','roster-pulse','window-forecast','gap-plan','market-radar','faab-command','trade-block','cut-candidates','waiver-targets','field-notes'].includes(widget.key));
 
     // ── Shared style tokens (theme-aware) ──
     const theme = window.WrTheme?.get?.() || {};
@@ -923,7 +956,7 @@ function DashboardCanvas(props) {
         return (
             <div style={{ ...cardBase, padding: 'var(--card-pad, 14px 16px)', maxHeight: '100%', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                 <div style={{ fontFamily: rajFont, fontSize: 'var(--text-title, 1.125rem)', fontWeight: 700, color: 'var(--k-34d399, #34d399)', letterSpacing: '0.07em', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    {props.activityOnly ? 'Recent activity' : '📰 TRANSACTION TICKER'}
+                    {!props.disclosure && (props.activityOnly ? 'Recent activity' : '📰 TRANSACTION TICKER')}
                     {hiddenCount > 0 && (
                         <span role="button" tabIndex={0} title="Open League Analytics"
                             onClick={() => navigateWidget && navigateWidget('analytics')}
@@ -1284,7 +1317,7 @@ function DashboardCanvas(props) {
     // PINNED SECTION — starred items
     // ══════════════════════════════════════════════════════════════
     function PinnedSection() {
-        if (readOnly || !includeLegacyExtras || starredWidgets.length === 0) return null;
+        if (spectator || readOnly || !includeLegacyExtras || starredWidgets.length === 0) return null;
         return (
             <div style={{ padding: '0 20px 20px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', paddingTop: '16px', borderTop: '1px solid var(--acc-fill2, rgba(212,175,55,0.12))' }}>

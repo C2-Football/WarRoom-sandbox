@@ -77,7 +77,7 @@ test('hub resumes the last league and puts league work before portfolio and game
         leagueRouteStatus: { status: 'idle' },
         pendingInvite: false, error: null, distPrefix: '', ProTierIcon: () => null,
         leagueTeamName: l => 'Team ' + l.id, leagueFormat: () => 'Dynasty', leagueHealth: () => ({ wp: null }), initialsFor: () => 'A',
-        setShowSettings() {}, setShowConnect() {}, setProMode() {}, openCommishOffice() {}, openTimeLeague() {}, openDuat() {},
+        setShowSettings() {}, setShowConnect() {}, openConnect() {}, setProMode() {}, openCommishOffice() {}, openTimeLeague() {}, openDuat() {},
         setAllWireOpen() {},
         setLeagueQuery: value => { context.leagueQuery = value; },
         setHubAllLeagues: value => { context.hubAllLeagues = value; },
@@ -86,8 +86,8 @@ test('hub resumes the last league and puts league work before portfolio and game
     vm.runInContext(Babel.transform(pickerSource, { presets: ['react'] }).code, context);
     let selected;
     const tree = context.FranchisePicker({ leagues: fixture.allLeagues, onSelect: league => { selected = league.id; } });
-    const resume = all(tree, n => n.type === 'button' && n.props.className === 'hub-resume')[0];
-    assert.match(text(resume), /Resume Team L1/); resume.props.onClick(); assert.equal(selected, 'L1');
+    const resume = all(tree, n => n.type === 'button' && n.props.className?.split(' ').includes('is-last'))[0];
+    assert.match(text(resume), /Team L1/); resume.props.onClick(); assert.equal(selected, 'L1');
     const sections = all(tree, n => n.type === 'section').map(n => n.props.id);
     assert.deepEqual(sections, ['hub-leagues', 'hub-management', 'hub-games']);
     assert.match(text(tree), /The Vault/); assert.match(text(tree), /The Duat/);
@@ -99,7 +99,7 @@ test('real Sleeper IDs survive select, back and direct-link restore without cros
     const core = read('js/core.js');
     vm.runInContext(core.slice(core.indexOf('    const WR_KEYS ='), core.indexOf('    window.App.WrIDB =')), context);
     vm.runInContext(app.slice(app.indexOf('    const APP_WR_KEYS'), app.indexOf('    const WR_HOST')), context);
-    const league = { ...fixture.allLeagues[0], id: '1389388885716385792', name: 'CTB Shootout' };
+    const league = { ...fixture.allLeagues[0], id: '1389388885716385792', season: '2026', name: 'CTB Shootout' };
     let account = 'owner-a';
     Object.assign(context, {
         OD: { getCurrentUserId: () => account, getSessionToken: () => 'fixture-session' }, sleeperUser: { user_id: 'sleeper-a' },
@@ -120,6 +120,8 @@ test('real Sleeper IDs survive select, back and direct-link restore without cros
     context.location = { hostname: 'localhost', pathname: '/dist-preview/index.html', search: '?dev=true&user=bigloco', hash: '' };
     const changeRoute = (state, _title, url) => { context.history.state = state; context.location.hash = new URL(url, 'http://localhost').hash; };
     context.history = { state: null, pushState: changeRoute, replaceState: changeRoute };
+    context.pickerScope = 'owner-a';
+    context.WR = { Journey: { ...require('../js/shared/journey.js'), read() {}, save() {}, push: (state, url) => changeRoute(state, '', url) } };
     vm.runInContext(app.slice(app.indexOf('        function buildHash('), app.indexOf('        useEffect(() => {\n            if (sleeperUsername)')), context);
     vm.runInContext(app.slice(app.indexOf('        function handleSelectLeague('), app.indexOf('        function handleTabChange(')), context);
     const leagueRender = app.slice(app.indexOf('        // Show league detail if selected'), app.indexOf('        // ── Shared helpers ──'));
@@ -128,17 +130,17 @@ test('real Sleeper IDs survive select, back and direct-link restore without cros
         context.lastLeagueId = context.readHubLastVisit(context.sleeperUser.user_id)?.id;
         return context.FranchisePicker({ leagues: [league], onSelect: context.handleSelectLeague });
     };
-    assert.equal(all(hub(), n => n.props.className === 'hub-resume').length, 0);
+    assert.equal(all(hub(), n => n.props.className?.split(' ').includes('is-last')).length, 0);
     const leagueCard = all(hub(), n => n.type === 'button' && n.props.className?.includes('hub-league-card'))[0];
     assert.ok(leagueCard); leagueCard.props.onClick();
     assert.equal(context.selectedLeague.id, league.id);
-    assert.equal(context.location.hash, '#league=' + league.id + '&tab=lenses');
+    assert.equal(context.location.hash, '#league=' + league.id + '&tab=lenses&season=2026');
     all(context.renderLeagueRoute(), n => n.type === 'league-detail')[0].props.onBack();
     assert.equal(context.selectedLeague, null); assert.equal(context.location.hash, '');
     let tree = hub();
     assert.equal(context.lastLeagueId, league.id);
-    assert.match(text(tree), /Resume Team 1389388885716385792/); assert.match(text(tree), /Last opened/);
-    all(tree, n => n.props.className === 'hub-resume')[0].props.onClick();
+    assert.match(text(tree), /Team 1389388885716385792/); assert.match(text(tree), /Last opened/);
+    all(tree, n => n.props.className?.split(' ').includes('is-last'))[0].props.onClick();
     assert.equal(context.selectedLeague.id, league.id);
 
     // A bookmarked view retains its route and also becomes the next Resume.
@@ -158,11 +160,11 @@ test('real Sleeper IDs survive select, back and direct-link restore without cros
         context.sleeperCoverage = { status: 'ready', listVerified: true, knownCount: 1, loadedCount: 1 };
         vm.runInContext(app.slice(routeEffectStart, routeEffectEnd), context);
     } finally { React.useEffect = originalEffect; }
-    assert.equal(context.activeTab, 'stats'); assert.equal(context.location.hash, '#league=' + league.id + '&tab=stats');
+    assert.equal(context.activeTab, 'stats'); assert.equal(context.location.hash, '#league=' + league.id + '&tab=stats&season=2026');
     all(context.renderLeagueRoute(), n => n.type === 'league-detail')[0].props.onBack();
     assert.match(text(hub()), /Last opened/);
     account = 'owner-b';
-    assert.equal(all(hub(), n => n.props.className === 'hub-resume').length, 0);
+    assert.equal(all(hub(), n => n.props.className?.split(' ').includes('is-last')).length, 0);
     assert.equal(context.readHubLastVisit('sleeper-a'), null);
     account = null;
     context.rememberHubLastVisit(league, 'sleeper-a');
@@ -234,7 +236,7 @@ test('Empire arbitrage and direct Trade Desk state respect Chopped and disabled-
 
 test('Commissioner workspace selection preserves legacy desk routes and settings', () => {
     const office = read('js/tabs/commissioner-office.js');
-    const groupDeclaration = office.slice(office.indexOf('    const HUB_GROUPS = ['), office.indexOf('    const scoredYet =', office.indexOf('    const HUB_GROUPS = [')));
+    const groupDeclaration = office.slice(office.indexOf('    const HUB_GROUPS = ['), office.indexOf('    const preseasonReports =', office.indexOf('    const HUB_GROUPS = [')));
     const groups = vm.runInNewContext(groupDeclaration + '\nHUB_GROUPS').map(g => ({ ...g, hubs: g.hubs.map(([hub, name]) => ({ hub, name })) }));
     let target;
     const props = { groups, counts: {}, active: 'command', onSelect: value => { target = value; }, onOpenSettings: () => { target = 'settings'; } };

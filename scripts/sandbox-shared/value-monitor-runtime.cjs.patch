@@ -1,0 +1,14 @@
+--- a/value-monitor-runtime.cjs
++++ b/value-monitor-runtime.cjs
+@@ -15,5 +15,10 @@
+  vm.createContext(b);let source='';
+  for(const name of MODULES){const code=fs.readFileSync(files[name]||path.join(sourceDir,name),'utf8');source+=name+code;vm.runInContext(code,b,{filename:name});}
+- if(files['availability-forecast.js']){const s=fs.readFileSync(files['availability-forecast.js'],'utf8');source+=s;vm.runInContext(s,b);}
++ for(const name of ['availability-forecast.js','faab-policy.js']){
++  if(!files[name]) continue;
++  const code=fs.readFileSync(files[name],'utf8');
++  source+=name+code;
++  vm.runInContext(code,b,{filename:name});
++ }
+  return {b,messages,engineVersion:hash(source)};
+ }

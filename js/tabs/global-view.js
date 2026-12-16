@@ -1,3 +1,4 @@
+/* global empireLensInitials */
 // js/tabs/global-view.js - Empire portfolio command center
 // Cross-league asset allocation, exposure, age-window, pick capital, and drilldown workspaces.
 
@@ -115,12 +116,54 @@ async function fetchEmpireSeasonValuations(options = {}) {
     }
 }
 
+// Keep prices in the same league and season through refreshes, including
+// when several leagues have identical roster and player IDs.
+function empirePriceState(league, players, userId, nflState) {
+    const currentLeagueId = String(league.league_id || league.id || '');
+    const rosters = league.rosters || [], myUserId = league.myUserId || userId;
+    const owner = rosters.find(r => myUserId != null && String(r.owner_id) === String(myUserId));
+    return {currentLeagueId, platform:league._platform || league.platform || (league._mfl ? 'mfl' : league._espn ? 'espn' : league._yahoo ? 'yahoo' : 'sleeper'), season:String(league.season || ''),
+        leagues:[{...league,league_id:currentLeagueId}], players, rosters, nflState,
+        currentWeek:nflState?.week || nflState?.display_week || league.settings?.leg,
+        user:{user_id:userId}, myUserId, myRosterId:owner?.roster_id ?? league.myRosterId,
+        drafts:league.drafts || [], tradedPicks:league.tradedPicks || [], leagueUsers:league.users || []};
+}
+async function loadEmpirePrices(jobs, isCurrent, publish) {
+    const app = window.App;
+    const queue = [...jobs].sort((a,b)=>Number(b.format==='dynasty')-Number(a.format==='dynasty'));
+    // Limit provider pressure. A missing or mismatched response prices no holding.
+    const worker = async () => {
+        while (isCurrent() && queue.length) {
+            const {state, format, scope} = queue.shift();
+            let result = null;
+            try { result = await app.loadLeagueIntelFor(state, isCurrent); }
+            catch (error) { window.wrLog?.('empire.price', error); }
+            if (!isCurrent()) return;
+            const valid = result && !result._projectedYear && String(result.sourceLeagueId) === state.currentLeagueId
+                && (!result.season || String(result.season) === String(state.season)) && result.scoringScope === scope;
+            publish(state.currentLeagueId, valid ? {...result, season:state.season, format} : null);
+        }
+    };
+    await Promise.all([worker(),worker()]);
+}
+function empireReference(intel) {
+    const sums = {}, counts = {};
+    for (const source of Object.values(intel)) {
+        if (source?.format !== 'dynasty') continue;
+        for (const [pid,n] of Object.entries(source.playerScores || {})) if (Number.isFinite(n)) {
+            sums[pid] = (sums[pid] || 0) + n;
+            counts[pid] = (counts[pid] || 0) + 1;
+        }
+    }
+    for (const pid in sums) sums[pid] /= counts[pid];
+    return sums;
+}
+
 function buildEmpirePortfolioModel(input) {
     input = input || {};
     const allLeagues = input.allLeagues || [];
     const playersData = input.playersData || {};
     const sleeperUserId = input.sleeperUserId;
-    const scores = input.scores || {};
     const seasonalBooks = input.seasonalBooks || {};
     const normPos = input.normPos || function(pos) { return pos || '?'; };
     const posLabel = input.posLabel || function(pos) { return pos === 'DEF' ? 'D/ST' : (pos || '?'); };
@@ -180,30 +223,26 @@ function buildEmpirePortfolioModel(input) {
         if (patch.color) map[safeKey].color = patch.color;
         if (patch.label) map[safeKey].label = patch.label;
     }
-    // League-independent industry pick value (DHQ scale, ~7500 at 1.01), using a mid-round
-    // pick — the same getIndustryPickValue model the rest of the app uses for picks (e.g.
-    // league-detail/compare). Replaces an arbitrary off-scale ladder so Empire pick capital
-    // is DHQ-valued and comparable to player DHQ. Falls back to an industry-anchored ladder.
-    function pickValue(round, teams, rounds) {
-        const t = teams || 12;
-        const r = rounds || 4;
-        if (typeof window !== 'undefined' && typeof window.getIndustryPickValue === 'function') {
-            return window.getIndustryPickValue((round - 1) * t + Math.ceil(t / 2), t, r);
-        }
-        return ({ 1: 6200, 2: 3000, 3: 1500, 4: 750, 5: 380 }[round]) || 150;
-    }
-
     allLeagues.forEach(league => {
         const rosters = league?.rosters || [];
         const format = empireLeagueFormat(league);
         const dynasty = format === 'dynasty';
         const seasonal = ['redraft', 'keeper', 'chopped', 'best_ball', 'dfs'].includes(format);
-        const book = seasonalBooks[String(leagueId(league))];
+        const lid = String(leagueId(league)), book = seasonalBooks[lid];
+        const intel = input.leagueIntel?.[lid];
         const seasonReady = seasonal && book?.season === String(league.season) && book?.evidence === 'current-season';
-        const valueBasis = dynasty ? 'dynasty' : seasonal ? 'seasonal' : 'unknown';
-        const valueLabel = dynasty ? 'Dynasty DHQ' : seasonal ? 'Season value' : 'Value unavailable';
-        const valueOf = pid => dynasty ? (Number(scores[pid]) > 0 ? Number(scores[pid]) : null)
-            : seasonReady && Number.isFinite(book.values?.[pid]) ? book.values[pid] : null;
+        const keeper = format === 'keeper';
+        const valueBasis = dynasty ? 'dynasty' : keeper ? 'keeper' : seasonal ? 'seasonal' : 'unknown';
+        const valueLabel = dynasty ? 'Dynasty DHQ' : keeper ? 'Keeper blend' : seasonal ? 'Season value' : 'Value unavailable';
+        const quotes = new Map();
+        function quoteFor(pid) {
+            if ((!seasonal && !dynasty) || !window.App?.PlayerValue?.quote) return null;
+            if (!quotes.has(pid)) quotes.set(pid, window.App.PlayerValue.quote(pid, {
+                league, season:league.season, week:input.week, skin:{type:format}, intel, board:seasonReady ? book : null,
+            }));
+            return quotes.get(pid);
+        }
+        const valueOf = pid => quoteFor(pid)?.value ?? null;
         if (rosters.length) rosterLeagueCount++;
         const myRoster = rosters.find(r => sameId(r.owner_id, sleeperUserId) || sameId(r.owner_id, league?.myUserId) || sameId(r.roster_id, league?.myRosterId));
         if (!myRoster) return;
@@ -243,8 +282,9 @@ function buildEmpirePortfolioModel(input) {
         const tier = preDraftEmpty ? 'PRE_DRAFT' : dynasty ? (assessment?.tier || 'UNKNOWN') : seasonal ? 'SEASONAL' : 'UNKNOWN';
         const status = preDraftEmpty ? 'pre_draft' : seasonal ? 'seasonal' : statusFromTier(tier);
         strategyTotals[status] = (strategyTotals[status] || 0) + 1;
-        const wins = myRoster.settings?.wins || league?.wins || 0;
-        const losses = myRoster.settings?.losses || league?.losses || 0;
+        const wins = Number(myRoster.settings?.wins ?? league?.wins ?? 0);
+        const losses = Number(myRoster.settings?.losses ?? league?.losses ?? 0);
+        const ties = Number(myRoster.settings?.ties ?? league?.ties ?? 0);
         // CHOPPED leagues never accrue a W-L record (no matchups) and an
         // eliminated roster's health score comes from an empty, waivers-
         // released roster — neither means what it means in every other
@@ -256,7 +296,7 @@ function buildEmpirePortfolioModel(input) {
         const canTrade = !isChopped && Number(league?.settings?.disable_trades || 0) !== 1;
         const isEliminated = isChopped && Chopped.isEliminated(myRoster);
         const chopState = isChopped ? Chopped.state({ league, rosters }) : null;
-        const recordLabel = !isChopped ? (wins + '-' + losses)
+        const recordLabel = !isChopped ? (window.App?.SportsScore?.record({ wins, losses, ties }) ?? [wins, losses, ...(ties ? [ties] : [])].join('–'))
             : isEliminated ? ('Chopped wk ' + Chopped.eliminatedWeek(myRoster))
             : ((chopState?.aliveCount || 0) + ' of ' + (chopState?.teams || rosters.length) + ' alive');
         const totalDHQ = dynasty ? rosterPlayers.reduce((sum, pid) => sum + (valueOf(pid) || 0), 0) : null;
@@ -269,8 +309,8 @@ function buildEmpirePortfolioModel(input) {
             const bv = (b.players || []).reduce((sum, pid) => sum + (valueOf(pid) || 0), 0);
             return bv - av;
         });
-        const powerRank = ranked.findIndex(r => sameId(r.roster_id, myRoster.roster_id)) + 1;
-        const draftInventory = league._draftInventory?.season === String(league.season) ? league._draftInventory : null;
+        const powerRank = 1 + ranked.filter(r => (r.players || []).reduce((sum, pid) => sum + (valueOf(pid) || 0), 0) > knownValue).length;
+        const draftInventory = String(league._draftInventory?.season) === String(league.season) ? league._draftInventory : null;
         const draftReady = !!draftInventory && league._draftInventoryState === 'ready';
         const province = {
             id: leagueId(league),
@@ -282,6 +322,7 @@ function buildEmpirePortfolioModel(input) {
             teams: rosters.length || league?.total_rosters || 0,
             wins,
             losses,
+            ties,
             preDraftEmpty,
             isChopped,
             canTrade,
@@ -326,7 +367,7 @@ function buildEmpirePortfolioModel(input) {
             }
             const pos = normPos(player.position) || player.position || '?';
             const age = player.age || null;
-            const dhq = dynasty ? scores[pid] || 0 : null;
+            const dhq = dynasty ? valueOf(pid) : null;
             const value = valueOf(pid);
             const phase = dynasty ? agePhaseFor(pos, age) : { key: 'seasonal', label: format === 'keeper' ? 'Keeper terms needed' : seasonal ? 'This season' : 'Format unknown', color: 'var(--silver)' };
             const valueTier = (dynasty ? tradeValueTier(dhq) : null) || { tier: seasonal ? 'Seasonal' : 'Unscored', col: 'var(--ov-8, rgba(255,255,255,0.38))' };
@@ -338,7 +379,7 @@ function buildEmpirePortfolioModel(input) {
                 team: player.team || 'FA',
                 age,
                 dhq,
-                value, valueBasis, valueLabel, format,
+                value, valueBasis, valueLabel, format, quote:quoteFor(pid),
                 tier: valueTier.tier || 'Unscored',
                 tierColor: valueTier.col || 'var(--ov-8, rgba(255,255,255,0.38))',
                 agePhase: phase.key,
@@ -364,46 +405,23 @@ function buildEmpirePortfolioModel(input) {
         // Without verified (or explicitly saved) transfers even original picks
         // may have been traded away. Unknown ownership is not zero transfers.
         if (!province.pickFeedPresent) return;
-        const tradedPicks = league.tradedPicks;
-        const draftRounds = league?.settings?.draft_rounds || 4;
-        const startYear = parseInt(league?.season || nowYear, 10);
-        // Match the shared league skin: seasonal formats own only this draft
-        // year's board. Keeper future rights remain visible, but imported rights
-        // alone cannot price keeper costs/eligibility using a dynasty rookie curve.
-        const pickHorizon = format === 'dynasty' || format === 'keeper' ? 3 : 1;
-        for (let year = startYear; year < startYear + pickHorizon; year++) {
-            if (year === startYear && (!draftInventory || draftInventory.phase === 'complete')) continue;
-            const rounds = year === startYear ? draftInventory.rounds : draftRounds;
-            for (let round = 1; round <= rounds; round++) {
-                const consumed = originalRosterId => year === startYear && draftInventory.consumed.some(pick => Number(pick.round) === Number(round) && sameId(pick.rosterId, originalRosterId));
-                const tradedAway = tradedPicks.find(tp =>
-                    parseInt(tp.season, 10) === year &&
-                    Number(tp.round) === Number(round) &&
-                    sameId(tp.roster_id, myRoster.roster_id) &&
-                    !sameId(tp.owner_id, myRoster.roster_id)
-                );
-                if (!tradedAway && !consumed(myRoster.roster_id)) {
-                    const own = { leagueId: province.id, leagueName: province.name, format, year, round, own: true, acquired: false, score: format === 'dynasty' ? pickValue(round, province.teams, rounds) : null };
-                    picks.push(own);
-                    province.pickCount++;
-                    province.ownPickCount++;
-                    if (own.score != null) province.pickScore += own.score;
-                    if (round <= 2) province.premiumPickCount++;
-                }
-                tradedPicks.filter(tp =>
-                    parseInt(tp.season, 10) === year &&
-                    Number(tp.round) === Number(round) &&
-                    sameId(tp.owner_id, myRoster.roster_id) &&
-                    !sameId(tp.roster_id, myRoster.roster_id)
-                ).filter(pick => !consumed(pick.roster_id)).forEach(() => {
-                    const acquired = { leagueId: province.id, leagueName: province.name, format, year, round, own: false, acquired: true, score: format === 'dynasty' ? pickValue(round, province.teams, rounds) : null };
-                    picks.push(acquired);
-                    province.pickCount++;
-                    province.acquiredPickCount++;
-                    if (acquired.score != null) province.pickScore += acquired.score;
-                    if (round <= 2) province.premiumPickCount++;
-                });
-            }
+        const capital = window.App.TeamComparison.draftCapital({
+            league, roster:myRoster, skin:{type:format}, includeSeasonal:true, includeSaved:true,
+            intel:input.leagueIntel?.[String(leagueId(league))] || {},
+        });
+        if (!capital.complete && province.pickFeedReady) {
+            province.pickFeedReady = false;
+            pickFeedLeagueCount--;
+        }
+        for (const right of capital.picks) {
+            const pick = { ...right, leagueId:province.id, leagueName:province.name, format, acquired:!right.own, score:right.value };
+            picks.push(pick);
+            province.pickCount++;
+            if (pick.own) province.ownPickCount++;
+            else province.acquiredPickCount++;
+            if (pick.score == null) province.pickScore = null;
+            else if (province.pickScore != null) province.pickScore += pick.score;
+            if (pick.round <= 2) province.premiumPickCount++;
         }
     });
 
@@ -453,7 +471,7 @@ function buildEmpirePortfolioModel(input) {
     const valueBasis = bases.length === 1 ? bases[0] : bases.length ? 'mixed' : 'unknown';
     const totalValue = valueBasis !== 'mixed' && valueBasis !== 'unknown' && provinces.every(p => p.totalValue != null)
         ? provinces.reduce((sum, p) => sum + p.totalValue, 0) : null;
-    const scoreCount = Object.keys(scores || {}).length;
+    const scoreCount = new Set(assets.filter(a => Number.isFinite(a.value)).map(a=>a.pid)).size;
     const useValueShare = valueBasis === 'dynasty' && totalDHQ > 0;
     function finalizeTotals(map, dynastyOnly = false) {
         const values = dynastyOnly ? totalDHQ > 0 : useValueShare;
@@ -700,7 +718,7 @@ function buildEmpireScenario(model, options = {}) {
     const valueOf = a => rawValue(a) != null && Number.isFinite(Number(rawValue(a))) ? Number(rawValue(a)) : 0;
     const bases = [...new Set(assets.filter(a => rawValue(a) != null).map(a => a.valueBasis || 'dynasty'))];
     const mixed = bases.length > 1;
-    const valueLabel = bases[0] === 'seasonal' ? 'Season value' : 'Dynasty DHQ';
+    const valueLabel = bases[0] === 'seasonal' ? 'Season value' : bases[0] === 'keeper' ? 'Keeper blend' : 'Dynasty DHQ';
     const kind = ['player', 'team', 'position'].includes(options.kind) ? options.kind : 'player';
     const groupKey = a => String(kind === 'player' ? a.pid : kind === 'team' ? a.team : a.pos);
     const groups = new Map();
@@ -800,11 +818,11 @@ function EmpirePortfolioLab({ model, onOpen }) {
 // deriveOwnerEdge — translate a trade posture into an actionable cross-league edge.
 function deriveOwnerEdge(posture) {
     const key = posture?.key || 'NEUTRAL';
-    if (key === 'DESPERATE') return { edge: 'Panicking — overpays for win-now help', exploit: 9, tone: 'var(--k-bb8fce, #bb8fce)' };
-    if (key === 'SELLER')    return { edge: 'Buy his assets at a discount', exploit: 7.5, tone: 'var(--k-5dade2, #5dade2)' };
-    if (key === 'BUYER')     return { edge: 'Sell him studs at a premium', exploit: 6, tone: 'var(--k-f0a500, #f0a500)' };
-    if (key === 'LOCKED')    return { edge: 'Hard to move — high attachment', exploit: 2.5, tone: 'var(--k-7f8c8d, #7f8c8d)' };
-    return { edge: 'Fair value only — no clear edge', exploit: 4, tone: 'var(--k-95a5a6, #95a5a6)' };
+    if (key === 'DESPERATE') return { edge: 'Projected need for current starters', exploit: 9, tone: 'var(--k-bb8fce, #bb8fce)' };
+    if (key === 'SELLER')    return { edge: 'Potential fit for future picks', exploit: 7.5, tone: 'var(--k-5dade2, #5dade2)' };
+    if (key === 'BUYER')     return { edge: 'Potential fit for current starters', exploit: 6, tone: 'var(--k-f0a500, #f0a500)' };
+    if (key === 'LOCKED')    return { edge: 'Low modeled trade probability', exploit: 2.5, tone: 'var(--k-7f8c8d, #7f8c8d)' };
+    return { edge: 'No clear positional advantage', exploit: 4, tone: 'var(--k-95a5a6, #95a5a6)' };
 }
 
 // inferDnaFromTransactions — transaction-behavioral Owner DNA (a DNA_TYPES key) per owner,
@@ -975,17 +993,17 @@ function buildThreatBoard(input) {
       // Their edge / how to counter — derived from the dominant threat driver, honest about source.
       var counter;
       if (tier === 'ELITE' && panic <= 1) {
-        counter = 'Stable elite core — no panic to exploit. Counter by out-drafting them; do not feed them win-now help.';
+        counter = 'Elite roster with a stable core. Compare the effect of a trade on both starting lineups.';
       } else if (tier === 'CONTENDER' && panic <= 1) {
-        counter = 'Healthy contender with a clear window. Deny them your sell-side studs; let a rival overpay instead.';
+        counter = 'Contending roster. Check whether the trade improves a direct rival’s starters.';
       } else if (dnaKey === 'FLEECER') {
-        counter = 'Fleecer read: hunts surplus. Never lowball-bait them — close at clean value before they consolidate.';
+        counter = 'Trade history suggests a value gap. Compare both sides at current prices.';
       } else if (dnaKey === 'DOMINATOR') {
-        counter = 'Dominator read: ego-driven, builds aggressively. Avoid handing them the better side of any swap.';
+        counter = 'Trade history favors consolidation. Check the value of the highest-ranked asset.';
       } else if (health >= 70) {
         counter = 'Strong roster health. Pressure their thin spots before they round out the build.';
       } else {
-        counter = 'Rising but not yet stable. Watch their next moves; a panic spike flips them from threat to target.';
+        counter = 'Roster outlook is uncertain. Check recent changes before proposing a deal.';
       }
 
       var dnaLabel = (dnaKey && dnaMeta[dnaKey] && dnaMeta[dnaKey].label) || null;
@@ -1106,7 +1124,7 @@ function buildWarTable(input) {
             rankPct: rankPct(p),
             wins: Number(p.wins) || 0,
             losses: Number(p.losses) || 0,
-            record: (Number(p.wins) || 0) + '-' + (Number(p.losses) || 0),
+            record: p.recordLabel ?? window.App?.SportsScore?.record(p) ?? '—',
             totalDHQ: Number(p.totalDHQ) || 0,
             dhqLabel: p.totalValue != null ? empireCompact(p.totalValue) + ' ' + p.valueLabel : p.totalValue === undefined && p.totalDHQ > 0 ? empireCompact(p.totalDHQ) : 'Value unavailable',
             healthScore: (p.healthScore == null) ? null : Number(p.healthScore),
@@ -1209,7 +1227,7 @@ function buildProvincesMap(input) {
       powerRank: p.powerRank || null,
       teams: p.teams || 0,
       rankStr,
-      record: (p.wins != null && p.losses != null) ? (p.wins + '-' + p.losses) : null,
+      record: p.recordLabel ?? window.App?.SportsScore?.record(p) ?? null,
       dhq,
       dhqLabel: rawValue(p) != null ? empireCompact(dhq) + ' ' + (p.valueLabel || 'DHQ') : 'Value unavailable',
       healthScore: (p.healthScore != null) ? Math.round(p.healthScore) : null,
@@ -1246,8 +1264,7 @@ function buildScoutBoard(input) {
   const expoByPid = {};
   safeExposure.forEach(e => { expoByPid[String(e.pid)] = e; });
 
-  // model.assets has one row per (player, league); dedupe to one card per pid,
-  // keeping the highest-DHQ instance as the canonical read.
+  // One card per player, with an independent price for each owned league.
   const byPid = {};
   safeAssets.forEach(a => {
     if (!a) return;
@@ -1272,7 +1289,7 @@ function buildScoutBoard(input) {
       name: a.name || 'Unknown',
       pos: a.pos || '—',
       age: a.age || null,
-      dhq: a.dhq || 0, value, valueLabel,
+      dhq: bases.size === 1 && bases.has('dynasty') ? value : null, value, valueLabel,
       tier: a.tier || null,
       tierColor: a.tierColor || null,
       agePhase: a.agePhase || 'unknown',
@@ -1325,7 +1342,11 @@ function buildScoutBoard(input) {
     groups = [{ key: 'all', label: 'Top Board', tone: 'var(--gold)', rows }];
   }
 
-  const totalDHQ = rows.reduce((s, r) => s + r.dhq, 0);
+  const dynastyHoldings = rows.flatMap(r => byPid[String(r.pid)].holdings)
+    .filter(h => (h.valueBasis || 'dynasty') === 'dynasty')
+    .map(h => h.value === undefined ? h.dhq : h.value);
+  const totalDHQ = dynastyHoldings.length && dynastyHoldings.every(Number.isFinite)
+    ? dynastyHoldings.reduce((sum,value)=>sum+value,0) : null;
   const multiCount = rows.filter(r => r.multiLeague).length;
   const topMulti = rows.filter(r => r.multiLeague).slice(0, 1)[0] || null;
 
@@ -1381,7 +1402,7 @@ function buildEmpireRolodex(leagues, myUserId, calcPosture) {
                 leagueId, leagueName,
                 canTrade,
                 tier: normalizedType === 'dynasty' ? a.tier || 'UNKNOWN' : 'UNKNOWN',
-                posture: posture.label || posture.key,
+                posture: posture.key === 'DESPERATE' ? 'Starter need' : posture.label || posture.key,
                 postureKey: posture.key,
                 postureColor: posture.color || e.tone,
                 edge: e.edge,
@@ -1471,9 +1492,9 @@ function buildEmpireMoves(input) {
                     type: 'sell',
                     title: 'Sell ' + asset.name + ' to ' + (buyer.ownerName || 'a rival'),
                     leagueId, leagueName, ownerName: buyer.ownerName || 'rival',
-                    posture: posture.label || posture.key,
+                    posture: posture.key === 'DESPERATE' ? 'Starter need' : posture.label || posture.key,
                     why: (asset.agePhase === 'post' ? 'Post-window asset' : 'Trim ' + asset.exposureCount + '× exposure')
-                        + ' — ' + (buyer.ownerName || 'they') + (posture.key === 'DESPERATE' ? ' is panicking and overpays' : ' is buying') + ' and needs ' + asset.pos + '.',
+                        + ' — ' + (buyer.ownerName || 'they') + ' has a projected ' + asset.pos + ' need.',
                     value: delta, accept, pid: asset.pid,
                     score: Math.round(delta * (accept / 100)),
                 });
@@ -1494,7 +1515,7 @@ function buildEmpireMoves(input) {
                         if (!p) return;
                         const pos = normPos(p.position) || p.position;
                         if (pos !== myNeed) return;
-                        const dhq = scores[pid] || 0;
+                        const dhq = input.leagueIntel?.[String(league.league_id || league.id)]?.playerScores?.[pid] ?? null;
                         if (dhq <= 0) return;
                         if (!best || dhq > best.dhq) {
                             best = { pid, name: p.full_name || [p.first_name, p.last_name].filter(Boolean).join(' '), dhq, owner: a, posture };
@@ -1516,9 +1537,8 @@ function buildEmpireMoves(input) {
                     type: 'buy',
                     title: 'Acquire ' + best.name + ' from ' + (best.owner.ownerName || 'a seller'),
                     leagueId, leagueName, ownerName: best.owner.ownerName || 'seller',
-                    posture: best.posture.label || best.posture.key,
-                    why: 'Fills your ' + myNeed + ' need in a league you should push. '
-                        + (best.owner.ownerName || 'They') + (best.posture.key === 'DESPERATE' ? ' is panicking' : ' is selling') + ' — buy at a discount.',
+                    posture: best.posture.key === 'DESPERATE' ? 'Starter need' : best.posture.label || best.posture.key,
+                    why: 'Fills your projected ' + myNeed + ' need. Availability unconfirmed.',
                     value: delta, accept, pid: best.pid,
                     score: Math.round(delta * (accept / 100)),
                 });
@@ -1651,8 +1671,8 @@ function buildEmpireActionQueue(model, rolodex) {
             actions.push({
                 severity: desperate ? 'high' : 'medium',
                 kind: 'edge',
-                title: (desperate ? 'Sell into ' + o.ownerName + "'s panic in " : 'Buy-low window: ' + o.ownerName + ' in ') + o.leagueName,
-                detail: o.edge + (o.needs.length ? ' · needs ' + o.needs.join(', ') : '') + '.',
+                title: o.ownerName + ' · ' + o.leagueName,
+                detail: (o.needs.length ? 'Projected needs · ' + o.needs.join(', ') : o.edge) + ' · Trade interest unconfirmed',
                 metric: o.posture,
                 leagueId: o.leagueId,
                 cta: 'Open league',
@@ -1732,7 +1752,7 @@ function EmpireLeagueIdentity({ province, children, hero = false }) {
     const { league, roster, name, tierColor: tone } = province;
     const owner = (league?.users || []).find(user => roster?.owner_id != null && String(user.user_id) === String(roster.owner_id));
     const src = empireAvatar(league?.avatar) || empireAvatar(owner?.metadata?.avatar || owner?.avatar);
-    const fallback = name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+    const fallback = typeof empireLensInitials === 'function' ? empireLensInitials(name) : 'LG';
     return <div className={'empire-identity' + (hero ? ' empire-hero-identity' : '')}>
         <EmpireMark src={src} fallback={fallback || 'LG'} tone={tone} />
         <div className="empire-identity-copy">{children}</div>
@@ -2144,27 +2164,68 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
         return on.length ? on : (allLeagues || []);
     }, [allLeagues, prefsTick]);
     const normPos = window.App?.normPos || (p => p);
-    // Dynasty keeps the existing shared DHQ baseline. Seasonal holdings are
-    // priced separately for each league by scoring, slots and team count.
-    const scores = window.App?.LI?.playerScores || {};
-    // Explicit current-season inputs prevent a previously opened historical
-    // league from lending its stats/projections to the portfolio.
     const [markData, setMarkData] = useState(null);
     const [markRetry, setMarkRetry] = useState(0);
+    const [clock, setClock] = useState(null);
     useEffect(() => {
         let alive = true;
+        const current = () => alive && window.App?.AccountSession?.isCurrent?.() !== false;
         setMarkData(null);
-        // The single-league bridge may still contain a historical season.
-        // Request explicit seasons; never relabel that bridge as today's data.
-        fetchEmpireSeasonValuations({
-            season: window.S?.nflState?.season || new Date().getFullYear(),
-            week: window.S?.nflState?.week,
-            fetchProjections: season => window.fetchSeasonProjections?.(season),
-            fetchStats: season => window.fetchSeasonStats?.(season),
-            isCurrent: () => alive && window.App?.AccountSession?.isCurrent?.() !== false,
-        }).then(result => { if (result) setMarkData(result); });
+        (async () => {
+            const nfl = await Promise.resolve().then(() => window.fetchNflState?.()).catch(() => null);
+            if (!current()) return;
+            const active = nfl?.season ? nfl : window.S?.nflState || {};
+            setClock(active);
+            const result = await fetchEmpireSeasonValuations({
+                season: active.season, week: active.week || active.display_week,
+                fetchProjections: season => window.fetchSeasonProjections?.(season),
+                fetchStats: season => window.fetchSeasonStats?.(season), isCurrent:current,
+            });
+            if (result && current()) setMarkData(result);
+        })();
         return () => { alive = false; };
-    }, [markRetry]);
+    }, [markRetry, refreshing, sleeperUserId]);
+
+    const jobs = useMemo(() => enabledLeagues.map(league => {
+        const state = empirePriceState(league, playersData, sleeperUserId, clock);
+        return {state, format:empireLeagueFormat(league), scope:window.App.leagueIntelScope?.(state)};
+    }), [enabledLeagues, playersData, sleeperUserId, clock]);
+    const scopeKey = JSON.stringify(jobs.map(j=>[j.scope,j.format]));
+    const [prices, setPrices] = useState({key:null, intel:{}, boards:{}});
+    useEffect(() => {
+        if (!playersLoaded || !clock || refreshing || !window.App.loadLeagueIntelFor) return;
+        let alive = true;
+        const current = () => alive && window.App?.AccountSession?.isCurrent?.() !== false;
+        setPrices({key:scopeKey,intel:{},boards:{}});
+        const eligible = jobs.filter(j => ['dynasty','keeper'].includes(j.format) && j.scope && j.state.currentLeagueId && j.state.rosters.length
+            && /^\d{4}$/.test(j.state.season) && (!clock.season || j.state.season === String(clock.season)));
+        loadEmpirePrices(eligible, current, (id, li) => setPrices(prev => prev.key !== scopeKey ? prev :
+            {...prev, intel:{...prev.intel,[id]:li}})).then(() => {
+            if (current()) setPrices(prev => prev.key === scopeKey ? {...prev, loaded:true} : prev);
+        });
+        return () => { alive = false; };
+    }, [scopeKey, playersLoaded, clock, refreshing, markRetry, playersData]);
+    const leagueIntel = prices.key === scopeKey ? prices.intel : {};
+    const scores = useMemo(() => empireReference(leagueIntel), [leagueIntel]);
+    useEffect(() => {
+        if (markData?.status !== 'ready' || !playersLoaded || refreshing || !window.App.PlayerValue?.portfolioBoard) return;
+        let alive = true;
+        (async () => {
+            for (const {state, format} of jobs) {
+                if (!alive || window.App?.AccountSession?.isCurrent?.() === false) return;
+                if (!['keeper','redraft','chopped','best_ball','dfs'].includes(format) || state.season !== markData.season) continue;
+                const id = state.currentLeagueId;
+                try {
+                    const board = await window.App.PlayerValue.portfolioBoard({leagueId:id, league:state.leagues[0],
+                        playersData, skin:{type:format}, week:markData.week, projectionsData:markData.proj, statsData:markData.stats,
+                        priorData:markData.prior, totalTeams:state.rosters.length});
+                    if (alive && board && window.App?.AccountSession?.isCurrent?.() !== false)
+                        setPrices(prev => prev.key !== scopeKey ? prev : {...prev,boards:{...prev.boards,[id]:{...board,evidence:'current-season'}}});
+                } catch (error) { window.wrLog?.('empire.season',error); }
+            }
+        })();
+        return () => { alive = false; };
+    }, [scopeKey, markData, playersLoaded, playersData, refreshing]);
 
     // Live NFL scores for the wire ticker — the same ESPN scoreboard proxy
     // NflContext already uses for matchup context, just read for score/state
@@ -2198,26 +2259,25 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                 statsData: markData.stats,
                 priorData: markData.prior,
                 projectionsData: markData.proj,
-                playerScores: window.App?.LI?.playerScores || null,
+                playerScores: {},
                 myUserId: sleeperUserId,
                 season: markData.season,
                 week: markData.week,
                 requireCurrentEvidence: true,
             }) || null;
         } catch (e) { window.wrLog?.('empire.marks', e); return null; }
-    }, [enabledLeagues, playersData, markData, sleeperUserId, window.App?.LI_LOADED]);
+    }, [enabledLeagues, playersData, markData, sleeperUserId]);
     // Does this empire contain any long-horizon league? Dynasty vocabulary
     // (contend/rebuild postures, age lenses) only means something if so.
     const posColors = window.App?.POS_COLORS || {};
-    const scoreKey = Object.keys(scores).length + ':' + (window.App?.LI_LOADED ? 'ready' : 'loading');
+    const scoreKey = prices;
     const userName = window.S?.user?.display_name || window.S?.user?.username || 'Commander';
 
     const model = useMemo(() => buildEmpirePortfolioModel({
         allLeagues: enabledLeagues,
         playersData,
         sleeperUserId,
-        scores,
-        seasonalBooks: marks?.byLeague,
+        leagueIntel, week:markData?.week, seasonalBooks: prices.key === scopeKey ? prices.boards : {},
         normPos,
         posLabel: window.App?.posLabel,
         posColors,
@@ -2226,7 +2286,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
         tradeValueTier: window.App?.tradeValueTier,
         assessTeam: typeof window.assessTeamFromGlobal === 'function' ? window.assessTeamFromGlobal : null,
         nowYear: new Date().getFullYear(),
-        liLoaded: !!window.App?.LI_LOADED,
+        liLoaded: !!prices.loaded,
         portfolioCoverage,
     }), [enabledLeagues, playersData, sleeperUserId, scoreKey, portfolioCoverage, marks]);
     const hasLongTerm = model.provinces.some(p => p.format === 'dynasty');
@@ -2235,7 +2295,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
     const actionQueue = useMemo(() => buildEmpireActionQueue(model, rolodex), [model, rolodex]);
     const briefText = useMemo(() => buildEmpireBrief(model, userName), [model, userName]);
     const empireGrudges = useMemo(() => buildEmpireGrudges(enabledLeagues), [enabledLeagues]);
-    const moves = useMemo(() => buildEmpireMoves({ leagues: enabledLeagues, model, scores, playersData, myUserId: sleeperUserId, normPos, tradeEngine: window.App?.TradeEngine, grudges: empireGrudges }), [enabledLeagues, model, scoreKey, empireGrudges]);
+    const moves = useMemo(() => buildEmpireMoves({ leagues: enabledLeagues, model, leagueIntel, playersData, myUserId: sleeperUserId, normPos, tradeEngine: window.App?.TradeEngine, grudges: empireGrudges }), [enabledLeagues, model, scoreKey, empireGrudges]);
     const consolidation = useMemo(() => buildEmpireConsolidation(moves, model), [moves, model]);
     const decisions = useMemo(() => decisionApi?.list?.() || [], [decisionTick]);
     const decisionSummary = useMemo(() => decisionApi?.summary?.(decisions) || { total: 0, active: 0, closed: 0, won: 0, lost: 0, realizedDelta: 0 }, [decisions]);
@@ -2254,7 +2314,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
     const [outlookState, setOutlookState] = useState({});
     const seasonOutlook = outlookState.key===outlookKey ? outlookState.data : {};
     useEffect(() => {
-        if (!playoffService?.load) return;
+        if (!playoffService?.load || detail?.type !== 'outlook') return;
         const controller=new AbortController();
         const signal=controller.signal;
         setOutlookState({key:outlookKey,data:{}});
@@ -2269,7 +2329,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                 .catch(()=>publish({status:'error'}));
         }
         return ()=>controller.abort();
-    },[outlookKey,playoffService]);
+    },[outlookKey,playoffService,detail?.type]);
 
     // ── Trade Desk: reuses the exact single-league TradeCalcTab component
     // (js/trade-calc.js), not a second trade builder — that module is
@@ -2358,7 +2418,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
     const activeFilters = Object.values(filters).filter(Boolean).length;
     const hasNoResults = !filtered.provinces.length && !filtered.assets.length && !filtered.picks.length;
     const [phone, setPhone] = useState(Boolean(window.matchMedia?.('(max-width: 767px)').matches));
-    const [assetView, setAssetView] = useState(resume.current?.assetView || (phone ? 'players' : 'allocation'));
+    const [assetView, setAssetView] = useState(resume.current?.assetView || 'players');
     const [assetQuery, setAssetQuery] = useState(resume.current?.assetQuery || '');
     const [assetLimit, setAssetLimit] = useState(resume.current?.assetLimit || 24);
     useEffect(() => {
@@ -2569,11 +2629,11 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
             >
                 <EmpirePlayerIdentity player={asset} tone={posColors[asset.pos]}>
                     <strong>{asset.name}</strong>
-                    <small className="empire-phone-asset-meta">{[asset.pos, asset.team !== 'FA' && asset.team, asset.age && 'Age ' + asset.age].filter(Boolean).join(' · ')}<br />{asset.leagueName}</small>
+                    <small className="empire-phone-asset-meta"><span>{[asset.pos, asset.team !== 'FA' && asset.team, asset.age && 'Age ' + asset.age].filter(Boolean).join(' · ')}<br /></span>{asset.leagueName}</small>
                 </EmpirePlayerIdentity>
                 <div><span className="empire-pill" style={{ '--tone': posColors[asset.pos] || 'var(--k-d4af37, #d4af37)' }}>{asset.pos}</span></div>
                 <div>{asset.age || '-'}</div>
-                <div className="empire-holding-value"><b>{asset.value != null ? empireCompact(asset.value) : '—'}</b><small>{asset.value != null ? asset.valueLabel : 'Value unavailable'}</small></div>
+                <div className="empire-holding-value" title={asset.quote?.value != null ? [asset.leagueName, asset.quote.season, asset.quote.week && 'Wk ' + asset.quote.week, asset.format === 'keeper' && '60% dynasty ' + asset.quote.dynasty + ' · 40% season ' + asset.quote.seasonal].filter(Boolean).join(' · ') : undefined}><b>{asset.value != null ? asset.value.toLocaleString('en-US') : '—'}</b><small>{asset.value != null ? asset.valueLabel : 'Value unavailable'}</small></div>
                 <div><span className="empire-pill" style={{ '--tone': asset.agePhaseColor }}>{asset.agePhaseLabel}</span></div>
                 <div>{asset.exposureCount > 1 ? asset.exposureCount + 'x' : '-'}</div>
                 <div className="empire-truncate">{asset.leagueName}</div>
@@ -2615,24 +2675,23 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                         <button className="empire-action" type="button" onClick={() => { if (typeof window.openPlayerModal === 'function') window.openPlayerModal(pid); }}>Full Player Card</button>
                     </section>
                     <div className="empire-detail-metrics">
-                        <div className="empire-metric"><span>Valuation basis</span><strong>By league</strong></div>
                         <div className="empire-metric"><span>Exposure</span><strong>{owned.length}/{Math.max(1, model.provinces.length)} leagues</strong></div>
                         <div className="empire-metric"><span>Portfolio Share</span><strong>{model.totals.useValueShare ? empirePercent(owned.reduce((s, a) => s + a.dhq, 0), model.totals.totalDHQ) + '%' : empirePercent(owned.length, Math.max(1, model.assets.length)) + '%'}</strong></div>
-                        <div className="empire-metric"><span>Value Tier</span><strong>{item.tier || firstAsset?.tier || 'Unscored'}</strong></div>
+                        <div className="empire-metric"><span>Value tier</span><strong>{new Set(owned.map(a=>a.tier)).size > 1 ? 'By league' : firstAsset?.tier || 'Unscored'}</strong></div>
                     </div>
                     <section className="empire-panel">
-                        <div className="empire-panel-head"><strong>League Ownership</strong><em>{owned.length} {owned.length === 1 ? 'league' : 'leagues'}</em></div>
+                        <div className="empire-panel-head"><strong>League Ownership</strong></div>
                         <div className="empire-stack">
                             {owned.map(asset => {
                                 const province = model.provinces.find(p => p.id === asset.leagueId);
                                 return (
-                                    <button key={asset.leagueId} className="empire-league-card" style={{ '--tone': province?.tierColor || 'var(--k-d4af37, #d4af37)' }} type="button" onClick={() => setDetail({ type: 'league', leagueId: asset.leagueId })}>
+                                    <button key={asset.leagueId} className="empire-league-card empire-owned-price" style={{ '--tone': province?.tierColor || 'var(--k-d4af37, #d4af37)' }} type="button" onClick={() => setDetail({ type: 'league', leagueId: asset.leagueId })}>
                                         <EmpireLeagueIdentity province={province || { name: asset.leagueName }}>
                                             <strong>{asset.leagueName}</strong>
                                             <span>{[province?.tier, province?.recordLabel].filter(Boolean).join(' · ')}</span>
                                             {!!province?.needs?.length && <em>Needs {province.needs.join(', ')}</em>}
                                         </EmpireLeagueIdentity>
-                                        <b>{asset.value != null ? empireCompact(asset.value) + ' ' + asset.valueLabel : 'Value unavailable'}</b>
+                                        <b>{asset.value != null ? asset.value.toLocaleString('en-US') + ' ' + asset.valueLabel : 'Value unavailable'}</b>
                                     </button>
                                 );
                             })}
@@ -2765,7 +2824,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                     </div>
                 </div>
                 <main className="empire-detail empire-actions-view">
-                    <div className="empire-page-heading"><h1>{actionView === 'journal' ? 'Decision journal' : actionView === 'opportunities' ? 'Trade opportunities' : 'Priority queue'}</h1>
+                    <div className="empire-page-heading"><h1 className="sports-portfolio-sr">{actionView === 'journal' ? 'Decision journal' : actionView === 'opportunities' ? 'Trade opportunities' : 'Priority queue'}</h1>
                         <p>{actionView === 'journal' ? decisionSummary.total + ' tracked decisions' : actionView === 'opportunities' ? moves.length + ' ranked moves' : actionQueue.length + ' portfolio priorities'}</p></div>
                     {actionView === 'priority' && <section className="empire-panel" data-testid="empire-full-priority-queue">
                         <div className="empire-stack">
@@ -2900,14 +2959,10 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
         const netMod = taxes.reduce((s, t) => s + (t.impact || 0), 0) + (grudge.total || 0);
         const needList = (theirA?.needs || []).map(n => (typeof n === 'string' ? n : n.pos)).filter(Boolean);
         const tells = [];
-        if (theirA?.panic >= 3) tells.push('Panic ' + theirA.panic + '/5 — urgency overrides caution. Strike fast.');
-        if (dnaKey === 'DOMINATOR') tells.push('Status-driven — frame your offer as him winning the deal.');
-        if (dnaKey === 'ACCEPTOR') tells.push('Discounts current stars — lead with picks and young upside.');
-        if (dnaKey === 'FLEECER') tells.push('Hunts surplus — lead with clean value; the math still moves linearly.');
-        if (dnaKey === 'STALWART') tells.push('Attached to his roster — never lowball; highlight both-sides upside.');
-        if (grudge.total) tells.push('Your trade history shifts his acceptance by ' + (grudge.total > 0 ? '+' : '') + grudge.total + '%.');
-        needList.slice(0, 2).forEach(p => tells.push('Needs ' + p + ' — your surplus there is the leverage.'));
-        if (!tells.length) tells.push(dynasty ? 'No strong tells — negotiate at fair value.' : 'Review current-season roster fit. Dynasty psychology estimates and keeper surplus are unavailable for this format.');
+        if (theirA?.panic >= 3) tells.push('Modeled roster pressure · ' + theirA.panic + '/5');
+        if (grudge.total) tells.push('Estimated trade history adjustment · ' + (grudge.total > 0 ? '+' : '') + grudge.total + '%');
+        if (needList.length) tells.push('Projected needs · ' + needList.slice(0, 2).join(', '));
+        tells.push(dynasty ? 'Trade interest is unconfirmed.' : 'Keeper costs and dynasty estimates unavailable for this format.');
         return (
             <div className={rootClassName} data-testid="empire-root">
                 <EmpireStyles />
@@ -2930,8 +2985,8 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                     <div className="empire-detail-metrics">
                         <div className="empire-metric"><span>Posture</span><strong style={{ color: posture.color || 'var(--gold)' }}>{posture.label || posture.key}</strong></div>
                         <div className="empire-metric"><span>DNA</span><strong>{dna.label}</strong></div>
-                        <div className="empire-metric"><span>Net psych + grudge</span><strong style={{ color: netMod > 0 ? 'var(--good)' : netMod < 0 ? 'var(--bad)' : 'var(--silver)' }}>{dynasty ? (netMod > 0 ? '+' : '') + netMod + '%' : 'Unavailable'}</strong></div>
-                        <div className="empire-metric"><span>History grudge tax</span><strong>{dynasty ? (grudge.total > 0 ? '+' : '') + (grudge.total || 0) + '%' : 'Unavailable'}</strong></div>
+                        <div className="empire-metric"><span>Estimated adjustment</span><strong style={{ color: netMod > 0 ? 'var(--good)' : netMod < 0 ? 'var(--bad)' : 'var(--silver)' }}>{dynasty ? (netMod > 0 ? '+' : '') + netMod + '%' : 'Unavailable'}</strong></div>
+                        <div className="empire-metric"><span>Trade history effect</span><strong>{dynasty ? (grudge.total > 0 ? '+' : '') + (grudge.total || 0) + '%' : 'Unavailable'}</strong></div>
                     </div>
                     <div className="empire-bridge">
                         <section className="empire-panel">
@@ -2949,7 +3004,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                                         <div className="empire-signal-top"><strong>{t.name}</strong><b style={{ color: t.type === 'BONUS' ? 'var(--good)' : 'var(--bad)' }}>{t.impact > 0 ? '+' : ''}{t.impact}%</b></div>
                                         <span>{t.desc}</span>
                                     </div>
-                                )) : <div className="empire-empty"><strong>No psych taxes</strong>Standard negotiation — no exploitable biases flagged.</div>}
+                                )) : <div className="empire-empty"><strong>No model adjustments</strong></div>}
                             </div>
                         </section>
                     </div>
@@ -2982,7 +3037,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                         </div>
                     </section>
                     <section className="empire-panel">
-                        <div className="empire-panel-head"><strong>Position Market</strong><em>avg DHQ · your exposure · β (leverage)</em></div>
+                        <div className="empire-panel-head"><strong>Position Market</strong><em>Mean dynasty market · your exposure · β</em></div>
                         <div className="empire-floor-matrix" style={{ gridTemplateColumns: '1fr' }}>
                             <div className="empire-table-head" style={{ gridTemplateColumns: '80px 1fr 1.6fr 80px' }}><div>Class</div><div>Mkt Avg</div><div>Your exposure</div><div>β</div></div>
                             {idx.classes.map(c => (
@@ -3162,7 +3217,7 @@ const renderOutlookDetail = () => {
         const mine = sim && sim.rows.find(r => String(r.rosterId) === String(p.roster?.roster_id));
         if (!mine) return { id: p.id, name: p.name, record: p.recordLabel, skip: 'Could not place your roster in the sim.' };
         return {
-            id: p.id, name: p.name, record: p.recordLabel,
+            id: p.id, name: p.name, record: mine.record || p.recordLabel, scope:sim.snapshot?.throughWeek ? 'Through W' + sim.snapshot.throughWeek + ' · ' + sim.playoffTeams + '-team field' : sim.playoffTeams + '-team field',
             projRecord: mine.projWins + '-' + mine.projLosses,
             playoffPct: mine.playoffPct, titlePct: mine.titlePct, byePct: mine.byePct, avgSeed: mine.avgSeed,
             fieldSize: sim.playoffTeams,
@@ -3188,7 +3243,7 @@ const renderOutlookDetail = () => {
                     <div>
                         <h1>{ready.length} of {rows.length} <span style={{ fontSize: '1rem', color: 'var(--silver)' }}>leagues simulated</span></h1>
                         <p>
-                            {bestOdds ? bestOdds.name + ' leads the empire at ' + window.App.PlayoffOdds.formatPct(bestOdds.playoffPct) + ' playoff odds' : 'No leagues have enough games played yet.'}
+                            {bestOdds ? bestOdds.name + ' leads the empire at ' + window.App.PlayoffOdds.formatPct(bestOdds.playoffPct) + ' playoff odds' : null}
                             {bestTitle && bestTitle.titlePct > 0 ? ' · best title shot: ' + bestTitle.name + ' (' + window.App.PlayoffOdds.formatPct(bestTitle.titlePct) + ')' : ''}
                         </p>
                     </div>
@@ -3203,7 +3258,7 @@ const renderOutlookDetail = () => {
                                     <EmpireLeagueIdentity province={provinces.find(p => p.id === row.id) || { name: row.name }}>
                                         <strong>{row.name}</strong>
                                         {row.record ? (
-                                            <span>{row.record}{row.projRecord ? ' → proj ' + row.projRecord : ''}{row.fieldSize ? ' · ' + row.fieldSize + '-team field' : ''}</span>
+                                            <span>{row.record}{row.projRecord ? ' → proj ' + row.projRecord : ''}{row.scope ? ' · ' + row.scope : ''}</span>
                                         ) : null}
                                         {row.skip ? <em>{row.skip}</em> : row.loading ? <em>Simulating…</em> : null}
                                     </EmpireLeagueIdentity>
@@ -3211,7 +3266,11 @@ const renderOutlookDetail = () => {
                                         <div style={{ textAlign: 'right' }}>
                                             <b style={{ color: pctColor(row.playoffPct) }}>{window.App.PlayoffOdds.formatPct(row.playoffPct)} playoffs</b>
                                             <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)' }}>
-                                                {row.titlePct!=null && window.App.PlayoffOdds.formatPct(row.titlePct)+' title'}{row.byePct != null ? ' · ' + window.App.PlayoffOdds.formatPct(row.byePct) + ' bye' : ''}{row.avgSeed != null ? ' · avg seed ' + row.avgSeed : ''}
+                                                {[
+                                                    row.titlePct != null ? window.App.PlayoffOdds.formatPct(row.titlePct) + ' title' : null,
+                                                    row.byePct != null ? window.App.PlayoffOdds.formatPct(row.byePct) + ' bye' : null,
+                                                    row.avgSeed != null ? 'avg seed ' + row.avgSeed : null
+                                                ].filter(Boolean).join(' · ')}
                                             </div>
                                         </div>
                                     ) : null}
@@ -3412,7 +3471,7 @@ const renderScoutDetail = () => {
         <details className="empire-ranking-options" open={phone ? undefined : true}><summary>Sort &amp; board details</summary>
         <div className="empire-detail-metrics">
           <div className="empire-metric"><span>Board Size</span><strong>{s.boardSize}</strong></div>
-          <div className="empire-metric"><span>Dynasty DHQ in view</span><strong>{s.totalDHQ > 0 ? empireCompact(s.totalDHQ) : 'No DHQ'}</strong></div>
+          <div className="empire-metric"><span>Dynasty DHQ in view</span><strong>{s.totalDHQ != null ? empireCompact(s.totalDHQ) : '—'}</strong></div>
           <div className="empire-metric"><span>Multi-League</span><strong>{s.multiCount} of {s.boardSize}</strong></div>
           <div className="empire-metric"><span>Leagues</span><strong>{board.leagueCount}</strong></div>
         </div>
@@ -3448,7 +3507,7 @@ const renderScoutDetail = () => {
                   </EmpirePlayerIdentity>
                   <b style={{ color: posColors[r.pos] || 'var(--gold)' }}>{r.pos}</b>
                   <b>{r.age || '—'}</b>
-                  <b style={{ fontFamily: 'var(--font-mono)' }}>{r.value != null ? empireCompact(r.value) + ' ' + r.valueLabel : r.valueLabel === 'By league' ? 'By league' : 'Unavailable'}</b>
+                  <b style={{ fontFamily: 'var(--font-mono)' }}>{r.value != null ? r.value.toLocaleString('en-US') + ' ' + r.valueLabel : r.valueLabel === 'By league' ? 'By league' : 'Unavailable'}</b>
                   <div className="empire-expo-track" title={r.exposureCount + ' of ' + board.leagueCount + ' leagues'}>
                     <div className="empire-expo-fill" style={{ width: Math.min(100, r.exposurePct) + '%', background: r.multiLeague ? r.agePhaseColor : 'var(--ov-6, rgb(70,70,72))' }} />
                   </div>
@@ -3480,10 +3539,9 @@ const renderScoutDetail = () => {
         const list = filtered.provinces.slice().sort((a, b) => b.wins - a.wins || a.losses - b.losses || a.name.localeCompare(b.name));
         const visible = overview ? list.slice(0, 5) : list;
         return <section className="empire-panel empire-league-ledger" aria-label="League comparison">
-            <div className="empire-panel-head empire-ledger-title"><h2><strong>Leagues</strong></h2>
-                {overview ? <button className="empire-text-action" type="button" onClick={() => openWorkspace('leagues')}>All leagues <span aria-hidden="true">→</span></button>
-                    : <span>{list.length} {list.length === 1 ? 'league' : 'leagues'}</span>}
-            </div>
+            {overview && <div className="empire-panel-head empire-ledger-title"><h2><strong>Leagues</strong></h2>
+                <button className="empire-text-action" type="button" onClick={() => openWorkspace('leagues')}>All leagues <span aria-hidden="true">→</span></button>
+            </div>}
             {visible.length ? <div className="empire-ledger-table">
                 <div className="empire-ledger-columns" aria-hidden="true"><span>League / team</span><span>Official record</span><span>Draft picks</span><span>Portfolio value</span></div>
                 {visible.map(province => {
@@ -3494,8 +3552,7 @@ const renderScoutDetail = () => {
                         style={{ '--tone': province.format === 'dynasty' ? 'var(--cx-accent)' : province.format === 'keeper' ? 'var(--purple)' : 'var(--good)' }}
                         data-empire-origin={'league:' + province.id} onClick={() => showDetail({ type: 'league', leagueId: province.id })}>
                         <EmpireLeagueIdentity province={province}><strong>{province.name}</strong><small>{[format, team].filter(Boolean).join(' · ')}</small></EmpireLeagueIdentity>
-                        <span className="empire-ledger-record"><b>{province.preDraftEmpty ? 'Pre-draft' : province.recordLabel + (!province.isChopped && Number(province.roster?.settings?.ties) ? '-' + province.roster.settings.ties : '')}</b>
-                            {province.isChopped && <small>Survival</small>}</span>
+                        <span className="empire-ledger-record"><b>{province.preDraftEmpty ? 'Pre-draft' : province.recordLabel}</b></span>
                         <span className="empire-ledger-picks"><b>{province.pickFeedPresent ? province.pickCount : '—'}</b><small>{province.pickFeedPresent ? (province.currentDraftUnknown ? 'known picks' : province.pickFeedReady ? 'verified' : 'saved picks') : 'Unverified'}</small></span>
                         <span className="empire-ledger-value"><b>{province.totalValue != null ? empireCompact(province.totalValue) : '—'}</b><small>{province.preDraftEmpty ? 'Pre-draft' : province.totalValue == null ? 'Value unavailable' : province.valueLabel}</small></span>
                     </button>;
@@ -3508,12 +3565,12 @@ const renderScoutDetail = () => {
         const record = bridge.kpis.find(kpi => kpi.key === 'record');
         const recordLeagues = model.provinces.filter(p => !p.isChopped && !p.preDraftEmpty);
         const seasons = [...new Set(model.provinces.map(p => p.league?.season).filter(Boolean))].sort();
-        const recordReady = recordLeagues.some(p => p.wins || p.losses || p.roster?.settings?.ties);
-        const ties = recordLeagues.reduce((sum, p) => sum + (Number(p.roster?.settings?.ties) || 0), 0);
+        const recordReady = recordLeagues.some(p => p.wins || p.losses || p.ties);
+        const ties = recordLeagues.reduce((sum, p) => sum + (p.ties || 0), 0);
         const exposure = model.exposure[0];
         return <section className="empire-portfolio-lead" aria-labelledby="empire-portfolio-title">
             <div className="empire-portfolio-heading"><div>
-                <p>{[seasons.join(' / '), 'Empire'].filter(Boolean).join(' · ')}</p>
+                {seasons.length > 0 && <p>{seasons.join(' / ')}</p>}
                 <h1 id="empire-portfolio-title">Portfolio overview</h1>
             </div><div className="empire-portfolio-scope"><span>{model.provinces.length} {model.coverage.complete ? 'included' : 'loaded'} {model.provinces.length === 1 ? 'league' : 'leagues'}</span>
                 <button type="button" className="empire-text-action" onClick={() => openWorkspace('actions')}>Priorities <span aria-hidden="true">→</span></button>
@@ -3557,7 +3614,7 @@ const renderScoutDetail = () => {
     // the real age of the intel build instead, and reserve "Live" for data
     // that genuinely is fresh.
     const freshness = (() => {
-        const builtAt = Date.parse(window.App?.LI?.builtAt || '');
+        const builtAt = Math.min(...Object.values(leagueIntel).map(li => Date.parse(li?.builtAt)).filter(Number.isFinite));
         if (!Number.isFinite(builtAt)) return null;
         const mins = Math.max(0, Math.round((Date.now() - builtAt) / 60000));
         if (mins <= 15) return { live: true, label: 'Live' };
@@ -3576,8 +3633,8 @@ const renderScoutDetail = () => {
                 <div className="empire-topbar">
                     <button className="empire-back" type="button" aria-label="Back to hub" onClick={onBack}>{"<"}</button>
                     <div className="empire-title">
-                        <strong>{phone && workspace !== 'overview' ? ({ lenses: 'Lenses', assets: 'Assets', leagues: 'Leagues' })[workspace] || 'Empire' : 'Empire'}</strong>
-                        <span>{model.totals.leagues} {model.coverage.complete ? 'leagues' : 'loaded leagues'}</span>
+                        <strong>{workspace === 'lenses' ? 'Lenses' : phone && workspace !== 'overview' ? ({ assets: 'Assets', leagues: 'Leagues' })[workspace] || 'Empire' : 'Empire'}</strong>
+
                     </div>
                     {freshness && model.coverage.complete && model.pickCapital.complete ? (
                         <span className={'empire-live' + (freshness.live ? '' : ' is-stale')} style={{ marginLeft: 12 }}
@@ -3603,8 +3660,8 @@ const renderScoutDetail = () => {
                         onEnterLeague(league, tab, true);
                     }} />}
                 {workspace === 'overview' && !!model.provinces.length && overviewLead()}
-                {workspace === 'leagues' && <div className="empire-page-heading"><h1>League comparison</h1><p>{model.provinces.length} {model.coverage.complete ? 'included leagues' : 'loaded leagues'} · Official records</p></div>}
-                {workspace === 'assets' && <div className="empire-page-heading"><h1>{assetView === 'players' ? 'Players & picks' : assetView === 'exposure' ? 'Player exposure' : 'Asset allocation'}</h1><p>{model.exposure.length} distinct players across {model.provinces.length} {model.coverage.complete ? 'leagues' : 'loaded leagues'}</p></div>}
+                {workspace === 'leagues' && <div className="empire-page-heading"><h1 className="sports-portfolio-sr">League comparison</h1><p>{model.provinces.length} {model.coverage.complete ? 'included' : 'loaded'} {model.provinces.length === 1 ? 'league' : 'leagues'}</p></div>}
+                {workspace === 'assets' && <div className="empire-page-heading"><h1 className="sports-portfolio-sr">{assetView === 'players' ? 'Players & picks' : assetView === 'exposure' ? 'Player exposure' : 'Asset allocation'}</h1><p>{model.exposure.length} distinct players across {model.provinces.length} {model.coverage.complete ? 'leagues' : 'loaded leagues'}</p></div>}
                 {workspace !== 'lenses' && <>
                 <div className="empire-viewbar" aria-label="Empire portfolio views">
                     <span className="empire-filter-label">View</span>
@@ -3707,7 +3764,7 @@ const renderScoutDetail = () => {
                             <section className="empire-bridge" data-testid="empire-arbitrage">
                                 <div className="empire-panel" style={{ gridColumn: '1 / -1' }}>
                                     <div className="empire-panel-head">
-                                        <strong>Value differences across leagues</strong>
+                                        <strong>Season index · by league</strong>
                                     </div>
                                     {mineTotal > 0 ? (
                                         <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
@@ -3750,7 +3807,7 @@ const renderScoutDetail = () => {
                                             );
                                         }) : <div className="empire-empty"><strong>No owned spreads right now</strong>Nothing you roster carries a big enough gap between leagues. Switch to "All" for market intel.</div>}
                                     </div>
-                                    <details className="empire-method"><summary>How prices are calculated</summary><p>Seasonal prices use each league’s scoring, roster slots, and team count.</p></details>
+                                    <details className="empire-method"><summary>Season index method</summary><p>Seasonal prices use each league’s scoring, roster slots, and team count.</p></details>
                                     {availableRows.length > 3 ? (
                                         <div className="empire-section-footer">
                                             <button className="empire-action" type="button" onClick={() => setArbExpanded(v => !v)}>{arbExpanded ? 'Show less' : 'Show ' + Math.min(12, availableRows.length) + ' opportunities'} {arbExpanded ? '↑' : '↓'}</button>
@@ -3823,10 +3880,10 @@ const renderScoutDetail = () => {
                             </div>
                             <details className="empire-asset-map" open={phone ? undefined : true}><summary>Top valued assets</summary><div className="empire-tilegrid">
                                 {[...model.assets].filter(a => a.value != null).sort((a, b) => a.valueBasis.localeCompare(b.valueBasis) || b.value - a.value).slice(0, 48).map((a, i) => (
-                                    <button key={a.pid + ':' + a.leagueId + ':' + i} type="button" className="empire-tile" title={a.name + ' · ' + empireCompact(a.value) + ' ' + a.valueLabel + ' · ' + (a.agePhaseLabel || '')} style={{ flexGrow: model.totals.valueBasis === 'mixed' ? 1 : Math.max(1, Math.round(a.value / 800)), borderColor: a.agePhaseColor }} onClick={() => setDetail({ type: 'player', pid: a.pid })}>
+                                    <button key={a.pid + ':' + a.leagueId + ':' + i} type="button" className="empire-tile" title={a.name + ' · ' + a.value.toLocaleString('en-US') + ' ' + a.valueLabel + ' · ' + (a.agePhaseLabel || '')} style={{ flexGrow: model.totals.valueBasis === 'mixed' ? 1 : Math.max(1, Math.round(a.value / 800)), borderColor: a.agePhaseColor }} onClick={() => setDetail({ type: 'player', pid: a.pid })}>
                                         <EmpirePlayerIdentity player={a} tone={posColors[a.pos]}>
                                             <strong className="empire-tile-name">{a.name}</strong>
-                                            <small>{empireCompact(a.value)} {a.valueLabel}</small>
+                                            <small>{a.value.toLocaleString('en-US')} {a.valueLabel}</small>
                                         </EmpirePlayerIdentity>
                                     </button>
                                 ))}
@@ -3947,7 +4004,7 @@ function buildCommandBridge(input) {
 
     const kpis = [
         { key: 'value', label: 'Empire Value', value: totals.valueBasis === 'mixed' ? 'By league' : totals.totalValue === null ? 'Unavailable' : fmtK(totals.totalValue === undefined ? totals.totalDHQ : totals.totalValue),
-          sub: (totals.valueBasis === 'mixed' ? 'Different value bases; open a league' : totals.valueBasis === 'seasonal' ? 'League-scored season value' : totals.valueBasis === 'unknown' ? 'Format or holdings unavailable' : 'Dynasty DHQ') + (model.coverage?.complete === false ? ' · loaded leagues only' : ''),
+          sub: totals.valueBasis === 'mixed' ? (model.coverage?.complete === false ? 'Loaded leagues only' : '') : (totals.valueBasis === 'seasonal' ? 'League-scored season value' : totals.valueBasis === 'keeper' ? 'Keeper blend' : totals.valueBasis === 'unknown' ? 'Format or holdings unavailable' : 'Dynasty DHQ') + (model.coverage?.complete === false ? ' · loaded leagues only' : ''),
           delta: (totals.valueBasis === undefined || totals.valueBasis === 'dynasty') && dhqDelta != null ? { dir: dir(dhqDelta), pct: dhqPct } : null },
         { key: 'record', label: 'Record', value: (rec.wins || 0) + '–' + (rec.losses || 0),
           sub: winPctStr + (games ? ' · ' + playoffSpots + ' in playoff spots' : '') + (choppedNote ? ' · ' + choppedNote : '') },

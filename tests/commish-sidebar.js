@@ -357,3 +357,16 @@ const deferred = () => { let resolve, reject; const promise = new Promise((done,
         console.log('PASS Settings distinguishes cloud/cache/local choices and requires explicit legacy sync with guarded44px actions');
     }
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+{
+    const h = harness();
+    const groups = [{ name: 'Reports', dormant: true, hubs: [
+        {hub:'programmes',name:'Weekly Recaps',dormant:true},
+        {hub:'network',name:'The Coefficient',dormant:true},
+    ] }];
+    const tree = h.render('WrCommishSidebar', {groups,active:'programmes',managedCount:1,leagueCount:1});
+    assert.equal((text(tree).match(/Preseason/g) || []).length, 1);
+    assert.doesNotMatch(text(tree), /WK 1|Week 1/);
+    assert(!nodes(tree).some(n => /Week 1/.test(n.props?.title)));
+    console.log('PASS dormant reports show preseason once without assuming a Week 1 start');
+}

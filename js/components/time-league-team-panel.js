@@ -920,7 +920,7 @@
                             lastFiled.current === filedKey || alreadyClaimed
                                 ? h('button', { type: 'button', className: 'tl-btn primary', disabled: filing || Boolean(cancelling), onClick: reviewPending }, 'Review pending claims')
                                 : h('button', { className: 'tl-btn primary', disabled: !canFile, 'aria-describedby': claimProblem ? 'vault-claim-problem' : undefined, onClick: fileClaim }, filing ? 'FILING…' : '⚖ FILE CLAIM')))
-                        : !claimMessage && h('p', { className: 'tl-empty' }, 'Pick a target from the wire to build a claim.'),
+                        : null,
                     h('p', { className: 'tl-hint', style: { marginTop: 8 } }, faab ? 'Blind bid — highest offer wins; ties break by worst record.' : 'Processing order: reverse standings — worst record first.')),
                 h('section', { className: 'tl-card tl-pending-claims', ref: pendingRef, tabIndex: -1, 'aria-label': 'Your pending claims' },
                     h('div', { className: 'tl-card-title' }, h('span', null, 'Pending claims'), h('small', null, mine.length ? `${mine.length} pending · Your desk` : 'Your desk')),

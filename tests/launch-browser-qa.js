@@ -354,7 +354,7 @@ async function testCheckoutFlow(context, baseUrl, network, failures) {
   expect(network.checkout.length > 0, `checkout endpoint was not called; alert="${alertText || ''}" url="${page.url()}"`);
   const request = network.checkout.at(-1);
   expect(request?.auth === `Bearer ${QA_TOKEN}`, 'checkout request did not include the app session token');
-  expect(request?.body?.productSlug === 'war_room', 'standard checkout did not request war_room');
+  expect(request?.body?.productSlug === 'dhq' && request.body.billing === 'monthly', 'default checkout must request monthly Dynasty HQ Pro');
   expect(request?.body?.successUrl?.includes('payment=success'), 'checkout success URL missing payment=success');
   await page.close();
 }

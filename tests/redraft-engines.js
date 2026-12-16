@@ -67,7 +67,7 @@ test('luck: expected wins and luck are consistent', () => {
 
 test('luck: unplayed weeks are dropped by the fetch gate, zero-score rows still count in compute', () => {
   const withDead = { ...weeklyScores, 4: [{ rosterId: 1, points: 0, matchupId: 'a' }, { rosterId: 2, points: 0, matchupId: 'a' }, {rosterId:3,points:0,matchupId:'b'}, {rosterId:4,points:0,matchupId:'b'}] };
-  // buildLedger trusts its input; the "≥2 real scores" gate lives in fetchWeeklyScores.
+  // A complete zero-score week is valid when supplied as settled history.
   const { weeks } = Luck.buildLedger({ league: luckLeague, weeklyScores: withDead });
   assert.deepStrictEqual(weeks, [1, 2, 3, 4]);
 });
@@ -305,14 +305,14 @@ async function testAsync(name, fn) {
       calls.push(w);
       // Weeks 1–3 played; 4–5 all zeros (unplayed) → must be dropped, so an
       // in-progress or future week can't hand everyone an 0-11 all-play line.
-      if (w >= 4) return Promise.resolve([{ roster_id: 1, points: 0, matchup_id: 'a' }, { roster_id: 2, points: 0, matchup_id: 'a' }]);
+      if (w >= 4) return Promise.resolve(luckLeague.rosters.map(({roster_id})=>({roster_id, points:0, matchup_id:roster_id<=2?'a':'b'})));
       return Promise.resolve([{ roster_id: 1, points: 100 + w, matchup_id: 'a' }, { roster_id: 2, points: 90, matchup_id: 'a' }, {roster_id:3,points:65,matchup_id:'b'}, {roster_id:4,points:60,matchup_id:'b'}]);
     };
     try {
       const league = { league_id: 'L1', rosters: luckLeague.rosters, users: luckLeague.users };
       const got = await Luck.fetchWeeklyScores({ league, throughWeek: 5 });
       assert.deepStrictEqual(calls.slice().sort((a, b) => a - b), [1, 2, 3, 4, 5], 'fetches every week up to throughWeek');
-      assert.deepStrictEqual(Object.keys(got).map(Number).sort((a, b) => a - b), [1, 2, 3], 'weeks without two real scores are dropped');
+      assert.deepStrictEqual(Object.keys(got).map(Number).sort((a, b) => a - b), [1, 2, 3], 'unconfirmed all-zero weeks are dropped');
     } finally { delete globalThis.fetchMatchups; }
   });
 

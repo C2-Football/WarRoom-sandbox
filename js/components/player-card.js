@@ -160,11 +160,10 @@
             const cell = { padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap', borderBottom: '1px solid var(--ov-4, #333)', fontSize: '14px' };
             content = h('div', { style: { overflowX: 'auto' }, tabIndex: 0, role: 'region', 'aria-label': 'Weekly fantasy scoring table' },
                 h('table', { style: { width: '100%', borderCollapse: 'collapse', fontVariantNumeric: 'tabular-nums' } },
-                    h('caption', { style: { textAlign: 'left', padding: '8px 0', fontSize: '14px' } }, 'One row per week · swipe for more stats'),
                     h('thead', null, h('tr', null, ['Week','Fantasy pts',...keys.map(k => labels[k]),'Status'].map(label => h('th', { key: label, scope: 'col', style: cell }, label)))),
                     h('tbody', null, load.rows.map(game => {
                         const raw = game.raw;
-                        const points = raw ? engine.score(raw, scoring, pos) : null;
+                        const points = raw ? engine.score(raw, scoring, pos, { period: 'week', season, week: game.week, nativeOnly: engine.nativeOnly?.(league) }) : null;
                         return h('tr', { key: game.week },
                             h('th', { scope: 'row', style: {...cell, position: 'sticky', left: 0, background: 'var(--surf-solid, #15171b)'} }, 'W' + game.week),
                             h('td', { style: {...cell, color: 'var(--text-primary)', fontWeight: 700} }, Number.isFinite(points) ? points.toFixed(1) : '—'),
@@ -190,17 +189,21 @@
         }, [key]);
         const stats = data?.key === key ? data.stats : null;
         const engine = window.App?.LeagueStats;
-        const row = stats?.[pid] && engine?.buildRows({statsByPid:{[pid]:stats[pid]},playersData:{[pid]:player},league:{scoring_settings:scoring}})[0];
-        const ppg = row?.gp > 0 && Number.isFinite(row.fantasyPoints) ? row.fantasyPoints / row.gp : null;
+        const row = stats?.[pid] && engine?.buildRows({statsByPid:{[pid]:stats[pid]},playersData:{[pid]:player},league:{...league,rosters:[],users:[],scoring_settings:scoring,season}})[0];
+        const ppg = engine?.value(row, 'fantasyPoints', { perGame: true }) ?? null;
         const current = season === String(window.S?.nflState?.season || new Date().getFullYear());
         const week = window.App?.WeeklyProj?.currentWeek?.();
+        const type = window.App?.LeagueSkin?.build?.({league})?.type;
+        const cached = current && window.App?.PlayerValue?.rosState?.();
         const board = React.useMemo(() => {
-            if (!stats || !current) return null;
-            try {
-                const cached = window.App?.PlayerValue?.rosState?.();
-                if (cached && String(cached.leagueId) === String(league.league_id || league.id) && Number(cached.week) === Number(week)) return cached;
-                return window.App?.PlayerValue?.computePrices?.({league,leagueId:league.league_id || league.id,scoring,playersData,statsData:stats,priorData:window.S?.priorData,week}); } catch (_) { return null; }
-        }, [stats, current, league, scoring, playersData, week]);
+            if (!current) return null;
+            if (cached && String(cached.leagueId) === String(league.league_id || league.id)
+                && Number(cached.week) === Number(week) && (!cached.format || cached.format === type)) return cached;
+            // Dynasty exposes ROS as a separate comparison, never as the holding price.
+            if (type !== 'dynasty' || !stats) return null;
+            return window.App?.PlayerValue?.computePrices?.({league,leagueId:league.league_id || league.id,scoring,
+                playersData,statsData:stats,priorData:window.S?.priorData,week}) || null;
+        }, [type,cached,current,stats,league,scoring,playersData,week]);
         let projection = null;
         try { if (stats && current) { const forecast = window.App?.WeeklyProj?.projectPlayer?.(pid,{playersData,statsData:stats,priorData:window.S?.priorData,scoring,week}); if (forecast?.available) projection = forecast.points?.median; } } catch (_) { /* Missing forecasts stay unknown. */ }
         const fmt = (n, digits = 1) => Number.isFinite(n) ? n.toLocaleString(undefined,{minimumFractionDigits:digits,maximumFractionDigits:digits}) : '—';
@@ -210,14 +213,15 @@
             {label:'Avg PPG',value:fmt(ppg),help:season + ' actual fantasy points per game'},
             {label:week ? 'Week ' + week + ' proj' : 'Week proj',value:fmt(projection),help:'Projected fantasy points this week'}
         ];
-        const type = window.App?.LeagueSkin?.build?.({league})?.type;
         return h('section', {'aria-label':'Fantasy decision stats',style:{padding:'14px 20px'}},
+            type === 'keeper' ? h('details',null,
+                h('summary',null,'Keeper blend · ',fmt(dhq,0)),
+                h('p',null,'60% dynasty · ',fmt(window.App?.PlayerValue?.quote?.(pid,{league,skin:{type}})?.dynasty,0),' + 40% season · ',fmt(board?.values?.[pid],0))) :
             type === 'dynasty' ? h('p',null,'DHQ dynasty value: ',fmt(dhq,0)) : null,
             h('dl', { className: 'dhq-player-metrics' }, cells.map(cell =>
                 h('div', { key: cell.label, title: cell.help },
                     h('dt', null, cell.label), h('dd', null, cell.value))
-            )),
-            h('p',{style:{fontSize:'14px',color:'var(--silver)'}},'Avg PPG: ' + season + ' actuals · ROS pts: remaining-season projection. Season value is a rating, not points.'));
+            )));
     }
 
     // ── Main component ────────────────────────────────────────────
@@ -437,7 +441,8 @@
                 .catch(e => { if (alive) {setHistoryError(e.message);setValueHistory([]);} });
             return () => { alive = false; };
         }, [tab, pid, currentLeague?.league_id, historyFormat]);
-        const scoutingSeason = window.S?.nflState?.season || window.S?.season || new Date().getFullYear();
+        const scoutingSeason = currentLeague?.season || window.S?.nflState?.season || window.S?.season || new Date().getFullYear();
+        const nativeScoring = window.App?.LeagueStats?.nativeOnly?.(currentLeague);
         const scoutingScoring = scoringSettings || currentLeague.scoring_settings;
         useEffect(() => {
             if (tab !== 'scouting' || !pid) return;
@@ -456,10 +461,10 @@
             } else setSchedulePending(false);
             // Game-by-game log.
             if (A.GameLog && A.GameLog.buildPlayerLog) {
-                A.GameLog.buildPlayerLog(pid, season, { playersData, scoring }).then(r => { if (alive) setGameLog(r || []); }).catch(() => { if (alive) setGameLog([]); });
+                A.GameLog.buildPlayerLog(pid, season, { playersData, scoring, nativeOnly: nativeScoring }).then(r => { if (alive) setGameLog(r || []); }).catch(() => { if (alive) setGameLog([]); });
             } else if (alive) setGameLog([]);
             return () => { alive = false; };
-        }, [tab, pid, scoutingSeason, scoutingScoring, playersData]);
+        }, [tab, pid, scoutingSeason, scoutingScoring, playersData, nativeScoring]);
 
         if (!p) return null;
 
@@ -472,7 +477,9 @@
         const activeLeagueId = currentLeague.league_id || currentLeague.id || window.S?.currentLeagueId;
         const loadedIntel = window.App?.LI;
         const intel = loadedIntel?.sourceLeagueId && String(loadedIntel.sourceLeagueId) !== String(activeLeagueId) ? null : loadedIntel;
-        const dhq = intel?.playerScores?.[pid] ?? null;
+        const currentSkin = window.App?.LeagueSkin?.build?.({league:currentLeague}) || window.App?.LeagueSkin?.getCurrent?.();
+        const price = window.App?.PlayerValue?.quote?.(pid, {league:currentLeague, skin:currentSkin});
+        const dhq = price ? price.value : intel?.playerScores?.[pid] ?? null;
         const meta = intel?.playerMeta?.[pid] || {};
         const st = statsData?.[pid] || {};
         const curve = typeof window.App?.getAgeCurve === 'function'
@@ -492,8 +499,8 @@
         const playerFormatReasons = leagueProfile && typeof window.App?.Intelligence?.buildPlayerFormatReasons === 'function'
             ? window.App.Intelligence.buildPlayerFormatReasons({ player: p, pos: nPos, profile: leagueProfile }).slice(0, 3)
             : [];
-        const ppgRaw = typeof window.App?.calcPPG === 'function' ? window.App.calcPPG(st, sc) : 0;
-        const ppg = ppgRaw > 0 ? +ppgRaw.toFixed(1) : (meta.ppg || 0);
+        const ppgRaw = window.App?.calcPPG?.(st, sc, nPos, { season: currentLeague?.season, nativeOnly: window.App.LeagueStats?.nativeOnly?.(currentLeague) });
+        const ppg = Number.isFinite(ppgRaw) ? +ppgRaw.toFixed(1) : null;
         const trend = meta.trend || 0;
         const trendBadge = window.App?.classifyTrend?.(trend) || null;
         const playerContext = typeof window.App?.Intelligence?.buildPlayerContext === 'function'
@@ -545,24 +552,13 @@
             window.App.Intelligence.publishRecommendations('player-card', [rosterRecommendation], { surface: 'player-card', playerId: pid });
         }
         const tier = tierFromDhq(dhq);
-        const depthChart = Number(p.depth_chart_order) > 0
-            ? (pos + p.depth_chart_order)
-            : null;
-        const dhqContext = meta.statusReason
-            ? (meta.statusReason + (meta.roleLabel ? ' · ' + meta.roleLabel : ''))
-            : [meta.roleLabel, meta.opportunityLabel].filter(Boolean).join(' · ');
+        const depthChart = meta.roleLabel || (Number(p.depth_chart_order) > 0 ? nPos + p.depth_chart_order : null);
+        const injury = String(p.injury_status || '').trim();
+        const dhqContext = meta.statusReason || meta.opportunityLabel;
         const dhqContextCol = meta.statusReason ? 'var(--k-e74c3c, #e74c3c)'
-            : meta.roleMult && meta.roleMult < 0.9 ? 'var(--k-f0a500, #f0a500)'
-                : meta.opportunityMult && meta.opportunityMult < 1 ? 'var(--k-f0a500, #f0a500)'
-                    : 'var(--text-muted)';
-        // "Alex NFL Fit" — deterministic real-situation read from the engine's
-        // signals (depth-chart role, named blockers + PPG, status, trend). No LLM
-        // here to keep card opens cheap; the draft board layers a live read on top.
-        // Seeded-template Alex verdict copy ("upside hold, not a weekly starter")
-        // → Pro at render (clean absence), matching draft-room's teamFitInsight
-        // gate; the raw dhqContext facts line above it stays free.
+            : meta.opportunityMult && meta.opportunityMult < 1 ? 'var(--k-f0a500, #f0a500)' : 'var(--text-muted)';
         const nflFit = (() => {
-            try { return intel ? window.App?.computeNFLFit?.(pid, { pos, player: p, dhq }) || null : null; }
+            try { return intel ? window.App?.computeNFLFit?.(pid, { pos, player: p, dhq, profile: true }) || null : null; }
             catch (e) { return null; }
         })();
         const fitNarrative = nflFitText === undefined ? nflFit?.narrative : nflFitText;
@@ -586,20 +582,15 @@
         // customAwards is computed above (hoisted for stable hook order).
 
         // ── Action handlers ────────────────────────────────────────
-        function goCompare() {
-            try {
-                // Player-vs-player Compare (Players mode). Fall back to the legacy
-                // team-vs-team deep-link if the newer global isn't present.
-                if (typeof window.wrComparePlayers === 'function') window.wrComparePlayers(pid);
-                else if (typeof window.wrOpenCompare === 'function') window.wrOpenCompare(pid);
-            } catch (e) { /* noop */ }
-            onClose && onClose();
+        function goCompare(event) {
+            const compare = window.wrComparePlayers || window.wrOpenCompare;
+            compare?.(pid, { source: 'player-card', trigger: event?.currentTarget, onCommit: onClose });
         }
         function goTradeBuilder() {
             window._wrTradeBuilderTarget = { pid, returnTab: typeof S.activeTab === 'string' ? S.activeTab : 'myteam', ts: Date.now() };
             onClose && onClose();
-            if (typeof window.wrNavigateTab === 'function') window.wrNavigateTab('trades');
-            else if (typeof window.setActiveTab === 'function') window.setActiveTab('trades');
+            if (typeof window.wrNavigateTab === 'function') window.wrNavigateTab('trades', { view: 'builder' });
+            else if (typeof window.setActiveTab === 'function') window.setActiveTab('trades', { view: 'builder' });
             window.dispatchEvent(new CustomEvent('wr:open-trade-builder', { detail: window._wrTradeBuilderTarget }));
         }
         function goTradeFinder() {
@@ -652,7 +643,7 @@
             const compressed = compressHistory(historyRows || []);
             return React.createElement(React.Fragment, null,
                 React.createElement(PlayerFantasySummary, { pid, player: p, league: currentLeague, scoring: sc, playersData, dhq }),
-                !inlineDraft && dhqContext && React.createElement('div', {
+                !inlineDraft && dhqContext && dhqContext !== depthChart && dhqContext !== injury && React.createElement('div', {
                     style: {
                         margin: '12px 20px 0',
                         padding: '9px 11px',
@@ -914,11 +905,11 @@
                                     padding: '2px 8px', borderRadius: 'var(--card-radius-xs, 5px)', whiteSpace: 'nowrap',
                                     color: trendBadge.color, border: '1px solid ' + window.wrAlpha(trendBadge.color, '55'), background: window.wrAlpha(trendBadge.color, '18'),
                                 }
-                            }, trendBadge.glyph + ' ' + trendBadge.label)
+                            }, trendBadge.glyph + ' ' + (trendBadge.pct > 0 ? '+' : '') + trendBadge.pct + '% PPG YoY')
                         ),
                         // Single-row identity strip — no redundant profile block below
                         React.createElement('div', { style: { fontSize: 'var(--text-body, 1rem)', color: 'var(--k-d0d0d0, #d0d0d0)', marginTop: '2px' } },
-                            [nPos, team, window.App?.NFLByes?.label(p, window.App.NFLByes.seasonFor(currentLeague)) || 'Bye —', 'Age ' + (age || '?'), heightWeight, p.college].filter(Boolean).join(' · ')
+                            [nPos, team, window.App?.NFLByes?.label(p, window.App.NFLByes.seasonFor(currentLeague)) || 'Bye —', 'Age ' + (age || '?'), injury].filter(Boolean).join(' · ')
                         )
                     ),
                     !embedded && React.createElement('button', {
@@ -946,7 +937,7 @@
                 // Actions — Compare, Trade Finder, Tag As (no News button).
                 // Phone (D4 polish): the 4 buttons ride a 2-up grid of 44px
                 // targets (never a sideways pan); desktop keeps the flex row.
-                React.createElement('div', { className: 'dhq-player-actions', style: { padding: '14px 20px', display: 'flex', flexWrap: 'wrap', gap: '8px', borderTop: '1px solid var(--ov-4, rgba(255,255,255,0.06))', position: 'relative', ...(isPhone ? { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)' } : null) } },
+                React.createElement('div', { className: 'dhq-player-actions', style: { padding: '14px 20px', display: 'flex', flexWrap: 'wrap', gap: '8px', borderTop: '1px solid var(--ov-4, rgba(255,255,255,0.06))', position: 'relative', ...(isPhone ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, max(48%, 8.25rem)), 1fr))' } : null) } },
                     React.createElement('button', { onClick: goCompare, style: btnStyle() }, 'Compare'),
                     React.createElement('button', { onClick: cardAction.kind === 'trade' ? goTradeBuilder : goPrimaryAction, style: btnStyle('primary') }, cardAction.kind === 'trade' ? 'Build a trade' : cardAction.label),
                     cardAction.kind === 'trade' && React.createElement('button', { onClick: goTradeFinder, style: btnStyle() }, 'Find offers'),
@@ -1016,10 +1007,19 @@
 	                    entityId: pid,
 	                    metadata: { source: options?.context || 'player_card' },
 	                });
-	                setState({ pid, options: options || {} });
+	                if (!options?.restoring) window.WR.Journey?.detail(pid, true);
+                    setState({ pid, options: options || {} });
 	            };
-            window.WR.closePlayerCard = function () { setState(null); };
-            return () => { /* Do not clear globals on unmount; host is persistent */ };
+            const onReturn = () => {
+                if (!window.WR.Journey?.current().context?.player) setState(null);
+            };
+            window.addEventListener('popstate', onReturn);
+            window.WR.closePlayerCard = () => {
+                setState(null);
+                // A trade/waiver action may route in the same event.
+                Promise.resolve().then(() => window.WR.Journey?.closeDetail());
+            };
+            return () => window.removeEventListener('popstate', onReturn);
         }, []);
 
         if (!state) return null;
@@ -1038,7 +1038,7 @@
             scoringSettings: sc,
             initialTab: state.options.tab,
             context: state.options.context,
-            onClose: () => setState(null)
+            onClose: window.WR.closePlayerCard
         });
     }
 

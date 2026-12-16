@@ -167,6 +167,8 @@ function buildLeagueOverviewCup({ cup, week, rosterId, finishes = {}, liveScores
 }
 
 function buildLeagueOverviewOutlook({ board, roster, league, week, games, playersData, projections, odds, name, chopped = false }) {
+    const spectator = window.App.Chopped?.spectator?.(league, roster);
+    if (spectator) return { headline:spectator.label, detail:null, finishes:{}, result:null, final:false, playoff:null };
     const live = window.App.LeagueLiveScores;
     const valid = board?.supported && board.week === week && !board.error && ['ready','refreshing'].includes(board.status);
     const rows = valid ? board.rows || [] : [];
@@ -211,6 +213,8 @@ function buildLeagueOverviewOutlook({ board, roster, league, week, games, player
 // Proactive overview uses reported starters and the current NFL schedule. It never
 // treats a missing feed as a healthy lineup, or a schedule time as a league lock rule.
 function buildLeagueOverviewDecision({ league, roster, playersData = {}, skin, week, games = [], now = Date.now() }) {
+    const spectator = window.App?.Chopped?.spectator?.(league, roster);
+    if (spectator) return { week, spectator, flags: [], lockedFlags: [], starterProgress: {}, finalTeams: new Set(), next: null, nextStarterGame: null };
     const positions = (league?.roster_positions || []).filter(pos => !['BN', 'IR', 'TAXI', 'RESERVE'].includes(String(pos).toUpperCase()));
     const automatic = skin?.type === 'best_ball' || Number(league?.settings?.best_ball) === 1;
     const known = !!roster && Array.isArray(roster.starters);
@@ -397,7 +401,7 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
     const nextStarters = decision.nextStarterGame ? decision.startersInNextStarterGame : decision.startersInNext;
     const nextLabel = nextGame ? new Date(nextGame.kickoff).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : null;
     const scheduleLabel = nextLabel ? (decision.nextStarterGame ? 'Your next kickoff · ' : 'Next NFL kickoff · ') + nextLabel
-        : decision.live ? 'NFL games are underway' : decision.complete ? 'This week’s NFL games are complete' : current.status === 'loading' ? 'Checking kickoff times…' : 'Kickoff times unavailable';
+        : decision.live ? 'NFL games are underway' : decision.complete ? 'This week’s NFL games are complete' : current.status === 'loading' ? 'Checking kickoff times…' : 'Kickoff times unavailable. Verify before changing starters.';
     const actionableFlags = current.status === 'ready' ? decision.flags.filter(flag => flag.gameStatus === 'upcoming' || (decision.next && ['bye', 'empty', 'unsigned'].includes(flag.kind))) : [];
     const ask = () => {
         const topics = [showLineup && 'lineup', showPerformance && 'finished-player performance', showLeagueOutlook && 'league outlook', cup && 'Cup outlook'].filter(Boolean);
@@ -424,16 +428,10 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
     };
     const primaryFlag = actionableFlags[0];
     const primaryMove = (() => {
+        if (decision.spectator) return null;
         if (decision.automatic) return { message: 'Review your roster depth.', detail: 'Your league sets the scoring lineup automatically.', action: 'Roster', tab: 'myteam' };
-        if (!decision.known) return { message: 'Review your starting lineup.', detail: 'Starter details have not loaded yet.', action: 'Game Day', tab: 'lineup' };
-        if (!primaryFlag) {
-            if (current.status === 'loading') return { message: 'Review your starting lineup.', action: 'Game Day', tab: 'lineup' };
-            if (current.status !== 'ready') return { message: 'Review your starting lineup.', detail: 'Verify kickoff times before changing a starter.', action: 'Game Day', tab: 'lineup' };
-            if (decision.live) return { message: 'Follow your remaining starters.', action: 'Game Day', tab: 'lineup' };
-            if (decision.complete) return { message: 'See how the week finished.', action: 'Results', tab: 'central' };
-            return { message: 'Review your starters and bench.', action: 'Game Day', tab: 'lineup' };
-        }
-        if (primaryFlag.kind === 'empty') return { message: 'Fill your ' + primaryFlag.name + '.', detail: 'Your starting lineup has an open spot.', action: 'Game Day', tab: 'lineup' };
+        if (!decision.known || !primaryFlag) return null;
+        if (primaryFlag.kind === 'empty') return { message: 'Fill your ' + primaryFlag.name + '.', action: 'Game Day', tab: 'lineup' };
         if (primaryFlag.kind === 'bye') return { message: 'Replace ' + primaryFlag.name + '.', detail: 'Bye this week.', action: 'Game Day', tab: 'lineup' };
         if (primaryFlag.kind === 'out') return { message: (primaryFlag.gameStatus === 'upcoming' ? 'Replace ' : 'Check availability for ') + primaryFlag.name + '.', detail: 'Listed unavailable for an upcoming game.', action: 'Game Day', tab: 'lineup' };
         if (primaryFlag.kind === 'unsigned') return { message: 'Replace ' + primaryFlag.name + '.', detail: 'No NFL team is listed.', action: 'Game Day', tab: 'lineup' };
@@ -443,6 +441,7 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
     const starterProgress = [['live', 'playing now'], ['upcoming', 'yet to play'], ['final', 'finished']]
         .filter(([status]) => decision.starterProgress[status])
         .map(([status, label]) => decision.starterProgress[status] + ' ' + label).join(' · ');
+    if (decision.spectator) return null;
     const renderFormPlayer = player => {
         const direction = player.delta == null || Math.abs(player.delta) < 0.05 ? 'neutral' : player.delta > 0 ? 'above' : 'below';
         return <li key={player.pid} data-trend={direction}>
@@ -477,22 +476,27 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
             </div>}
             {showPlayoffs && <div className="mc-week-impact" aria-label="Your playoff impact">
                 <strong>Playoff outlook</strong>
-                {outlook.playoff ? <>
-                    <p>{window.App?.PlayoffOdds?.formatPct?.(outlook.playoff.current) ?? outlook.playoff.current+'%'} entering the week · <span data-tone="good">{window.App?.PlayoffOdds?.formatPct?.(outlook.playoff.ifWin) ?? outlook.playoff.ifWin+'%'} with a win</span> · <span data-tone="bad">{window.App?.PlayoffOdds?.formatPct?.(outlook.playoff.ifLose) ?? outlook.playoff.ifLose+'%'} with a loss</span></p>
-                    {outlook.playoff.projected != null && <p data-tone={outlook.playoff.projected > outlook.playoff.current ? 'good' : outlook.playoff.projected < outlook.playoff.current ? 'bad' : 'neutral'}>{outlook.final ? 'This result points toward' : 'Your projected result points toward'} {window.App?.PlayoffOdds?.formatPct?.(outlook.playoff.projected) ?? outlook.playoff.projected+'%'} playoff odds</p>}
-                </> : <p>{['idle','loading'].includes(odds?.status) ? 'Loading your win/loss impact…' : 'Win/loss playoff impact is unavailable for this week.'}</p>}
+                {outlook.playoff ? (() => {
+                    const impact = outlook.playoff, pct = window.App.PlayoffOdds?.formatPct || (value => value == null ? '—' : value + '%');
+                    const [current, win, loss] = [impact.current, impact.ifWin, impact.ifLose].map(pct);
+                    if (current === win && win === loss) return <p>{current} entering the week</p>;
+                    const pick = outlook.result;
+                    const context = outlook.final ? ' · final' : ' · projected';
+                    return <p>{current} entering the week · <span data-tone="good">{win} with a win{pick === 'win' ? context : ''}</span> · <span data-tone="bad">{loss} with a loss{pick === 'loss' ? context : ''}</span></p>;
+                })() : <p>{['idle','loading'].includes(odds?.status) ? 'Loading…' : 'Weekly impact unavailable.'}</p>}
             </div>}
             {cup && <div className="mc-week-impact" aria-label="Your Cup outlook"><strong>{cup.title}{cupScorePreview?.live && <span className="mc-mobile-status" aria-label="Live scores, not finalized"> · Live</span>}</strong>{cup.scoreText && <p className="mc-cup-score">{cup.scoreText}</p>}<p data-tone={cup.tone}>{cup.detail}</p></div>}
             {cupParticipant && knownCup?.locked && knownCup.enabled !== false && cupState.status === 'unavailable' && <p className="mc-next-note">Cup outlook could not refresh.</p>}
         </div> : showLineup ? <>
-        <div className="mc-primary-move">
+        {primaryMove && <div className="mc-primary-move">
             <div><h3>{primaryMove.message}</h3>{primaryMove.detail && <p className="mc-next-note">{primaryMove.detail}</p>}</div>
             <button type="button" onClick={() => setActiveTab?.(primaryMove.tab)}>{primaryMove.action} →</button>
-        </div>
+        </div>}
+        {!decision.known && <p className="mc-next-note">Starter details have not loaded yet.</p>}
         <p className="mc-next-kickoff">{scheduleLabel}{nextStarters > 0 ? ' · ' + nextStarters + (nextStarters === 1 ? ' starter' : ' starters') : ''}</p>
         {actionableFlags.length > 1 && <p className="mc-next-more">+{actionableFlags.length - 1} more lineup {actionableFlags.length === 2 ? 'issue' : 'issues'} to review in Game Day</p>}
         </> : null}
-        <div className="mc-next-actions">{(started ? showLeagueOutlook : topicEnabled('waivers')) && <button type="button" onClick={() => setActiveTab?.(started ? 'central' : 'fa')}>{started ? 'League outlook' : 'Explore waivers'}</button>}<button type="button" onClick={ask}>Ask Alex</button></div>
+        <div className="mc-next-actions">{!started && showLineup && !primaryMove && leagueSkin?.features?.showGameDay !== false && <button type="button" onClick={() => setActiveTab?.('lineup')}>Lineup</button>}{(started ? showLeagueOutlook : topicEnabled('waivers')) && <button type="button" onClick={() => setActiveTab?.(started ? 'central' : 'fa')}>{started ? 'League outlook' : 'Explore waivers'}</button>}<button type="button" onClick={ask}>Ask Alex</button></div>
     </section>;
 }
 
@@ -589,6 +593,7 @@ function LeagueCentralTab({
 
     const resolvedLeagueSkin = leagueSkin || window.App?.LeagueSkin?.getCurrent?.() || null;
     const isChopped = window.App?.Chopped?.isChopped?.(currentLeague) || resolvedLeagueSkin?.type === 'chopped';
+    const spectator = window.App?.Chopped?.spectator?.(currentLeague, myRoster);
     const vp = window.WR?.useViewport?.() || {};
     const isPhone = !!vp.isPhone;
 
@@ -652,8 +657,14 @@ function LeagueCentralTab({
     const [seasonLeaders, setSeasonLeaders] = React.useState({ status: 'idle', rows: [] });
 
     // Shared: raw {pid: statLine} -> scored, sorted rows for every rostered player.
-    const buildLeaderRows = React.useCallback((statsByPid) => {
-        const score = window.App.LeagueLiveScores.rosterScorer(currentLeague, window.calcFantasyPts);
+    const buildLeaderRows = React.useCallback((statsByPid, period) => {
+        const scoring = currentLeague?.scoring_settings || {};
+        const scope = { period, season, week: period === 'week' ? statWeek : null, nativeOnly: window.App?.LeagueStats?.nativeOnly?.(currentLeague) };
+        const calculate = (raw, rules, position) => window.calcFantasyPts.observed
+            ? window.calcFantasyPts.observed(raw, rules, position, scope).points
+            : window.calcFantasyPts(raw, rules, position, period);
+        const scorePlayer = window.App?.LeagueLiveScores?.rosterScorer?.(currentLeague, calculate)
+            || ((raw, position) => calculate(raw, scoring, position));
         const seen = new Set();
         const rows = [];
         (currentLeague?.rosters || []).forEach(r => {
@@ -663,18 +674,19 @@ function LeagueCentralTab({
                 const raw = statsByPid[pid];
                 if (!raw) return;
                 const player = playersData?.[pid] || {};
-                const pts = score(raw, player.position, pid);
-                if (!(pts > 0)) return;
+                const position = player.position || player.fantasy_positions?.[0] || (/^[A-Z]{2,3}$/.test(pid) ? 'DEF' : '');
+                const pts = scorePlayer(raw, position, pid);
+                if (!Number.isFinite(pts)) return;
                 rows.push({
-                    pid, raw, pts: Math.round(pts * 10) / 10,
-                    pos: window.App?.normPos?.(player.position) || player.position || '??',
+                    pid, raw, pts,
+                    pos: window.App?.normPos?.(position) || position || '??',
                     name: _getPlayerName(pid), team: player.team || '', rosterId: r.roster_id,
                 });
             });
         });
         rows.sort((a, b) => b.pts - a.pts);
         return rows;
-    }, [currentLeague, playersData]);
+    }, [currentLeague, playersData, season, statWeek]);
 
     React.useEffect(() => {
         const SOS = window.App?.SOS;
@@ -683,7 +695,7 @@ function LeagueCentralTab({
         setLeaders(s => ({ ...s, status: 'loading', week: statWeek }));
         Promise.resolve(SOS.getWeekStats(season, statWeek)).then(weekStats => {
             if (!alive) return;
-            setLeaders({ status: 'ready', week: statWeek, rows: buildLeaderRows(weekStats || {}) });
+            setLeaders({ status: 'ready', week: statWeek, rows: buildLeaderRows(weekStats || {}, 'week') });
         }).catch(e => { window.wrLog?.('leagueCentral.leaders', e); if (alive) setLeaders({ status: 'error', week: statWeek, rows: [] }); });
         return () => { alive = false; };
     }, [leagueId, statWeek, season, buildLeaderRows]);
@@ -699,7 +711,7 @@ function LeagueCentralTab({
         let alive = true;
         setSeasonLeaders({ status: 'loading', rows: [] });
         Promise.resolve(window.fetchSeasonStats(Number(season) || new Date().getFullYear()))
-            .then(data => { if (alive) setSeasonLeaders({ status: 'ready', rows: buildLeaderRows(data || {}) }); })
+            .then(data => { if (alive) setSeasonLeaders({ status: 'ready', rows: buildLeaderRows(data || {}, 'season') }); })
             .catch(e => { window.wrLog?.('leagueCentral.seasonLeaders', e); if (alive) setSeasonLeaders({ status: 'error', rows: [] }); });
         return () => { alive = false; };
     }, [statScope, leagueId, season, currentLeague, buildLeaderRows]);
@@ -743,11 +755,12 @@ function LeagueCentralTab({
             }
             return {
                 ...team,
-                pointsFor: pf ?? 0,
-                pointsAgainst: pa,
+                pointsFor: Number.isFinite(roster?.settings?.fpts) ? pf : team.pointsFor ?? null,
+                pointsAgainst: Number.isFinite(roster?.settings?.fpts_against) ? pa : team.pointsAgainst ?? null,
                 division: getDivisionKey(team.rosterId),
                 streak,
                 form,
+                oddsRecord: simRow?.record,
                 playoffPct: simRow ? simRow.playoffPct : null,
                 byePct: simRow ? simRow.byePct : null,
                 titlePct: simRow ? simRow.titlePct : null,
@@ -786,7 +799,7 @@ function LeagueCentralTab({
     const renderPanel = ({ title, meta, right, children }) => (
         <div className="mc-league-panel" style={{ minWidth: 0, background: PANEL, border: '1px solid ' + LINE, borderRadius: 'var(--card-radius, 10px)', padding: isPhone ? '12px 10px' : '14px 16px', marginBottom: '16px' }}>
             <div className="mc-league-panel-head" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
-                <span className="mc-league-panel-title" style={{ fontFamily: RAJ, fontWeight: 700, fontSize: '1.05rem', letterSpacing: '0.03em', color: WHITE }}>{title}</span>
+                {title && <h2 className="mc-league-panel-title">{title}</h2>}
                 {meta ? <span style={{ ...microHdr, textTransform: 'none', letterSpacing: 0 }}>{meta}</span> : null}
                 {right ? <div className="mc-league-panel-tools" style={{ marginLeft: 'auto' }}>{right}</div> : null}
             </div>
@@ -904,7 +917,7 @@ function LeagueCentralTab({
         return (
             <span style={{ display: 'inline-flex', gap: '3px' }}>
                 {form.map((g, i) => (
-                    <i key={i} title={'Week ' + g.week + (g.pts != null ? ' · ' + Number(g.pts).toFixed(1) : '')}
+                    <i key={i} title={'Week ' + g.week + (g.pts != null ? ' · ' + Number(g.pts).toFixed(2) : '')}
                         style={{
                             width: '16px', height: '16px', borderRadius: 'var(--card-radius-xs, 5px)',
                             display: 'grid', placeItems: 'center', fontFamily: MONO, fontSize: '0.5rem',
@@ -940,7 +953,7 @@ function LeagueCentralTab({
         );
     };
 
-    const score = value => value == null || !Number.isFinite(Number(value)) ? '—' : Number(value).toFixed(2);
+    const score = window.App.SportsScore.points;
     const cutlineBefore = (teams, index, enabled) => {
         if (!enabled || !standingsPicture || standingsPicture.mode === 'none') return null;
         const state = teams[index]?.playoffState, previous = teams[index - 1]?.playoffState;
@@ -952,9 +965,10 @@ function LeagueCentralTab({
     const qualificationLabel = team => standingsPicture?.mode !== 'standard' ? null : ({ division: 'Division lead', wildcard: 'Wild card' })[team.playoffState];
     const seededStandings = standingsPicture?.mode === 'standard' && standingsView !== 'division';
     const rankHeading = seededStandings ? 'Seed' : '#';
-    const teamRecord = team => `${team.wins}-${team.losses}-${team.ties || 0}`;
+    const includeTies = tableTeams.some(team => Number(team.ties) > 0);
+    const teamRecord = team => window.App.SportsScore.record(team, includeTies);
     const rankDescription = seededStandings ? 'Provisional playoff seed' : standingsView === 'division' ? 'Division rank' : 'Rank';
-    const renderStandingsTable = ({ teams, showCutline }) => isPhone ? <div className="la-standings" aria-label={liveReady ? `Week ${board.week} live standings` : 'Official standings'}><div className="la-standings-columns" aria-hidden="true"><span>{rankHeading}</span><span>Team</span><span>W–L–T</span><span>PF</span></div>{teams.map((team, index) => {
+    const renderStandingsTable = ({ teams, showCutline }) => isPhone ? <div className="la-standings" aria-label={liveReady ? `Week ${board.week} live standings` : 'Official standings'}><div className="la-standings-columns" aria-hidden="true"><span>{rankHeading}</span><span>Team</span><span>{includeTies ? 'W–L–T' : 'W–L'}</span><span>PF</span></div>{teams.map((team, index) => {
         const divisionView = hasDivisions && standingsView === 'division';
         const rank = Object.hasOwn(team, 'displayRank') ? team.displayRank : liveReady ? (team.rank == null ? null : divisionView ? teams.findIndex(t => t.rank === team.rank) + 1 : team.rank) : index + 1;
         const baseline = divisionView ? liveTable?.baselineRows.filter(t => t.division === team.division) : null;
@@ -977,7 +991,7 @@ function LeagueCentralTab({
                             {movement ? <small>{movement > 0 ? '↑' : '↓'}{Math.abs(movement)}</small> : null}
                         </span>
                         <span className="mc-league-form" role="group" aria-label={formLabel} title={formLabel}>
-                            <span className="mc-league-form-label" aria-hidden="true">Last 5</span>
+
                             {form.length ? form.map((game, gameIndex) => <span key={gameIndex} className="mc-league-form-pill" data-result={game} aria-hidden="true">{game}</span>)
                                 : <span className="mc-league-form-empty" aria-hidden="true">—</span>}
                         </span>
@@ -986,25 +1000,24 @@ function LeagueCentralTab({
                     <span className="la-standing-points">{score(team.pointsFor)}</span>
                 </summary>
                 <dl className="la-fields">
-                    <div><dt>Fantasy points for</dt><dd>{score(team.pointsFor)}</dd></div>
                     <div><dt>Points against</dt><dd>{score(team.pointsAgainst)}</dd></div>
                     {liveReady ? <>
                         <div><dt>Week {board.week}</dt><dd>{result ? (liveContext.historical ? result : { W:'Leading', L:'Trailing', T:'Tied' }[result]) : team.opponentRosterId == null && team.currentPoints != null ? 'Bye' : 'Pending'}</dd></div>
                         <div><dt>Current points</dt><dd>{score(team.currentPoints)}{team.opponentRosterId != null && `–${score(team.opponentPoints)}`}</dd></div>
                         {team.medianResult && <div><dt>Median result</dt><dd>{team.medianResult}</dd></div>}
                         <div><dt>Rank movement</dt><dd>{movement == null ? 'No prior rank' : movement ? `${movement > 0 ? 'Up' : 'Down'} ${Math.abs(movement)} since entering Week ${board.week}` : 'Unchanged'}</dd></div>
-                    </> : <div><dt>Form</dt><dd>{team.streak || '—'}{team.form?.length > 0 && <span className="la-form-history">{team.form.map(game => `Week ${game.week}: ${game.result}${game.pts != null ? ' · ' + Number(game.pts).toFixed(1) : ''}`).join('; ')}</span>}</dd></div>}
+                    </> : <div><dt>Form</dt><dd>{team.streak || '—'}{team.form?.length > 0 && <span className="la-form-history">{team.form.map(game => `Week ${game.week}: ${game.result}${game.pts != null ? ' · ' + Number(game.pts).toFixed(2) : ''}`).join('; ')}</span>}</dd></div>}
                     {team.projWins != null && <div><dt>Projected record</dt><dd>{Number(team.projWins).toFixed(1)}–{Number(team.projLosses || 0).toFixed(1)}</dd></div>}
                     {team.playoffPct != null && <div><dt>Playoff chance</dt><dd>{percent(team.playoffPct)}</dd></div>}
                 </dl>
                 {onOpenTeam && <button type="button" className="mc-team-link" onClick={() => onOpenTeam(team.rosterId, team)}>Roster &amp; team profile →</button>}
             </details>
         </React.Fragment>;
-    })}</div> : <div className="lct-table-wrap">
+    })}</div> : <div className="lct-table-wrap" tabIndex={0} role="region" aria-label="Standings columns">
         <table className="lct-table" aria-label={liveReady ? `Week ${board.week} live standings` : 'Official standings'}>
             <thead><tr>
                 <th scope="col" className="lct-rank-col" aria-label={rankDescription}>{rankHeading}</th><th scope="col" className="lct-team-col">Team</th>
-                <th scope="col" className="lct-record">W-L-T</th>
+                <th scope="col" className="lct-record">{includeTies ? 'W–L–T' : 'W–L'}</th>
                 <th scope="col" className="lct-desktop" title="Points for">PF</th><th scope="col" className="lct-desktop" title="Head-to-head points against">PA</th>
                 <th scope="col" className="lct-week">{liveReady ? `Week ${board.week}` : 'Form'}</th>
             </tr></thead>
@@ -1019,8 +1032,8 @@ function LeagueCentralTab({
                 const cutline = cutlineBefore(teams, idx, showCutline);
                 return <React.Fragment key={team.rosterId}>{cutline && <tr className="lct-cutline-label"><td colSpan={6}>{cutline}</td></tr>}<tr className={own ? 'lct-own' : ''}>
                     <td className="lct-rank-col"><span className="lct-rank-number">{rank ?? '—'}{liveReady && <span className="lct-movement" data-direction={change > 0 ? 'up' : change < 0 ? 'down' : 'flat'} aria-label={change == null ? 'No prior rank' : change ? `${change > 0 ? 'Up' : 'Down'} ${Math.abs(change)} since entering Week ${board.week}` : 'Rank unchanged'}>{change ? `${change > 0 ? '↑' : '↓'}${Math.abs(change)}` : '—'}</span>}</span></td>
-                    <td className="lct-team-col"><span className="lct-team-name">{standingsTeam(team)}</span>{qualificationLabel(team) && <small className="lct-qualification">{qualificationLabel(team)}</small>}<span className="lct-team-meta lct-phone">{score(team.pointsFor)} PF</span></td>
-                    <td className="lct-record">{team.wins}-{team.losses}-{team.ties || 0}</td>
+                    <td className="lct-team-col"><span className="lct-team-name">{window.App.SportsScore.mark(currentLeague, team.rosterId, teamName(team))}{standingsTeam(team)}</span>{qualificationLabel(team) && <small className="lct-qualification">{qualificationLabel(team)}</small>}</td>
+                    <td className="lct-record">{teamRecord(team)}</td>
                     <td className="lct-desktop">{score(team.pointsFor)}</td><td className="lct-desktop">{score(team.pointsAgainst)}</td>
                     <td className="lct-week">{liveReady ? <>
                         <span className="lct-result" data-result={outcome || 'none'}>{outcome ? (liveContext.historical ? outcome : { W: 'Leading', L: 'Trailing', T: 'Tied' }[outcome]) : team.opponentRosterId == null && team.currentPoints != null ? 'Bye' : 'Pending'}</span>
@@ -1050,20 +1063,20 @@ function LeagueCentralTab({
             </tr></thead>
             <tbody>{teams.map(team => {
                 const name = teamName(team);
-                const identity = <><strong title={name}>{name}</strong><small>{teamRecord(team)}</small></>;
+                const identity = <><strong title={name}>{name}</strong><small>{(team.oddsRecord || teamRecord(team))}</small></>;
                 return <tr key={team.rosterId} className={sameId(team.rosterId, myRoster?.roster_id) ? 'la-own' : undefined}>
                     <td>{chanceRank(teams,team)}</td>
-                    <td>{onOpenTeam ? <button className="mc-league-odds-team" type="button" aria-label={name + ', ' + teamRecord(team) + ', team profile'} onClick={() => onOpenTeam(team.rosterId, team)}>{identity}</button>
+                    <td>{onOpenTeam ? <button className="mc-league-odds-team" type="button" aria-label={name + ', ' + (team.oddsRecord || teamRecord(team)) + ', team profile'} onClick={() => onOpenTeam(team.rosterId, team)}>{identity}</button>
                         : <span className="mc-league-odds-team">{identity}</span>}</td>
                     {oddsMetrics.map(metric => <td key={metric.key}>{percent(team[metric.key])}</td>)}
                 </tr>;
             })}</tbody>
         </table>
     ) : (
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <table className="lct-odds" aria-label="Playoff picture" style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
                 <tr>
-                    <th style={th} aria-label="Rank by playoff chance">#</th><th style={th}>Team</th>
+                    <th style={th} scope="col" aria-label="Rank by playoff chance">#</th><th style={th}>Team</th>
                     <th style={thNum}>W-L-T</th>
                     <th style={thNum}>Playoff</th>
                     {!isPhone && <th style={thNum}>Bye</th>}
@@ -1072,9 +1085,9 @@ function LeagueCentralTab({
             </thead>
             <tbody>
                 {teams.map(team => (
-                    <tr key={team.rosterId}>
+                    <tr key={team.rosterId} className={sameId(team.rosterId, myRoster?.roster_id) ? 'lct-own' : undefined}>
                         {teamCell(team, chanceRank(teams,team))}
-                        <td style={tdNum}>{teamRecord(team)}</td>
+                        <td style={tdNum}>{team.oddsRecord || teamRecord(team)}</td>
                         <td style={tdNum}>
                             {team.playoffPct == null ? <span style={{ color: MUTED }}>—</span> : (
                                 <React.Fragment>
@@ -1100,7 +1113,6 @@ function LeagueCentralTab({
     });
     const segWrap = { display: 'flex', gap: '2px', background: WELL, borderRadius: 'var(--card-radius-sm, 8px)', padding: '2px', border: '1px solid ' + LINE };
 
-    const me = enrichedStandings.find(t => sameId(t.rosterId, myRoster?.roster_id));
     const playoffStart = Number(currentLeague?.settings?.playoff_week_start);
     const ended = seasonOver || currentLeague?.status === 'complete' || (playoffStart > 0 && currentWeek >= playoffStart);
     const oddsReady = !ended && odds.status === 'ready' && odds.sim?.available && !odds.forecastHold;
@@ -1111,14 +1123,15 @@ function LeagueCentralTab({
 
     const renderScoreboard = () => window.LeagueLiveScoreboard && React.createElement(window.LeagueLiveScoreboard, {
         key: leagueId + ':' + season,
-        currentLeague, myRoster, playersData, statsData, priorData, onOpenTeam, standardLeague,
+        currentLeague, myRoster, playersData, statsData, priorData, onOpenTeam, standardLeague: standardLeague || sportsOverview,
         getOwnerName: _getOwnerName, getPlayerName: _getPlayerName, setActiveTab,
         selectedWeek: scoreWeek, onWeekChange: week => setScoreSelection({ key: `${leagueId}|${season}`, week }),
-        onRefresh: liveContext?.refresh, fullBoard: isPhone || overview, overview,
+        onRefresh: liveContext?.refresh, fullBoard: isPhone || overview || (standardLeague && !homeMerged), overview,
+        featured: sportsOverview && finishedPlayersTarget?.teams ? finishedPlayersTarget : null,
     });
     let overviewHealth = null;
     const intelligenceReady = !sportsOverview || (window.App?.LI_LOADED && String(window.App.LI?.sourceLeagueId) === String(leagueId));
-    if (overview && intelligenceReady && myRoster && typeof window.assessTeamFromGlobal === 'function') {
+    if (!spectator && overview && intelligenceReady && myRoster && typeof window.assessTeamFromGlobal === 'function') {
         try { overviewHealth = window.assessTeamFromGlobal(myRoster.roster_id)?.healthScore ?? null; } catch (_) { /* unavailable read stays empty */ }
     }
     const showOverviewStandings = overview && !isChopped && overviewContext?.enabled
@@ -1136,15 +1149,20 @@ function LeagueCentralTab({
     const overviewSummaryLive = showOverviewStandings ? overviewHasLive : liveReady;
     const overviewTeam = overviewSummaryTeams.find(team => sameId(team.rosterId, myRoster?.roster_id));
     const overviewRank = overviewTeam ? (overviewSummaryLive ? overviewTeam.rank : overviewSummaryTeams.indexOf(overviewTeam) + 1) : null;
+    if (overview && spectator) return <div ref={centralRef} className="la-mobile la-central mc-league-overview">
+        <div className="league-sports-week-field">{renderScoreboard()}</div>
+    </div>;
     if (overview) {
+        const showStanding = summary => finishedPlayersTarget?.standingTarget
+            ? ReactDOM.createPortal(summary, finishedPlayersTarget.standingTarget) : summary;
         const teamSections = <>
-        {(!sportsOverview || myRoster) && <LeagueOverviewDecisions currentLeague={currentLeague} leagueSkin={resolvedLeagueSkin} myRoster={myRoster} playersData={playersData} statsData={statsData} priorData={priorData} scoreBoard={overviewBoard} odds={odds} finishedPlayersTarget={finishedPlayersTarget} getOwnerName={_getOwnerName} setActiveTab={setActiveTab} />}
+        {(!sportsOverview || myRoster) && <LeagueOverviewDecisions currentLeague={currentLeague} leagueSkin={resolvedLeagueSkin} myRoster={myRoster} playersData={playersData} statsData={statsData} priorData={priorData} scoreBoard={overviewBoard} odds={odds} finishedPlayersTarget={finishedPlayersTarget?.teams ? finishedPlayersTarget.playerResults : finishedPlayersTarget} getOwnerName={_getOwnerName} setActiveTab={setActiveTab} />}
         {isChopped && window.WrChopBlock && <window.WrChopBlock active compact phone={isPhone} currentLeague={currentLeague} myRoster={myRoster} onOpenLeague={() => setActiveTab?.('central')} />}
-        {!isChopped && overviewTeam && <button type="button" className="mc-overview-summary" aria-label="Open your league standing and season outlook" onClick={() => setActiveTab?.('central')}>
-            <span><small>{overviewSummaryLive ? 'Live record' : 'Record'}</small><strong>{overviewTeam.wins}–{overviewTeam.losses}{overviewTeam.ties ? '–' + overviewTeam.ties : ''}</strong></span>
+        {!isChopped && overviewTeam && showStanding(<button type="button" className="mc-overview-summary" aria-label="Open your league standing and season outlook" onClick={() => setActiveTab?.('central')}>
+            <span><small>{overviewSummaryLive ? 'Live record' : 'Record'}</small><strong>{window.App.SportsScore.record(overviewTeam)}</strong></span>
             <span><small>Standing</small><strong>{overviewRank != null ? '#' + overviewRank : '—'}<em> / {overviewSummaryTeams.length}</em></strong></span>
             <span><small>{overviewHealth != null ? 'Roster health' : 'Points for'}</small><strong>{overviewHealth != null ? overviewHealth : score(overviewTeam.pointsFor)}</strong></span>
-        </button>}
+        </button>)}
         {showOverviewStandings && window.MobileLiveStandings && <window.MobileLiveStandings {...qualification}
             league={currentLeague} grouping={standingsView} onGroupingChange={setStandingsView}
             teams={(overviewHasLive ? overviewStandings.rows : enrichedStandings.map((team, index) => ({ ...team, rank: team.rank ?? index + 1 }))).map(team => ({ ...team, teamName: team.teamName || team.displayName || _getOwnerName(team.rosterId) }))} baselineRows={overviewStandings?.baselineRows || []}
@@ -1155,7 +1173,7 @@ function LeagueCentralTab({
         </>;
         const competition = <>
         {renderScoreboard()}
-        {(!showOverviewStandings || !window.MobileLiveStandings) && <div className="mc-context-actions"><button type="button" onClick={() => setActiveTab?.(isChopped ? 'fa' : 'central')}>{isChopped ? 'Explore waivers →' : 'Full standings →'}</button>{(!sportsOverview || myRoster) && <button type="button" onClick={() => setActiveTab?.('lineup')}>Game Day →</button>}</div>}
+        {!window.App?.Chopped?.spectator?.(currentLeague, myRoster) && (!showOverviewStandings || !window.MobileLiveStandings) && <div className="mc-context-actions"><button type="button" onClick={() => setActiveTab?.(isChopped ? 'fa' : 'central')}>{isChopped ? 'Explore waivers →' : 'Full standings →'}</button>{!sportsOverview && <button type="button" onClick={() => setActiveTab?.('lineup')}>Game Day →</button>}</div>}
         </>;
         return <div ref={centralRef} className="la-mobile la-central mc-league-overview">
             {sportsOverview
@@ -1180,11 +1198,11 @@ function LeagueCentralTab({
         : liveContext.historical && liveTable.status === 'live' ? `Weekly results through Week ${board.week}. Movement from the start of that week.`
         : liveTable.message
         : '';
-    const phoneStandingsNotice = isPhone && liveReady && !standingsWarning ? liveTable.status === 'baseline'
-        ? 'Live results begin when matchups start.' : liveContext.historical ? `Results through Week ${board.week} · movement from the start of that week.` : 'Provisional records · official standings may differ.' : standingsNotice;
 
     const wideLeague = standardLeague && !isPhone && !homeMerged;
     const seasonTabs = renderSeasonView ? [['season','Season'], ...(!standardLeague || isChopped || !noPlayoffs ? [['odds','Odds']] : [])] : [];
+    const leagueViews = [['standings', isChopped ? 'Survival' : 'Standings'], ['scores', 'Scores'], ...seasonTabs];
+    const scoresActive = (isPhone || wideLeague) && innerTab === 'league' && phoneLeagueView === 'scores';
     const seasonDetail = innerTab === 'league' && seasonTabs.some(([key]) => key === phoneLeagueView);
     return (
         <div ref={centralRef} className={isPhone ? 'la-mobile la-central mc-league' : wideLeague ? 'sl-competition' : undefined} style={{ padding: isPhone ? '0' : '20px 24px', maxWidth: '1500px', margin: '0 auto', paddingBottom: '54px' }}>
@@ -1200,7 +1218,7 @@ function LeagueCentralTab({
 
             {isPhone && <React.Fragment>
                 <nav className={'mc-section-tabs' + (renderSeasonView ? ' mc-league-season-tabs' : '')} aria-label="League views">
-                    {[['standings', isChopped ? 'Survival' : 'Standings'], ['scores', 'Scores'], ...seasonTabs].map(([key, label]) => <button type="button" key={key} aria-pressed={phoneLeagueView === key && innerTab === 'league'} onClick={() => { setPhoneLeagueView(key); setInnerTab('league'); setLeagueViewMenuOpen(false); }}>{label}</button>)}
+                    {leagueViews.map(([key, label]) => <button type="button" key={key} aria-pressed={phoneLeagueView === key && innerTab === 'league'} onClick={() => { setPhoneLeagueView(key); setInnerTab('league'); setLeagueViewMenuOpen(false); }}>{label}</button>)}
                     {cupVisible && <button type="button" aria-pressed={innerTab === 'cup'} onClick={() => { setInnerTab('cup'); setLeagueViewMenuOpen(false); }}>Cup</button>}
                     <button type="button" className="mc-league-view-menu" aria-label="Customize League views" aria-expanded={leagueViewMenuOpen} onClick={() => setLeagueViewMenuOpen(open => !open)}>•••</button>
                 </nav>
@@ -1209,12 +1227,11 @@ function LeagueCentralTab({
                     <label><input type="checkbox" checked={cupVisible} onChange={event => setCupVisible(event.target.checked)} /> Show Cup on this device</label>
                 </div>}
             </React.Fragment>}
-            {wideLeague && <nav className="sl-view-bar" aria-label="Competition views">
-                <button type="button" aria-pressed={innerTab === 'league' && !seasonDetail} onClick={() => { setInnerTab('league'); setPhoneLeagueView('standings'); }}>Standings &amp; scores</button>
-                {seasonTabs.map(([key,label]) => <button type="button" key={key} aria-pressed={innerTab === 'league' && phoneLeagueView === key} onClick={() => { setInnerTab('league'); setPhoneLeagueView(key); }}>{label}</button>)}
-                {cupVisible && <button type="button" aria-pressed={innerTab === 'cup'} onClick={() => setInnerTab('cup')}>In-season Cup</button>}
+            {wideLeague && <nav className="sl-view-bar" aria-label="League views">
+                {leagueViews.map(([key,label]) => <button type="button" key={key} aria-pressed={innerTab === 'league' && phoneLeagueView === key} onClick={() => { setInnerTab('league'); setPhoneLeagueView(key); }}>{label}</button>)}
+                {cupVisible && <button type="button" aria-pressed={innerTab === 'cup'} onClick={() => setInnerTab('cup')}>Cup</button>}
             </nav>}
-            {((!isPhone && (!wideLeague || (innerTab === 'league' && !seasonDetail))) || (isPhone && innerTab === 'league' && phoneLeagueView === 'scores')) && renderScoreboard()}
+            {((!isPhone && !wideLeague) || scoresActive) && renderScoreboard()}
 
             {/* Briefing — always the first thing you see on entry, collapsible
                 to a one-line bar once you've read it. */}
@@ -1227,11 +1244,7 @@ function LeagueCentralTab({
                         style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '10px', padding: briefCollapsed ? '11px 14px' : '11px 14px 4px', background: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left', color: 'inherit' }}
                     >
                         <span style={{ ...microHdr, color: 'var(--purple, #9b8afb)' }}>Intelligence Briefing</span>
-                        {briefCollapsed && (
-                            <span style={{ fontFamily: DM, fontSize: '0.78rem', color: SILVER, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
-                                tap to expand
-                            </span>
-                        )}
+
                         <span style={{ marginLeft: 'auto', color: MUTED, fontSize: '0.7rem', transform: briefCollapsed ? 'rotate(-90deg)' : 'none', transition: 'transform 0.15s' }}>▼</span>
                     </button>
                     {!briefCollapsed && <div style={{ padding: '0 4px 4px' }}>{briefSlot}</div>}
@@ -1252,7 +1265,7 @@ function LeagueCentralTab({
                 </div>
             )}
 
-            {(isPhone || wideLeague) && seasonDetail ? renderSeasonView(phoneLeagueView) : cupVisible && innerTab === 'cup' ? <React.Fragment>
+            {scoresActive ? null : (isPhone || wideLeague) && seasonDetail ? renderSeasonView(phoneLeagueView) : cupVisible && innerTab === 'cup' ? <React.Fragment>
                 {React.createElement(window.WoeppelCupPanel, {
                     key: leagueId + ':' + season, league: currentLeague, getOwnerName: _getOwnerName, myRoster,
                     getTeamName: id => teamName(standings?.find(team => sameId(team.rosterId, id)) || { rosterId: id })
@@ -1265,10 +1278,22 @@ function LeagueCentralTab({
             {/* The two things that matter: Standings | Stats */}
             <div id="league-central-standings" className={isPhone ? `mc-league-content mc-league-${phoneLeagueView}` : undefined} style={{ scrollMarginTop: '100px', display: 'grid', gridTemplateColumns: isPhone ? 'minmax(0,1fr)' : 'minmax(0,1.32fr) minmax(0,1fr)', gap: '14px', alignItems: 'start' }}>
 
-                {(!isPhone || (!isChopped && phoneLeagueView === 'standings')) && renderPanel({ title: stMode === 'odds' ? 'Playoff picture' : 'Standings', meta: stMode === 'odds' && !isPhone ? oddsMeta : null, right: isPhone ? <div className="la-tools mc-league-controls">
+                {isChopped && !isPhone && renderPanel({title:'Season points', children:
+                    <div className="lct-table-wrap"><table className="lct-table" aria-label="Season points">
+                        <thead><tr><th scope="col" className="lct-team-col">Team</th><th scope="col">Eliminated</th><th scope="col">PF</th></tr></thead>
+                        <tbody>{[...enrichedStandings].sort((a,b) => b.pointsFor - a.pointsFor).map(team => {
+                            const roster = currentLeague.rosters?.find(r => sameId(r.roster_id,team.rosterId));
+                            const week = window.App.Chopped?.eliminatedWeek?.(roster);
+                            return <tr key={team.rosterId} className={sameId(team.rosterId,myRoster?.roster_id) ? 'lct-own' : ''}>
+                                <td className="lct-team-col">{standingsTeam(team)}</td><td>{week ? 'Week ' + week : '—'}</td><td>{score(team.pointsFor)}</td>
+                            </tr>;
+                        })}</tbody>
+                    </table></div>
+                })}
+                {!isChopped && (!isPhone || phoneLeagueView === 'standings') && renderPanel({ title: isPhone || wideLeague ? null : stMode === 'odds' ? 'Playoff picture' : 'Standings', meta: stMode === 'odds' && !isPhone ? oddsMeta : null, right: isPhone ? <div className="la-tools mc-league-controls">
                         {!noPlayoffs && <div className="mc-league-control">
                             <select aria-label="Standings view" value={stMode} onChange={event => setStMode(event.target.value)}>
-                                <option value="table">Standings</option><option value="odds">Playoff picture</option>
+                                <option value="table">Table</option><option value="odds">Playoff picture</option>
                             </select>
                         </div>}
                         {hasDivisions && stMode === 'table' && <div className="mc-league-control">
@@ -1277,11 +1302,11 @@ function LeagueCentralTab({
                             </select>
                         </div>}
                     </div> :
-                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        <div className="lct-table-switches">
                             {hasDivisions && stMode === 'table' && (
                                 <div style={segWrap} role="group" aria-label="Standings grouping">
                                     {['overall', 'division'].map(v => (
-                                        <button key={v} onClick={() => setStandingsView(v)} style={segBtn(standingsView === v)}>
+                                        <button type="button" key={v} aria-pressed={standingsView === v} onClick={() => setStandingsView(v)} style={segBtn(standingsView === v)}>
                                             {v === 'division' ? 'Divisions' : 'League-wide'}
                                         </button>
                                     ))}
@@ -1289,8 +1314,8 @@ function LeagueCentralTab({
                             )}
                             {!noPlayoffs && (
                                 <div style={segWrap}>
-                                    <button onClick={() => setStMode('table')} style={segBtn(stMode === 'table')}>Table</button>
-                                    <button onClick={() => setStMode('odds')} style={segBtn(stMode === 'odds')}>Playoff Picture</button>
+                                    <button type="button" aria-pressed={stMode === 'table'} onClick={() => setStMode('table')} style={segBtn(stMode === 'table')}>Table</button>
+                                    <button type="button" aria-pressed={stMode === 'odds'} onClick={() => setStMode('odds')} style={segBtn(stMode === 'odds')}>Playoff Picture</button>
                                 </div>
                             )}
                         </div>, children: <>
@@ -1299,32 +1324,13 @@ function LeagueCentralTab({
                         <div className="lct-status">
                             <div className="lct-status-copy" role="status">
                                 <strong>{liveReady && liveTable.status !== 'baseline' && board.status !== 'stale' && <i className="lct-live-dot" aria-hidden="true" />}{liveReady ? liveTable.status === 'baseline' ? `Entering Week ${board.week}` : liveContext.historical ? `${liveTable.status === 'partial' ? 'Partial results ·' : 'Through'} Week ${board.week}` : `As it stands · Week ${board.week}` : 'Official record'}</strong>
-                                <small>{showLive && board.updatedAt ? `${isPhone ? 'Updated' : 'Scores updated'} ${new Date(board.updatedAt).toLocaleTimeString([], isPhone ? { hour: 'numeric', minute: '2-digit' } : { hour: 'numeric', minute: '2-digit', second: '2-digit' })} · ${isPhone ? 'Auto' : 'Every 30s'}` : 'Posted by ' + providerName}</small>
+                                <small>{showLive && board.updatedAt ? `Updated ${new Date(board.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Posted by ' + providerName}</small>
                             </div>
                             {liveContext?.enabled && <div className="lct-mode-toggle" role="group" aria-label="Standings source"><button type="button" aria-pressed={tableSource === 'live'} onClick={() => setTableSource('live')}>{liveContext.historical ? `Week ${board.week}` : 'Live'}</button><button type="button" aria-pressed={tableSource === 'official'} onClick={() => setTableSource('official')}>Official</button></div>}
                         </div>
-                        {phoneStandingsNotice && <p data-mobile-caption={!standingsWarning || undefined} className={'lct-note mc-league-notice' + (standingsWarning ? ' is-warning' : '')}>{phoneStandingsNotice}</p>}
+                        {(standingsWarning || (showLive && !liveReady)) && <p data-mobile-caption={!standingsWarning || undefined} className={'lct-note mc-league-notice' + (standingsWarning ? ' is-warning' : '')}>{standingsNotice}</p>}
                     </>}
-                    {/* Your own odds lead the playoff view — the season-odds read,
-                        folded into standings instead of a separate slab. */}
                     {isPhone && stMode === 'odds' && oddsMeta && <p className="lct-note">{oddsMeta}</p>}
-                    {stMode === 'odds' && oddsReady && me && (isPhone ? (
-                        <section className="mc-league-own-odds" aria-label="Your playoff odds">
-                            <strong>Your odds</strong>
-                            <dl>{oddsMetrics.map(metric => <div key={metric.key}><dt aria-label={metric.label}>{metric.short}</dt><dd>{percent(me[metric.key])}</dd></div>)}</dl>
-                        </section>
-                    ) : (
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(160px,100%),1fr))', gap: '9px', marginBottom: '11px' }}>
-                            {oddsMetrics.map(o => (
-                                <div key={o.key} style={{ background: WELL, border: '1px solid ' + LINE, borderRadius: 'var(--card-radius-sm, 8px)', padding: '10px 12px' }}>
-                                    <div style={microHdr}>{o.label}</div>
-                                    <div style={{ ...mono, fontSize: '1.7rem', fontWeight: 700, color: o.color, marginTop: '3px', lineHeight: 1 }}>
-                                        {percent(me[o.key])}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    ))}
                     {stMode === 'odds' && officialDraw ? <>
                         <LeagueCentralBracket key={leagueId + '|' + season} league={currentLeague} revision={oddsRevision} teams={enrichedStandings} onOpenTeam={onOpenTeam} />
                         {window.WrScoreReconciliation && odds.ledger && <window.WrScoreReconciliation league={currentLeague} ledger={odds.ledger} throughWeek={odds.lastReg} />}
@@ -1361,7 +1367,7 @@ function LeagueCentralTab({
                             </button>
                             <button aria-pressed={statScope === 'season'} onClick={() => setStatScope('season')} style={segBtn(statScope === 'season')}>Season</button>
                         </div>, children: <>
-                    <button type="button" onClick={() => setActiveTab?.('stats')} style={{ ...segBtn(false), color: GOLD, padding: '5px 0', marginBottom: '8px', textTransform: 'none', fontSize: '0.75rem' }}>Explore all player stats →</button>
+                    <button type="button" onClick={() => setActiveTab?.('stats')} style={{ ...segBtn(false), color: GOLD, padding: '5px 0', marginBottom: '8px', textTransform: 'none', fontSize: '0.75rem' }}>Research →</button>
                     <div className="wr-hscroll" style={{ display: 'flex', gap: '3px', overflowX: 'auto', borderBottom: '1px solid rgba(255,255,255,0.07)', paddingBottom: '8px', marginBottom: '9px' }}>
                         {['Overall', ...leaguePositions].map(p => (
                             <button key={p} aria-pressed={leaderPos === p} onClick={() => setLeaderPos(p)} style={{ ...segBtn(leaderPos === p), fontWeight: 700 }}>{p}</button>
@@ -1375,40 +1381,29 @@ function LeagueCentralTab({
                         <div style={{ fontFamily: DM, fontSize: '0.8rem', color: MUTED }}>Season totals aren't available for this league.</div>
                     ) : !leaderRows.length ? (
                         <div style={{ fontFamily: DM, fontSize: '0.8rem', color: MUTED }}>No player statistics are available for this selection.</div>
-                    ) : isPhone ? (
-                        <div>{leaderRows.map((row, index) => <details className="la-report-row" key={row.pid}><summary><span><strong>{index + 1}. {row.name}</strong><small>{row.pos} · {row.team}</small></span><span className="la-main-value"><strong>{row.pts.toFixed(1)}</strong><small>Points</small></span><span className="la-detail-cue" aria-hidden="true">+</span></summary><dl className="la-fields"><div><dt>Owner</dt><dd>{_getOwnerName(row.rosterId)}</dd></div>{statCols.map(col => <div key={col.key}><dt>{col.label}</dt><dd>{SC.formatStat(SC.computeStat(col.key, row.raw), col.format)}</dd></div>)}</dl><button type="button" onClick={() => window.WR?.openPlayerCard?.(row.pid)}>Open player card</button></details>)}</div>
                     ) : (
-                        <div style={{ overflowX: 'auto' }}>
-                            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                                <thead>
-                                    <tr>
-                                        <th style={th}></th>
-                                        <th style={th}>{leaderPos === 'Overall' ? 'Player' : 'Player'}</th>
-                                        {leaderPos === 'Overall' && !isPhone && <th style={th}>Owner</th>}
-                                        {statCols.map(c => <th key={c.key} style={thNum} title={c.label}>{c.short}</th>)}
-                                        <th style={thNum}>PTS</th>
+                        <div className="lct-leader-wrap" tabIndex={0} role="region" aria-label="Player statistics">
+                            <table className="lct-leader-table">
+                                <thead><tr>
+                                    <th scope="col" aria-label="Rank">#</th>
+                                    <th scope="col">Player</th>
+                                    <th scope="col" aria-sort="descending" aria-label="Fantasy points">PTS</th>
+                                    {leaderPos === 'Overall' && <th scope="col">Owner</th>}
+                                    {statCols.map(c => <th scope="col" key={c.key} aria-label={c.label} title={c.label}>{c.short}</th>)}
+                                </tr></thead>
+                                <tbody>{leaderRows.map((r, i) => (
+                                    <tr key={r.pid}>
+                                        <td>{i + 1}</td>
+                                        <th scope="row">
+                                            <button type="button" className="lct-profile-link" onClick={() => window.WR?.openPlayerCard?.(r.pid)}>
+                                                {r.name}<small>{[r.pos, r.team].filter(Boolean).join(' · ')}</small>
+                                            </button>
+                                        </th>
+                                        <td>{score(r.pts)}</td>
+                                        {leaderPos === 'Overall' && <td>{_getOwnerName(r.rosterId)}</td>}
+                                        {statCols.map(c => <td key={c.key}>{SC.formatStat(SC.computeStat(c.key, r.raw), c.format)}</td>)}
                                     </tr>
-                                </thead>
-                                <tbody>
-                                    {leaderRows.map((r, i) => (
-                                        <tr key={r.pid}>
-                                            <td style={{ ...td, ...mono, color: MUTED, width: '18px' }}>{i + 1}</td>
-                                            <td style={{ ...td, maxWidth: '170px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                                <div style={{ fontWeight: 600, color: WHITE }}>{r.name}</div>
-                                                <div style={{ fontFamily: MONO, fontSize: '0.62rem', color: MUTED }}>{r.pos} · {r.team}</div>
-                                            </td>
-                                            {leaderPos === 'Overall' && !isPhone && (
-                                                <td style={{ ...td, color: SILVER, fontSize: '0.72rem', maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis' }}>{_getOwnerName(r.rosterId)}</td>
-                                            )}
-                                            {statCols.map(c => (
-                                                <td key={c.key} style={{ ...tdNum, color: SILVER }}>
-                                                    {SC.formatStat(SC.computeStat(c.key, r.raw), c.format)}
-                                                </td>
-                                            ))}
-                                            <td style={{ ...tdNum, fontWeight: 700, color: GOLD }}>{r.pts.toFixed(1)}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
+                                ))}</tbody>
                             </table>
                         </div>
                     )}

@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const Babel=require('@babel/standalone');
 const source=fs.readFileSync('js/app.js','utf8');
-const wanted=new Set(['accountSessionCurrent','fetchEmpireTradedPicks','fetchEmpireDraftInventory','handleMFLConnect','handleESPNConnect','finalizeMFLConnect','populateEmpireWindowState','assessEmpirePortfolio']);
+const wanted=new Set(['portfolioSeason','accountSessionCurrent','fetchEmpireTradedPicks','fetchEmpireDraftInventory','handleMFLConnect','handleESPNConnect','finalizeMFLConnect','populateEmpireWindowState','assessEmpirePortfolio']);
 const nodes=[];
 const selected=Babel.transform(source,{presets:['react'],plugins:[()=>({visitor:{FunctionDeclaration(path){if(wanted.has(path.node.id.name))nodes.push(path.node);},Program:{exit(path){path.node.body=nodes;}}}})]}).code;
 const displayEffect=source.slice(source.indexOf('        // Cloud sync —'),source.indexOf('        const leagueMates ='));
@@ -22,6 +22,7 @@ function fixture(){
   });
   for(const key of ['setCustomDisplayName','setMflConnecting','setMflError','setMflPendingResult','setMflFranchises','setMflLeagues','setEspnConnecting','setEspnError','setEspnLeagues','setEmpireAssessReady'])context[key]=value=>log.push([key,value]);
   context.window=context;
+  vm.runInContext(fs.readFileSync('js/utils/team-comparison.js','utf8'),context);
   vm.runInContext(fs.readFileSync('js/shared/account-storage.js','utf8'),context);vm.runInContext(selected,context);
   return{context,local,temporary,log,effects,install};
 }

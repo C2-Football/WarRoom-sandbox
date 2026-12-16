@@ -33,6 +33,9 @@ function render(component, props, fresh = true) { if (fresh) hooks = []; cursor 
 const league = { league_id: 'league-one', season: '2026', settings: {}, roster_positions: ['TE'], rosters: [{ roster_id: 1, players: ['cutPlayer'] }] };
 const props = { currentLeague: league, myRoster: league.rosters[0], playersData: { freeTE: { position: 'TE', full_name: 'Available TE' }, cutPlayer: { position: 'WR', full_name: 'Marked Cut' } }, standings: [], statsData: {}, stats2025Data: {}, sleeperUserId: 'me', setActiveTab() {} };
 
+load('js/shared/faab-policy.js');
+load('reconai-shared/pick-value-model.js');
+load('js/utils/team-comparison.js');
 load('js/tabs/analytics.js');
 const analytics = { ...props, analyticsData: {}, analyticsTab: 'reports', setAnalyticsTab() {} };
 for (const [view, expected] of [['roster', 'No roster data'], ['draft', 'Draft'], ['market', 'No trade data']]) {
@@ -194,7 +197,10 @@ assert(!find(tree, node => node.type === 'table'), 'Phone reuses desktop metrics
 assert(find(tree, node => node.type === 'button' && text(node) === 'Survival details →'));
 hooks = [{ status: 'ready', sim: { ...survival, me: { ...survivor, alive: false, eliminatedWeek: 4 } } }];
 tree = render(root.WrChopBlock, { ...props, active: true, compact: true, phone: true }, false);
-assert.match(text(tree), /You were chopped in week 4/);
+assert.match(text(tree), /Eliminated in Week 4/);
+const spectator = render(root.WrChopBlock, { ...props, active: true }, false);
+assert.doesNotMatch(text(spectator), /plan your bids/i);
+assert.match(text(spectator), /Field Team 16/);
 assert(!find(tree, node => node.props.className === 'mc-chop-metrics'), 'Eliminated teams never get a survival percentage');
 hooks = [{ status: 'ready', sim: survival }];
 tree = render(root.WrChopBlock, { ...props, active: true }, false);

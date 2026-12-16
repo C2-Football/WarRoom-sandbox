@@ -4,6 +4,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const src=fs.readFileSync('js/shared/waiver-roster-read.js','utf8');
 const window={App:{NFLByes:{weekForPlayer:p=>p.bye}},_playerTags:{}};
 const ctx=vm.createContext({window});
+vm.runInContext(fs.readFileSync('js/shared/startsit-engine.js','utf8'),ctx);
 vm.runInContext(src,ctx);
 ctx.buildFaRosterRead=window.App.buildFaRosterRead;
 const players={q1:{position:'QB',full_name:'Mahomes',team:'KC',depth_chart_order:1},q2:{position:'QB',full_name:'Stafford',team:'LA',depth_chart_order:1},backupUpgrade:{position:'QB',full_name:'Better backup',team:'XX',depth_chart_order:1},starterUpgrade:{position:'QB',full_name:'Better starter',team:'YY',depth_chart_order:1}};

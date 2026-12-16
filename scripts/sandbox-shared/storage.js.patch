@@ -1,0 +1,11 @@
+--- a/storage.js
++++ b/storage.js
+@@ -41,7 +41,7 @@
+   OD_AUTH:         'od_auth_v1',            // OD legacy auth state
+   // ── League Intel (owner: dhq-engine.js) ──────────────────────
+   HIST_PREFIX:     'dhq_hist_',             // Prefix used for bulk-clear
+-  HIST_KEY:        lid => `dhq_hist_${lid}`, // Per-league trade/draft history cache
++  HIST_KEY:        scope => `dhq_hist_facts_v2_${scope}`, // Source history only. Scope verified inside each envelope.
+   OWNER_DNA:       lid => `od_owner_dna_v1_${lid}`, // Owner DNA map from War Room
+   // ── Strategy walkthrough (owner: ui.js) ──────────────────────
+   STRATEGY:        'dhq_strategy',          // AI-generated strategy blob (JSON)

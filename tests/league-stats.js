@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 require('../js/shared/stat-catalog.js');
+require('./helpers/production-scorer.cjs')();
 require('../js/shared/league-stats.js');
 const L = globalThis.App.LeagueStats;
 
@@ -24,7 +25,7 @@ assert.equal(L.score({ gp: 2, pts_allow_0: 1, sack: 3 }, { pts_allow_0: 10, sack
 assert.equal(L.score({ idp_tkl_solo: 3, tkl_solo: 8 }, { idp_tkl_solo: 1 }, 'LB'), 3, 'first-present IDP alias, no double count');
 assert.equal(L.score({ tkl_solo: 3 }, { idp_tkl_solo: 1 }, 'LB'), 3);
 assert.equal(L.score({ pass_yd: 600, bonus_pass_yd_300: 1 }, { bonus_pass_yd_300: 4 }, 'QB'), 4, 'use reported bonus occurrences');
-assert.equal(L.score({ pass_yd: 600 }, { bonus_pass_yd_300: 4 }, 'QB'), 0, 'never synthesize a season bonus from totals');
+assert.equal(L.score({ pass_yd: 600 }, { bonus_pass_yd_300: 4 }, 'QB'), null, 'never synthesize a season bonus from totals');
 assert.equal(L.score(raw, {}, 'TE'), null);
 assert.equal(L.value(a, 'catalog:cmpPct'), 0, 'derive completion rate, preserve zero');
 assert.equal(L.value(a, 'catalog:ypa', { perGame: true }), -2, 'never divide a rate by GP');

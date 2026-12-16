@@ -100,10 +100,10 @@ test('a missing playoff tiebreak leaves odds unpublished and every bound account
 
 // Only the rule identifiers correspond to the connected leagues. All teams,
 // matchups and scores here are generated locally for reproducible regression.
-function bracketFixture(psycho,end=13) {
+function bracketFixture(psycho,end=13,leagueId) {
     const n=psycho?16:12;
     const rosters=Array.from({length:n},(_,i)=>({roster_id:i+1,settings:{division:1+Math.floor(i/4)}}));
-    const league={league_id:psycho?'1312100327931019264':'1356311207652360192',season:'2026',rosters,
+    const league={league_id:leagueId || (psycho?'1312100327931019264':'1356311207652360192'),season:'2026',rosters,
         settings:{start_week:1,last_scored_leg:end,playoff_week_start:end+2,playoff_teams:psycho?7:6,
             playoff_seed_type:1,divisions:n/4,league_average_match:psycho?0:1,playoff_round_type:0}};
     const weeklyScores={},order=rosters.map(t=>t.roster_id);
@@ -196,8 +196,7 @@ test('remaining opponent strength uses one equal league mixture and records inco
 });
 
 test('standard fixed slots and reseeding diverge after an upset while the same regular draws stand',()=>{
-    const opts=bracketFixture(false);
-    opts.league.league_id='standard';
+    const opts=bracketFixture(false,13,'standard');
     Object.assign(opts.league.settings,{divisions:0,playoff_round_type:1});
     const trials=[];
     for (const mode of [0,1]) {
@@ -236,8 +235,7 @@ test('standard fixed slots and reseeding diverge after an upset while the same r
 });
 
 test('every two-week round aggregates just two scores per side and one team wins',()=>{
-    const opts=bracketFixture(false,11);
-    opts.league.league_id='standard';
+    const opts=bracketFixture(false,11,'standard');
     Object.assign(opts.league.settings,{divisions:0,playoff_teams:5,playoff_round_type:2,playoff_seed_type:1});
     const titles=opts.league.rosters.map(()=>0);
     const out=PlayoffOdds.simulate({...opts,onDraw:({rounds,seeds,champion})=>{

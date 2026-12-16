@@ -5,6 +5,8 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 const app = fs.readFileSync('js/app.js', 'utf8'), view = fs.readFileSync('js/tabs/global-view.js', 'utf8');
 const context = vm.createContext({ setTimeout, clearTimeout, window: { AbortController, App: {} } });
+vm.runInContext(fs.readFileSync('js/utils/team-comparison.js', 'utf8'), context);
+vm.runInContext(fs.readFileSync('reconai-shared/pick-value-model.js', 'utf8'), context);
 vm.runInContext(app.slice(app.indexOf('    async function fetchEmpireDraftInventory('), app.indexOf('    // A league list and its hydrated rosters')), context);
 vm.runInContext(view.slice(view.indexOf('function tierColor('), view.indexOf('// Scenario math')), context);
 const load = context.fetchEmpireDraftInventory;

@@ -66,7 +66,7 @@ function controller(fetcher, installed = false) {
         setActiveLeagueId: value => { context.activeLeagueId = value; }, setSelectedLeague: value => { context.selectedLeague = value; },
         setActiveTab: value => { context.activeTab = value; }, setLeagueRouteContext: value => { context.routeContext = value; }, setSleeperUser: value => { context.sleeperUser = value; },
         setLeagueRouteStatus: value => { context.leagueRouteStatus = value; }, setProMode() {},
-        window: { location, AbortController, fetch: fetcher }, history: { replaceState: (state, title, url) => { context.history.state = state; location.hash = new URL(url, 'http://localhost').hash; } },
+        window: { location, AbortController, fetch: fetcher, WR: { Journey: require('../js/shared/journey.js') } }, history: { replaceState: (state, title, url) => { context.history.state = state; location.hash = new URL(url, 'http://localhost').hash; } },
     });
     vm.runInContext(helper, context);
     vm.runInContext(source.slice(source.indexOf('        function buildHash('), source.indexOf('        useEffect(() => {\n            if (sleeperUsername)')), context);

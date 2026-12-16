@@ -40,6 +40,7 @@ ctx.window.App.LeagueLiveScores = {
     playerPoints: (row, pid) => typeof row.players_points[pid] === 'number' ? row.players_points[pid] : null,
 };
 const source = babel.transform(fs.readFileSync('js/tabs/lineup.js', 'utf8'), { presets: ['react'] }).code;
+vm.runInContext(fs.readFileSync('js/components/sports-score.js', 'utf8'), ctx);
 vm.runInContext(source, ctx);
 assert.equal(ctx.formatLineupPoints(null), '—');
 assert.equal(ctx.formatLineupPoints(undefined, 0), '—');

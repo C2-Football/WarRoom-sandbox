@@ -6,7 +6,7 @@
     'use strict';
     const App = root.App = root.App || {};
     const VERSION = 'trade-season-impact-v1';
-    const BENCH = new Set(['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'RES']);
+    const BENCH = new Set(['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'RES', 'RESERVE']);
     const OUT = new Set(['OUT', 'IR', 'PUP', 'SUS', 'NA', 'DNP', 'BYE', 'COV', 'FA']);
     const str = x => String(x == null ? '' : x);
     const finite = x => typeof x === 'number' && Number.isFinite(x);
@@ -22,13 +22,13 @@
         const raw = league.roster_positions;
         if (!Array.isArray(raw) || !raw.length) return { reason: 'The league starting lineup rules are unavailable.' };
         const slots = raw.map(s => SS.normSlot(s));
-        const unknown = slots.filter(s => !BENCH.has(s) && !SS.BASE_POSITIONS.has(s) && !SS.FLEX_ALLOWED[s]);
+        const unknown = slots.filter(s => !BENCH.has(s) && !SS.slotEligibility(s));
         if (unknown.length) return { reason: 'The lineup rules include unsupported slots: ' + [...new Set(unknown)].join(', ') + '.' };
-        return { slots, capacity: slots.filter(s => !['IR', 'TAXI', 'RES'].includes(s)).length,
+        return { slots, capacity: slots.filter(s => !['IR', 'TAXI', 'RES', 'RESERVE'].includes(s)).length,
             starters: slots.filter(s => !BENCH.has(s)).length };
     }
     function activeIds(roster) {
-        const excluded = new Set([...(roster.reserve || []), ...(roster.taxi || [])].map(str));
+        const excluded = new Set([...(roster.reserve || []), ...(roster.ir || []), ...(roster.taxi || [])].map(str));
         return (roster.players || []).map(str).filter(pid => pid && !excluded.has(pid));
     }
     function recordOf(roster) {
@@ -134,7 +134,7 @@
             const p = projections[pid], player = ctx.playersData[pid], pos = App.normPos ? App.normPos(player?.position) : player?.position;
             const knownOut = p && OUT.has(str(p.injuryStatus).toUpperCase());
             if (!player || !App.StartSit.BASE_POSITIONS.has(pos) || !p || (!p.statLine?.median && !knownOut) || !finite(p.points?.median)) missing.push(pid);
-            return { pid, pos, available: p?.available === true, pts: p?.points?.median };
+            return { pid, pos, position: player?.position, fantasy_positions: player?.fantasy_positions, available: p?.available === true, pts: p?.points?.median };
         });
         const optimal = App.StartSit.optimalLineupWeekly(players, ctx.league.roster_positions);
         const dist = App.Matchup.dist(optimal.starters.map(s => s.pid), projections, 'median');
@@ -252,12 +252,12 @@
         const owners = {};
         rosters.forEach(r => (r.players || []).forEach(pid => { (owners[str(pid)] = owners[str(pid)] || []).push(str(r.roster_id)); }));
         if ([...give, ...receive].some(pid => !ctx.playersData[pid] || owners[pid]?.length !== 1)) return no('Traded-player data or unique ownership is unavailable.');
-        const protectedIds = roster => new Set([...(roster.locked_players || []), ...(roster.keepers || []), ...(roster.reserve || []), ...(roster.taxi || []), ...(opts.protectedPlayerIds || [])].map(str));
+        const protectedIds = roster => new Set([...(roster.locked_players || []), ...(roster.keepers || []), ...(roster.reserve || []), ...(roster.ir || []), ...(roster.taxi || []), ...(opts.protectedPlayerIds || [])].map(str));
         if (give.some(pid => protectedIds(mine).has(pid)) || receive.some(pid => protectedIds(partner).has(pid))) return no('This trade includes a protected or locked player.');
         const drops = (opts.dropPlayerIds || []).map(str), partnerDrops = (opts.partnerDropPlayerIds || []).map(str);
         if (!unique([...give,...drops]) || !unique([...receive,...partnerDrops]) || drops.some(pid => !activeIds(mine).includes(pid) || protectedIds(mine).has(pid)) || partnerDrops.some(pid => !activeIds(partner).includes(pid) || protectedIds(partner).has(pid))) return no('A required drop is invalid or protected.');
         const move = (roster, outgoing, incoming) => ({ ...roster, players: [...roster.players.map(str).filter(pid => !outgoing.includes(pid)), ...incoming],
-            reserve: (roster.reserve || []).map(str).filter(pid => !outgoing.includes(pid)), taxi: (roster.taxi || []).map(str).filter(pid => !outgoing.includes(pid)),
+            ir: (roster.ir || []).map(str).filter(pid => !outgoing.includes(pid)), reserve: (roster.reserve || []).map(str).filter(pid => !outgoing.includes(pid)), taxi: (roster.taxi || []).map(str).filter(pid => !outgoing.includes(pid)),
             starters: (roster.starters || []).map(str).filter(pid => !outgoing.includes(pid)) });
         const changedMine = move(mine, [...give,...drops], receive), changedPartner = move(partner, [...receive,...partnerDrops], give);
         if ([changedMine, changedPartner].some(r => activeIds(r).length > ctx.slotInfo.capacity)) return no('This trade exceeds a team’s active roster capacity. Choose the required drop before evaluating it.');

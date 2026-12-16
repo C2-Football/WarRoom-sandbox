@@ -28,6 +28,22 @@ const load = require('./helpers/security-ts-loader.cjs');
     assert.equal(raced.filter(r => r[0].saved).length, 1);
     console.log('PASS SQL administrator enforcement, existing-user provisioning and exactly one first-password assignment');
 
+    const binding = fs.readFileSync('supabase/migrations/20261216000000_gift_recipient_binding.sql','utf8');
+    await db.exec(binding);
+    await db.exec(binding);
+    assert.equal((await q("select gift_sleeper_id from users where sleeper_username='target'"))[0].gift_sleeper_id, null);
+    await assert.rejects(() => provision(admin, 'stale-client'), /does not exist/);
+    const createGift = (actor, name, id) => q('select provision_gift_password($1,$2,$3,$4,$5) as saved', [actor,name,'synthetic-bcrypt','Example',id]);
+    await assert.rejects(() => createGift(user, 'member', 'mem'), /Administrator required/);
+    await assert.rejects(() => createGift(admin, 'empty', ' '), /Recipient and password/);
+    assert.equal((await createGift(admin, 'NewOwner', '123456789123456789'))[0].saved, true);
+    for (const [name, id] of [['NewOwner','1'],['Other','123456789123456789'],['newowner','2'],['target','3']]) {
+      assert.equal((await createGift(admin, name, id))[0].saved, false);
+    }
+    assert.equal((await q("select gift_sleeper_id from users where sleeper_username='NewOwner'"))[0].gift_sleeper_id,'123456789123456789');
+    const boundRace = await Promise.all(Array.from({ length: 12 }, (_, i) => createGift(admin, 'race-' + i, 'same-id')));
+    assert.equal(boundRace.filter(r=>r[0].saved).length,1);
+    console.log('PASS durable recipient binding, unchanged old logins, duplicate ID and name conflicts');
     const rate = load('supabase/functions/_shared/security.ts', {}, ['checkRateLimit']).context.checkRateLimit;
     const rpc = async (_name, args) => ({ data: (await q('select consume_auth_rate_limit($1,$2,$3,$4,$5) as result', [args.p_scope, args.p_identifier, args.p_limit, args.p_window_seconds, args.p_lockout_seconds]))[0].result });
     const consume = (id, options = { limit: 8, windowSeconds: 900, lockoutSeconds: 900 }) => rate({ rpc }, 'test', id, options);
@@ -46,14 +62,14 @@ const load = require('./helpers/security-ts-loader.cjs');
 
     for (const role of ['anon', 'authenticated']) {
       await db.exec(`set role ${role}`);
-      await assert.rejects(() => provision(admin, 'forged-principal'), /permission denied/);
+      await assert.rejects(() => createGift(admin, 'forged-principal','x'), /permission denied/);
       await assert.rejects(() => q("select consume_auth_rate_limit('test','forged',8,900,0)"), /permission denied/);
       await assert.rejects(() => q('select * from yahoo_oauth_states'), /permission denied/);
       await assert.rejects(() => q("insert into yahoo_oauth_states(state_hash,owner_key,return_url,expires_at) values('forged','victim','http://localhost',now())"), /permission denied/);
       await db.exec('reset role');
     }
     await db.exec('set role service_role');
-    assert.equal((await provision(admin, 'trusted-server'))[0].saved, true);
+    assert.equal((await createGift(admin, 'trusted-server', 'service'))[0].saved, true);
     assert.equal((await consume('service')).allowed, true);
     await q("insert into yahoo_oauth_states(state_hash,owner_key,return_url,expires_at) values('synthetic','app:owner','https://example.invalid',now())");
     assert.equal((await q('select * from yahoo_oauth_states')).length, 1);

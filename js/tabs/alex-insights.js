@@ -37,24 +37,14 @@
         const LI = window.App?.LI || {};
         const myRid = myRoster?.roster_id;
 
-        // Trade success: net DHQ delta across all trades I was part of.
-        // tradeWins = trades with a positive net for me — the real per-trade
-        // win rate (never a fabricated 100/65/40 heuristic).
-        let tradeNetDhq = 0, tradeCount = 0, tradeWins = 0;
-        (LI.tradeHistory || []).forEach(t => {
-            if (!t.sides || !t.sides[myRid]) return;
-            tradeCount++;
-            const myIn = (t.sides[myRid].players || []).reduce((s, pid) => s + (LI.playerScores?.[pid] || 0), 0);
-            // Sum of what I gave — players on the OTHER side(s)
-            let myOut = 0;
-            Object.entries(t.sides).forEach(([rid, side]) => {
-                if (String(rid) === String(myRid)) return;
-                (side.players || []).forEach(pid => { myOut += LI.playerScores?.[pid] || 0; });
-            });
-            const net = myIn - myOut;
-            tradeNetDhq += net;
-            if (net > 0) tradeWins++;
-        });
+        const tradeRows = (LI.tradeHistory || []).filter(t => t.sides?.[myRid])
+            .map(t => window.App.TradeLedger.current(t,currentLeague,LI));
+        const tradeCount = tradeRows.length;
+        const priced = tradeRows.filter(t => t.sides[myRid]?.net != null);
+        const tradeNetDhq = priced.length && priced.length === tradeCount
+            ? priced.reduce((n,t)=>n+t.sides[myRid].net,0) : null;
+        const graded = tradeRows.filter(t => t.valueDiffPct != null);
+        const tradeWins = graded.filter(t=>String(t.winner)===String(myRid)).length;
 
         // Waiver hit rate: % of waiver/FA adds still on my roster.
         const txns = [];
@@ -64,7 +54,11 @@
         }
         const myPlayers = new Set(myRoster?.players || []);
         let waiverTotal = 0, waiverKept = 0;
+        const seenClaims = new Set();
         txns.forEach(t => {
+            if (!window.App.FaabPolicy?.isComplete(t,currentLeague)) return;
+            if (t.transaction_id != null && seenClaims.has(String(t.transaction_id))) return;
+            if (t.transaction_id != null) seenClaims.add(String(t.transaction_id));
             if (t.type !== 'waiver' && t.type !== 'free_agent') return;
             if (!t.adds) return;
             Object.entries(t.adds).forEach(([pid, rid]) => {
@@ -82,11 +76,11 @@
             const dhq = LI.playerScores?.[d.pid] || 0;
             if (dhq >= 3000) draftHits++;
         });
-        const draftHitPct = draftPicks.length > 0 ? Math.round((draftHits / draftPicks.length) * 100) : null;
+        const draftHitPct = draftPicks.length && draftPicks.every(d => Number.isFinite(LI.playerScores?.[d.pid])) ? Math.round((draftHits / draftPicks.length) * 100) : null;
 
         // Best decision type: whichever hit rate is highest and has a sample.
         const candidates = [
-            { label: 'TRADES',  pct: tradeCount >= 1 ? Math.round((tradeWins / tradeCount) * 100) : null },
+            { label: 'TRADES',  pct: graded.length === tradeCount && graded.length ? Math.round((tradeWins / graded.length) * 100) : null },
             { label: 'WAIVERS', pct: waiverHitPct },
             { label: 'DRAFT',   pct: draftHitPct },
         ].filter(c => c.pct != null).sort((a, b) => b.pct - a.pct);
@@ -96,7 +90,7 @@
         // Trade ROI: anchor at 50, +/- 10 points per 1k DHQ swing (capped 0-100).
         // Waiver hit% and draft hit% feed in directly. Sample-size gating keeps
         // a single trade from yielding "A+".
-        const tradeScore = tradeCount >= 3
+        const tradeScore = tradeNetDhq != null && tradeCount >= 3
             ? Math.max(0, Math.min(100, 50 + (tradeNetDhq / 1000) * 10))
             : null;
         const components = [tradeScore, waiverHitPct, draftHitPct].filter(v => v != null);
@@ -108,6 +102,7 @@
             gmScore: gmScoreNum,
             gmScoreSample: components.length, // how many dimensions fed the score
             tradeNetDhq,
+            tradePriced: priced.length,
             tradeCount,
             waiverHitPct,
             waiverKept,
@@ -239,34 +234,27 @@
                 ctaLabel: 'Review decision history', ctaTab: 'decisions',
             });
         }
-        // NEW: FAAB usage pattern
-        const myFaab = myRoster?.settings?.waiver_budget_used || 0;
-        const budget = currentLeague?.settings?.waiver_budget || 100;
-        if (budget > 0) {
-            const spentPct = myFaab / budget;
-            // Compute league avg spend
-            let leagueSpent = 0, managerCount = 0;
-            (currentLeague?.rosters || []).forEach(r => {
-                if (r.settings?.waiver_budget_used != null) {
-                    leagueSpent += r.settings.waiver_budget_used;
-                    managerCount++;
-                }
-            });
-            const leagueAvgPct = managerCount > 0 ? (leagueSpent / (managerCount * budget)) : 0;
-            if (spentPct < 0.15 && leagueAvgPct > 0.35) {
+        const policy = window.App?.FaabPolicy;
+        const balance = policy?.read(currentLeague,myRoster);
+        if (balance?.remaining != null && balance.budget > 0 && !window.App?.Chopped?.spectator?.(currentLeague,myRoster)) {
+            const spentPct = balance.spent / balance.budget;
+            const spends = (currentLeague.rosters || []).filter(r => !window.App?.Chopped?.isEliminated?.(r))
+                .map(r=>policy.read(currentLeague,r).spent);
+            const leagueAvgPct = spends.length && spends.every(Number.isFinite)
+                ? spends.reduce((a,b)=>a+b,0) / (spends.length * balance.budget) : null;
+            if (balance.bidEligible && spentPct < 0.15 && leagueAvgPct > 0.35) {
                 out.push({
-                    focus: 'waivers', severity: 'opportunity', confidence: 72,
-                    title: 'You\u2019re sitting on ' + Math.round((1 - spentPct) * 100) + '% of your FAAB',
-                    body: 'League average is ' + Math.round(leagueAvgPct * 100) + '% spent \u2014 unspent FAAB is worth nothing in December, so bid aggressively on the impact adds you\u2019re tracking.',
-                    ctaLabel: 'Open waivers', ctaTab: 'fa',
+                    focus:'waivers', severity:'opportunity', confidence:72,
+                    title:'$' + balance.remaining + ' FAAB left',
+                    body:Math.round(spentPct*100)+'% spent · League average '+Math.round(leagueAvgPct*100)+'%',
+                    ctaLabel:'Open waivers', ctaTab:'fa',
                 });
-            }
-            if (spentPct > 0.85 && (currentLeague?.settings?.waiver_budget > 0)) {
+            } else if (spentPct > 0.85) {
                 out.push({
-                    focus: 'waivers', severity: 'warning', confidence: 70,
-                    title: 'You\u2019ve burned ' + Math.round(spentPct * 100) + '% of your FAAB',
-                    body: 'Only $' + Math.round(budget * (1 - spentPct)) + ' left \u2014 conserve it for clear playoff-push upgrades.',
-                    ctaLabel: 'Review decision history', ctaTab: 'decisions',
+                    focus:'waivers', severity:'warning', confidence:70,
+                    title:'$' + balance.remaining + ' FAAB left',
+                    body:balance.minBid != null ? '$' + balance.minBid + ' minimum bid' : '',
+                    ctaLabel:'Review decision history', ctaTab:'decisions',
                 });
             }
         }
@@ -274,20 +262,11 @@
         // ── Draft ─────────────────────────────────────────────────
         // Relaxed sample thresholds — users often have 5\u20137 picks visible,
         // not 10+, and still deserve signal when their pattern is clear.
-        if (dynasty && kpis.draftHitPct != null && kpis.draftTotal >= 5 && kpis.draftHitPct < 30) {
+        if (dynasty && kpis.draftHitPct != null && kpis.draftTotal >= 5 && (kpis.draftHitPct < 30 || kpis.draftHitPct >= 55)) {
             out.push({
-                focus: 'draft', severity: 'pattern', confidence: 82,
-                title: 'Your draft hit rate (' + kpis.draftHitPct + '%) trails starter caliber',
-                body: 'Only ' + kpis.draftHits + ' of ' + kpis.draftTotal + ' picks reached contributor DHQ (3000+) \u2014 lean harder on DHQ rankings over gut in rounds 1\u20133.',
-                ctaLabel: 'Review draft board', ctaTab: 'draft',
-            });
-        }
-        if (dynasty && kpis.draftHitPct != null && kpis.draftTotal >= 5 && kpis.draftHitPct >= 55) {
-            out.push({
-                focus: 'draft', severity: 'edge', confidence: 80,
-                title: 'Your drafts hit ' + kpis.draftHitPct + '% \u2014 elite',
-                body: kpis.draftHits + '/' + kpis.draftTotal + ' picks reached contributor DHQ \u2014 you\u2019re outdrafting the league, so prioritize draft capital in any trade.',
-                ctaLabel: 'Review players & picks', ctaTab: 'research-players',
+                focus:'draft', severity:'pattern', confidence:82,
+                title:kpis.draftHits + ' of ' + kpis.draftTotal + ' picks now worth 3,000+ DHQ',
+                ctaLabel:'Review players & picks', ctaTab:'research-players',
             });
         }
         // NEW: Position bias in drafting — lowered from 8 picks / 45% to 5 picks / 40%.
@@ -402,11 +381,11 @@
         }
 
         // NEW: FAAB restraint while winning on the trade market (gmStyle edge)
-        if (dynasty && budget > 0 && (myFaab / budget) < 0.3 && kpis.tradeCount >= 10 && (kpis.tradeNetDhq || 0) > 0) {
+        if (dynasty && balance?.bidEligible && balance.spent / balance.budget < 0.3 && kpis.tradeCount >= 10 && (kpis.tradeNetDhq || 0) > 0) {
             out.push({
                 focus: 'gmStyle', severity: 'edge', confidence: 70,
-                title: 'You win value on the trade market without leaning on FAAB',
-                body: 'Only ' + Math.round((myFaab / budget) * 100) + '% of your FAAB spent and still a positive trade ledger \u2014 that describes your activity, but does not prove trading outperforms waivers.',
+                title: 'Positive trade return',
+                body: '+' + kpis.tradeNetDhq.toLocaleString() + ' DHQ today · ' + Math.round(balance.spent / balance.budget * 100) + '% of FAAB spent',
                 ctaLabel: 'Open Trade Desk', ctaTab: 'trades',
             });
         }
@@ -651,14 +630,21 @@
         const topHolds = (myRoster?.players || [])
             .map(pid => ({ pid, dhq: LI.playerScores?.[pid] || 0, name: playersData?.[pid]?.full_name, pos: playersData?.[pid]?.position, age: playersData?.[pid]?.age }))
             .sort((a, b) => b.dhq - a.dhq).slice(0, 6);
+        const tradeSummary = kpis.tradeCount + ' completed, ' + (kpis.tradeNetDhq == null
+            ? kpis.tradePriced + ' priced, no aggregate verdict'
+            : 'net today ' + kpis.tradeNetDhq + ' DHQ');
+        const list = side => [
+            ...(side?.players || []).map(pid => playersData?.[pid]?.full_name || pid),
+            ...(side?.picks || []).map(p => p.season + ' R' + p.round),
+            ...(side?.faab ? [side.faab + ' FAAB at ' + window.App.FaabPolicy.rate + ' DHQ each'] : []),
+        ].join(', ') || 'none recorded';
         const recentTrades = (LI.tradeHistory || [])
-            .filter(t => t.sides && t.sides[myRoster?.roster_id])
-            .slice(0, 3)
+            .filter(t => t.sides?.[myRoster?.roster_id]).slice(0,3)
             .map(t => {
-                const mine = (t.sides[myRoster.roster_id].players || []).map(pid => playersData?.[pid]?.full_name || pid).join(', ');
-                const partners = Object.entries(t.sides).filter(([rid]) => String(rid) !== String(myRoster.roster_id));
-                const theirs = partners.flatMap(([, side]) => (side.players || []).map(pid => playersData?.[pid]?.full_name || pid)).join(', ');
-                return '- Traded ' + (mine || 'picks') + ' for ' + (theirs || 'picks');
+                const trade = window.App.TradeLedger.current(t,currentLeague,LI);
+                const mine = trade.sides[myRoster.roster_id];
+                return trade.season + ' W' + trade.week + ' received ' + list(mine) + ', sent ' + list(mine.sent) +
+                    (mine.net == null ? ', incomplete' : ', net today ' + mine.net + ' DHQ');
             }).join('\n');
 
         // Preferred path: the structured `insight` route. The edge function
@@ -671,9 +657,9 @@
                 const context = {
                     ...window.WR.AIContext.buildStructuredBase(currentLeague, assessment, myRoster),
                     kpis: {
-                        trades: (kpis.tradeCount || 0) + ' completed, net DHQ ' + (kpis.tradeNetDhq > 0 ? '+' : '') + Math.round((kpis.tradeNetDhq || 0) / 1000) + 'k',
+                        trades: tradeSummary,
                         waivers: kpis.waiverHitPct != null ? (kpis.waiverHitPct + '% retention over ' + kpis.waiverTotal + ' adds') : 'n/a',
-                        draft: kpis.draftHitPct != null ? (kpis.draftHitPct + '% hit rate over ' + kpis.draftTotal + ' picks') : 'n/a',
+                        draft: kpis.draftHitPct != null ? (kpis.draftHitPct + '% currently worth 3,000+ DHQ across ' + kpis.draftTotal + ' picks') : 'n/a',
                     },
                     topHolds: topHolds.map(p => ({ name: p.name || String(p.pid), pos: p.pos || '?', age: p.age, value: p.dhq })),
                     recentTrades: recentTrades ? recentTrades.split('\n').map(s => ({ summary: s.replace(/^- /, '') })) : [],
@@ -695,9 +681,9 @@
             (window.WR?.AIContext?.buildFormatPreamble?.(currentLeague) || ''),
             gmBlock ? 'GM STRATEGY (the owner’s committed plan — frame insights against it):\n' + gmBlock : '',
             'LEAGUE: ' + (currentLeague?.name || 'Dynasty') + ', ' + (currentLeague?.rosters?.length || 12) + ' teams',
-            'TRADES: ' + (kpis.tradeCount || 0) + ' completed, net DHQ ' + (kpis.tradeNetDhq > 0 ? '+' : '') + Math.round((kpis.tradeNetDhq || 0) / 1000) + 'k',
+            'TRADES: ' + tradeSummary,
             'WAIVERS: ' + (kpis.waiverHitPct != null ? (kpis.waiverHitPct + '% retention over ' + kpis.waiverTotal + ' adds') : 'n/a'),
-            'DRAFT: ' + (kpis.draftHitPct != null ? (kpis.draftHitPct + '% hit rate over ' + kpis.draftTotal + ' picks') : 'n/a'),
+            'DRAFT: ' + (kpis.draftHitPct != null ? (kpis.draftHitPct + '% currently worth 3,000+ DHQ across ' + kpis.draftTotal + ' picks') : 'n/a'),
             'TOP HOLDS: ' + topHolds.map(p => (p.name || p.pid) + ' (' + (p.pos || '?') + ', ' + (p.age || '?') + 'yo, ' + p.dhq + ' DHQ)').join('; '),
             recentTrades ? 'RECENT TRADES:\n' + recentTrades : 'RECENT TRADES: none in view',
             heuristicTitles && heuristicTitles.length ? 'ALREADY SURFACED:\n- ' + heuristicTitles.join('\n- ') : '',
@@ -776,7 +762,7 @@
                     'aria-current': value === t.k ? 'page' : undefined,
                     className: value === t.k ? 'is-on' : '',
                     onClick: () => onChange(t.k),
-                }, shortLabels[t.k] || t.label))
+                }, tabs.length === 2 ? t.label : shortLabels[t.k] || t.label))
             );
         }
         return h('div', { className: 'wr-module-nav', style: { margin: '0 0 var(--space-lg)' } },
@@ -963,10 +949,10 @@
                     sub: 'Pro \u2014 Alex\u2019s composite grade',
                 }),
                 h(Kpi, {
-                    label: 'Trade Net DHQ',
-                    value: fmtK(kpis.tradeNetDhq) || '\u2014',
+                    label: 'Trade net today · DHQ',
+                    value: kpis.tradeNetDhq?.toLocaleString() || '\u2014',
                     tone: kpis.tradeNetDhq > 0 ? 'win' : kpis.tradeNetDhq < 0 ? 'loss' : 'plain',
-                    sub: (kpis.tradeCount || 0) + ' trade' + (kpis.tradeCount === 1 ? '' : 's'),
+                    sub: kpis.tradePriced < kpis.tradeCount ? kpis.tradePriced + '/' + kpis.tradeCount + ' priced' : kpis.tradeCount + ' trade' + (kpis.tradeCount === 1 ? '' : 's'),
                 }),
                 h(Kpi, {
                     label: 'Waiver Hit Rate',
@@ -1090,6 +1076,7 @@
     // is computed from window.App.LI + window.S, with soft-fail empty
     // states when a panel's data source is thin.
     function PatternsView({ props, isPro = true }) {
+        const { isPhone } = window.WR.useViewport();
         const { myRoster, currentLeague, playersData } = props || {};
         const LI = window.App?.LI || {};
         const myRid = myRoster?.roster_id;
@@ -1097,16 +1084,21 @@
 
         // ── Data prep ──
         const myTrades = (LI.tradeHistory || []).filter(t => t.sides && t.sides[myRid]);
+        const partnerSample = [];
         const partners = (() => {
             const counts = {}; const nets = {};
             myTrades.forEach(t => {
-                const myIn = (t.sides[myRid].players || []).reduce((s, pid) => s + (LI.playerScores?.[pid] || 0), 0);
-                Object.entries(t.sides).forEach(([rid, side]) => {
-                    if (String(rid) === String(myRid)) return;
+                const trade = window.App.TradeLedger.current(t,currentLeague,LI);
+                let priced = false;
+                Object.keys(trade.sides).forEach(rid => {
+                    if (String(myRid) === rid) return;
+                    const amount = window.App.TradeLedger.bilateral(trade,myRid,rid);
+                    if (!Number.isFinite(amount)) return;
+                    priced = true;
                     counts[rid] = (counts[rid] || 0) + 1;
-                    const theirGive = (side.players || []).reduce((s, pid) => s + (LI.playerScores?.[pid] || 0), 0);
-                    nets[rid] = (nets[rid] || 0) + (myIn - theirGive) / Object.keys(t.sides).filter(r => String(r) !== String(myRid)).length;
+                    nets[rid] = (nets[rid] || 0) + amount;
                 });
+                if (priced) partnerSample.push(t);
             });
             const rosters = currentLeague?.rosters || [];
             const users = currentLeague?.users || window.S?.leagueUsers || [];
@@ -1122,7 +1114,8 @@
             const rounds = {};
             draftPicks.forEach(d => {
                 const r = d.round || 0;
-                if (!rounds[r]) rounds[r] = { total: 0, hits: 0 };
+                if (!rounds[r]) rounds[r] = { total: 0, hits: 0, missing:0 };
+                if (!Number.isFinite(LI.playerScores?.[d.pid])) rounds[r].missing++;
                 rounds[r].total++;
                 if ((LI.playerScores?.[d.pid] || 0) >= 3000) rounds[r].hits++;
             });
@@ -1173,8 +1166,8 @@
         const posColor = (p) => POS_COLORS[p] || 'var(--k-d0d0d0, #d0d0d0)';
 
         const HBar = ({ label, labelColor, value, max, valStr, barColor, rightText }) =>
-            h('div', { style: { display: 'grid', gridTemplateColumns: '110px 1fr 60px', gap: '10px', alignItems: 'center', marginBottom: '6px' } },
-                h('div', { style: { fontSize: 'var(--text-label, 0.75rem)', color: labelColor || 'var(--silver)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, label),
+            h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(2rem, 1fr) max-content', gap: '10px', alignItems: 'center', marginBottom: '6px' } },
+                h('div', { style: { fontSize: 'var(--text-label, 0.75rem)', color: labelColor || 'var(--silver)', fontWeight: 600, overflowWrap: 'anywhere' } }, label),
                 h('div', { style: { height: '10px', background: 'var(--ov-3, rgba(255,255,255,0.04))', borderRadius: '3px', overflow: 'hidden', position: 'relative' } },
                     h('div', { style: { width: Math.max(0, Math.min(100, (value / max) * 100)) + '%', height: '100%', background: barColor || 'var(--gold)', borderRadius: '3px', transition: 'width 0.2s' } })
                 ),
@@ -1185,108 +1178,34 @@
         // `interpretation` is the differentiator vs. Analytics: the same data
         // is there, but here Alex tells you what it *means* for your play.
         const Panel = ({ title, subtitle, interpretation, interpColor, children, empty }) => h(Card, { padding: 'var(--card-pad-lg)', style: { marginBottom: 'var(--space-md)' } },
-            h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '10px', marginBottom: interpretation ? '8px' : '14px' } },
-                h('h3', { style: { fontFamily: 'var(--font-title)', fontSize: 'var(--text-title, 1.125rem)', fontWeight: 700, margin: 0, letterSpacing: 0 } }, title),
-                subtitle && h('span', { style: { fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.6, fontFamily: 'var(--font-mono)' } }, '\u2014 ' + subtitle)
+            h('div', { className: 'gm-pattern-heading' },
+                !isPhone && h('h3', null, title),
+                subtitle && h('span', { className: 'gm-partner-sample' }, subtitle)
             ),
-            interpretation && h('div', {
-                style: {
-                    display: 'flex', alignItems: 'flex-start', gap: '8px',
-                    marginBottom: '14px', padding: '8px 10px',
-                    background: 'var(--acc-fill1, rgba(212,175,55,0.04))',
-                    borderLeft: '2px solid ' + (interpColor || 'var(--acc-line3, rgba(212,175,55,0.5))'),
-                    borderRadius: '0 5px 5px 0',
-                    fontSize: 'var(--text-body, 1rem)', color: 'var(--silver)', opacity: 0.92, lineHeight: 1.5,
-                }
-            },
-                h('span', { style: { fontFamily: 'var(--font-title)', fontSize: 'var(--text-label, 0.75rem)', fontWeight: 700, color: 'var(--gold)', letterSpacing: '0.12em', textTransform: 'uppercase', flexShrink: 0, paddingTop: '2px' } }, 'Alex'),
-                h('span', null, interpretation)
-            ),
+            interpretation && !empty && h('details', { className: 'gm-interpretation' },
+                h('summary', null, 'Alex analysis'), h('p', null, interpretation)),
             empty
                 ? h('div', { style: { fontSize: 'var(--text-body, 1rem)', color: 'var(--silver)', opacity: 0.6, padding: '12px 0', fontStyle: 'italic' } }, empty)
                 : children
         );
 
         // ── Alex interpretations (computed from data) ──
-        const tradePartnersInterp = (() => {
-            if (!partners.length) return null;
-            const top = partners[0];
-            const top2Share = partners.slice(0, 2).reduce((s, p) => s + p.count, 0) / Math.max(1, myTrades.length);
-            const sd = 'ai-net:' + partners.length + ':' + top.name + ':' + top.count;
-            if (partners.length >= 10 && top2Share < 0.5) {
-                return avPick(sd, [
-                    'You work the whole room \u2014 ' + partners.length + ' different partners, with ' + top.name + ' your go-to at ' + top.count + ' deals.',
-                    'Broad network here: ' + partners.length + ' partners, no real favorites \u2014 ' + top.name + ' shows up most at ' + top.count + ' deals.',
-                ]);
-            }
-            if (top2Share >= 0.6) {
-                return avPick(sd, [
-                    'You\u2019re funneling ' + Math.round(top2Share * 100) + '% of your trades through just two managers \u2014 the best value usually hides with the people you\u2019re not talking to.',
-                    Math.round(top2Share * 100) + '% of your deals run through two guys \u2014 widen that narrow market and you\u2019ll find softer spots.',
-                ]);
-            }
-            return avPick(sd, [
-                'Nice balance across ' + partners.length + ' partners \u2014 ' + top.name + ' is your most frequent counter at ' + top.count + ' deals.',
-                'You spread it around \u2014 ' + partners.length + ' partners, with ' + top.name + ' your most common (' + top.count + ' deals).',
-            ]);
-        })();
-
-        const tradeValueInterp = (() => {
-            if (!partners.length) return null;
-            const winners = partners.filter(p => p.net > 0);
-            const losers = partners.filter(p => p.net < 0);
-            const biggestLoser = losers.length ? losers.reduce((a, b) => Math.abs(a.net) > Math.abs(b.net) ? a : b) : null;
-            const biggestWinner = winners.length ? winners.reduce((a, b) => a.net > b.net ? a : b) : null;
-            const sd = 'ai-val:' + partners.length + ':' + winners.length;
-            if (biggestLoser && Math.abs(biggestLoser.net) >= 3000) {
-                // 'Solid overall' only when winners are an actual majority;
-                // otherwise frame the losing record honestly. The bars below
-                // already name who's up on you \u2014 don't restate them (Q5 cut).
-                if (winners.length * 2 > partners.length) {
-                    return avPick(sd, [
-                        'You come out ahead against ' + winners.length + ' of ' + partners.length + ' partners \u2014 run offers from the red bars through the analyzer before you say yes.',
-                        'Solid overall \u2014 up on ' + winners.length + ' of ' + partners.length + ' partners \u2014 but slow down on proposals from the red side of this chart.',
-                    ]);
-                }
-                return avPick(sd, [
-                    'You\u2019re only ahead against ' + winners.length + ' of ' + partners.length + ' partners \u2014 run every incoming offer through the analyzer before you say yes.',
-                    'The ledger only favors you against ' + winners.length + ' of ' + partners.length + ' partners \u2014 tighten up before the next yes.',
-                ]);
-            }
-            if (biggestWinner && winners.length >= partners.length / 2) {
-                return avPick(sd, [
-                    biggestWinner.name + ' has been your favorite mark (+' + (biggestWinner.net / 1000).toFixed(1) + 'k) \u2014 keep sending them offers.',
-                    'You\u2019ve got ' + biggestWinner.name + '\u2019s number (+' + (biggestWinner.net / 1000).toFixed(1) + 'k) \u2014 stay on the offer side with them.',
-                ]);
-            }
-            return avPick(sd, [
-                'Your trade value\u2019s scattered \u2014 nobody\u2019s really winning or losing.',
-                'No clear edge or leak across partners \u2014 you\u2019re trading the whole league pretty evenly.',
-            ]);
-        })();
-
-        const draftHitInterp = (() => {
-            if (!draftPicks.length) return null;
-            const totalHits = draftPicks.filter(d => (LI.playerScores?.[d.pid] || 0) >= 3000).length;
-            const rate = Math.round(totalHits / draftPicks.length * 100);
-            const sd = 'ai-hit:' + draftPicks.length + ':' + rate;
-            if (rate === 0) {
-                return avPick(sd, [
-                    'None of your ' + draftPicks.length + ' tracked picks have hit contributor value yet \u2014 lean into flipping rookies for proven vets.',
-                    'Rough drafting so far \u2014 0 of ' + draftPicks.length + ' picks at contributor DHQ, so consider dealing picks for known production.',
-                ]);
-            }
-            if (rate >= 50) {
-                return avPick(sd, [
-                    rate + '% hit rate across ' + draftPicks.length + ' picks is elite \u2014 hoard picks in trades, they compound in your hands.',
-                    'You draft: ' + rate + '% hits on ' + draftPicks.length + ' picks \u2014 I\u2019d be collecting picks every chance you get.',
-                ]);
-            }
-            return avPick(sd, [
-                rate + '% hit rate over ' + draftPicks.length + ' picks is middle of the pack \u2014 no single round has become your sweet spot yet.',
-                'You\u2019re right around average \u2014 ' + rate + '% on ' + draftPicks.length + ' picks, with nothing jumping out as your money round.',
-            ]);
-        })();
+        const partnerLegs = partners.reduce((n, p) => n + p.count, 0);
+        const topPartners = partners.slice(0, 2);
+        const partnerConcentration = topPartners.reduce((n,p) => n + p.count, 0);
+        const tradePartnersInterp = partnerLegs
+            ? topPartners.map(p => p.name).join(' and ') + ' · ' + Math.round(partnerConcentration * 100 / partnerLegs) + '% of priced partner exchanges.'
+            : null;
+        const profitable = partners.filter(p => p.net > 0);
+        const tradeValueInterp = partners.length
+            ? profitable.length + ' of ' + partners.length + ' partners have a positive net return for your roster at current prices.'
+            : null;
+        const unverifiedDrafts = new Set(draftPicks.filter(p => p.cohortBasis === 'unverified').map(p => p.draftId)).size;
+        const missingPrices = draftPicks.filter(p => !Number.isFinite(LI.playerScores?.[p.pid])).length;
+        const draftHitInterp = [
+            missingPrices ? missingPrices + ' missing current values' : '',
+            unverifiedDrafts ? 'Rookie pool unverified for ' + unverifiedDrafts + (unverifiedDrafts === 1 ? ' draft' : ' drafts') : '',
+        ].filter(Boolean).join(' · ') || null;
 
         const draftPosInterp = (() => {
             if (!draftByPos.length) return null;
@@ -1334,13 +1253,13 @@
                     }))
                     : null),
             // Trade partners — volume
-            h(window.WR.MobileSection, { title: 'Trade partners \u2014 who you deal with' }, h(Panel, {
-                title: 'Trade partners \u2014 who you deal with',
-                subtitle: partners.length + ' partner' + (partners.length === 1 ? '' : 's') + ' over ' + myTrades.length + ' trade' + (myTrades.length === 1 ? '' : 's'),
+            h(window.WR.MobileSection, { title: 'Trade partners' }, h(Panel, {
+                title: 'Trade partners',
+                subtitle: partnerSample.length + ' of ' + myTrades.length + ' trades with priced exchanges',
                 interpretation: isPro ? tradePartnersInterp : null,
-                empty: partners.length === 0 ? 'No trade history yet.' : null,
+                empty: partners.length === 0 ? (myTrades.length ? 'No priceable exchanges.' : 'No trades recorded.') : null,
             },
-                partners.slice(0, 12).map(p => h(HBar, {
+                partners.map(p => h(HBar, {
                     key: p.rid,
                     label: p.name,
                     value: p.count,
@@ -1350,28 +1269,27 @@
                 }))
             )),
             // Trade partners — net DHQ (fleecer vs fleeced)
-            h(window.WR.MobileSection, { title: 'Trade value \u2014 who you profit from' }, h(Panel, {
-                title: 'Trade value \u2014 who you profit from',
-                subtitle: 'Net DHQ per partner; green = you won, red = they won',
+            h(window.WR.MobileSection, { title: 'Net return by partner' }, h(Panel, {
+                title: 'Net return by partner',
+                subtitle: 'Current DHQ · priced exchanges only',
                 interpretation: isPro ? tradeValueInterp : null,
                 interpColor: partnerInterpColor,
-                empty: partners.length === 0 ? 'No trade history yet.' : null,
+                empty: partners.length === 0 ? (myTrades.length ? 'No priceable exchanges.' : 'No trades recorded.') : null,
             },
-                partners.slice(0, 12).map(p => h(HBar, {
+                partners.map(p => h(HBar, {
                     key: p.rid,
                     label: p.name,
                     value: Math.abs(p.net),
                     max: maxPartnerAbs,
-                    valStr: (p.net > 0 ? '+' : '') + (p.net / 1000).toFixed(1) + 'k',
+                    valStr: (p.net > 0 ? '+' : '') + p.net.toLocaleString(),
                     barColor: p.net > 0 ? 'var(--good)' : p.net < 0 ? 'var(--bad)' : 'var(--silver)',
                     rightText: p.net > 0 ? 'var(--good)' : p.net < 0 ? 'var(--bad)' : 'var(--silver)',
                 }))
             )),
             // Draft — hit rate by round
-            h(window.WR.MobileSection, { title: 'Draft hit rate by round' }, h(Panel, {
-                title: 'Draft hit rate by round',
-                subtitle: draftPicks.length + ' pick' + (draftPicks.length === 1 ? '' : 's') + ' tracked · contributor threshold 3000 DHQ',
-                interpretation: isPro ? draftHitInterp : null,
+            h(window.WR.MobileSection, { title: 'Picks now worth 3,000+ DHQ' }, h(Panel, {
+                title: 'Picks now worth 3,000+ DHQ',
+                subtitle: draftHitInterp,
                 interpColor: draftHitInterpColor,
                 empty: draftPicks.length === 0 ? 'No draft history recorded yet.' : null,
             },
@@ -1380,7 +1298,7 @@
                     label: 'Round ' + r.round,
                     value: r.hits,
                     max: maxDraftTotal,
-                    valStr: r.hits + '/' + r.total + '  ' + r.rate + '%',
+                    valStr: r.missing ? r.hits + ' verified · ' + r.missing + ' unknown' : r.hits + '/' + r.total + '  ' + r.rate + '%',
                     barColor: r.rate >= 50 ? 'var(--good)' : r.rate >= 25 ? 'var(--warn)' : 'var(--bad)',
                 }))
             )),
@@ -1492,13 +1410,7 @@
         function sideSentAssets(t, rid) {
             const rosterId = String(rid);
             if (t?.sides) {
-                return getTradeRosters(t).filter(r => r !== rosterId).reduce((acc, otherRid) => {
-                    const received = sideReceivedAssets(t, otherRid);
-                    acc.players.push(...received.players);
-                    acc.picks.push(...received.picks);
-                    acc.faab += received.faab || 0;
-                    return acc;
-                }, { players: [], picks: [], faab: 0 });
+                return t.sides[rosterId]?.sent || window.App.TradeLedger.current(t,props.currentLeague,window.App.LI).sides[rosterId]?.sent || {players:[],picks:[],faab:0};
             }
             const pickMoved = pk => String(pk?.owner_id ?? '') !== String(pk?.previous_owner_id ?? '');
             const faabRows = Array.isArray(t?.waiver_budget) ? t.waiver_budget : [];
@@ -1521,6 +1433,7 @@
         // vs ms when rendering, so we don't pre-multiply (which broke dates
         // when LI.tradeHistory's t.ts was already in milliseconds).
         const transactionEvents = txns.filter(t => {
+            if (t.type === 'trade' && t.status && t.status !== 'complete') return false;
             const addsMe = t.adds && Object.values(t.adds).some(r => String(r) === String(myRid));
             const dropsMe = t.drops && Object.values(t.drops).some(r => String(r) === String(myRid));
             const pickMe = (t.draft_picks || []).some(pk => String(pk.owner_id) === String(myRid) || String(pk.previous_owner_id) === String(myRid));
@@ -1543,7 +1456,10 @@
             const t = ev.transaction || {};
             const id = ev.kind === 'transaction' ? transactionEventKey(ev) : (ev.id || String(ev.ts || Math.random()));
             const existing = eventById.get(id);
-            if (existing?.transaction?.draft_picks?.length && !t.draft_picks?.length) return;
+            if (existing?.transaction?.draft_picks?.length && !t.draft_picks?.length) {
+                existing.transaction = {...existing.transaction, _valuation:t};
+                return;
+            }
             eventById.set(id, ev);
         });
         const events = [...log, ...Array.from(eventById.values())].sort((a, b) => _dhMs(b.ts) - _dhMs(a.ts)).slice(0, 50);
@@ -1558,7 +1474,7 @@
         if (!events.length) {
             return h(window.WR.Card, { padding: '32px' },
                 h('div', { style: { textAlign: 'center', color: 'var(--silver)', opacity: 0.7 } },
-                    'No decisions logged yet. Your trades, waivers, and Scout field-log entries will show up here.')
+                    'No decisions logged yet.')
             );
         }
 
@@ -1570,10 +1486,10 @@
             return (p?.full_name || ((p?.first_name || '') + ' ' + (p?.last_name || '')).trim() || pid);
         }
         function ppos(pid) { return playersData[pid]?.position || ''; }
-        function pdhq(pid) { return playerScores[pid] || 0; }
+        function pdhq(pid) { return playerScores[pid]; }
         function chipText(pid) {
             const dhq = pdhq(pid);
-            return pname(pid) + (dhq ? ' (' + (dhq >= 1000 ? (dhq / 1000).toFixed(1) + 'k' : dhq) + ')' : '');
+            return pname(pid) + (Number.isFinite(dhq) ? ' (' + dhq.toLocaleString() + ')' : '');
         }
         function classifyKind(ev) {
             if (ev.kind === 'field-log') return 'note';
@@ -1658,22 +1574,11 @@
                 droppedPids = Object.keys(t.drops || {}).filter(pid => String(t.drops[pid]) === String(myRid));
             }
 
-            // Compute net DHQ for trades
-            const totalTeams = props?.currentLeague?.rosters?.length || window.S?.rosters?.length || 12;
-            function pickDhq(pk) {
-                const round = Number(pk?.round || 0);
-                if (!round) return 0;
-                const exact = window.App?.PlayerValue?.getPickValue?.(pk.season, round, totalTeams);
-                if (Number.isFinite(exact)) return exact;
-                return ({ 1: 7000, 2: 3500, 3: 1800, 4: 800, 5: 400, 6: 200 }[round] || 100);
-            }
-            const myIn = addedPids.reduce((s, pid) => s + pdhq(pid), 0);
-            const myOut = droppedPids.reduce((s, pid) => s + pdhq(pid), 0);
-            const pickIn = addedPicks.reduce((s, pk) => s + pickDhq(pk), 0);
-            const pickOut = droppedPicks.reduce((s, pk) => s + pickDhq(pk), 0);
-            const netDhq = (myIn + pickIn) - (myOut + pickOut);
+            const valuation = kind === 'trade'
+                ? window.App.TradeLedger.current(t._valuation || t,props?.currentLeague,window.App.LI) : null;
+            const netDhq = valuation?.sides[myRid]?.net;
             const hasTradeAssets = !!(addedPids.length || droppedPids.length || addedPicks.length || droppedPicks.length || addedFaab || droppedFaab);
-            const netStr = kind === 'trade' && hasTradeAssets ? ((netDhq >= 0 ? '+' : '') + (Math.abs(netDhq) >= 1000 ? (netDhq / 1000).toFixed(1) + 'k' : Math.round(netDhq)) + ' DHQ') : null;
+            const netStr = kind !== 'trade' ? null : netDhq == null ? 'Unpriced' : (netDhq > 0 ? '+' : '') + netDhq.toLocaleString() + ' DHQ today';
             const netCol = netDhq > 0 ? 'var(--good)' : netDhq < 0 ? 'var(--bad)' : 'var(--silver)';
 
             const renderChips = (pids, prefix, color) => pids.length === 0 ? null : h('span', { style: { display: 'inline-flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' } },
@@ -1706,7 +1611,7 @@
             );
             const renderFaabChip = (amount, prefix, color) => !amount ? null : h('span', {
                 style: { fontSize: 'var(--text-label, 0.75rem)', padding: '2px 6px', borderRadius: 'var(--card-radius-xs, 5px)', background: wrAlpha(color, '12'), border: '1px solid ' + wrAlpha(color, '33'), color: color, fontWeight: 600 },
-            }, prefix, '$' + amount + ' FAAB');
+            }, prefix, '$' + amount + ' FAAB × ' + window.App.FaabPolicy.rate + ' DHQ');
             const hasIncoming = !!(addedPids.length || addedPicks.length || addedFaab);
             const hasOutgoing = !!(droppedPids.length || droppedPicks.length || droppedFaab);
 
@@ -1794,6 +1699,7 @@
     }
 
     function SettingsView({ settings, setSettings, leagueSkin, currentLeague }) {
+        const settingsPhone = window.WR?.useViewport?.()?.isPhone;
         // Trade aggression / acceptance floor lives in the GM Strategy editor
         // (My Strategy sub-tab) — not here. Model Settings is Alex behavioral
         // tuning only.
@@ -1810,15 +1716,14 @@
         const updateTP = (section, k, v) => update({ tradePriority: { ...tp, [section]: { ...tp[section], [k]: v } } });
         const updateTPFaab = (v) => update({ tradePriority: { ...tp, faab: v } });
 
-        const sliderRow = (label, hint, key, min, max, step, format) => h('div', { style: { marginBottom: '18px' } },
+        const sliderRow = (label, key, min, max, step, format) => h('div', { style: { marginBottom: '18px' } },
             h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' } },
                 h('span', { style: { fontSize: 'var(--text-body, 1rem)', color: 'var(--white)', opacity: 0.88, fontWeight: 600 } }, label),
                 h('span', { style: { fontFamily: 'var(--font-mono)', fontSize: 'var(--text-body, 1rem)', fontWeight: 700, color: 'var(--gold)' } },
                     format ? format(settings[key]) : settings[key])
             ),
-            hint && h('div', { style: { fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.55, marginBottom: '8px', lineHeight: 1.4 } }, hint),
             h('input', {
-                type: 'range', 'aria-label': label, min, max, step: step || 1,
+                type: 'range', 'aria-label': label, 'aria-valuetext': format ? format(settings[key]) : undefined, min, max, step: step || 1,
                 value: settings[key],
                 onChange: e => update({ [key]: Number(e.target.value) }),
                 style: { width: '100%', accentColor: 'var(--gold)' },
@@ -1855,20 +1760,20 @@
             h('h3', { style: { fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 'var(--text-title, 1.125rem)', margin: 0, letterSpacing: '0.01em', color: 'var(--white)' } }, label.title),
             h('span', { style: { fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.55, fontFamily: 'var(--font-mono)' } }, label.sub),
         );
-        const presetButton = (label, desc, getPatch) => {
+        const presetButton = (label, getPatch) => {
             const patch = getPatch();
+            const desc = patch.alertThreshold + '% confidence · Up to ' + patch.maxAlertsPerWeek + '/week';
             const active = ['alertThreshold', 'maxAlertsPerWeek', 'minPointsDelta'].every(key => Number(settings[key]) === Number(patch[key]));
             return h('button', {
                 className: 'gm-settings-preset', 'aria-pressed': active,
                 onClick: () => { const p = getPatch(); setSettings(p); saveSettings(p); },
-                title: desc,
                 style: {
                     ...presetBtnStyle,
                     display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '2px',
                     padding: '8px 10px', textAlign: 'left',
                 },
             },
-                h('span', { style: { fontWeight: 700, color: 'var(--white)' } }, label, active && h('span', { className: 'gm-settings-preset-current' }, 'Current')),
+                h('span', { style: { fontWeight: 700, color: 'var(--white)' } }, label, active && h('span', { className: 'gm-settings-preset-current', style: { display: 'inline-block', marginInlineStart: '8px', fontWeight: 500 } }, 'Current')),
                 h('span', { style: { fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.7, fontWeight: 400 } }, desc),
             );
         };
@@ -1892,39 +1797,36 @@
             ),
             h('div', { className: 'gm-office-settings-grid' },
                 h(window.WR.Card, { padding: 'var(--card-pad-lg)' },
-                    sectionTitle({ title: 'Sensitivity', sub: 'When and how often Alex speaks up' }),
-                    h('div', { style: { fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.55, marginTop: '4px', marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.08em', fontFamily: 'var(--font-title)', fontWeight: 700 } }, 'Quick presets'),
+                    sectionTitle({ title: 'Sensitivity' }),
                     h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' } },
-                        presetButton('Conservative', 'Only flag 85%+ confidence \u00B7 ~3 alerts/week',
+                        presetButton('Conservative',
                             () => ({ ...settings, alertThreshold: 85, maxAlertsPerWeek: 3, minPointsDelta: 4 })),
-                        presetButton('Balanced', 'Tuned defaults \u00B7 70% threshold \u00B7 ~6 alerts/week',
+                        presetButton('Balanced',
                             () => ({ ...settings, alertThreshold: DEFAULT_SETTINGS.alertThreshold, maxAlertsPerWeek: DEFAULT_SETTINGS.maxAlertsPerWeek, minPointsDelta: DEFAULT_SETTINGS.minPointsDelta })),
-                        presetButton('Aggressive', '55% threshold \u00B7 up to 12 alerts/week',
+                        presetButton('Aggressive',
                             () => ({ ...settings, alertThreshold: 55, maxAlertsPerWeek: 12, minPointsDelta: 1 })),
                     ),
-                    h(window.WR.MobileSection, { title: 'Advanced sensitivity', summary: 'Confidence, frequency and projected points' }, sliderRow('Alert threshold', 'Minimum confidence Alex needs before showing an insight. Higher = quieter, only the strong signals.', 'alertThreshold', 0, 100, 1, v => v + '%'),
-                    sliderRow('Max alerts per week', 'Caps how many cards Alex shows in Overview. Lower = curated.', 'maxAlertsPerWeek', 1, 20, 1),
-                    sliderRow('Min projected-points delta', 'Smallest swing (in projected fantasy points) Alex bothers flagging on lineup or waiver moves.', 'minPointsDelta', 0, 10, 0.5, v => Number(v).toFixed(1) + ' pts')),
+                    h(window.WR.MobileSection, { title: 'Advanced sensitivity', summary: 'Confidence, frequency and projected points' }, sliderRow('Alert threshold', 'alertThreshold', 0, 100, 1, v => v + '%'),
+                    sliderRow('Max alerts per week', 'maxAlertsPerWeek', 1, 20, 1),
+                    sliderRow('Minimum point change for lineups and waivers', 'minPointsDelta', 0, 10, 0.5, v => Number(v).toFixed(1) + ' pts')),
                 ),
                 h(PreferenceDetails, { title: 'Notifications' },
                     h('div', null,
-                        sectionTitle({ title: 'Notifications', sub: 'Where you get pinged' }),
+                        !settingsPhone && sectionTitle({ title: 'Notifications' }),
                         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '7px' } },
                             chanChip('inApp', 'Alex insight cards'),
                             chanChip('email', 'Email (coming soon)', { disabled: true, title: 'Email delivery is not wired yet.' }),
                             chanChip('push', 'Push (coming soon)', { disabled: true, title: 'Push delivery is not wired yet.' }),
                         ),
-                        h('div', { style: { fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.55, marginTop: '10px', lineHeight: 1.5 } },
-                            'Alex insight cards controls in-app insights across your leagues.'),
                     )
                 ),
             ),
             // ── Asset Priorities (trade acceptance % now lives in the GM Strategy editor) ──
             h('div', { className: 'gm-office-settings-grid', style: { marginTop: 'var(--card-gap)' } },
                 h(PreferenceDetails, { title: 'Asset priorities' },
-                    sectionTitle({ title: 'Asset Priorities', sub: 'What Deal HQ targets' }),
+                    !settingsPhone && sectionTitle({ title: 'Asset priorities' }),
                     h('div', { style: { fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.6, marginBottom: '14px', lineHeight: 1.45 } },
-                        'Active chips tell Deal HQ which assets to prioritize. All positions off = auto-detect from roster needs.'),
+                        'Without a selected position, trade targets follow roster needs.'),
                     // Positions
                     h('div', { style: { marginBottom: '16px' } },
                         h('div', { style: { fontSize: 'var(--text-label, 0.75rem)', color: 'var(--gold)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '7px', fontFamily: 'var(--font-title)' } }, 'Target Positions'),
@@ -2067,7 +1969,7 @@
             requestedWorkspaceView === 'history' && h(SubTabs, {
                 value: reviewView,
                 onChange: setReviewView,
-                tabs: [{ k: 'history', label: 'Decision History' }, { k: 'overview', label: 'Decision Insights' }]
+                tabs: [{ k: 'history', label: 'Transactions' }, { k: 'overview', label: 'Insights' }]
             }),
             !props.workspaceView && h(SubTabs, {
                 value: activeSubTab,
@@ -2095,9 +1997,8 @@
         }
         return h(React.Fragment, null,
             showDirection && h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px 20px', padding: '12px 16px', marginBottom: '12px', border: '1px solid var(--acc-line1, rgba(212,175,55,.2))', borderRadius: 'var(--card-radius-sm, 8px)', color: 'var(--silver)', fontSize: '.8rem', lineHeight: 1.5 } },
-                h('span', null, 'Your plan: ', h('strong', { style: { color: 'var(--gold)' } }, gm.hasStrategy ? (gm.modeLabel || gm.mode) : 'Choose below')),
+                h('span', null, 'Your plan: ', h('strong', { style: { color: 'var(--gold)' } }, gm.hasStrategy ? (gm.modeLabel || gm.mode) : 'No saved plan')),
                 h('span', null, 'Current assessment: ', h('strong', { style: { color: 'var(--white)' } }, assessment?.tier ? String(assessment.tier).toLowerCase().replace(/^./, c => c.toUpperCase()) : 'Awaiting roster data')),
-                h('span', { style: { flexBasis: '100%' } }, 'Your plan guides future moves. The assessment describes the roster you have today.')
             ),
             React.createElement(window.StrategyEditorTab, {
             currentLeague: props.currentLeague,

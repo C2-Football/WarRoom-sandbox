@@ -4,6 +4,11 @@ The manual backend workflow releases only games named in one committed reviewed
 manifest. A normal push validates and cannot deploy. Database migrations use a
 separate reviewed process; this workflow never applies SQL.
 
+**Vault distribution is blocked.** The `time-league` runtime contains local-only
+historical records. Preparation, planning and deployment verification reject
+the entire selection if it includes that function. An existing manifest does
+not confer clearance. See the [archive decision](native-packaging.md#distribution-boundary).
+
 Use the official **Node 20.20.2** binary, which bundles **zlib 1.3.1-e00f703**, for
 manifest preparation and runtime builds. CI uses that exact Node release. A
 different Node or zlib can emit different compressed bytes for identical game
@@ -18,7 +23,7 @@ preparation command without changing the user's default Node:
 release_node=$(npx --yes node@20.20.2 -p 'process.execPath')
 PATH="$(dirname "$release_node"):$PATH" python3 scripts/c2-edge-release.py prepare \
   --head <exact-candidate-commit> --base <reviewed-released-base-commit> \
-  --functions duat,time-league --manifest .github/c2-releases/<new-name>.json
+  --functions duat --manifest .github/c2-releases/<new-name>.json
 ```
 
 Commit all intended source changes before preparing. Preparation rebuilds the

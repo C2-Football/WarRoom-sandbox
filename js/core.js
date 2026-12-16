@@ -564,28 +564,13 @@ const { useState, useEffect, useMemo, useRef, useCallback } = React;
         });
     };
 
-    // calcRawPts — fantasy points from stats + scoring settings
-    // (replaces diverging implementations in trade-calc, free-agency, league-detail, components)
-    window.App.calcRawPts = window.App.calcRawPts || function calcRawPts(stats, scoring) {
-        if (!stats) return null;
-        if (scoring) {
-            let total = 0;
-            for (const [field, weight] of Object.entries(scoring)) {
-                if (typeof weight !== 'number') continue;
-                if (stats[field] != null) total += Number(stats[field]) * weight;
-            }
-            return total;
-        }
-        const pre = stats.pts_half_ppr ?? stats.pts_ppr ?? stats.pts_std ?? null;
-        return pre !== null ? Number(pre) : null;
+    // Shared observed scoring owns position rules, period and native scope.
+    window.App.calcRawPts = window.App.calcRawPts || function calcRawPts(stats, scoring, position, context) {
+        return window.calcFantasyPts?.observed?.(stats, scoring, position, context)?.points ?? null;
     };
 
-    // calcPPG — points per game, derived from calcRawPts
-    window.App.calcPPG = window.App.calcPPG || function calcPPG(stats, scoring) {
-        const raw = window.App.calcRawPts(stats, scoring);
-        if (raw === null) return 0;
-        const gp = stats?.gp || 0;
-        return gp > 0 ? Math.max(0, raw / gp) : 0;
+    window.App.calcPPG = function calcPPG(stats, scoring, position, context) {
+        return window.calcFantasyPts?.observed?.(stats, scoring, position, context)?.ppg ?? null;
     };
 
     // ─── Storage Keys & Abstraction ───────────────────────────────────────────

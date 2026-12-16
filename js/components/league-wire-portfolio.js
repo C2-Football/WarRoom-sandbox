@@ -1,20 +1,34 @@
 function WrAllLeaguesWire({ leagues = [], accountId = '', initialTopic = 'all', onClose, onOpenLeague }) {
     const dialog = React.useRef(null);
-    const opener = React.useRef(document.activeElement);
+    const journey = window.WR?.Journey;
+    const opener = React.useRef(journey?.opener() || document.activeElement);
+    const wireKey = JSON.stringify([window.App?.AccountStorage?.owner?.(), accountId]);
+    const previousAccount = React.useRef(wireKey);
+    const saved = journey?.read('portfolio', wireKey);
     const [entries, setEntries] = React.useState({});
-    const [leagueFilter, setLeagueFilter] = React.useState('all');
-    const [topic, setTopic] = React.useState(initialTopic);
+    const [leagueFilter, setLeagueFilter] = React.useState(saved?.leagueFilter ?? 'all');
+    const [topic, setTopic] = React.useState(saved?.topic ?? initialTopic);
     const [revision, setRevision] = React.useState(0);
     const [rulesRevision, setRulesRevision] = React.useState(0);
-    const [limit, setLimit] = React.useState(18);
+    const [limit, setLimit] = React.useState(saved?.limit ?? 18);
     const eligible = leagues.filter(l => window.App.LeagueLiveScores.supported(l));
-    const [search, setSearch] = React.useState('');
+    const [search, setSearch] = React.useState(saved?.search ?? '');
+    React.useEffect(() => {
+        if (previousAccount.current !== wireKey) {
+            previousAccount.current = wireKey;
+            setTopic(initialTopic);
+            return;
+        }
+        if (journey?.current().allWire || window.location?.hash?.startsWith('#wire=all')) {
+            journey?.save('portfolio', wireKey, { leagueFilter, topic, search, limit });
+        }
+    }, [wireKey, leagueFilter, topic, search, limit]);
     const reading = window.WrWireReading;
     const accountScope = (window.App?.AccountStorage?.owner?.() || '') + '|' + accountId;
     const scope = accountScope + '|' + eligible.map(l => window.WrWirePortfolio.sourceKey?.(l) || (l.league_id || l.id) + ':' + l.season).sort().join(',');
     const previousScope = React.useRef(scope);
     const [loadedScope, setLoadedScope] = React.useState(scope);
-    const [studio, setStudio] = React.useState(null);
+    const [studio, setStudio] = journey ? journey.useStudio(scope, true) : React.useState(null);
     const request = revision + '|' + rulesRevision;
     const activeEntries = loadedScope === scope ? Object.fromEntries(Object.entries(entries).map(([id, entry]) =>
         [id, window.WrWirePortfolio.retained?.(entry, entry.request !== request) || entry])) : {};
@@ -147,7 +161,7 @@ function WrAllLeaguesWire({ leagues = [], accountId = '', initialTopic = 'all', 
                 <button type="button" onClick={() => onOpenLeague(s.league)}>Open {s.league.name} →</button>
             </article>);
     const topics = [['all', 'Front page'], ...(races.length || topic === 'playoffs' ? [['playoffs', 'Playoffs']] : []), ['stories', 'Stories'], ['rules', 'League rules'], ['matchups', 'This week'], ['recaps', 'Recaps'], ['records', 'Records'], ['rivalries', 'Rivalries'], ['life', 'League life'], ['opinion', 'Opinion'], ['history', 'History']];
-    return <dialog ref={dialog} className="wr-journal wr-wire-portfolio" aria-labelledby="wr-all-wire-title" onCancel={onClose} onClose={onClose}>
+    return <dialog ref={dialog} className="wr-journal wr-wire-portfolio" aria-labelledby="wr-all-wire-title" onCancel={event => { event.preventDefault(); onClose(); }}>
         <header className="wr-journal-bar"><h2 id="wr-all-wire-title">The Wire<span>.</span></h2><span>All leagues</span><button type="button" onClick={onClose} aria-label="Close all-league Wire">Close ×</button></header>
         <nav className="wr-journal-nav" aria-label="All-league Wire sections">{topics.map(([value, text]) => <button key={value} type="button" data-primary={['all', 'playoffs'].includes(value) || undefined} aria-pressed={topic === value} onClick={() => changeTopic(value)}>{text}</button>)}
                 <select aria-label="More Wire sections" value={['all', 'playoffs'].includes(topic) ? '' : topic} onChange={event => { changeTopic(event.target.value); }}>
@@ -159,7 +173,7 @@ function WrAllLeaguesWire({ leagues = [], accountId = '', initialTopic = 'all', 
 
             {topic === 'playoffs' && playoffBoard}
             {topic !== 'rules' && <><section className="wr-wire-briefing" aria-label="Edition briefing"><header><div><strong>{periods.length === 1 ? periods[0] : `${scoped.length} league editions`}</strong>{checkTimes.length > 0 && <small>{scoped.some(e => e.stale) ? 'Saved coverage · ' : ''}{checkTimes.length > 1 ? 'Earliest check ' : 'Checked '}{reading.checked(Math.min(...checkTimes))}</small>}</div><button type="button" onClick={() => setRevision(n => n + 1)} disabled={refreshingCurrent}>{refreshingCurrent ? 'Updating…' : 'Refresh news'}</button></header>{scoped.some(e => e.currentError) && <p className="wr-wire-briefing-warning">Some leagues could not refresh.</p>}</section>
-            <div className="wr-wire-reader-tools"><div className="wr-wire-search"><label><input type="search" aria-label="Search all-league Wire" placeholder="Search" value={search} onChange={e => { setSearch(e.target.value); setLimit(18); }} /></label>{search && <button type="button" onClick={() => setSearch('')}>Clear search</button>}</div>
+            <div className="wr-wire-reader-tools"><div className="wr-wire-search"><label><input type="search" aria-label="Search all-league Wire" placeholder={topic === 'playoffs' ? 'Team or league' : 'Team, player, or story'} value={search} onChange={e => { setSearch(e.target.value); setLimit(18); }} /></label>{search && <button type="button" onClick={() => setSearch('')}>Clear search</button>}</div>
             {coverage}</div></>}
             {!eligible.length && <p className="wr-journal-notice">Connect a Sleeper league to read its Wire coverage.</p>}
             {leagues.length > eligible.length && <p className="wr-journal-footnote">Sleeper leagues only.</p>}

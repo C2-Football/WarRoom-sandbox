@@ -392,14 +392,14 @@ if (typeof module !== 'undefined' && module.exports) {
 (function(legacyLoadPlayersFromCSV) {
   if (typeof window === 'undefined') return;
 
-  window.loadPlayersFromCSV = async function loadPlayersFromCanonicalRookieData() {
+  window.loadPlayersFromCSV = async function loadPlayersFromCanonicalRookieData(options = {}) {
     const sharedLoad = window.RookieData?.loadRookieProspects || window.App?.loadRookieProspects || window.loadRookieProspects;
     const sharedGet = window.RookieData?.getProspects || window.App?.getProspects || window.getProspects;
 
     if (typeof sharedLoad === 'function' && typeof sharedGet === 'function') {
-      await sharedLoad();
-      const prospects = sharedGet() || [];
-      if (prospects.length) return prospects;
+      await sharedLoad(options);
+      // An empty feed must not switch the user to a different ranking system.
+      return sharedGet() || [];
     }
 
     return legacyLoadPlayersFromCSV();

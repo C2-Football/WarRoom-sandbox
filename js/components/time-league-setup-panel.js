@@ -118,8 +118,7 @@
             h('span', { className: 'tl-play-icon' }, friends ? 'II' : 'I'),
             h('span', { className: 'tl-play-copy' },
                 h('span', { className: 'tl-play-topline' }, h('strong', null, friends ? 'Play with Friends' : 'Play Solo')),
-                h('span', null, friends ? 'Invite friends to a private league.' : 'Take on rival managers. No account needed.'),
-                h('small', null, friends ? '2–12 managers · synced live' : 'AI rivals · saved on this device')),
+                h('small', null, friends ? '2–12 managers · synced live' : 'AI rivals · saved locally · no account')),
             h('span', { className: 'tl-radio-dot' }));
     }
 
@@ -313,28 +312,25 @@
         };
         return h('section', { className: 'tl-builder tl-wizard', 'aria-busy': creating, 'data-setup-step': step },
             h('header', { className: 'tl-builder-head' },
-                h('div', null, h('span', { className: 'tl-eyebrow' }, `START NEW · STEP ${step + 1} OF ${SETUP_STEPS.length}`),
+                h('div', null,
                     h('h2', { ref: heading, tabIndex: -1 }, SETUP_STEPS[step] === 'Play' ? 'How will you play?' : SETUP_STEPS[step] === 'Era' ? 'Choose your era' : SETUP_STEPS[step] === 'Draft' ? 'Set your draft' : SETUP_STEPS[step] === 'Team' ? 'Make it your team' : 'Ready for the draft?')),
                 h('nav', { className: 'tl-wizard-progress', 'aria-label': 'League setup progress' },
                     SETUP_STEPS.map((label, index) => h('button', { key: label, type: 'button', disabled: creating || index > furthestStep,
                         'aria-current': step === index ? 'step' : undefined, 'aria-label': `Step ${index + 1}: ${label}`, onClick: () => goToStep(index) }, h('b', null, index + 1), h('span', null, label))))),
             h('p', { className: 'tl-draft-premise', hidden: step !== 0 }, hiddenYears
-                ? 'Draft a player. The Vault assigns one eligible season and keeps its year hidden. Discover it through recorded performances as you build your team.'
-                : 'Draft a player. The Vault assigns one eligible season, revealed after the draft. Set your lineup and compete using recorded historical performances.'),
+                ? 'Each player scores from one hidden historical season.'
+                : 'Each player’s historical season is revealed after the draft.'),
 
             h('div', { className: 'tl-wizard-body', ref: body },
             h(SetupStep, { id: 'vault-setup-0', active: step === 0 },
-                h('div', { className: 'tl-question' }, h('span', null, '1'), h('div', null, h('h3', null, 'Choose your rivals'), h('p', null, 'A solo season or a private league.'))),
                 h('div', { className: 'tl-play-grid' },
                     h(PlayModeCard, { id: 'solo', selected: playMode === 'solo', onClick: () => choosePlayMode('solo') }),
                     h(PlayModeCard, { id: 'friends', selected: playMode === 'friends', onClick: () => choosePlayMode('friends') })),
                 playMode === 'friends' && !signedIn && h('div', { className: 'tl-signin-callout' },
-                    h('span', null, '◆'),
-                    h('p', null, h('b', null, 'Sign in to host a friends league.'), ' Your league and every move will sync live across devices.'),
+                    h('p', null, 'Hosting requires a Dynasty HQ account.'),
                     h('a', { className: 'tl-btn', href: 'login.html?vault=1' }, 'SIGN IN'))),
 
             h(SetupStep, { id: 'vault-setup-1', active: step === 1 },
-                h('div', { className: 'tl-question' }, h('span', null, '2'), h('div', null, h('h3', null, 'Choose your era'), h('p', null, 'You draft the player. The Vault reveals the season.'))),
                 h('div', { className: 'tl-era-mode-grid' }, ERA_MODE_OPTIONS.map((option) => h(EraModeCard, {
                     key: option.id, option, selected: eraMode === option.id, onClick: () => setEraMode(option.id),
                 }))),
@@ -346,7 +342,7 @@
                 h('label', { className: 'tl-field' }, h('span', { className: 'tl-label' }, 'PLAYER YEARS'),
                     h('select', { className: 'tl-select', 'aria-label': 'Player year visibility', value: hiddenYears ? 'hidden' : 'revealed', onChange: event => setHiddenYears(event.target.value === 'hidden') },
                         h('option', { value: 'hidden' }, 'Hidden years · investigate the games'), h('option', { value: 'revealed' }, 'Classic · reveal years after the draft')),
-                    h('p', { className: 'tl-hint' }, hiddenYears ? 'Draft a player and decade. One year stays fixed. When one candidate remains, it is identified; the final recap reveals unresolved years. AI managers use the same clues.' : 'The drawn year and current-game star clue become visible when the draft ends.'))),
+                    h('p', { className: 'tl-hint' }, hiddenYears ? 'The year stays fixed. A single remaining candidate is identified. The final recap reveals unresolved years. AI managers use the same clues.' : 'The drawn year and current-game star clue become visible when the draft ends.'))),
 
             h(SetupStep, { id: 'vault-setup-2', active: step === 2 },
                 h('section', { className: 'tl-draft-setup-rules', 'aria-label': 'Draft rules' },
@@ -387,7 +383,6 @@
                     playMode === 'solo' ? ' You can pause the countdown and change the AI pace in the draft room.' : 'The commissioner can pause or change the draft clock for the room.'))),
 
             h(SetupStep, { id: 'vault-setup-3', active: step === 3 },
-                h('div', { className: 'tl-question' }, h('span', null, '3'), h('div', null, h('h3', null, 'Make it your team'), h('p', null, 'Pick a name and helmet. League rules are ready to play.'))),
                 h('div', { className: 'tl-identity-grid' },
                     h('label', null, h('span', { className: 'tl-label' }, 'League name'), h('input', { className: 'tl-input', value: name, maxLength: 80, placeholder: playMode === 'friends' ? 'Sunday Time Machine' : 'My Vault Season', onChange: (event) => setName(event.target.value) })),
                     h('label', null, h('span', { className: 'tl-label' }, 'Your team & helmet'), h('span', { className: 'tl-team-input' },
@@ -481,7 +476,6 @@
                     creating ? 'CREATING LEAGUE…' : playMode === 'friends' ? 'CREATE & INVITE →' : 'START SOLO DRAFT →')),
             h('footer', { className: 'tl-wizard-nav' },
                 h('button', { type: 'button', className: 'tl-btn', disabled: creating, onClick: () => step ? goToStep(step - 1) : onBack?.() }, step ? '← Back' : '← Menu'),
-                h('small', null, `${step + 1} / ${SETUP_STEPS.length}`),
                 step < 4 && h('button', { type: 'button', className: 'tl-btn primary', disabled: creating || (step === 0 && origin === 'online' && !signedIn), onClick: () => goToStep(step + 1) }, 'Next →')));
 
     }
@@ -507,7 +501,7 @@
             h('form', { onSubmit: submit, className: 'tl-join-form' },
                 h('label', { className: 'tl-field' }, h('span', { className: 'tl-label' }, 'Invitation link or code'),
                     h('input', { className: 'tl-input', value: invitation, autoComplete: 'off', spellCheck: false, required: true,
-                        placeholder: 'Paste your invitation', onChange: event => { setInvitation(event.target.value); setError(''); } })),
+                        onChange: event => { setInvitation(event.target.value); setError(''); } })),
                 h('button', { type: 'submit', className: 'tl-btn primary', disabled: !invitation.trim() }, 'Open invitation →'),
                 error && h('p', { role: 'alert', className: 'tl-hint' }, error)), children);
     }
@@ -528,20 +522,20 @@
         const menu = () => setView('menu');
         const labels = { resume: 'Resume', join: 'Join league', settings: 'Settings' };
         const options = [
-            ['new', 'Start new', 'Build your team. Draft the legends.', '↗'],
-            ['resume', 'Resume', savedCount ? `${savedCount} saved ${savedCount === 1 ? 'league' : 'leagues'}` : guestResume ? 'Return to your guest seat' : 'Return to a saved season.', '↩'],
-            ['join', 'Join league', 'Use an invitation or restore a guest seat.', '＋'],
-            ['settings', 'Settings', 'Your team design, profile and community.', '⚙'],
+            ['new', 'Start new', null, 'M12 5v14M5 12h14'],
+            ['resume', 'Resume', savedCount ? `${savedCount} saved ${savedCount === 1 ? 'league' : 'leagues'}` : guestResume ? 'Guest seat' : null,
+                'M3 4v6h6M3.5 10a9 9 0 1 1 .8 6M12 7v5l4 2'],
+            ['join', 'Join league', null, 'M13 4h6v16h-6M3 12h12M10 7l5 5-5 5'],
+            ['settings', 'Settings', null, 'M4 7h4m4 0h8M4 17h9m4 0h3M8 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0'],
         ];
         return h('div', { ref: entry, className: 'tl-vault-lobby tl-entry', 'data-entry-view': view },
             view === 'menu' && h('section', { className: 'tl-entry-menu', 'aria-label': 'Vault main menu' },
-                h('div', { className: 'tl-entry-intro' }, h('span', { className: 'tl-eyebrow' }, 'FANTASY FOOTBALL THROUGH TIME'),
-                    h('h1', { ref: title, tabIndex: -1 }, 'Draft legends.', h('br'), h('em', null, 'Discover their seasons.')),
-                    h('p', null, 'Your team. A different era. A season to uncover.')),
-                h('nav', { className: 'tl-entry-options', 'aria-label': 'Choose how to play' }, options.map(([id, label, detail, icon], index) =>
+                h('nav', { ref: title, tabIndex: -1, className: 'tl-entry-options', 'aria-label': 'Choose how to play' }, options.map(([id, label, detail, icon]) =>
                     h('button', { key: id, type: 'button', className: 'tl-entry-option' + (id === 'new' ? ' primary' : ''), onClick: id === 'new' ? openNew : () => setView(id) },
-                        h('span', { className: 'tl-entry-number', 'aria-hidden': true }, `0${index + 1}`),
-                        h('span', null, h('strong', null, label), h('small', null, detail)), h('span', { className: 'tl-entry-go', 'aria-hidden': true }, icon))))),
+                        h('svg', { viewBox: '0 0 24 24', width: 23, height: 23, fill: 'none', stroke: 'currentColor', strokeWidth: 1.7,
+                            strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d: icon })),
+                        h('span', null, h('strong', null, label), detail && h('small', null, detail)),
+                        h('span', { className: 'tl-entry-go', 'aria-hidden': true }, '›'))))),
             view !== 'menu' && view !== 'new' && h('header', { className: 'tl-entry-page-head' },
                 h('button', { type: 'button', className: 'tl-btn', onClick: menu }, '← Menu'),
                 h('h1', { ref: title, tabIndex: -1 }, labels[view])),
@@ -550,12 +544,12 @@
             view === 'resume' && h('div', { className: 'tl-entry-page' },
                 h(LeagueShelf, { index, onlineIndex, onOpen, onDelete, onOpenOnline }),
                 guestResume && !onlineIndex.some(entry => entry.rowId === guestResume.rowId) && h('button', { type: 'button', className: 'tl-btn primary', onClick: guestResume.onResume }, `Resume ${guestResume.name || 'guest seat'} →`),
-                !savedCount && !guestResume && h('div', { className: 'tl-card tl-entry-empty' }, h('h2', null, 'Your next season starts here.'),
+                !savedCount && !guestResume && h('div', { className: 'tl-card tl-entry-empty' },
                     h('p', null, onlineIndexState === 'idle' ? 'Checking your friends leagues…' : 'No saved seasons in this browser yet.'),
                     h('button', { type: 'button', className: 'tl-btn primary', onClick: openNew }, 'Start new')),
                 onlineIndexState === 'signed-out' && h('p', { className: 'tl-hint' }, 'Solo seasons stay in this browser. ', h('a', { href: 'login.html?vault=1' }, 'Sign in'), ' to see your friends leagues.')),
             view === 'join' && h('section', { className: 'tl-entry-page', 'aria-label': 'Join a Vault league' },
-                h('p', { className: 'tl-hint' }, 'Your commissioner’s invitation reserves a team. A guest pass restores a seat you already joined.'),
+                h('p', { className: 'tl-hint' }, 'A guest pass restores your existing seat.'),
                 h(JoinLeague, { onJoinInvite }, joinPanel)),
             view === 'settings' && h('section', { className: 'tl-entry-page', 'aria-label': 'Vault settings' }, settingsPanel));
     }

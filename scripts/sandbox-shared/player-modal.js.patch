@@ -1,0 +1,117 @@
+--- a/player-modal.js
++++ b/player-modal.js
+@@ -73,12 +73,8 @@
+ }
+
+ // ── Helper: compute fantasy points from raw stats ─────────────
+-function _fwCalcPts(raw, sc) {
+-  if (!raw) return 0;
+-  if (typeof calcRawPts === 'function') return calcRawPts(raw, sc);
+-  if (typeof calcFantasyPts === 'function') return calcFantasyPts(raw, sc);
+-  if (window.App?.Sleeper?.calcFantasyPts) return window.App.Sleeper.calcFantasyPts(raw, sc);
+-  return 0;
++function _fwCalcPts(raw, sc, position, season) {
++  return window.calcFantasyPts?.observed?.(raw, sc, position, { season })?.points ?? null;
+ }
+
+ // ── Inject modal DOM ──────────────────────────────────────────
+@@ -387,13 +383,13 @@
+     const g = (...keys) => { for (const k of keys) { if (raw[k] != null && raw[k] !== 0) return raw[k]; } return 0; };
+     const gp = g('gp','games_played') || 0;
+     if (gp === 0 && !g('pass_yd') && !g('rush_yd') && !g('rec_yd') && !g('idp_tkl_solo')) return null;
+-    const fpts = _fwCalcPts(raw, sc);
+-    const ppg = gp > 0 ? +(fpts / gp).toFixed(1) : 0;
++    const fpts = _fwCalcPts(raw, sc, pos, yr);
++    const ppg = gp > 0 && fpts != null ? +(fpts / gp).toFixed(1) : null;
+     const passCmp = g('pass_cmp'), passAtt = g('pass_att');
+     const offSnp = g('off_snp'), tmOffSnp = g('tm_off_snp');
+     const rzTouches = g('rush_rz_att') + g('rec_rz_tgt');
+     return {
+-      yr, gp, fpts: +fpts.toFixed(1), ppg,
++      yr, gp, fpts, ppg,
+       pass_cmp: passCmp, pass_att: passAtt, pass_yd: g('pass_yd'), pass_td: g('pass_td'), pass_int: g('pass_int'),
+       cmp_pct: passAtt > 0 ? +(100 * passCmp / passAtt).toFixed(1) : null,
+       rush_att: g('rush_att'), rush_yd: g('rush_yd'), rush_td: g('rush_td'),
+@@ -418,8 +414,8 @@
+   if (!rows.length) return `<div style="color:${_wr.text3};font-size:13px;padding:4px 0">No career stats available.</div>`;
+
+   const fmt = (v, k) => {
+-    if (v == null || (v === 0 && k !== 'pass_int')) return `<span style="color:${_wr.text3}">\u2014</span>`;
+-    if (k === 'fpts') return `<span style="color:${_wr.gold};font-weight:700">${v}</span>`;
++    if (v == null || (v === 0 && !['pass_int','ppg','fpts'].includes(k))) return `<span style="color:${_wr.text3}">\u2014</span>`;
++    if (k === 'fpts') return `<span style="color:${_wr.gold};font-weight:700">${v === 0 ? '0.0' : +v.toFixed(1)}</span>`;
+     if (k === 'ppg') {
+       // Color PPG by tier: elite >= 18, solid >= 12, low otherwise
+       const col = v >= 18 ? _wr.green : v >= 12 ? _wr.gold : _wr.text2;
+@@ -449,8 +445,8 @@
+       totals.off_snp += r.off_snp || 0; totals.tm_off_snp += r.tm_off_snp || 0;
+       cols.forEach(c => { if (!['gp','fpts','ppg', ...RATIO_KEYS].includes(c.k)) totals[c.k] = (totals[c.k]||0) + (r[c.k]||0); });
+     });
+-    totals.fpts = +totals.fpts.toFixed(1);
+-    totals.ppg = totals.gp > 0 ? +(totals.fpts / totals.gp).toFixed(1) : 0;
++    if (rows.some(row => row.fpts == null)) totals.fpts = null;
++    totals.ppg = totals.gp > 0 && totals.fpts != null ? +(totals.fpts / totals.gp).toFixed(1) : null;
+     totals.cmp_pct = totals.pass_att > 0 ? +(100 * totals.pass_cmp / totals.pass_att).toFixed(1) : null;
+     totals.snap_pct = totals.tm_off_snp > 0 ? +(100 * totals.off_snp / totals.tm_off_snp).toFixed(1) : null;
+     totalsRow = `
+@@ -523,14 +519,12 @@
+     (window.S && window.S.leagues?.find(l => l.league_id === (window.S?.currentLeagueId))?.scoring_settings) || {};
+
+   // Raw stats
+-  const rawStats = stats.prevRawStats || stats.curRawStats || stats;
+-  const gamesPlayed = stats.gp || rawStats?.gp || 0;
+-  let ppg = stats.prevAvg || stats.seasonAvg || 0;
+-  let total = stats.prevTotal || stats.seasonTotal || 0;
+-  if (!ppg && gamesPlayed > 0) {
+-    const pts = _fwCalcPts(rawStats, sc);
+-    if (pts) { total = Math.round(pts * 10) / 10; ppg = +(pts / gamesPlayed).toFixed(1); }
+-  }
++  const rawStats = stats.curRawStats || stats.prevRawStats || stats;
++  const statsYear = rawStats.season || (Number(window.S?.season) - Number(rawStats === stats.prevRawStats));
++  const observed = window.calcFantasyPts?.observed?.(rawStats, sc, pos, { season: statsYear });
++  const gamesPlayed = observed?.games;
++  const ppg = observed?.ppg;
++  const total = observed?.points;
+
+   // ── Helper: safe DOM set ──
+   const _fwSet=(id,prop,val)=>{const el=document.getElementById(id);if(el){if(prop==='textContent')el.textContent=val;else if(prop==='innerHTML')el.innerHTML=val;else el.style[prop]=val;}return el;};
+@@ -712,7 +706,7 @@
+
+   // ── Stats bar ──
+   const curYear = parseInt(S.season) || new Date().getFullYear();
+-  const prevYr = String(curYear - 1).slice(2);
++  const prevYr = String(statsYear || curYear).slice(2);
+   // meta.trend is season-over-season PPG % change (dhq-engine) — same ±15
+   // thresholds as the Trade Profile line so the two never contradict.
+   const trendLabel = trend >= 15 ? 'Rising' : trend <= -15 ? 'Falling' : 'Stable';
+@@ -720,9 +714,7 @@
+
+   let statBoxes;
+   if (isIDP && rawStats) {
+-    const idpPts = _fwCalcPts(rawStats, sc);
+-    const gp = rawStats.gp || 17;
+-    const idpPPG = +(idpPts / Math.max(1, gp)).toFixed(1);
++    const idpPPG = ppg != null ? +ppg.toFixed(1) : null;
+     const tkl = Math.round((rawStats.idp_tkl_solo||0) + (rawStats.idp_tkl_ast||0));
+     const sacks = +(rawStats.idp_sack||0).toFixed(1);
+     const ints = rawStats.idp_int || 0;
+@@ -730,7 +722,7 @@
+     statBoxes = [
+       {val: val > 0 ? val.toLocaleString() : '\u2014', lbl: 'DHQ Value', col: tierCol},
+       {val: fcRankData ? '#'+fcRankData.pos : '\u2014', lbl: 'Pos Rank', col: _wr.gold},
+-      {val: idpPPG || '\u2014', lbl: 'IDP PPG', col: idpPPG >= 6 ? _wr.green : idpPPG >= 3 ? _wr.text : _wr.text3},
++      {val: idpPPG ?? '\u2014', lbl: 'IDP PPG', col: idpPPG >= 6 ? _wr.green : idpPPG >= 3 ? _wr.text : _wr.text3},
+       {val: tkl || '\u2014', lbl: 'Tackles', col: tkl >= 80 ? _wr.green : tkl >= 40 ? _wr.text : _wr.text3},
+       {val: pos === 'DB' ? (ints+'/'+pds) : String(sacks), lbl: pos === 'DB' ? 'INT/PD' : 'Sacks', col: _wr.text},
+     ];
+@@ -738,8 +730,8 @@
+     statBoxes = [
+       {val: val > 0 ? val.toLocaleString() : '\u2014', lbl: 'DHQ Value', col: tierCol},
+       {val: fcRankData ? '#'+fcRankData.pos : '\u2014', lbl: 'Pos Rank', col: _wr.gold},
+-      {val: ppg ? ppg.toFixed(1) : '\u2014', lbl: `'${prevYr} PPG`, col: ppg > 15 ? _wr.green : ppg > 8 ? _wr.text : _wr.text3},
+-      {val: total ? Math.round(total) : '\u2014', lbl: `'${prevYr} Total`, col: _wr.text2},
++      {val: ppg != null ? ppg.toFixed(1) : '\u2014', lbl: `'${prevYr} PPG`, col: ppg > 15 ? _wr.green : ppg > 8 ? _wr.text : _wr.text3},
++      {val: total != null ? total.toFixed(1) : '\u2014', lbl: `'${prevYr} Total`, col: _wr.text2},
+       {val: trendLabel, lbl: 'YoY Trend', col: trendCol},
+     ];
+   }

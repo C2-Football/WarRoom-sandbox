@@ -130,6 +130,28 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(output.read_text().splitlines(), ['league_cup=true', 'time_league=false', 'duat=false'])
 
+    def test_vault_archive_stops_single_and_mixed_release_before_any_writes(self):
+        for selected in [['time-league'], list(release.FUNCTIONS)]:
+            with self.subTest(selected=selected), patch.object(release, 'require_build_toolchain'), patch.object(release, 'management') as hosted:
+                with self.assertRaisesRegex(release.Rejected, 'Vault requires a distribution-cleared'):
+                    release.prepare(self.root, self.head, self.base, selected, '.github/c2-releases/new.json')
+                hosted.assert_not_called()
+                self.assertFalse((self.root / '.github/c2-releases/new.json').exists())
+        release.require_distribution_clearance(self.root, self.head, ['league-cup', 'duat'])
+        # A structurally valid, already committed manifest cannot bypass policy.
+        self.validate()
+        output = self.root / 'output.txt'
+        cmd = ['python3', str(ROOT / 'scripts/c2-edge-release.py'), 'plan', '--head', self.head,
+               '--repository', release.REPOSITORY, '--ref', 'refs/heads/main', '--manifest', self.path]
+        result = subprocess.run(cmd, cwd=self.root, env={**os.environ, 'GITHUB_OUTPUT': str(output)},
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Vault requires a distribution-cleared', result.stderr)
+        self.assertFalse(output.exists(), 'No part of a blocked mixed plan may be selected')
+        self.write(release.VAULT_GUARD, 'process.exit(0);')
+        with self.assertRaisesRegex(release.Rejected, 'Working source differs'):
+            release.require_distribution_clearance(self.root, self.head, ['time-league'])
+
     def test_guest_schema_is_required_for_each_guest_game_but_not_cup(self):
         version = '20260926010000'
         for name in ['time-league', 'duat']:

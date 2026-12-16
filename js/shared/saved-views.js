@@ -271,13 +271,20 @@
                     type: 'text', autoFocus: true,
                     value: saveDialog.name,
                     onChange: (e) => setSaveDialog({ ...saveDialog, name: e.target.value }),
-                    onKeyDown: (e) => { if (e.key === 'Enter') doSaveNew(); },
+                    onKeyDown: (e) => {
+                        if (e.key !== 'Enter' || e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                        // Save returns focus to the trigger. Do not activate it again with the same Enter.
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (!e.repeat) doSaveNew();
+                    },
+                    'aria-label': 'View name',
                     placeholder: 'View name',
                     style: { width: '100%', padding: '6px 8px', fontSize: 'var(--text-body)', background: 'var(--ov-3, rgba(255,255,255,0.04))', border: '1px solid var(--ov-6, rgba(255,255,255,0.1))', borderRadius: 'var(--card-radius-sm)', color: 'var(--white)', marginBottom: '8px', fontFamily: 'var(--font-body)', minHeight: '44px' }
                 }),
                 React.createElement('div', { style: { display: 'flex', gap: '6px', justifyContent: 'flex-end' } },
-                    React.createElement('button', { onClick: () => { setSaveDialog(null); saveTrigger.current?.focus(); }, style: btnBase }, 'Cancel'),
-                    React.createElement('button', { onClick: doSaveNew, style: btnActive, disabled: !saveDialog.name.trim() }, 'Save')
+                    React.createElement('button', { type: 'button', onClick: () => { setSaveDialog(null); saveTrigger.current?.focus(); }, style: btnBase }, 'Cancel'),
+                    React.createElement('button', { type: 'button', onClick: doSaveNew, style: btnActive, disabled: !saveDialog.name.trim() }, 'Save')
                 )
             ) : null
         );

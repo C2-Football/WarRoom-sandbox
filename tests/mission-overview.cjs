@@ -8,7 +8,7 @@ function fixture() {
     let cursor = 0, week = 6;
     const React = { createElement: (type, props, ...children) => ({type, props: props || {}, children}),
         useState(initial) {const i=cursor++; if (!(i in hooks)) hooks[i]=initial; return [hooks[i],value=>hooks[i]=typeof value==='function'?value(hooks[i]):value];}, useEffect(fn){effects.push(fn);} };
-    const window = { App: { LeagueLiveScores:{currentWeek:()=>week}, NFLByes:{weekForPlayer:p=>p.testBye}, NflContext:{} }, S:{nflState:{season:2026}}, dispatchEvent:event=>events.push(event) };
+    const window = { App: { PlayoffOdds:require('../js/shared/playoff-odds'), LeagueLiveScores:{currentWeek:()=>week}, NFLByes:{weekForPlayer:p=>p.testBye}, NflContext:{} }, S:{nflState:{season:2026}}, dispatchEvent:event=>events.push(event) };
     const context = vm.createContext({window,React,ReactDOM:{createPortal:(child,target)=>({type:'portal',props:{target},children:[child]})},console,document:{visibilityState:'visible',addEventListener(){},removeEventListener(){}}, setInterval:()=>1,clearInterval(){}, CustomEvent:class {constructor(type,options){this.type=type;this.detail=options.detail;}}});
     vm.runInContext(Babel.transform(source,{presets:['react']}).code,context);
     const league = {league_id:'l1',season:2026,roster_positions:['QB','WR','FLEX','BN','IR']};
@@ -96,7 +96,9 @@ test('an empty starter has a clear short action without duplicated slot wording'
     h.hooks[0]={key:'l1|2026|6',status:'ready',games:[{home:'KC',away:'NYJ',state:'pre',kickoff:'2099-10-08T20:00:00Z'}],now:Date.now()};
     const tree=h.render();
     assert.match(text(tree),/Fill your QB slot\./); assert.doesNotMatch(text(tree),/slot slot/);
-    assert.match(text(tree),/Your starting lineup has an open spot\./);
+    assert.doesNotMatch(text(tree),/Your starting lineup has an open spot\./);
+    assert.equal(text(tree).split('Fill your QB slot.').length, 2);
+    assert(button(tree, 'Game Day →'));
 });
 
 test('live overview switches from lineup preparation to the personal week outlook',()=>{
@@ -148,7 +150,7 @@ test('standard league Overview shares weekly decisions across widths and preserv
     assert.match(detailSource, /sourceView = viewTab === 'league-team' \? teamReturnTab : viewTab/);
     assert.match(detailSource, /sourceView === 'central' \? renderCompetition\(\) : dashboardEl\(overviewWidgets, true, weeklyOverview\)/);
     const canvasSource = fs.readFileSync('js/tabs/dashboard.js', 'utf8');
-    assert.match(canvasSource, /if \(props.sportsOverview\) return <LeagueOverviewHome/);
+    assert.match(canvasSource, /if \(props\.sportsOverview \|\| \(props\.overview && window\.App\?\.Chopped\?\.spectator\?\.\(props\.currentLeague, props\.myRoster\)\)\) return <LeagueOverviewHome/);
     assert.match(canvasSource, /insightsOpen && <DashboardCanvas[^>]*includeLegacyExtras=\{true\}/);
     assert.match(canvasSource, /if \(props.overview\) return <DashboardCanvas/);
     assert.match(canvasSource, /window\.WR\.DashboardLenses/);
@@ -236,8 +238,8 @@ test('live Alex panel renders the personal matchup, win/loss playoff impact and 
     h.render();h.hooks[0]={key:'l1|2026|6',status:'ready',games:[{home:'KC',away:'LV',completed:true}],now:Date.now()};
     const tree=h.render();
     assert.doesNotMatch(text(tree),/You’re projected to win|125.0–115.0|Game Day →|matchup forecast/);
-    assert.match(text(tree),/50% entering the week · 72% with a win · 31% with a loss/);
-    assert.match(text(tree),/projected result points toward 72% playoff odds/);
+    assert.match(text(tree),/50% entering the week · 72% with a win · projected · 31% with a loss/);
+    assert.doesNotMatch(text(tree),/projected result points toward/);
     assert.doesNotMatch(text(tree),/Replace|Explore waivers|Your Cup outlook/);
     button(tree,'Ask Alex').props.onClick();assert.match(h.events[0].detail.prompt,/"playoff":\{"current":50/);
     h.props.leagueSkin={type:'chopped',features:{showPlayoffOdds:false}};

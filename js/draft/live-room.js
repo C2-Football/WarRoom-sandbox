@@ -67,15 +67,15 @@
     function LiveRoomPulse({ state, onOpen }) {
         const room = useRoom(state);
         const before = room.teams.filter(t => !t.isUser && t.picksBeforeUser > 0).sort((a, b) => a.picksAway - b.picksAway);
-        const beforeText = room.isComplete ? 'Every team’s final class is ready to review.'
+        const beforeText = room.isComplete ? null
             : room.isAuction ? 'Follow every team’s roster as players sell.'
             : !state.pickOrder?.length ? 'Waiting for the draft order.'
             : state.userRosterId == null ? 'Follow every team’s next selection.'
             : room.nextUserPick?.picksAway === 0 ? (room.onClockRosterId ? 'You’re on the clock.' : 'You have the next scheduled pick.')
             : room.nextUserPick ? before.length + ' team' + (before.length === 1 ? '' : 's') + ' before you: ' + before.slice(0, 3).map(t => t.teamName).join(', ') + (before.length > 3 ? ' +' + (before.length - 3) + ' more' : '')
-            : 'Your picks are complete. Follow the rest of the room.';
+            : 'Your picks are complete.';
         return <><LiveRoomStyles /><section className="live-room-pulse" aria-label="Around the league">
-            <div><p><strong>Around the league</strong>{room.pulse.summary}</p><small>{beforeText}</small></div>
+            <div><p><strong>Around the league</strong>{room.pulse.summary}</p>{beforeText && <small>{beforeText}</small>}</div>
             {onOpen && <button type="button" onClick={onOpen}>Team tracker · {room.teams.length} teams →</button>}
         </section></>;
     }
@@ -134,7 +134,6 @@
         return <section className="live-room" aria-label="Live team tracker">
             <LiveRoomStyles />
             <div className="live-room-head"><div className="live-room-title"><h3>Team tracker</h3><span className="live-room-count">{room.totalPicks > 0 ? room.pickCount + '/' + room.totalPicks + ' picks' : room.pickCount + ' picks synced'}</span></div>
-                <p>{room.isComplete ? 'Compare the room. Open any team’s draft class.' : state.draftMechanic === 'auction' ? 'Track each team’s auction purchases.' : 'Who is building what — and who picks before you.'}</p>
                 {!room.isComplete && (state.liveSync?.stale || ['error', 'stale', 'offline'].includes(state.liveSync?.status)) && <p role="status" style={{ color: 'var(--warn, #efc271)' }}>Sync interrupted · showing the last received picks. Updates resume when the connection recovers.</p>}
                 {!selected && <div className="live-room-tools">
                     <select className="live-room-control" aria-label="Jump to team" value="" onChange={e => select(e.target.value)}><option value="" disabled>Jump to team…</option>{room.teams.map(t => <option key={t.rosterId} value={t.rosterId}>{t.teamName}{t.isUser ? ' (You)' : ''}</option>)}</select>

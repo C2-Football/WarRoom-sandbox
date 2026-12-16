@@ -29,10 +29,27 @@ The document's merger-era decision (lines 82–105 as inspected 2026-09-18) says
 archive's historical source. Its modern segment is the nflverse CC-BY-4.0 source.
 This is a recorded project-policy/provenance conflict, not a new legal judgment.
 
-The existing public Pages workflow also copies this archive. That separate
-release-policy conflict must be resolved explicitly; packaging changes do not
-establish distribution rights. Do not silently remove historical eras, rewrite
-existing saves, or mark the Vault optional to close this blocker.
+## Distribution boundary
+
+`scripts/vault-distribution.cjs` enforces the archive boundary
+for all three supported release paths.
+
+- The owner authorized the complete sandbox on December 16, 2026. Only a
+  push to the WarRoom-sandbox main branch may retain the exact 17 files
+  already served by sandbox revision 8754766. The pinned SHA-256 list in
+  `scripts/sandbox-pages-archives.json` is checked before building and again
+  at staging. Other destinations and changed archives remain blocked. This
+  exception concerns the existing sandbox only and grants no broader rights.
+- Native staging excludes the entire Vault data directory. The direct copy
+  and sync hooks still stop after validating the staged inventory.
+- The Vault Edge runtime embeds both archives. Release preparation stops before
+  building it. The manual planner also rejects any committed plan selecting
+  `time-league` before it can authorize a write, including mixed plans.
+  Isolated validation can still build and test the runtime.
+
+Both sets of historical games remain available locally. Preserve historical
+eras, existing saves and the complete Vault journey. Do not distribute source
+checkouts or local validation artifacts containing this corpus.
 
 The currently available local nflverse cache and the upstream
 [loader's supported range](https://raw.githubusercontent.com/nflverse/nflreadr/main/R/load_stats.R)
@@ -50,6 +67,7 @@ npm run build:native
 npm run test:native
 NATIVE_ARTIFACT_CHECK=1 npm run test:native
 node scripts/cap-sync-guard.cjs  # currently fails for the required archive
+node scripts/vault-distribution.cjs  # expected to stop until clearance
 ```
 
 The artifact-specific check verifies every staged JavaScript file parses and

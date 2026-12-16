@@ -8,17 +8,20 @@
     if (config) { el('provider').value = config.provider; el('model').value = config.model || ''; }
     el('key').value = '';
   }
-  if (new URLSearchParams(location.search).has('setup')) el('continue').href = 'onboarding.html';
+  const entry = window.WR.EntryIntent;
+  const back = entry.destination() || 'index.html';
+  el('settings-back').href = back;
+  el('continue').href = new URLSearchParams(location.search).has('setup') ? entry.withReturn('onboarding.html') : back;
   if (!api.isSignedIn()) {
     el('status').textContent = 'Sign in to use AI or save a personal key.';
-    el('continue').href = 'login.html'; el('continue').textContent = 'Sign in →';
+    el('continue').href = entry.withReturn('login.html'); el('continue').textContent = 'Sign in →';
     el('test-key').disabled = true;
   }
   el('ai-form').addEventListener('submit', function (e) {
     e.preventDefault();
     try {
       api.save(el('provider').value, el('key').value, el('model').value);
-      refresh(); el('status').textContent = 'Personal key saved for this session. You can test the connection below.';
+      refresh(); el('status').textContent = 'Personal key saved for this session.';
     } catch (err) { el('status').textContent = err.message; }
   });
   el('use-shared').addEventListener('click', function () { api.clear(); refresh(); el('model').value = ''; el('status').textContent = 'Personal key removed. Shared Gemini will handle your AI requests.'; });

@@ -1,0 +1,49 @@
+--- a/pick-value-model.js
++++ b/pick-value-model.js
+@@ -130,8 +130,46 @@
+   return table;
+ }
+
++// Year is the draft class, season is the valuation cutoff. A null slot
++// denotes an estimate at the midpoint, never a standings or waiver estimate.
++function draftRightPrice({year, round, slot, teams, rounds, season, values} = {}) {
++  const y = Number(year), rd = Number(round), n = Number(teams), depth = Number(rounds);
++  const asOf = Number(season), within = slot == null ? Math.ceil(n / 2) : Number(slot);
++  if (![y, rd, n, depth, asOf, within].every(Number.isInteger) ||
++      asOf < 1900 || y < asOf || rd < 1 || rd > depth || within < 1 || within > n) return null;
++  const index = (rd - 1) * n + within;
++  const local = values?.[index]?.value;
++  const base = Number.isFinite(local) && local >= 0 ? local : getIndustryPickValue(index, n, depth);
++  return Math.round(base * Math.pow(0.88, y - asOf));
++}
++
++function draftRightModel(league, intel) {
++  const season = Number(league?.season);
++  const teams = league?.rosters?.length || Number(league?.total_rosters);
++  const rounds = Number(league?.settings?.draft_rounds);
++  const id = league?.league_id || league?.id;
++  const m = intel?.pickModel;
++  const match = id && String(intel?.sourceLeagueId) === String(id) && (intel.season == null || Number(intel.season) === season) &&
++    (!m || (Number(m.season) === season && Number(m.teams) === teams && Number(m.rounds) === rounds));
++  return {season, teams, rounds, values: match ? intel.dhqPickValues : undefined};
++}
++
++function draftRightSlot(inventory, original, round, teams) {
++  if (!inventory || !Number.isInteger(teams) || teams < 1) return null;
++  const slot = Number(inventory.byRoster?.[String(original)]);
++  if (!Number.isInteger(slot) || slot < 1 || slot > teams) return null;
++  if (inventory.type === 'snake') {
++    const reversal = Number(inventory.reversalRound);
++    const reversed = round % 2 === 0;
++    return (reversed !== (reversal >= 2 && round >= reversal)) ? teams + 1 - slot : slot;
++  }
++  return inventory.type === 'linear' || round === 1 ? slot : null;
++}
++
+ // Export for use in DHQ engine and Node.js tests
+ if (typeof window !== 'undefined') {
++  window.App = window.App || {};
++  window.App.DraftRights = { price: draftRightPrice, model: draftRightModel, slot: draftRightSlot };
+   window.getIndustryPickValue = getIndustryPickValue;
+   window.getPickValueBySlot = getPickValueBySlot;
+   window.buildIndustryPickTable = buildIndustryPickTable;

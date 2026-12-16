@@ -48,7 +48,7 @@ const SUITE_ORDER = [
   'test:draft-strategy-studio', 'test:ai', 'test:ai-scale', 'test:billing',
   'test:security', 'test:native', 'test:bug-capture', 'test:analytics', 'test:tutorial',
   'test:rookies', 'test:rookie-capital', 'test:rookie-fields', 'test:redraft', 'test:live-scores', 'test:dashboard-builder', 'test:dashboard-league', 'test:fa-market', 'test:stats', 'test:forecast-ledger', 'test:advice-scorecard',
-  'test:mobile', 'test:roster-lenses', 'test:cup', 'test:chopped', 'test:first-class', 'test:workspaces', 'test:empire', 'test:commish', 'test:timeleague', 'test:duat',
+  'test:mobile', 'test:roster-lenses', 'test:cup', 'test:chopped', 'test:first-class', 'test:workspaces', 'test:empire', 'test:commish', 'test:timeleague', 'test:duat', 'test:gold-master-a', 'test:gold-master-b', 'test:gold-master-c', 'test:gold-master-d', 'test:gold-master-e', 'test:gold-master-x',
 ];
 
 const missing = SUITE_ORDER.filter(s => !pkg.scripts[s]);

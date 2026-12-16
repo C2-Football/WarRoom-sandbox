@@ -64,6 +64,7 @@ console.log('PASS Intel preview keeps evidence without publishing lineup/trade o
 for (const readOnly of [true, false]) {
     const h = harness();
     h.window.App.Intelligence = { publishRecommendations: (...args) => h.published.push(args) };
+    vm.runInContext(source('js/shared/startsit-engine.js'), h.ctx);
     vm.runInContext(source('js/shared/waiver-roster-read.js'), h.ctx);
     h.window.App.buildFaRosterRead = () => ({ known: true, rows: [], owned: [] });
     const faSource = source('js/free-agency.js');

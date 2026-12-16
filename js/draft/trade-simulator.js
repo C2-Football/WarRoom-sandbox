@@ -160,23 +160,33 @@
         return 'R' + (pick.round || '?') + '.' + String(pp).padStart(2, '0');
     }
 
-    // Phase 7 deferred: in-draft trades should support players + FAAB alongside picks.
-    // Player DHQ is read from the LI store; FAAB converts at a conservative 0.7x
-    // ratio so $100 FAAB ≈ 70 DHQ — prevents FAAB dumps from inflating offers.
     function playerValueFor(pid) {
         const resolved = window.DraftCC?.state?.resolvePlayerDhq?.({ pid });
-        if (resolved?.value > 0) return resolved.value;
-        // Redraft board: a resolved 0 is the honest ROS price — falling back
-        // to dynasty playerScores would price the trade in the wrong currency.
-        if (resolved?.source === 'ros-zero') return 0;
-        const scores = window.App?.LI?.playerScores || {};
-        return Math.round(scores[pid] || 0);
+        if (resolved) return Number.isFinite(resolved.value) ? resolved.value : null;
+        const PV = window.App?.PlayerValue;
+        if (PV?.getValue) return PV.getValue(pid);
+        const score = window.App?.LI?.playerScores?.[pid];
+        return Number.isFinite(score) ? Math.round(score) : null;
     }
     function sumPlayerValue(pids) {
-        return (pids || []).reduce((sum, pid) => sum + playerValueFor(pid), 0);
+        const values = (pids || []).map(playerValueFor);
+        return values.every(Number.isFinite) ? values.reduce((sum, value) => sum + value, 0) : null;
     }
     function faabToDhq(faab) {
-        return Math.max(0, Math.round((faab || 0) * 0.7));
+        return faab == null ? 0 : window.App?.FaabPolicy?.toDhq(faab) ?? null;
+    }
+    // Use only this draft's roster snapshot, including prior mock transfers.
+    function draftBudget(state,rid) {
+        const S=window.S || {}, sameLeague=l=>l && String(l.league_id ?? l.id)===String(state?.leagueId) &&
+            (!state?.season || String(l.season)===String(state.season));
+        const league=[state?.league,...(S.leagues || []),S.league].find(sameLeague);
+        if (!league || !state?.leagueId || !window.App?.FaabPolicy) return null;
+        const roster=(league.rosters || (String(S.currentLeagueId)===String(state.leagueId) ? S.rosters : null) || [])
+            .find(r=>String(r.roster_id)===String(rid));
+        const balance=window.App.FaabPolicy.read(league,roster);
+        if (balance.remaining == null || balance.disabled) return null;
+        const delta=Number(state?.tradedAssets?.[rid]?.faabDelta ?? 0);
+        return Number.isFinite(delta) ? {...balance,remaining:Math.max(0,balance.remaining+delta)} : null;
     }
     // Future (next-season) picks are sandbox-only assets valued via the state helper,
     // which already applies the dynasty future discount. Falls back to the pick's
@@ -432,6 +442,9 @@
             + faabToDhq(proposal.theirGiveFaab);
         const realism = validateProposalRealism(state, proposal);
 
+        if (realism.flags.some(flag => ['missing_player_value','unverified_faab','negative_faab','insufficient_faab'].includes(flag.code))) {
+            return { likelihood:null, grade:null, taxes:[], modifiers:[], myGiveDHQ:null, theirGiveDHQ:null, realism, acceptanceLine:70, counterLine:52 };
+        }
         const basePsychTaxes = helpers.calcPsychTaxes(
             myPersona.assessment,
             theirPersona.assessment,
@@ -565,6 +578,9 @@
             return { blocked: true, flags };
         }
 
+        if ([...(proposal.myGivePlayers || []), ...(proposal.theirGivePlayers || [])].some(pid => playerValueFor(pid) == null)) {
+            add('blocker', 'missing_player_value', 'Player value unavailable', 'A selected player has no verified price for this league.');
+        }
         const targetRosterId = idKey(proposal.targetRosterId);
         const userRosterId = idKey(state?.userRosterId);
         if (!targetRosterId) add('blocker', 'missing_partner', 'Missing partner', 'Choose a trade partner before evaluating the offer.');
@@ -629,9 +645,13 @@
         }
 
         ['myGiveFaab', 'theirGiveFaab'].forEach(key => {
-            const value = Number(proposal[key] || 0);
-            if (value < 0) add('blocker', 'negative_faab', 'Invalid FAAB', 'FAAB cannot be negative.');
-            if (value > 1000) add('warning', 'large_faab', 'Large FAAB ask', 'FAAB over $1,000 is treated as unusual and should be confirmed manually.');
+            const value = proposal[key] == null ? 0 : window.App?.FaabPolicy?.amount(proposal[key]);
+            if (value == null) add('blocker', 'negative_faab', 'Invalid FAAB', 'Use a nonnegative whole number.');
+            else if (value > 0) {
+                const balance = draftBudget(state, key === 'myGiveFaab' ? userRosterId : targetRosterId);
+                if (!balance) add('blocker','unverified_faab','FAAB unavailable','No verified balance for this team.');
+                else if (value > balance.remaining) add('blocker','insufficient_faab','Insufficient FAAB','$'+balance.remaining+' available.');
+            }
         });
 
         return {
@@ -859,7 +879,7 @@
         const line = Math.round(Number(evaluation?.acceptanceLine || acceptanceLineFor(state, persona) || 70));
         drivers.push({
             label: 'Buyer line',
-            detail: dnaLabel + ' profile clears at ' + line + '%',
+            detail: dnaLabel + ' profile clears at ' + line + '/100',
             tone: 'neutral',
         });
 
@@ -1028,7 +1048,7 @@
                     'sweetener',
                     'Add Sweetener',
                     'Improve a live offer',
-                    'Adds a lower-cost pick to raise the acceptance odds.',
+                    'Adds a lower-cost pick to raise the negotiation score.',
                     sweetened
                 );
             }
@@ -1054,10 +1074,10 @@
             let moonshot = normalizeProposal(targetRosterId, { theirGive: [theirEarliest] });
             moonshot = addUserPicksUntil(state, moonshot, overpayTarget, 4);
             // If picks alone can't reach the overpay target, sweeten with FAAB
-            // (converted via the same conservative ratio the evaluator uses).
             const shortfall = overpayTarget - proposalValue(state, moonshot, 'my');
-            if (shortfall > 0) {
-                moonshot = { ...moonshot, myGiveFaab: Math.min(1000, Math.round(shortfall / 0.7)) };
+            const available = draftBudget(state,state.userRosterId)?.remaining;
+            if (shortfall > 0 && available > 0) {
+                moonshot = { ...moonshot, myGiveFaab: Math.min(available,Math.ceil(shortfall/window.App.FaabPolicy.rate)) };
             }
             const moonEval = evaluateUserProposal(state, moonshot, { preview: true, noCounter: true });
             const earliestLabel = pickRoundLabel(state, theirEarliest);
@@ -1217,7 +1237,7 @@
         });
 
         [25, 50, 100].forEach(faab => {
-            if ((current.myGiveFaab || 0) < faab) {
+            if ((current.myGiveFaab || 0) < faab && faab <= (draftBudget(state,state.userRosterId)?.remaining ?? 0)) {
                 candidates.push({
                     ...current,
                     myGiveFaab: faab,
@@ -1448,7 +1468,7 @@
         playerValueFor,
         sumPlayerValue,
         sumFutureValue,
-        faabToDhq,
+        faabToDhq, draftBudget,
         effectiveRosterPlayers,
         topPlayersFor,
         TRADE_COOLDOWN_PICKS,

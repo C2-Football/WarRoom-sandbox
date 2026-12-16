@@ -123,6 +123,31 @@ async function fresh(){
   await fresh();loseResponse=true;await assert.rejects(checkout());
   await q("update billing_checkout_attempts set created_at=clock_timestamp()-interval '2 days' where user_id=$1",[user]);
   await checkout();assert.equal(createCalls,1,'provider idempotency expiry recovers through exact attempt metadata, not another create');
+  const recoveredOpen=[...sessions.values()][0];
+  for(const status of ['active','trialing','paused','past_due','unpaid','incomplete']) {
+    subscriptions.set('other_session',{status,metadata:{product_slug:'dhq'}});
+    await assert.rejects(checkout(),e=>e.status===409&&e.code==='subscription_exists');
+    assert.equal(createCalls,1);
+  }
+  subscriptions.set('other_session',{status:'canceled',metadata:{product_slug:'dhq'}});
+  assert.equal((await checkout()).id,recoveredOpen.id);
+  await fresh();
+  const openLink=await checkout();
+  subscriptions.set('external',{status:'active',items:{data:[{price:{id:'price_annual'}}],has_more:false}});
+  await assert.rejects(checkout(),e=>e.code==='subscription_exists');
+  assert.equal(openLink.status,'open');
+  assert.equal(createCalls,1);
+  subscriptions.get('external').status='canceled';
+  assert.equal((await checkout()).id,openLink.id);
+  const afterCancel=await checkout({...request,price:'price_annual',billing:'annual'});
+  assert.equal(afterCancel.subscription_data.trial_period_days,7);
+  await fresh();loseResponse=true;await assert.rejects(checkout());
+  await q("update billing_checkout_attempts set created_at=clock_timestamp()-interval '2 days' where user_id=$1",[user]);
+  subscriptions.set('newer',{status:'trialing',metadata:{product_slug:'dhq'}});
+  await assert.rejects(checkout(),e=>e.code==='subscription_exists');
+  assert.equal(createCalls,1);
+  console.log('PASS saved and recovered links recheck subscription conflicts. Eligible returns retain seven trial days.');
+
   await fresh();const claimed=await admin.rpc('claim_billing_checkout',{p_user_id:user,p_product_slug:'dhq',p_request:request});
   await q("update billing_checkout_attempts set lease_expires_at=clock_timestamp()-interval '1 second',created_at=clock_timestamp()-interval '2 days' where user_id=$1",[user]);
   await assert.rejects(checkout(),/could not be located safely/);assert.equal(createCalls,0,'missing old provider evidence must fail closed');

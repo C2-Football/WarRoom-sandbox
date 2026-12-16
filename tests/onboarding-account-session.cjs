@@ -19,17 +19,18 @@ function browser() {
   install('a');
   const main = { textContent: 'A setup', replaceChildren() { this.textContent = ''; log.push('hide'); } };
   for (const id of ['sleeperUsernameInput','alertSleeper','sleeperBtn','alertPayment','stripeBtn']) elements[id] = {value:'verified-user',textContent:'',className:'',disabled:false};
-  const context = vm.createContext({ console, URL, atob, localStorage:local, sessionStorage:temporary,
+  const context = vm.createContext({ console, URL, URLSearchParams, atob, localStorage:local, sessionStorage:temporary,
     document:{ getElementById: id => id === 'account-session-root' ? main : elements[id] || null, addEventListener:(name,fn)=>listeners[name]=fn },
     addEventListener:(name,fn)=>listeners[name]=fn,
-    location:{href:'onboarding.html',origin:'https://example.invalid',pathname:'/onboarding.html',reload:()=>log.push('reload')},
+    location:{hostname:'example.invalid',search:'',hash:'',href:'onboarding.html',origin:'https://example.invalid',pathname:'/onboarding.html',reload:()=>log.push('reload')},
     setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout:()=>{},
     OD:{saveProfile:async p=>log.push(['cloud-profile',p]),savePlatformUsernames:async p=>log.push(['cloud-username',p])},
     goStep5:()=>{context.enterApp();},
   });
   context.window = context;
   vm.runInContext(helper,context);
-  vm.runInContext("const PROFILE_KEY='od_profile_v1', SESSION_KEY='fw_session_v1', LEGACY_KEY='od_auth_v1', SUPABASE_URL='https://example.invalid'; let selectedStandardProduct='war_room';",context);
+  vm.runInContext(fs.readFileSync('js/shared/entry-intent.js', 'utf8'),context);
+  vm.runInContext("const PROFILE_KEY='od_profile_v1', SESSION_KEY='fw_session_v1', LEGACY_KEY='od_auth_v1', SUPABASE_URL='https://example.invalid';",context);
   vm.runInContext(code,context);
   return {context,local,install,elements,listeners,main,log,timers};
 }

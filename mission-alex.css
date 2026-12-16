@@ -4,8 +4,7 @@
 .mc-alex button:disabled{opacity:.45;cursor:default}.mc-alex button:focus-visible,.mc-alex a:focus-visible,.mc-alex textarea:focus-visible,.mc-alex summary:focus-visible{outline:2px solid var(--gold,#d4af37);outline-offset:3px}
 .mc-alex-context{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--ov-6,rgba(255,255,255,.12));padding-bottom:8px;font-size:.78rem;color:var(--silver,#b9b8c3)}
 .mc-alex-context>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mc-alex-context button{flex-shrink:0;font-size:.75rem}
-.mc-alex-welcome{padding:14px 0 4px}.mc-alex-mark{display:inline-grid;place-items:center;width:38px;height:38px;border:1px solid var(--acc-line1,rgba(212,175,55,.3));border-radius:12px;color:var(--gold,#d4af37);background:var(--acc-fill2,rgba(212,175,55,.08));font-weight:800;font-size:.8rem}
-.mc-alex-welcome h3{font-size:1.25rem;margin:12px 0 5px}.mc-alex-welcome p,.mc-alex-preferences p{font-size:.82rem;color:var(--silver,#b9b8c3);line-height:1.5;margin:4px 0 12px}
+.mc-alex-preferences p{font-size:.82rem;color:var(--silver,#b9b8c3);line-height:1.5;margin:4px 0 12px}
 .mc-alex-prompts{display:grid;gap:7px;margin-top:18px}.mc-alex-prompts button{text-align:left;font-size:.84rem}
 .mc-alex-thread{display:flex;flex-direction:column;gap:14px;overflow-wrap:anywhere}.mc-alex-message{padding:12px;border-radius:14px;border:1px solid var(--ov-5,rgba(255,255,255,.08));background:var(--ov-2,rgba(255,255,255,.025))}.mc-alex-message.is-user{margin-left:22px;background:var(--acc-fill1,rgba(212,175,55,.06));border-color:var(--acc-line1,rgba(212,175,55,.16))}
 .mc-alex-speaker{display:block;color:var(--gold,#d4af37);font-size:.69rem;letter-spacing:.05em;text-transform:uppercase;margin-bottom:7px}.mc-alex-answer p{white-space:pre-wrap;font-size:.89rem;line-height:1.6;margin:5px 0}.mc-alex-answer p:empty{height:5px}

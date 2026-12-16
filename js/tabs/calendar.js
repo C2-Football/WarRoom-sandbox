@@ -100,9 +100,8 @@ const WrCalendar = (function () {
                     date: null,
                     icon: '🏈',
                     type: 'league',
-                    detail: (draftRounds ? draftRounds + ' rounds' : 'Draft') + ' · date TBD',
+                    detail: draftRounds ? draftRounds + (draftRounds === 1 ? ' round' : ' rounds') : '',
                     tbd: true,
-                    sourceLabel: 'Draft date has not been scheduled',
                 });
             }
         }
@@ -122,7 +121,7 @@ const WrCalendar = (function () {
                 type: 'league',
                 detail: 'Week ' + tradeDeadline,
                 estimated: true,
-                sourceLabel: deadlineDate ? 'Estimated from the season start and league deadline week' : 'League deadline week is known; season start date is unavailable',
+                sourceLabel: deadlineDate ? 'Based on season start and deadline week' : 'League deadline week is known; season start date is unavailable',
             });
         }
 
@@ -140,7 +139,7 @@ const WrCalendar = (function () {
                 type: 'league',
                 detail: 'Week ' + playoffStart + ' · ' + (settings.playoff_teams || 6) + ' teams qualify',
                 estimated: true,
-                sourceLabel: playoffDate ? 'Estimated from the season start and league playoff week' : 'League playoff week is known; season start date is unavailable',
+                sourceLabel: playoffDate ? 'Based on season start and playoff week' : 'League playoff week is known; season start date is unavailable',
             });
 
             // Championship week (2-3 weeks after playoff start depending on bracket)
@@ -155,9 +154,9 @@ const WrCalendar = (function () {
                 tbd: champDate == null,
                 icon: '🏆',
                 type: 'league',
-                detail: 'Estimated Week ' + championshipWeek,
+                detail: 'Week ' + championshipWeek,
                 estimated: true,
-                sourceLabel: 'Estimated from playoff week and bracket length',
+                sourceLabel: 'Based on playoff week and bracket length',
             });
         }
 
@@ -196,7 +195,7 @@ const WrCalendar = (function () {
                 type: 'recurring',
                 detail: 'Every ' + dayNames[waiverDay] + (settings.waiver_budget ? ' · $' + settings.waiver_budget + ' FAAB' : ''),
                 estimated: true,
-                sourceLabel: hasWaiverDay ? 'League processing weekday; exact time is not loaded' : 'Estimated weekday; confirm waiver processing with your league',
+                sourceLabel: hasWaiverDay ? 'Exact processing time unavailable' : 'Confirm processing day with your league',
             });
         }
 

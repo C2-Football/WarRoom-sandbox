@@ -11,10 +11,10 @@
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Rajdhani:wght@600;700&display=swap">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Rajdhani:wght@600;700&display=swap" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Rajdhani:wght@600;700&display=swap"></noscript>
+  <script src="js/shared/entry-intent.js?v=20261214gmx1"></script>
   <script>
     (function () {
-      const host = window.location.hostname || '';
-      const betaPlatforms = host.includes('sandbox') || ['localhost', '127.0.0.1'].includes(host);
+      const betaPlatforms = window.WR.EntryIntent.sandbox;
       document.documentElement.classList.add(betaPlatforms ? 'sandbox-platforms' : 'live-platforms');
       window.FW_PLATFORM_SANDBOX_ACCESS = betaPlatforms;
     })();
@@ -84,28 +84,6 @@
       color: var(--gold);
       letter-spacing: 0.1em;
     }
-    .step-dots {
-      display: flex;
-      gap: 0.65rem;
-      align-items: center;
-    }
-    .step-dot {
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      background: rgba(154,196,240,0.18);
-      transition: all 0.3s;
-    }
-    .step-dot.active { background: var(--gold); transform: scale(1.4); box-shadow: 0 0 8px rgba(154,196,240,0.5); }
-    .step-dot.done   { background: rgba(154,196,240,0.45); }
-    .step-label {
-      font-size: 0.7rem;
-      color: var(--muted);
-      letter-spacing: 0.08em;
-      text-align: right;
-      min-width: 80px;
-    }
-
     /* ── Page wrap ────────────────────────────────────────── */
     .page-wrap {
       max-width: 760px;
@@ -172,6 +150,7 @@
       opacity: 0;
       transition: opacity 0.25s;
     }
+    .plan-card:focus-visible { outline:3px solid var(--gold); outline-offset:3px; }
     .plan-card:hover { border-color: rgba(154,196,240,0.42); transform: translateY(-2px); }
     .plan-card.selected {
       border-color: var(--gold);
@@ -279,23 +258,6 @@
       padding: 1.75rem;
       margin-bottom: 1.25rem;
     }
-    .token-perks {
-      display: flex;
-      flex-direction: column;
-      gap: 0.6rem;
-      margin-bottom: 1.5rem;
-      padding-bottom: 1.5rem;
-      border-bottom: 1px solid rgba(255,255,255,0.06);
-    }
-    .token-perk {
-      display: flex;
-      align-items: flex-start;
-      gap: 0.65rem;
-      font-size: 0.82rem;
-      color: var(--silver);
-      line-height: 1.4;
-    }
-    .token-perk-icon { font-size: 1rem; flex-shrink: 0; }
     .form-label {
       display: block;
       font-size: 0.7rem;
@@ -344,65 +306,7 @@
       line-height: 1.5;
     }
 
-    /* ── Platform grid ────────────────────────────────────── */
-    .platform-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 0.75rem;
-      margin-bottom: 2rem;
-    }
-    @media (max-width: 1023px) { .platform-grid { grid-template-columns: repeat(2, 1fr); } }
-
-    .platform-card {
-      background: linear-gradient(135deg, var(--off-black), var(--charcoal));
-      border: 2px solid rgba(154,196,240,0.12);
-      border-radius: 12px;
-      padding: 1rem 0.75rem;
-      cursor: pointer;
-      transition: all 0.2s;
-      text-align: center;
-      position: relative;
-      user-select: none;
-    }
-    .platform-card:hover:not(.locked) { border-color: rgba(154,196,240,0.35); transform: translateY(-1px); }
-    .platform-card.selected {
-      border-color: var(--gold);
-      background: linear-gradient(135deg, rgba(154,196,240,0.07), rgba(154,196,240,0.03));
-    }
-    .platform-card.locked { opacity: 0.55; cursor: not-allowed; }
-
-    .platform-check {
-      position: absolute;
-      top: 0.45rem;
-      right: 0.45rem;
-      width: 18px;
-      height: 18px;
-      border-radius: 50%;
-      border: 1.5px solid rgba(154,196,240,0.25);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.58rem;
-      transition: all 0.2s;
-    }
-    .platform-card.selected .platform-check {
-      background: var(--gold);
-      border-color: var(--gold);
-      color: var(--black);
-      font-weight: 700;
-    }
     .live-platforms .sandbox-platform { display: none; }
-    .platform-icon { font-size: 1.45rem; margin-bottom: 0.4rem; line-height: 1; }
-    .platform-name { font-size: 0.76rem; font-weight: 600; color: var(--silver); letter-spacing: 0.03em; }
-    .platform-status { font-size: 0.62rem; color: var(--muted); margin-top: 0.2rem; }
-    .platform-status.live { color: var(--green); }
-
-    /* ── Done step ────────────────────────────────────────── */
-    .done-icon {
-      font-size: 3.5rem;
-      text-align: center;
-      margin-bottom: 1.25rem;
-    }
     .summary-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -462,6 +366,7 @@
       cursor: pointer;
       transition: color 0.2s;
     }
+    .skip-link { color:var(--silver); }
     .skip-link:hover { color: var(--silver); }
 
     .alert {
@@ -473,7 +378,7 @@
       line-height: 1.5;
     }
     .alert.show { display: block; }
-    .alert-error   { background: rgba(192,57,43,0.2);  border: 1px solid #C0392B; color: #E74C3C; }
+    .alert-error   { background: rgba(192,57,43,0.2);  border: 1px solid #C0392B; color: #ffb4ab; font-size: 0.9rem; }
     .alert-success { background: rgba(39,174,96,0.12); border: 1px solid var(--green);  color: var(--green); }
     .alert-info    { background: rgba(154,196,240,0.08); border: 1px solid rgba(154,196,240,0.3); color: var(--gold); }
 
@@ -491,8 +396,17 @@
       .form-input { font-size: 16px !important; }
       .cta-btn { min-height: 44px; }
     }
+    .setup-links { margin-top: 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; }
+    .setup-links a, .setup-links button { display: inline-flex; align-items: center; min-height: 44px; color: var(--silver); background: transparent; border: 0; cursor: pointer; font: inherit; text-decoration: none; }
+    #step3, #step4creds { max-width: 460px; margin-inline: auto; }
+    #step3 .step-heading, #step4creds .step-heading { font-size: clamp(1.75rem, 5vw, 2.25rem); margin-bottom: 20px; }
+    #step3 .cta-btn + .cta-btn { margin-top: 12px; }
   </style>
 <link rel="stylesheet" href="app-surfaces.css?v=20261212office1">
+<style>
+body .step-panel .step-heading { font-size:clamp(20px,2.2vw,26px); line-height:1.24; margin-bottom:16px; }
+body .step-panel :is(input:not([type=checkbox]),.cta-btn,button) { min-height:44px; }
+</style>
 </head>
 
 <body>
@@ -503,13 +417,6 @@
       <img src="icon-192.png" alt="Dynasty HQ">
       <span>Dynasty HQ</span>
     </a>
-    <div class="step-dots" id="stepDots">
-      <div class="step-dot active" data-step="1"></div>
-      <div class="step-dot" data-step="2"></div>
-      <div class="step-dot" data-step="3"></div>
-      <div class="step-dot" data-step="4"></div>
-    </div>
-    <div class="step-label" id="stepLabel">Step 1 of 4</div>
   </header>
 
   <main class="page-wrap" id="account-session-root">
@@ -518,39 +425,32 @@
          STEP 1 — CHOOSE YOUR PLAN
     ═══════════════════════════════════════════════════════ -->
     <div class="step-panel" id="step1">
-      <p class="step-eyebrow">Step 1 of 4</p>
-      <h1 class="step-heading">Choose Your<br><span style="color:var(--gold)">Arsenal</span></h1>
-      <p class="step-sub">Pick the plan that fits how you play. Upgrade anytime from settings. No contract required.</p>
+      <h1 class="step-heading">Choose a plan</h1>
 
       <div class="plan-grid" style="grid-template-columns:repeat(2,1fr)">
 
         <!-- Free -->
-        <div class="plan-card" id="plan-free" onclick="selectPlan('free')" style="border-color:rgba(255,255,255,0.12)">
-          <div class="plan-icon">&#128269;</div>
+        <div class="plan-card" role="button" tabindex="0" aria-pressed="false" id="plan-free" onclick="selectPlan('free')" style="border-color:rgba(255,255,255,0.12)">
           <div class="plan-name">Free</div>
           <div class="plan-price">$0</div>
           <p style="font-size:0.74rem;color:var(--muted);margin:-0.6rem 0 0.85rem;">One Sleeper league, forever</p>
           <ul class="plan-features">
-            <li><span class="pf-check">&#10003;</span> One Sleeper league</li>
             <li><span class="pf-check">&#10003;</span> League-specific DHQ values</li>
             <li><span class="pf-check">&#10003;</span> Player cards with age curves</li>
           </ul>
         </div>
 
         <!-- Dynasty HQ -->
-        <div class="plan-card" id="plan-standard" onclick="selectPlan('standard')">
-          <span class="plan-badge">Full engine</span>
-          <div class="plan-icon">⚔️</div>
+        <div class="plan-card" role="button" tabindex="0" aria-pressed="false" id="plan-standard" onclick="selectPlan('standard')">
           <div class="plan-name">Dynasty HQ</div>
-          <div class="plan-price">$9.99 <span>/ month</span></div>
-          <p style="font-size:0.74rem;color:var(--muted);margin:-0.6rem 0 0.85rem;">Unlimited Sleeper leagues · 30-day free trial</p>
+          <div id="planPrice" class="plan-price"></div>
+          <p style="font-size:0.74rem;color:var(--muted);margin:-0.6rem 0 0.85rem;">Unlimited Sleeper leagues</p>
           <ul class="plan-features">
             <li><span class="pf-check">✦</span> Everything in Free</li>
-            <li><span class="pf-check">✦</span> Unlimited Sleeper leagues</li>
             <li><span class="pf-check">✦</span> Owner DNA profiles + acceptance reads</li>
             <li><span class="pf-check">✦</span> Trade finder + trade memory</li>
             <li><span class="pf-check">✦</span> Draft command + league pick values</li>
-            <li><span class="pf-check">✦</span> Unlimited Alex, your AI GM</li>
+            <li><span class="pf-check">✦</span> Alex Ingram</li>
             <li><span class="pf-check">✦</span> Trophy Room + league history</li>
           </ul>
         </div>
@@ -565,23 +465,14 @@
          STEP 2a — PAYMENT
     ═══════════════════════════════════════════════════════ -->
     <div class="step-panel" id="step2pay">
-      <p class="step-eyebrow">Step 2 of 4</p>
-      <h1 class="step-heading" id="payHeading">Activate Your<br><span style="color:var(--gold)">Plan</span></h1>
-      <p class="step-sub" id="paySubtitle">All features unlocked. AI included. No contract required.</p>
-
+      <h1 class="step-heading" id="payHeading">Dynasty HQ Pro</h1>
       <div class="payment-box">
-        <div class="payment-icon" id="payIcon">⚔️</div>
-        <div class="payment-title" id="payTitle">Dynasty HQ</div>
-        <div class="payment-sub" id="paySub">
-          All Dynasty HQ tools unlocked. Unlimited leagues. BYO AI key supported. No contract.
-        </div>
-        <div class="payment-price" id="payPrice">$9.99 <span>/ month</span></div>
-        <button class="cta-btn" id="stripeBtn" onclick="goToStripe()">Proceed to Secure Checkout →</button>
-        <p class="stripe-note">Secured by <a href="https://stripe.com" target="_blank" rel="noopener">Stripe</a> &middot; Cancel anytime &middot; No hidden fees</p>
+        <div class="payment-price" id="payPrice"></div>
+        <div id="alertPayment" role="alert" class="alert"></div>
+        <button class="cta-btn" id="stripeBtn" onclick="goToStripe()">Continue to checkout</button>
+        <a class="skip-link" id="changePeriod" href="upgrade.html">Change billing period</a>
       </div>
-
-      <div id="alertPayment" class="alert"></div>
-      <span class="skip-link" onclick="skipToAI()">Skip payment — I'll subscribe later in Settings</span>
+      <a class="skip-link" id="leaveCheckout" href="index.html">Back to Dynasty HQ</a>
     </div>
 
 
@@ -590,7 +481,6 @@
     ═══════════════════════════════════════════════════════ -->
     <div class="step-panel" id="step2token">
       <h1 class="step-heading">Your AI connection</h1>
-      <p class="step-sub">Use shared Gemini or connect your own Gemini, OpenAI, or Anthropic key for this browser session.</p>
       <a class="cta-btn" href="ai-settings.html?setup=1">Open AI settings →</a>
     </div>
 
@@ -598,145 +488,31 @@
          STEP 3 — FANTASY PLATFORMS
     ═══════════════════════════════════════════════════════ -->
     <div class="step-panel" id="step3">
-      <p class="step-eyebrow">Step 3 of 4</p>
-      <h1 class="step-heading">Your<br><span style="color:var(--gold)">Battlegrounds</span></h1>
-      <p class="step-sub">All app features are unlocked. Connect Sleeper to import your leagues, or <a href="ai-settings.html?setup=1">set up your own AI key</a>.</p>
-
-      <div class="platform-grid">
-
-        <div class="platform-card selected locked" id="plat-sleeper">
-          <div class="platform-check">✓</div>
-          <div class="platform-icon">😴</div>
-          <div class="platform-name">Sleeper</div>
-          <div class="platform-status live">Primary · Live</div>
-        </div>
-
-        <!-- Yahoo + ESPN hidden for now — infrastructure preserved -->
-        <!--
-        <div class="platform-card" id="plat-yahoo" onclick="togglePlatform('yahoo')">
-          <div class="platform-check"></div>
-          <div class="platform-icon">🔮</div>
-          <div class="platform-name">Yahoo Fantasy</div>
-          <div class="platform-status">Coming soon</div>
-        </div>
-
-        <div class="platform-card" id="plat-espn" onclick="togglePlatform('espn')">
-          <div class="platform-check"></div>
-          <div class="platform-icon">🏈</div>
-          <div class="platform-name">ESPN Fantasy</div>
-          <div class="platform-status">Coming soon</div>
-        </div>
-        -->
-
-        <div class="platform-card sandbox-platform" id="plat-draftkings" onclick="togglePlatform('draftkings')">
-          <div class="platform-check"></div>
-          <div class="platform-icon">👑</div>
-          <div class="platform-name">DraftKings</div>
-          <div class="platform-status">Coming soon</div>
-        </div>
-
-        <!-- MFL hidden from production onboarding while the connector stays in sandbox beta. -->
-
-        <div class="platform-card sandbox-platform" id="plat-fantrax" onclick="togglePlatform('fantrax')">
-          <div class="platform-check"></div>
-          <div class="platform-icon">🦅</div>
-          <div class="platform-name">Fantrax</div>
-          <div class="platform-status">Coming soon</div>
-        </div>
-
-        <div class="platform-card sandbox-platform" id="plat-nfl" onclick="togglePlatform('nfl')">
-          <div class="platform-check"></div>
-          <div class="platform-icon">🏟️</div>
-          <div class="platform-name">NFL.com</div>
-          <div class="platform-status">Coming soon</div>
-        </div>
-
-        <div class="platform-card sandbox-platform" id="plat-cbs" onclick="togglePlatform('cbs')">
-          <div class="platform-check"></div>
-          <div class="platform-icon">📺</div>
-          <div class="platform-name">CBS Fantasy</div>
-          <div class="platform-status">Coming soon</div>
-        </div>
-
-        <div class="platform-card sandbox-platform" id="plat-underdog" onclick="togglePlatform('underdog')">
-          <div class="platform-check"></div>
-          <div class="platform-icon">🐕</div>
-          <div class="platform-name">Underdog</div>
-          <div class="platform-status">Coming soon</div>
-        </div>
-
-        <div class="platform-card sandbox-platform" id="plat-prizepicks" onclick="togglePlatform('prizepicks')">
-          <div class="platform-check"></div>
-          <div class="platform-icon">🎯</div>
-          <div class="platform-name">PrizePicks</div>
-          <div class="platform-status">Coming soon</div>
-        </div>
-
-        <div class="platform-card sandbox-platform" id="plat-fanduel" onclick="togglePlatform('fanduel')">
-          <div class="platform-check"></div>
-          <div class="platform-icon">🎲</div>
-          <div class="platform-name">FanDuel</div>
-          <div class="platform-status">Coming soon</div>
-        </div>
-
-        <div class="platform-card sandbox-platform" id="plat-fleaflicker" onclick="togglePlatform('fleaflicker')">
-          <div class="platform-check"></div>
-          <div class="platform-icon">🦟</div>
-          <div class="platform-name">Fleaflicker</div>
-          <div class="platform-status">Coming soon</div>
-        </div>
-
+      <h1 class="step-heading">Add a league</h1>
+      <button type="button" class="cta-btn" id="plat-sleeper" onclick="choosePlatform('sleeper')">Sleeper</button>
+      <button type="button" class="cta-btn sandbox-platform" id="plat-mfl" onclick="choosePlatform('mfl')">MFL · Beta</button>
+      <div class="setup-links">
+        <a href="ai-settings.html?setup=1">AI settings</a>
+        <button type="button" onclick="enterApp()">Connect later</button>
       </div>
-
-      <button class="cta-btn" onclick="goStep4()">Continue →</button>
     </div>
 
-
-    <!-- ═══════════════════════════════════════════════════════
-         STEP 4 — SLEEPER CREDENTIALS
-    ═══════════════════════════════════════════════════════ -->
     <div class="step-panel" id="step4creds">
-      <p class="step-eyebrow">Step 4 of 4</p>
-      <h1 class="step-heading">Connect<br><span style="color:var(--gold)">Sleeper</span></h1>
-      <p class="step-sub">Enter your Sleeper username so we can pull in your leagues and historical data.</p>
-
-      <div class="token-card">
-        <div class="token-perks">
-          <div class="token-perk">
-            <span class="token-perk-icon">😴</span>
-            <span><strong style="color:var(--white)">Your Leagues</strong> — we'll automatically import all your active and past Sleeper leagues.</span>
-          </div>
-          <div class="token-perk">
-            <span class="token-perk-icon">📊</span>
-            <span><strong style="color:var(--white)">Historical Data</strong> — past drafts, trades, and standings to power your Dynasty HQ analytics.</span>
-          </div>
-          <div class="token-perk">
-            <span class="token-perk-icon">🔒</span>
-            <span><strong style="color:var(--white)">Read-Only &amp; Passwordless</strong> — Sleeper's public API only needs your username. No password required.</span>
-          </div>
+      <h1 class="step-heading">Sleeper</h1>
+      <form onsubmit="event.preventDefault(); saveSleeper()">
+        <div class="token-card">
+          <label class="form-label" for="sleeperUsernameInput">Username</label>
+          <input class="form-input" type="text" id="sleeperUsernameInput" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="alertSleeper">
+          <p class="token-hint">Public league data · Read only</p>
         </div>
-
-        <label class="form-label" for="sleeperUsernameInput">Sleeper Username</label>
-        <input
-          class="form-input"
-          type="text"
-          id="sleeperUsernameInput"
-          placeholder="Your Sleeper username"
-          autocomplete="username"
-          spellcheck="false"
-        >
-        <p class="token-hint">
-          This is your <strong>username</strong> on <a href="https://sleeper.com" target="_blank" rel="noopener">Sleeper</a> — not your email address.<br>
-          We use Sleeper's public API to read your league data.
-        </p>
-        <div class="security-note">
-          🔒 <span>Your Sleeper data is fetched directly from Sleeper's public API. We never store your Sleeper password.</span>
-        </div>
+        <div id="alertSleeper" role="alert" class="alert"></div>
+        <button class="cta-btn" id="sleeperBtn" type="submit">Connect</button>
+      </form>
+      <div class="setup-links">
+        <button type="button" class="sandbox-platform" onclick="showStep(3)">Back</button>
+        <a href="ai-settings.html?setup=1">AI settings</a>
+        <button type="button" onclick="skipSleeper()">Connect later</button>
       </div>
-
-      <div id="alertSleeper" class="alert"></div>
-      <button class="cta-btn" id="sleeperBtn" onclick="saveSleeper()">Connect Sleeper →</button>
-      <span class="skip-link" onclick="skipSleeper()">Skip — I'll connect later in Settings</span>
     </div>
 
 
@@ -746,33 +522,26 @@
          Not a numbered step: the progress header is hidden for this view.
     ═══════════════════════════════════════════════════════ -->
     <div class="step-panel" id="stepManage">
-      <p class="step-eyebrow">Account</p>
-      <h1 class="step-heading">Manage Your<br><span style="color:var(--gold)">Billing</span></h1>
-      <p class="step-sub">Your current plan, and how to change it.</p>
+      <h1 class="step-heading">Billing</h1>
 
       <div class="payment-box" style="text-align:left">
         <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; flex-wrap:wrap; margin-bottom:1.25rem;">
           <div>
             <div class="summary-label" style="margin-bottom:0.4rem;">Current plan</div>
             <div id="managePlanName" style="font-family:'Rajdhani',sans-serif;font-size:1.7rem;letter-spacing:0.06em;color:var(--white);">Dynasty HQ</div>
-            <div id="managePlanPrice" style="color:var(--gold);font-size:0.92rem;margin-top:0.15rem;">$9.99 / month</div>
           </div>
           <span id="manageStatusBadge" style="flex-shrink:0;font-size:0.68rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;padding:0.3rem 0.65rem;border-radius:20px;background:rgba(46,204,113,0.12);border:1px solid rgba(46,204,113,0.35);color:var(--green);">Active</span>
         </div>
 
-        <div id="manageUpgradeBox" style="display:none;">
-          <button class="cta-btn" onclick="goToStripe()">Upgrade to Dynasty HQ — $9.99/mo →</button>
-        </div>
-
         <div id="manageCancelBox" style="display:none;">
           <p class="stripe-note" style="text-align:left; margin-top:0;">
-            Self-serve cancellation and payment updates are on the way. For now, need to change your payment method or cancel? Use the feedback button in Dynasty HQ and we'll take care of it right away.
+            Use Feedback in Dynasty HQ for payment changes or cancellation.
           </p>
         </div>
       </div>
 
       <div id="alertManage" class="alert"></div>
-      <button class="cta-btn" style="background:transparent; border:2px solid rgba(212,175,55,0.3); color:var(--white); box-shadow:none;" onclick="window.location.href='index.html'">← Back to Dynasty HQ</button>
+      <button class="cta-btn" style="background:transparent; border:2px solid rgba(212,175,55,0.3); color:var(--white); box-shadow:none;" onclick="window.location.href=window.WR.EntryIntent.destination() || 'index.html'">← Back to Dynasty HQ</button>
     </div>
 
   </main>
@@ -783,93 +552,74 @@
   <script src="js/shared/account-storage.js?v=20260918accounts2"></script>
   <script src="js/shared/ai-access.js?v=20260909free1"></script>
   <script>
-    // ═══════════════════════════════════════════════════════
-    // CONFIG
-    // ─────────────────────────────────────────────────────
-    // Stripe payments are handled via the fw-create-checkout
-    // Supabase Edge Function. Set these secrets in Supabase:
-    //   STRIPE_SECRET_KEY
-    //   STRIPE_PRICE_DYNAST_HQ_PRO   (price_... from Stripe Dashboard)
-    // ═══════════════════════════════════════════════════════
-
     // ── State ──────────────────────────────────────────────
     // SUPABASE_URL is NOT redeclared here — reconai-shared/supabase-client.js
     // (loaded just above) already declares it as a top-level const, and two
     // `const` declarations of the same name across sibling <script> tags in
     // one document throw a page-killing SyntaxError, not a harmless shadow.
     let selectedPlan = null;
-    let selectedStandardProduct = 'war_room'; // default for Standard tier
     const selectedPlatforms = new Set(['sleeper']);
     const PLATFORM_SANDBOX_ACCESS = !!window.FW_PLATFORM_SANDBOX_ACCESS;
     const PROFILE_KEY  = 'od_profile_v1';
     const SESSION_KEY  = 'fw_session_v1';   // new email-based auth (landing.html)
     const LEGACY_KEY   = 'od_auth_v1';      // old Sleeper-username auth (login.html)
     function platformAccessAllowed(id) {
-      return id === 'sleeper' || PLATFORM_SANDBOX_ACCESS;
+      return window.WR.EntryIntent.connectorAllowed(id);
     }
 
     // ── Boot ───────────────────────────────────────────────
     (function init() {
-      // Accept either auth system (fw_session_v1 from landing.html, or od_auth_v1 from login.html)
-      if (!window.App.AccountSession.identity()) { window.location.href = 'login.html'; return; }
-
-      const params = new URLSearchParams(window.location.search);
-      const isManaging = params.get('manage') === 'true';
-      if (location.hash === '#byo') { location.replace('ai-settings.html'); return; }
-
-      // If onboarding already complete: a commander who finished setup and came
-      // back via ?manage=true (the header's BILLING button, or Settings' "Manage
-      // Plan") gets the Manage Billing view, not the fresh-signup wizard — that
-      // was the bug (an existing subscriber landing on "Choose Your Arsenal"
-      // again). Anyone else who's done just goes straight into the app.
-      try {
-        const p = JSON.parse(localStorage.getItem(PROFILE_KEY) || 'null');
-        if (p && p.onboardingComplete) {
-          if (isManaging) { showManageBilling(); return; }
-          window.location.href = 'index.html';
-          return;
-        }
-      } catch {}
+      const intent = window.WR?.EntryIntent;
+      const offer = intent?.offer();
+      if (!window.App.AccountSession.identity()) {
+        const upgrading = offer && new URLSearchParams(location.search).get('upgrade') === '1';
+        window.location.href = upgrading ? offer.login : intent?.withReturn('login.html') || 'login.html';
+        return;
+      }
+      const params = new URLSearchParams(location.search);
+      const profile = getProfile();
+      const destination = intent.destination() || 'index.html';
+      if (location.hash === '#byo') { location.replace(intent.withReturn('ai-settings.html')); return; }
+      document.querySelectorAll('a[href="ai-settings.html?setup=1"]').forEach(link => {
+        link.href = intent.withReturn('ai-settings.html?setup=1');
+      });
+      const price = offer || intent.offer('monthly');
+      document.getElementById('planPrice').textContent = price.amount + ' / ' + price.unit;
+      document.getElementById('leaveCheckout').href = profile.onboardingComplete ? destination : intent.withReturn('onboarding.html');
       if (params.get('payment') === 'success') {
-        const savedPlan = JSON.parse(localStorage.getItem(PROFILE_KEY) || 'null')?.tier || 'standard';
-        selectedPlan = savedPlan;
-        patchProfile({ tier: savedPlan });
-        showStep('2b'); // optional AI key step after payment
+        // A return URL is not proof of subscription. Only the service grants access.
+        if (profile.onboardingComplete) location.replace(destination);
+        else showStep(3);
         return;
       }
       if (params.get('payment') === 'cancel') {
-        selectedPlan = 'standard';
-        patchProfile({ tier: 'standard' });
+        if (intent.plan().tier === 'standard') { showManageBilling(); return; }
+        if (!offer) { location.replace(intent.withReturn('upgrade.html')); return; }
         showStep(2);
+        const alert = document.getElementById('alertPayment');
+        alert.className = 'alert alert-info show';
+        alert.textContent = 'Checkout canceled.';
         return;
       }
-
-      // Restore any previously-saved partial progress
-      try {
-        const saved = JSON.parse(localStorage.getItem(PROFILE_KEY) || 'null');
-        if (saved && saved.tier) {
-          selectedPlan = saved.tier;
-          const card = document.getElementById('plan-' + saved.tier);
-          if (card) card.classList.add('selected');
-          document.getElementById('step1Btn').disabled = false;
-        }
-        if (saved && saved.platforms) {
-          saved.platforms.forEach(p => {
-            if (p === 'sleeper') return;
-            if (!platformAccessAllowed(p)) return;
-            selectedPlatforms.add(p);
-            const card = document.getElementById('plat-' + p);
-            if (card) card.classList.add('selected');
-          });
-        }
-      } catch {}
-
-      // Product features are unlocked; normal setup does not require checkout.
+      if (params.get('manage') === 'true' || params.get('upgrade') === '1') {
+        if (intent.plan().tier === 'standard') { showManageBilling(); return; }
+        if (!offer || params.get('upgrade') !== '1') { location.replace(offer?.upgrade || intent.withReturn('upgrade.html')); return; }
+        // Consume the action before issuing any request. A session change can
+        // reload this page, but a different account must choose its own offer.
+        history.replaceState(null, '', intent.withReturn('onboarding.html?manage=true&billing=' + offer.billing));
+        showStep(2);
+        goToStripe();
+        return;
+      }
+      if (profile.onboardingComplete) { location.replace(destination); return; }
+      if (profile.tier === 'standard' || profile.tier === 'free') selectPlan(profile.tier);
+      // Normal setup does not require a purchase.
       showStep(3);
     })();
 
     // ── Step navigation ────────────────────────────────────
     function showStep(n) {
+      if (n === 3 && !PLATFORM_SANDBOX_ACCESS) { choosePlatform('sleeper'); return; }
       document.querySelectorAll('.step-panel').forEach(p => p.classList.remove('active'));
 
       if (n === 2 || n === '2a') {
@@ -877,7 +627,7 @@
         updatePaymentUI();
         document.getElementById('step2pay').classList.add('active');
       } else if (n === '2b') {
-        window.location.href = 'ai-settings.html?setup=1';
+        window.location.href = window.WR.EntryIntent.withReturn('ai-settings.html?setup=1');
         return;
       } else if (n === 4) {
         document.getElementById('step4creds').classList.add('active');
@@ -887,82 +637,46 @@
         if (panel) document.getElementById(panel).classList.add('active');
       }
 
-      updateProgress(typeof n === 'number' ? n : 2);
+      document.querySelector('.step-panel.active input, .step-panel.active button')?.focus();
     }
 
     function updatePaymentUI() {
-      // One paid plan now — Dynasty HQ, $9.99/mo — so this just resets the
-      // payment box to its static defaults (kept as a function since showStep
-      // still calls it; a future second paid tier would branch here again).
-      document.getElementById('payIcon').textContent   = '⚔️';
-      document.getElementById('payTitle').textContent  = 'Dynasty HQ';
-      document.getElementById('paySub').textContent    = 'All Dynasty HQ tools unlocked. Unlimited leagues. BYO AI key supported. No contract.';
-      document.getElementById('payPrice').innerHTML    = '$9.99 <span>/ month</span>';
+      const offer = window.WR.EntryIntent.offer();
+      if (!offer) { location.replace(window.WR.EntryIntent.withReturn('upgrade.html')); return; }
+      document.getElementById('payPrice').textContent = offer.amount + ' / ' + offer.unit;
+      document.getElementById('changePeriod').href = offer.upgrade;
     }
 
-    // ── Manage Billing (existing subscribers, via ?manage=true) ────
-    // Deliberately not a numbered step: hides the progress header (step dots
-    // + "Step X of 4") since this isn't part of the onboarding sequence, and
-    // shows the commander's actual current plan instead of re-running the
-    // fresh-signup wizard — that mismatch was the reported bug.
     function showManageBilling() {
-      const profile = getProfile();
-      const isPaid = profile.tier === 'standard';
-
-      // Free/trial users don't get the plain manage-plan box — they get the
-      // upgrade.html pitch page instead. Its CTAs link back here with
-      // &upgrade=1, which skips straight to Stripe Checkout (goToStripe()
-      // reads its target elements by id, which exist in the DOM regardless
-      // of which step-panel is active, so this is safe to call from here).
-      if (!isPaid) {
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('upgrade') === '1') {
-          selectedPlan = 'standard';
-          goToStripe();
-          return;
-        }
-        window.location.href = 'upgrade.html';
-        return;
-      }
-
       document.querySelectorAll('.step-panel').forEach(p => p.classList.remove('active'));
       const header = document.querySelector('.progress-header');
       if (header) header.style.display = 'none';
 
       document.getElementById('managePlanName').textContent = 'Dynasty HQ';
-      document.getElementById('managePlanPrice').textContent = '$9.99 / month';
       const badge = document.getElementById('manageStatusBadge');
       badge.textContent = 'Active';
       badge.style.background = 'rgba(46,204,113,0.12)';
       badge.style.borderColor = 'rgba(46,204,113,0.35)';
       badge.style.color = 'var(--green)';
 
-      document.getElementById('manageUpgradeBox').style.display = 'none';
       document.getElementById('manageCancelBox').style.display  = 'block';
-
-      // goToStripe() reads selectedPlan/selectedStandardProduct directly —
-      // set them so the upgrade button checks out into the right product.
-      selectedPlan = 'standard';
 
       document.getElementById('stepManage').classList.add('active');
     }
 
-    function updateProgress(n) {
-      const dotIndex = n - 1;
-      document.querySelectorAll('.step-dot').forEach((d, i) => {
-        d.classList.remove('active', 'done');
-        if (i < dotIndex)        d.classList.add('done');
-        else if (i === dotIndex) d.classList.add('active');
-      });
-      const labels = { 1: 'Step 1 of 4', 2: 'Step 2 of 4', 3: 'Step 3 of 4', 4: 'Step 4 of 4' };
-      document.getElementById('stepLabel').textContent = labels[n] || labels[1];
-    }
-
     // ── Plan selection ─────────────────────────────────────
+    document.querySelectorAll('.plan-card').forEach(card => card.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      if (!event.repeat) card.click();
+    }));
     function selectPlan(plan) {
       selectedPlan = plan;
-      document.querySelectorAll('.plan-card').forEach(c => c.classList.remove('selected'));
-      document.getElementById('plan-' + plan).classList.add('selected');
+      document.querySelectorAll('.plan-card').forEach(card => {
+        const selected = card.id === 'plan-' + plan;
+        card.classList.toggle('selected', selected);
+        card.setAttribute('aria-pressed', String(selected));
+      });
       const btn = document.getElementById('step1Btn');
       btn.disabled = false;
       btn.textContent = plan === 'free' ? 'Start Free →' : 'Continue →';
@@ -970,96 +684,69 @@
 
     function goStep2() {
       if (!selectedPlan) return;
-      const profileData = { tier: selectedPlan };
-      if (selectedPlan === 'standard') profileData.product = selectedStandardProduct;
-      patchProfile(profileData);
       if (selectedPlan === 'free') {
-        // Free tier — skip payment, go to account setup (step 3)
+        if (!getProfile().tier) patchProfile({tier: 'free'});
         showStep(3);
         return;
       }
       showStep(2);
     }
 
-    // ── Payment (Pro) ──────────────────────────────────────
     async function goToStripe() {
       if (!window.App.AccountSession.isCurrent()) return;
+      const intent = window.WR.EntryIntent;
+      const offer = intent.offer();
+      if (!offer) { location.replace(intent.withReturn('upgrade.html')); return; }
+      if (intent.plan().tier === 'standard') { showManageBilling(); return; }
       const alertEl = document.getElementById('alertPayment');
-      const btn     = document.getElementById('stripeBtn');
-
-      // Get JWT from the new email-based session
-      let token;
-      try {
-        const session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-        token = session?.token;
-      } catch {}
-
-      if (!token) {
+      const btn = document.getElementById('stripeBtn');
+      if (btn.disabled) return;
+      const reauthenticate = () => {
         alertEl.className = 'alert alert-error show';
-        alertEl.textContent = 'Session expired. Please sign in again.';
-        return;
-      }
-
-      btn.disabled    = true;
-      btn.textContent = 'Redirecting to Checkout…';
+        alertEl.textContent = 'Sign in with your email account to check out.';
+        btn.disabled = false;
+        btn.textContent = 'Sign in';
+        btn.onclick = () => location.assign(offer.reauth);
+      };
+      let session;
+      try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch {}
+      if (!session?.token || !session.user?.id) { reauthenticate(); return; }
+      btn.disabled = true;
+      btn.textContent = 'Opening checkout…';
       alertEl.className = 'alert';
-
       try {
-        const resp = await fetch(`${SUPABASE_URL}/functions/v1/fw-create-checkout`, {
+        const resp = await fetch(SUPABASE_URL + '/functions/v1/fw-create-checkout', {
           method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type':  'application/json',
-          },
+          headers: { 'Authorization': 'Bearer ' + session.token, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            productSlug: selectedStandardProduct,
-            successUrl:  window.location.origin + window.location.pathname + '?payment=success',
-            cancelUrl:   window.location.origin + window.location.pathname + '?payment=cancel',
-          }),
+            productSlug: offer.productSlug, billing: offer.billing,
+            successUrl: new URL(offer.success, location.origin + location.pathname).href,
+            cancelUrl: new URL(offer.cancel, location.origin + location.pathname).href
+          })
         });
-
         const data = await resp.json();
         if (!window.App.AccountSession.isCurrent()) return;
-        if (!resp.ok || !data.checkoutUrl) {
-          throw new Error(data.error || 'Failed to create checkout session.');
-        }
-
-        window.location.href = data.checkoutUrl;
+        if (resp.status === 401) { reauthenticate(); return; }
+        if (!resp.ok || !data.checkoutUrl) throw new Error(data.error || 'Checkout is unavailable.');
+        location.href = data.checkoutUrl;
       } catch (err) {
+        if (!window.App.AccountSession.isCurrent()) return;
         alertEl.className = 'alert alert-error show';
-        alertEl.textContent = err.message || 'Something went wrong. Please try again.';
-        btn.disabled    = false;
-        btn.textContent = 'Proceed to Secure Checkout →';
+        alertEl.textContent = err.message || 'Checkout is unavailable.';
+        btn.disabled = false;
+        btn.textContent = 'Retry checkout';
       }
-    }
-
-    function skipToAI() {
-      // Allow proceeding without payment — limited access until subscribed
-      patchProfile({ tier: selectedPlan, betaAccess: false, subscribed: false });
-      showStep('2b');
     }
 
     // Legacy AI setup links use the new identity-scoped key settings page.
 
     // ── Platform selection ─────────────────────────────────
-    function togglePlatform(id) {
+    function choosePlatform(id) {
       if (!platformAccessAllowed(id)) return;
-      const card = document.getElementById('plat-' + id);
-      if (!card || card.classList.contains('locked')) return;
-
-      if (selectedPlatforms.has(id)) {
-        selectedPlatforms.delete(id);
-        card.classList.remove('selected');
-        card.querySelector('.platform-check').textContent = '';
-      } else {
-        selectedPlatforms.add(id);
-        card.classList.add('selected');
-        card.querySelector('.platform-check').textContent = '✓';
-      }
-    }
-
-    function goStep4() {
+      selectedPlatforms.clear();
+      selectedPlatforms.add(id);
       patchProfile({ platforms: Array.from(selectedPlatforms).filter(platformAccessAllowed) });
+      if (id === 'mfl') { enterApp('mfl'); return; }
       // Pre-fill Sleeper username if already saved
       const saved = getProfile();
       if (saved.sleeperUsername) {
@@ -1093,7 +780,7 @@
           alertEl.className = 'alert alert-error show';
           alertEl.textContent = 'Sleeper username not found. Check spelling and try again.';
           btn.disabled = false;
-          btn.textContent = 'Connect Sleeper →';
+          btn.textContent = 'Connect';
           return;
         }
 
@@ -1115,7 +802,7 @@
         alertEl.className = 'alert alert-error show';
         alertEl.textContent = 'Network error. Check your connection and try again.';
         btn.disabled = false;
-        btn.textContent = 'Connect Sleeper →';
+        btn.textContent = 'Connect';
       }
     }
 
@@ -1127,68 +814,13 @@
       enterApp();
     }
 
-    // ── Summary ────────────────────────────────────────────
-    function buildSummary() {
-      const profile = getProfile();
-      const username = getUsername();
-
-      const tierLabels = {
-        free:     'Free',
-        standard: 'Dynasty HQ — $9.99/mo',
-      };
-      const tierLabel = tierLabels[profile.tier] || profile.tier || 'Free';
-
-      const platformList = (profile.platforms || ['sleeper'])
-        .filter(platformAccessAllowed)
-        .map(p => p.charAt(0).toUpperCase() + p.slice(1))
-        .join(', ');
-
-      const tokenSaved = !!localStorage.getItem('od_claude_token');
-      const sleeperUser = profile.sleeperUsername || null;
-
-      let html = `
-        <div class="summary-card">
-          <div class="summary-label">Commander</div>
-          <div class="summary-value">${escHtml(username)}</div>
-        </div>
-        <div class="summary-card">
-          <div class="summary-label">Plan</div>
-          <div class="summary-value">${escHtml(tierLabel)}</div>
-        </div>
-        <div class="summary-card">
-          <div class="summary-label">Platforms Selected</div>
-          <div class="summary-value" style="font-size:0.82rem">${escHtml(platformList)}</div>
-        </div>
-        <div class="summary-card">
-          <div class="summary-label">Sleeper Account</div>
-          <div class="summary-value ${sleeperUser ? '' : 'muted'}">${sleeperUser ? escHtml(sleeperUser) + ' ✓' : 'Not connected — add in Settings'}</div>
-        </div>
-      `;
-
-      if (profile.tier === 'power') {
-        html += `
-          <div class="summary-card">
-            <div class="summary-label">Claude API Key</div>
-            <div class="summary-value ${tokenSaved ? '' : 'muted'}">${tokenSaved ? 'Connected ✓' : 'Not set — add in Settings'}</div>
-          </div>
-        `;
-      }
-
-      if (profile.betaAccess) {
-        html += `
-          <div class="summary-card" style="grid-column:1/-1">
-            <div class="summary-label">Beta Access</div>
-            <div class="summary-value" style="color:var(--gold)">⚡ Pro features active in beta</div>
-          </div>
-        `;
-      }
-
-      document.getElementById('summaryGrid').innerHTML = html;
-    }
-
-    function enterApp() {
+    function enterApp(connector) {
       if (!window.App.AccountSession.isCurrent()) return;
-      patchProfile({ onboardingComplete: true });
+      const savedPlatforms = getProfile().platforms;
+      patchProfile({
+        onboardingComplete: true,
+        ...(Array.isArray(savedPlatforms) ? { platforms: savedPlatforms.filter(platformAccessAllowed) } : {})
+      });
 
       // Sync profile to Supabase in the background
       const profile = getProfile();
@@ -1196,13 +828,16 @@
         window.OD.saveProfile(profile).catch(() => {});
       }
 
-      window.location.href = 'index.html';
+      const destination = window.WR?.EntryIntent?.destination() || 'index.html';
+      window.location.href = connector === 'mfl' && platformAccessAllowed(connector)
+        ? destination.replace(/^index\.html(\?)?/, (_, query) => 'index.html?connect=mfl' + (query ? '&' : ''))
+        : destination;
     }
 
     // ── Helpers ────────────────────────────────────────────
     function getProfile() {
       if (!window.App.AccountSession.isCurrent()) return {};
-      try { return JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}'); }
+      try { return JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}') || {}; }
       catch { return {}; }
     }
 
@@ -1223,13 +858,6 @@
       } catch { return 'Commander'; }
     }
 
-    function escHtml(str) {
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    }
   </script>
 </body>
 </html>

@@ -145,7 +145,7 @@ test('route helper preserves dev/user query while adding league hash', () => {
 test('initial history replacement preserves query and hash deep links on cold load', () => {
   sourceHas(appSrc, 'const route = parseHash(window.location.hash);', 'cold-load path must parse current hash');
   sourceHas(appSrc, "history.replaceState(state, '');", 'record initial state without changing URL before league hydration');
-  sourceHas(appSrc, 'routeUrl(buildHash(league.id, tab))', 'league restore must rebuild hash via routeUrl');
+  sourceHas(appSrc, 'routeUrl(buildHash(league.id, tab, league.season, route.context)', 'league restore must rebuild hash via routeUrl');
 });
 
 test('parseHash supports hash routes, query routes, and brief legacy redirect', () => {
@@ -251,7 +251,7 @@ test('existing module components consume the league skin contract for labels and
   sourceHas(myTeamSrc, "...(skinFeatures.showIDP === false ? [] : ['IDP'])", 'My Team scope filters must hide IDP when the skin says so');
   const columnSource = myTeamSrc.slice(myTeamSrc.indexOf('  const ROSTER_COLUMNS = {'), myTeamSrc.indexOf('  // Free: the Move/Trade-Recommendation'));
   const columns = showRosterRosPoints => vm.runInNewContext(columnSource + '; ROSTER_COLUMNS', {
-    showRosterRosPoints, isPro: false, wkVerdict: true, valueLabel: 'League value', valueShortLabel: 'Value',
+    showRosterRosPoints, previousYear: 2025, isPro: false, wkVerdict: true, valueLabel: 'League value', valueShortLabel: 'Value',
   });
   eq(columns(false).dhq.label, 'League value', 'rating column follows the league vocabulary');
   eq(columns(false).dhq.shortLabel, 'Value', 'rating header follows the league vocabulary');
@@ -260,7 +260,7 @@ test('existing module components consume the league skin contract for labels and
   sourceHas(freeAgencySrc, 'const faColumns = useMemo(() => ({', 'Free Agency must derive display columns from the skin');
   sourceHas(freeAgencySrc, 'label: skinFeatures.showAgeCurve === false ? \'Value Window\' : FA_COLUMNS.peakYr.label', 'Free Agency must relabel age-window columns for non-age-curve skins');
   sourceHas(freeAgencySrc, 'leagueSkin: resolvedLeagueSkin', 'Free Agency roster guard must receive the active skin');
-  sourceHas(tradeCalcSrc, 'const valueSourceLabel = resolvedLeagueSkin?.features?.showDynastyValue === false ? \'format-adjusted values\' : \'dynasty valuations\';', 'Trade analyzer must describe the active value source');
+  sourceHas(tradeCalcSrc, "const valueSourceLabel = resolvedLeagueSkin?.type === 'keeper' ? 'keeper blend (60% dynasty · 40% season)' : resolvedLeagueSkin?.features?.showDynastyValue === false ? 'season values' : 'dynasty valuations';", 'Trade analyzer must describe the active value source');
   sourceHas(tradeCalcSrc, 'leagueSkin: resolvedLeagueSkin', 'Trade roster guard must receive the active skin');
   sourceHas(alexInsightsSrc, 'Topics across all leagues', 'Alex topic settings must clearly apply across league formats');
   sourceHas(alexInsightsSrc, 'Saved on this device.', 'Alex preferences must disclose their persistence scope');
@@ -293,7 +293,16 @@ test('existing module components consume the league skin contract for labels and
 test('draft redraft board surfaces use current-season player context', () => {
   sourceHas(draftRoomSrc, 'const isSeasonalDraft = !isRookieDraft && (resolvedLeagueSkin?.state?.isSeasonal || skinFeatures.showFuturePicks === false);', 'Draft room must identify seasonal/redraft board mode');
   sourceHas(draftRoomSrc, "boardHeaderCell(isSeasonalDraft ? 'NFL Team' : 'College'", 'Draft board must replace college with NFL team for seasonal leagues');
-  sourceHas(draftRoomSrc, '...(showDraftCapitalColumn ? [[\'Draft\', draftStr || \'Capital TBD\']] : [])', 'Draft card snapshot must hide draft capital when the skin removes future-pick context');
+  // The compact draft column now owns this field. Expanded details must not
+  // reintroduce it in seasonal leagues or duplicate it on rookie boards.
+  sourceHas(draftRoomSrc, 'const showDraftCapitalColumn = !isSeasonalDraft;', 'Seasonal leagues must hide the capital column');
+  sourceHas(draftRoomSrc, "showDraftCapitalColumn && boardHeaderCell('Draft', 'draft'", 'Gate the draft header and cell together');
+  sourceHas(draftRoomSrc, "showDraftCapitalColumn && snapshotCell(draftStr || 'Capital TBD', draftCol)", 'Hide NFL capital on seasonal rows');
+  sourceHas(draftRoomSrc, "(!commandTabAllowed && rawActiveView === 'command') ? 'board' : rawActiveView", 'Block the separate capital-planning drawer in seasonal leagues');
+  const boardStart = draftRoomSrc.indexOf('const renderCompactBoard =');
+  const boardEnd = draftRoomSrc.indexOf('const teamSet = new Set()', boardStart);
+  if (boardStart < 0 || boardEnd <= boardStart) throw new Error('Missing compact board');
+  if (/\[\s*['"]Draft['"]\s*,\s*draftStr/.test(draftRoomSrc.slice(boardStart, boardEnd))) throw new Error('Duplicate draft capital in the expanded snapshot');
   sourceHas(draftRoomSrc, 'const reportBits = isSeasonalDraft', 'Draft card must synthesize current-season scouting reports for redraft players');
   sourceHas(draftRoomSrc, 'FANTASYPROS NEWS', 'Draft card news action must disclose the destination');
   sourceHas(draftCommandCenterSrc, 'const isRedraftBoard = state.variant === \'redraft\'', 'Mock Draft Center must detect redraft board mode');
@@ -345,14 +354,15 @@ test('redraft shell, history, calendar, and analytics hide dynasty-only assumpti
   sourceHas(alexInsightsSrc, "const hideStrategyTab = !props.workspaceView && resolvedLeagueSkin?.type === 'redraft';", 'redraft GM Office must hide My Strategy');
   sourceHas(alexInsightsSrc, "...(hideStrategyTab ? [] : [{ k: 'strategy', label: 'Team Plan' }]),", 'GM Office strategy tab must be skin-gated');
   sourceHas(alexInsightsSrc, 'value: activeSubTab,', 'GM Office must normalize hidden strategy routes back to a visible tab');
-  sourceHas(analyticsSrc, 'const draftYears = skinFeatures.showFuturePicks === false ? [leagueSeason] : [leagueSeason, leagueSeason + 1, leagueSeason + 2];', 'analytics draft capital must hide future picks in redraft');
-  sourceHas(analyticsSrc, 'window.App?.LeagueSkin?.resolveDraftRounds?.({', 'analytics draft capital must use skin-aware draft rounds');
+  sourceHas(analyticsSrc, 'window.App.TeamComparison.draftCapital({', 'analytics draft capital must use the shared rights inventory');
+  sourceHas(analyticsSrc, 'skin:resolvedLeagueSkin, includeSeasonal:true', 'analytics draft capital must bind seasonal inventory to the resolved format');
+  sourceHas(analyticsSrc, 'window.App.DraftRights?.slot(draftInventory,myRid,1,totalTeams)', 'analytics must use the same verified draft slot');
   sourceHas(analyticsSrc, "window.addEventListener('wr_history_loaded', onLoaded);", 'analytics must re-render when league history loads');
   sourceHas(analyticsSrc, 'window.WrHistory.loadIfMissing(currentLeague)', 'analytics must load league history without requiring Trophy Room first');
   sourceHas(analyticsSrc, 'Draft Board Without Outcome History', 'analytics draft tab must show pick-capital fallback when draft outcomes are empty');
   sourceHas(analyticsSrc, 'no historical pick trades, so trade-up modeling is disabled', 'analytics draft fallback must expose pick-trade reality');
-  sourceHas(analyticsSrc, "kicker: 'Owned Picks', label: currentPicks.length + ' picks'", 'analytics draft fallback must show resolved current owned picks');
-  sourceHas(analyticsSrc, "'Resolved from roster-slot skin rules'", 'analytics draft tab must explain redraft round resolution');
+  sourceHas(analyticsSrc, "kicker: 'Owned Picks', label: capital.label", 'analytics draft fallback must show resolved current owned picks');
+  sourceHas(analyticsSrc, 'draftInventory?.rounds ?? currentLeague?.settings?.draft_rounds', 'draft size must use reported rounds without a synthetic fallback');
   sourceHas(leagueMapSrc, 'const shouldShowDraftPool = isPreDraftPhase || !!(resolvedLeagueSkin?.state?.isSeasonal &&', 'pre-draft redraft player table must use the player universe');
   sourceHas(leagueMapSrc, "teamName: 'Draft Pool'", 'pre-draft redraft players should be labeled as draft pool');
   const yearFunction = leagueMapSrc.match(/function leaguePickLedgerYears\([^]*?\n}/)?.[0];
@@ -362,7 +372,7 @@ test('redraft shell, history, calendar, and analytics hide dynasty-only assumpti
   assertYears(ledgerYears(2026, true, true, 'drafting'), [2026, 2027, 2028]);
   assertYears(ledgerYears(2026, true, true, 'complete'), [2027, 2028]);
   assertYears(ledgerYears(2026, true, true, null), [2027, 2028]);
-  sourceHas(leagueMapSrc, 'window.App?.LeagueSkin?.resolveDraftRounds?.({', 'pick ledger must use skin-aware draft rounds');
+  sourceHas(leagueMapSrc, 'window.App.TeamComparison.draftCapital({league:ledgerLeague, roster, skin:resolvedLeagueSkin', 'pick ledger must use shared skin-aware inventory');
   sourceHas(draftRoomSrc, 'window.App?.LeagueSkin?.resolveDraftRounds?.({', 'draft room must pass skin-aware draft rounds into Mock Draft Center');
   sourceHas(calendarSrc, 'window.App?.LeagueSkin?.resolveDraftRounds?.({', 'calendar must use skin-aware draft rounds');
 });
@@ -407,10 +417,12 @@ test('Deal HQ reflects reviewed trade-center UX requirements', () => {
   ok(!/className="tc-dhq-eyebrow"/.test(tradeCalcSrc), 'generated package cards should not render the old package-type header');
 });
 
-test('Draft flash brief uses the same Sleeper draft-order slot map as Mock Draft Center', () => {
-  sourceHas(draftRoomSrc, 'draftProjectionMeta?.slotToRoster', 'draft room pick labels must read the projected draft slot map');
-  sourceHas(draftRoomSrc, 'mappedFromDraft[String(info.rosterId)] = Number(slot);', 'draft room slot map should prefer real Sleeper draft_order slots');
-  sourceHas(draftRoomSrc, 'if (Object.keys(mappedFromDraft).length) return mappedFromDraft;', 'draft room must not fall back to standings slots when draft_order exists');
+test('Draft flash brief uses verified Sleeper slots and limits estimations to round labels', () => {
+  const inventory = read('js/utils/team-comparison.js');
+  sourceHas(draftRoomSrc, 'window.App.TeamComparison.draftCapital({', 'Draft Room uses the shared inventory');
+  sourceHas(inventory, 'draft.draft_order || {}', 'Prefer Sleeper draft_order over inferred ranks');
+  sourceHas(inventory, 'App.DraftRights?.slot(inventory, original, round', 'Use the original roster slot, including transferred rights');
+  sourceHas(draftRoomSrc, ": 'R' + pk.round", 'Unverified slots must remain round estimates');
 });
 
 test('Draft flash brief keeps the removed readiness strip out of the UI', () => {
@@ -739,7 +751,7 @@ test('the phone roster can sort, and its presets are column-guarded', () => {
   sourceHas(myTeamSrc, 'select value={rosterSort.key}', 'the sort selector must reflect the active choice');
   // Reset returns to the submitted Sleeper lineup rather than a value/name order.
   sourceHas(myTeamSrc, "setRosterSort({ key: 'sleeper', dir: 1 });", 'reset must restore Sleeper roster order');
-  sourceMatches(fs.readFileSync(path.join(ROOT, 'js/league-detail.js'), 'utf8'), /\[rosterSort, setRosterSort\] = useState\(\{ key: 'sleeper', dir: 1 \}\)/, 'new roster visits default to Sleeper order');
+  sourceMatches(fs.readFileSync(path.join(ROOT, 'js/league-detail.js'), 'utf8'), /\[rosterSort, setRosterSort\] = useState\(rosterHistory\?\.rosterSort \|\| \{ key: 'sleeper', dir: 1 \}\)/, 'new roster visits default to Sleeper order');
   // Same ROSTER_COLUMNS guard the desktop presets carry (a retired column
   // otherwise renders its raw key as the card slot's label).
   sourceHas(myTeamSrc, 'PHONE_SLOT_PRESETS = Object.fromEntries(Object.entries({', 'phone presets must be column-guarded');
@@ -755,14 +767,15 @@ test('division comparisons only include the user in their own division', () => {
   sourceHas(compareSrc, 'const selectedDivisionTeams = divisions[activeDivision] || [];', 'division field must use exactly the selected division teams');
   sourceHas(compareSrc, 'const divisionIncludesUser = sameId(activeDivision, myDivision);', 'division mode must know whether the selected division is the user division');
   sourceHas(compareSrc, '{ includeUser: divisionIncludesUser }', 'division mode must only inject the user into their own division');
-  sourceHas(compareSrc, 'Division-only lens; your roster is not added to this field.', 'non-user divisions must explain that the user is not added');
+  sourceHas(compareSrc, 'Your team is outside this division.', 'non-user divisions must explain that the user is not added');
 });
 
 test('custom group comparisons can exclude the user entirely', () => {
   sourceHas(compareSrc, 'const validTeamIdSet = new Set(allTeamOptions.map(t => String(t.rosterId)));', 'manual groups must validate against every team');
   sourceHas(compareSrc, '.map(id => allTeamOptions.find(t => sameId(t.rosterId, id)))', 'manual group ids must resolve from every team');
   sourceHas(compareSrc, '{allTeamOptions.map(t => {', 'group builder must expose every team as selectable');
-  sourceHas(compareSrc, 'Pick any 2 or more teams for a custom field. Your team is optional.', 'group builder must not imply the user is required');
+  sourceHas(compareSrc, "cleanManualIds.length >= 2 ? null : 'Default group until two teams are selected.'", 'explain the fallback only while fewer than two teams are selected');
+  sourceHas(compareSrc, 'aria-pressed={active}', 'expose selected teams to assistive technology');
   sourceHas(compareSrc, '{ includeUser: false }', 'custom group field must not inject the user');
   sourceHas(compareSrc, 'const focusProfile = profiles.find(p => p.isMine) || profiles[0];', 'neutral fields need a non-user focus fallback');
   sourceHas(compareSrc, 'const comparisonProfiles = profiles.filter(p => !sameId(p.rosterId, focusProfile.rosterId));', 'neutral fields should compare against the selected focus team');

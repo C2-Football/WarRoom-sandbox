@@ -65,6 +65,15 @@
             return { key, label: def.label, value, tone: value === '—' ? 'mute' : undefined };
         });
     }
+    // One compact identity for interactive roster rows and player search.
+    // Keep the caller's league-specific position family, injury and roster status.
+    function identity(h, { position, color, name, detail, extra }) {
+        return h('span', { className: 'wr-roster-mobile-player-identity' },
+            h('span', { className: 'wr-roster-position-icon', style: { '--wr-position-color': color } }, position),
+            h('span', { className: 'wr-roster-identity-copy' },
+                h('strong', null, name),
+                h('span', null, detail, extra)));
+    }
     function numericValue(value) {
         if (!['number', 'string'].includes(typeof value) || String(value).trim() === '') return null;
         const number = Number(value);
@@ -261,8 +270,7 @@
             !vp.isPhone && h('h2', { className: 'mc-metric-title' }, 'Player columns'),
             h('p', { id: id.current + '-help', className: 'mc-metric-help' },
                 h('strong', null, selected.length + ' of 4 selected'),
-                h('span', null, selected.length === 4 ? 'Remove one to swap. Keep at least 3.' : 'Add one more, or keep these 3.'),
-                h('span', null, 'Drag selected stats or use the arrows to order.')),
+                h('span', null, selected.length === 4 ? 'Remove one to swap.' : 'Minimum 3 columns.')),
             h('ul', { ref: listRef, className: 'mc-metric-list', 'aria-label': 'Stats in column order', 'aria-describedby': id.current + '-help' },
                 ordered.map(metric => {
                     const def = definitions.find(item => item.key === metric), index = selected.indexOf(metric), active = index !== -1;
@@ -299,7 +307,7 @@
                 ? h(root.WR.FilterSheet, { open, onClose: close, title: 'Player columns', sections: [{ node: content }], footer })
                 : open && h('section', { className: 'mc-metric-popover', role: 'dialog', 'aria-label': 'Player columns' }, content, footer));
     }
-    const api = { definitions, defaults, normalize, scope, read, write, useMetrics, slots, numericValue, gradeValue, compareValues, defaultDirection, nextSort, SortButton, SortHeader, move, toggle, Picker };
+    const api = { definitions, defaults, normalize, scope, read, write, useMetrics, slots, identity, numericValue, gradeValue, compareValues, defaultDirection, nextSort, SortButton, SortHeader, move, toggle, Picker };
     root.WR = root.WR || {};
     root.WR.PlayerMetrics = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

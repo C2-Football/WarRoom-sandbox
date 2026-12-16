@@ -80,11 +80,9 @@
         return { options, byAnchor };
     }
     function budget(input) {
-        const configured = input.league?.settings?.waiver_budget, spent = input.roster?.settings?.waiver_budget_used;
-        const known = value => value != null && text(value).trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0;
-        return known(configured) && known(spent) ? Math.max(0, Number(configured) - Number(spent)) : null;
+        return root.App?.FaabPolicy?.read(input.league,input.roster).remaining ?? null;
     }
-    const usesBids = input => input.league?.settings?.waiver_budget != null && Number(input.league.settings.waiver_budget) > 0;
+    const usesBids = input => root.App?.FaabPolicy?.read(input.league,input.roster).isFAAB;
     function recentForm(input, pid) {
         const WP = root.App?.WeeklyProj, league = input.league || {};
         const expected = WP?.weeklyPointsScope?.(league.league_id || league.id, league.season, league.scoring_settings);
@@ -305,7 +303,7 @@
             : lens.ui.basis === 'idp-average' ? averageLabel(lens) + ' IDP + projections' : week ? 'Week ' + week + ' lineup' : 'Projected lineup';
         return <div className="wr-lens-impact" aria-live="polite">
             <div><span>{label}{metric?.partial ? ' · Scored slots' : ''} · Preview</span>
-                {usable ? <strong>{number(metric.before)} <span aria-hidden="true">→</span> {number(metric.after)}</strong> : <strong className="wr-lens-unavailable">{lens.seasonLoading ? 'Comparing the season…' : candidate ? 'Comparison unavailable' : 'Choose a move to compare'}</strong>}
+                {usable ? <strong>{number(metric.before)} <span aria-hidden="true">→</span> {number(metric.after)}</strong> : <strong className="wr-lens-unavailable">{lens.seasonLoading ? 'Comparing the season…' : candidate ? 'Comparison unavailable' : '—'}</strong>}
             </div>{candidate && <Gain candidate={candidate} lens={lens} />}
         </div>;
     }
@@ -334,7 +332,7 @@
                     </label>}
                     <div className={"wr-lens-tools" + (lens.ui.basis !== 'projected' ? ' has-average-window' : '')}><select className="wr-lens-basis" aria-label="Point comparison basis" value={lens.ui.basis} onChange={event => lens.setBasis(event.target.value)}><option value="projected">Projected</option><option value="average">Avg points</option>{root.App?.RosterLensBasis?.hasIdp?.(lens.input.league) && <option value="idp-average">IDP avg</option>}</select>
                         {lens.ui.basis !== 'projected' && <select className="wr-lens-average-window" aria-label="Average points window" value={normalizeWindow(lens.ui.averageWindow)} onChange={event => lens.setAverageWindow(event.target.value)}><option value="3">Last 3 games</option><option value="5">Last 5 games</option><option value="season">Season</option></select>}
-                        {lineup && <select className="wr-lens-week" aria-label="Lineup week" value={lens.ui.week} onChange={event => lens.setWeek(event.target.value)}>{Array.from({ length: 19 - lens.firstWeek }, (_, index) => lens.firstWeek + index).map(week => <option key={week} value={week}>Wk {week}{week === lens.firstWeek ? ' · Current' : ''}</option>)}</select>}
+                        {lineup && <select className="wr-lens-week" aria-label="Lineup week" value={lens.ui.week} onChange={event => lens.setWeek(event.target.value)}>{Array.from({ length: 19 - lens.firstWeek }, (_, index) => lens.firstWeek + index).map(week => <option key={week} value={week}>Wk {week}{week === lens.firstWeek ? ' · Now' : ''}</option>)}</select>}
                         {showHorizon && <div className="wr-lens-horizons" role="group" aria-label="Acquisition projection horizon"><button type="button" aria-pressed={lens.ui.horizon === 'week'} onClick={() => lens.setHorizon('week')}>{lens.mode === 'trades' ? 'Next full week' : 'This week'}</button><button type="button" aria-pressed={lens.ui.horizon === 'season'} onClick={() => lens.setHorizon('season')}>{lens.mode === 'trades' && dynasty ? 'Future fit' : 'Season'}</button></div>}
                     </div>
                 </div>
@@ -393,11 +391,11 @@
             {inlineSource && <Impact lens={lens} />}
             {!trade && lens.input.skin?.type !== 'chopped' && otherDelta < 0 && <p className="wr-lens-other-horizon is-loss">{lens.ui.horizon === 'season' ? 'This week' : 'Rest of season'}: {signed(otherDelta)} lineup pts</p>}
             {!futureView(lens) && (!finite(metric?.before) || !finite(metric?.after)) && <p className="wr-lens-note">{metric?.reason || 'Projection unavailable.'}</p>}
-            {trade && <div className="wr-lens-trade-facts" aria-label="Trade value and acceptance">
+            {trade && <div className="wr-lens-trade-facts" aria-label="Trade value and negotiation score">
                 <p><strong>Trade with {partner?.name || 'Unknown manager'}</strong></p>
                 <p>You send <strong>{finite(candidate.price?.give) ? candidate.price.give.toLocaleString() : 'Unavailable'} {candidate.price?.unit === 'DHQ' ? 'DHQ' : 'season value'}</strong> · You get <strong>{finite(candidate.price?.receive) ? candidate.price.receive.toLocaleString() : 'Unavailable'} {candidate.price?.unit === 'DHQ' ? 'DHQ' : 'season value'}</strong></p>
                 {finite(candidate.price?.give) && finite(candidate.price?.receive) && <p>Total exchanged: <strong>{(candidate.price.give + candidate.price.receive).toLocaleString()} {candidate.price.unit === 'DHQ' ? 'DHQ' : 'season value'}</strong></p>}
-                <p>Estimated acceptance: <strong>{finite(candidate.acceptance?.likelihood) ? candidate.acceptance.likelihood + '%' : 'Unavailable'}</strong>{finite(lens.result?.strategy?.acceptanceFloor) && <span> · Your minimum {lens.result.strategy.acceptanceFloor}%</span>}</p>
+                <p>Negotiation score <strong>{finite(candidate.acceptance?.likelihood) ? candidate.acceptance.likelihood + '/100' : 'Unavailable'}</strong>{finite(lens.result?.strategy?.acceptanceFloor) && <span> · Minimum {lens.result.strategy.acceptanceFloor}/100</span>}</p>
             </div>}
             <div className="wr-lens-actions"><button type="button" className="wr-lens-primary" onClick={() => lens.openReview(candidate)} aria-expanded={lens.ui.review}>{trade ? 'Review trade' : 'Review claim'}</button><button type="button" onClick={lens.clear}>Close</button></div>
             {lens.ui.review && <section className="wr-lens-review" aria-label={trade ? 'Review trade package' : 'Review waiver claim plan'}>

@@ -129,40 +129,18 @@
       align-items: center;
     }
 
-    .eyebrow {
-      display: flex;
-      align-items: center;
-      gap: 11px;
-      margin: 0 0 24px;
-      color: var(--gold);
-      font: 600 11px/1.2 var(--mono);
-      letter-spacing: .16em;
-      text-transform: uppercase;
-    }
-
-    .eyebrow::before { content: ""; width: 28px; height: 1px; background: currentColor; }
-
     h1 {
       max-width: 760px;
       margin: 0;
-      font: 600 clamp(48px, 6.8vw, 86px)/.98 var(--mono);
+      font: 650 clamp(30px, 4vw, 44px)/1.1 var(--mono);
       letter-spacing: -.055em;
       text-wrap: balance;
     }
 
-    h1 span { color: var(--gold); }
-
-    .lead {
-      max-width: 610px;
-      margin: 28px 0 0;
-      color: var(--muted);
-      font-size: clamp(17px, 1.8vw, 21px);
-      line-height: 1.55;
-      text-wrap: pretty;
-    }
-
-    .lead strong { color: var(--text); font-weight: 600; }
-
+    .periods { display:flex; gap:8px; margin:24px 0 16px; }
+    .periods button { min-height:48px; padding:8px 12px; flex:1; color:var(--muted); border:1px solid var(--line); background:transparent; font:inherit; border-radius:10px; cursor:pointer; }
+    .periods button[aria-pressed=true] { color:var(--text); border-color:var(--gold); background:rgba(154,196,240,.12); }
+    .periods b { display:block; font-size:1.25rem; margin-top:4px; }
     .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 34px; }
 
     .btn {
@@ -196,7 +174,7 @@
       padding: 0;
       list-style: none;
       color: var(--quiet);
-      font: 500 10px/1.4 var(--mono);
+      font: 500 13px/1.4 var(--mono);
       letter-spacing: .06em;
       text-transform: uppercase;
     }
@@ -285,46 +263,14 @@
     .traits { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
     .traits li { padding: 5px 7px; border: 1px solid var(--line); border-radius: 4px; color: var(--quiet); font: 500 8px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
 
-    .signal {
-      display: flex;
-      align-items: center;
-      gap: 11px;
-      margin: 22px 0 0;
-      color: var(--quiet);
-      font: 500 9px/1.5 var(--mono);
-      letter-spacing: .06em;
-      text-transform: uppercase;
-    }
-
-    .signal::before { content: ""; width: 28px; height: 1px; background: var(--line); }
-
-    .proof {
-      margin-top: clamp(82px, 10vw, 132px);
-      padding-top: 24px;
-      border-top: 1px solid var(--line-soft);
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr auto;
-      gap: 22px;
-      align-items: center;
-    }
-
-    .proof-item { min-width: 0; }
-    .proof-item b { display: block; margin-bottom: 5px; font: 600 12px/1.25 var(--mono); }
-    .proof-item span { display: block; color: var(--quiet); font-size: 13px; line-height: 1.4; }
-    .proof-link { justify-self: end; color: var(--gold); font: 600 11px/1.4 var(--mono); text-decoration: none; }
-    .proof-link:hover { color: var(--gold-hot); }
-
     @keyframes load { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
     @media (max-width: 900px) {
       main { padding-top: 48px; }
       .hero { grid-template-columns: 1fr; }
       .hero-copy { text-align: center; }
-      .eyebrow, .actions, .fine { justify-content: center; }
-      .lead { margin-inline: auto; }
+      .actions, .fine { justify-content:center; }
       .console-wrap { width: min(580px, 100%); margin: 0 auto; }
-      .proof { grid-template-columns: repeat(3, 1fr); }
-      .proof-link { grid-column: 1 / -1; justify-self: center; margin-top: 4px; }
     }
 
     @media (max-width: 620px) {
@@ -334,16 +280,13 @@
       .brand img { width: 32px; height: 32px; }
       .nav-link { display: none; }
       main { padding: 48px 0 62px; }
-      h1 { font-size: clamp(43px, 13vw, 62px); }
-      .lead { margin-top: 22px; font-size: 17px; }
+      h1 { font-size: clamp(26px, 7vw, 36px); }
       .actions { flex-direction: column; }
       .btn { width: 100%; }
       .fine { gap: 7px 13px; }
       .console-body { padding: 15px; }
       .rank-card { padding: 15px; }
       .owner-row { align-items: flex-start; flex-direction: column; gap: 6px; }
-      .proof { grid-template-columns: 1fr; text-align: center; gap: 18px; }
-      .proof-link { grid-column: auto; }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -366,16 +309,16 @@
   <main class="shell">
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <p class="eyebrow">Unique rankings · Behavioral AI</p>
-        <h1 id="hero-title">Your rankings. <span>Their tells.</span> Your edge.</h1>
-        <p class="lead">Dynasty HQ rebuilds every player value around <strong>your scoring, roster, and market.</strong> Then Behavioral AI studies how every rival trades, drafts, claims, and sets lineups—so you know the offer they’re most likely to take.</p>
+        <h1 id="hero-title">Dynasty HQ Pro</h1>
+        <div class="periods" role="group" aria-label="Billing period">
+          <button type="button" data-period="monthly" aria-pressed="false">Monthly<b></b></button>
+          <button type="button" data-period="annual" aria-pressed="false">Annual<b></b></button>
+        </div>
         <div class="actions">
-          <a class="btn btn-primary" href="onboarding.html?manage=true&amp;upgrade=1">Upgrade to Dynasty HQ <span class="arrow" aria-hidden="true">→</span></a>
-          <a class="btn" href="onboarding.html?manage=true&amp;upgrade=1">Start 30-day free trial</a>
+          <a class="btn btn-primary" id="upgradeLink">Upgrade to Dynasty HQ <span class="arrow" aria-hidden="true">→</span></a>
         </div>
         <ul class="fine" aria-label="Product details">
-          <li>$9.99 / month</li>
-          <li>30-day free trial</li>
+          <li>Trial eligibility confirmed at checkout</li>
           <li>Cancel anytime</li>
         </ul>
       </div>
@@ -383,23 +326,20 @@
       <div class="console-wrap">
         <article class="console" aria-label="Example Dynasty HQ league analysis">
           <header class="console-head">
-            <span>Your front office</span>
-            <span class="live">League synced</span>
+            <span>Sample league</span>
           </header>
           <div class="console-body">
             <div class="league">
               <div>
-                <small>League model</small>
                 <strong>12-team · Superflex · PPR</strong>
               </div>
-              <span class="chip">Unique to you</span>
             </div>
 
             <div class="rank-card">
-              <span class="label">Your league’s #1 asset</span>
+              <span class="label">#1 · Dynasty value</span>
               <div class="rank-top">
                 <h2>Josh Allen</h2>
-                <strong class="value">9,842</strong>
+                <strong class="value">9,842 DHQ</strong>
               </div>
               <div class="meter" aria-hidden="true"><i></i></div>
               <div class="reason">Superflex demand and your league’s QB scarcity push him above the generic market.</div>
@@ -408,13 +348,12 @@
             <div class="behavior-card">
               <div class="behavior-head">
                 <span class="label">Behavioral AI · Rival profile</span>
-                <span class="ai-badge">Model active</span>
               </div>
               <div class="owner-row">
                 <h3>Cole Banner · <span>The Desperate</span></h3>
                 <span class="panic">Panic 4/5</span>
               </div>
-              <p class="tell"><strong>Empty starter slot.</strong> He overpays now. Lead with a proven starter and strike before the bye.</p>
+              <p class="tell"><strong>Open starter slot</strong> · Bye next week</p>
               <ul class="traits" aria-label="Observed manager tendencies">
                 <li>Chases points</li>
                 <li>Moves after losses</li>
@@ -422,17 +361,29 @@
               </ul>
             </div>
 
-            <p class="signal">Know the values. Know the room.</p>
           </div>
         </article>
       </div>
     </section>
 
-    <section class="proof" aria-label="What Dynasty HQ understands">
-      <div class="proof-item"><b>Unique rankings</b><span>Your rules and market reprice every player.</span></div>
-      <div class="proof-item"><b>Behavioral AI</b><span>Every rival’s history becomes a readable profile.</span></div>
-      <div class="proof-item"><b>Actionable edge</b><span>Know what to offer—and when to move.</span></div>
-    </section>
   </main>
+  <script src="js/shared/entry-intent.js?v=20261214gmx1"></script>
+  <script>
+    const intent = window.WR.EntryIntent;
+    const returnTo = intent.destination();
+    const buttons = document.querySelectorAll('[data-period]');
+    function choose(offer) {
+      buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.period === offer.billing)));
+      document.getElementById('upgradeLink').href = offer.checkout;
+      history.replaceState(null, '', offer.upgrade);
+    }
+    buttons.forEach(button => {
+      const offer = intent.offer(button.dataset.period);
+      button.querySelector('b').textContent = offer.amount;
+      button.addEventListener('click', () => choose(offer));
+    });
+    choose(intent.offer() || intent.offer('monthly'));
+    if (returnTo) document.querySelectorAll('a[href="index.html"]').forEach(link => { link.href = returnTo; });
+  </script>
 </body>
 </html>

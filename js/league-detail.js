@@ -37,7 +37,96 @@
             const target = window._wrPlayerCompareTarget;
             if (target && !matches(target, league, userId)) clear(target);
         };
-        WR.PlayerCompareHandoff = { context, playerIds, sameContext, matches, clear, discardStale };
+        // Never adopt a league-only list. It has no account, provider or season provenance.
+        const scope = (league, userId) => {
+            const { accountKey, platform, leagueId, season } = context(league, userId);
+            return [accountKey, platform, leagueId, season].map(encodeURIComponent).join(':');
+        };
+        const memory = new Map();
+        const selectionKey = (league, userId) => 'wr_compare_players_v2:' + scope(league, userId);
+        const read = (league, userId) => {
+            if (!sameContext(context(league, userId), league, userId)) return [];
+            const key = selectionKey(league, userId);
+            if (memory.has(key)) return memory.get(key).slice();
+            try {
+                const values = JSON.parse(localStorage.getItem(key) || '[]');
+                if (Array.isArray(values)) return playerIds(values);
+            } catch (_) { /* A blocked storage area still supports comparisons during this visit. */ }
+            return [];
+        };
+        const save = (league, userId, values) => {
+            const key = selectionKey(league, userId);
+            const ids = playerIds(values);
+            memory.set(key, ids);
+            try {
+                localStorage.setItem(key, JSON.stringify(ids));
+                memory.delete(key);
+            } catch (_) { /* Keep the in-memory copy when writes are unavailable. */ }
+            return ids.slice();
+        };
+        let cancelChoice;
+        function choose({ league, userId, playersData, pid, toggle = false, trigger, commit }) {
+            const selected = playerIds(pid)[0];
+            const original = context(league, userId);
+            if (!selected || !sameContext(original, league, userId)) return false;
+            const ids = read(league, userId);
+            if (ids.includes(selected)) return commit(toggle ? ids.filter(id => id !== selected) : ids);
+            if (!playersData?.[selected]) return false;
+            if (ids.length < 4) return commit([...ids, selected]);
+
+            // One modal for the roster, profile, stats and Compare searches. Keep the
+            // originating sheet and query intact until the user chooses a slot.
+            cancelChoice?.();
+            const opener = trigger || document.activeElement;
+            const dialog = document.createElement('dialog');
+            dialog.className = 'wr-roster-compare-replace';
+            const name = id => {
+                const player = playersData?.[id];
+                return player?.full_name || [player?.first_name, player?.last_name].filter(Boolean).join(' ') || id;
+            };
+            const heading = document.createElement('h2');
+            heading.id = 'wr-compare-replace-title';
+            heading.textContent = 'Replace with ' + name(selected) + '?';
+            dialog.setAttribute('aria-labelledby', heading.id);
+            dialog.appendChild(heading);
+            const close = () => {
+                cancelChoice = null;
+                window.removeEventListener('keydown', trap, true);
+                if (dialog.open) dialog.close();
+                dialog.remove();
+                opener?.focus?.({ preventScroll: true });
+            };
+            // The underlying phone sheet also captures Escape and Tab at document level.
+            const trap = event => {
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    close();
+                }
+                event.stopPropagation();
+            };
+            const button = (label, onClick) => {
+                const element = document.createElement('button');
+                element.type = 'button';
+                element.textContent = label;
+                element.onclick = onClick;
+                dialog.appendChild(element);
+            };
+            ids.forEach((id, index) => button(name(id), () => {
+                close();
+                if (!sameContext(original, league, userId)
+                    || JSON.stringify(read(league, userId)) !== JSON.stringify(ids)) return;
+                commit(ids.map((value, slot) => slot === index ? selected : value));
+            }));
+            button('Cancel', close);
+            dialog.oncancel = event => { event.preventDefault(); close(); };
+            document.body.appendChild(dialog);
+            cancelChoice = close;
+            window.addEventListener('keydown', trap, true);
+            dialog.showModal();
+            return true;
+        }
+        WR.PlayerCompareHandoff = { context, scope, playerIds, sameContext, matches, clear, discardStale,
+            read, save, choose, cancel: () => cancelChoice?.() };
     })();
 
     // Lazy boundary factory for deferred module groups (see js/module-loader.js).
@@ -323,32 +412,15 @@
     // decide which destinations are available in each format and viewport.
     function buildLeagueCommandGroups(options, navigation) {
         const W = window.WR.LeagueWorkspaces;
-        const views = (navigation || W.navigation(options)).flatMap(item => W.views(item.workspace, options));
-        const definitions = [
-            { label: 'Your team', tabs: ['dashboard', 'lenses', 'myteam', 'lineup', 'team-outlook'] },
-            { label: 'Market & draft', tabs: ['fa', 'trades', 'targets', 'market-review', 'draft', 'mock-draft', 'draft-review'] },
-            { label: 'League & research', tabs: ['central', 'wire', 'stats', 'research-players', 'compare', 'research-reports', 'calendar', 'trophies'] },
-            { label: 'Alex & tools', tabs: ['strategy', 'decisions', 'patterns', 'settings', 'gm-settings', 'legend'] },
-        ];
-        const groupedTabs = new Set(definitions.flatMap(group => group.tabs));
-        const groups = definitions.map(group => ({ label: group.label, views: group.tabs.map(tab => views.find(view => view.tab === tab)).filter(Boolean) }));
-        // New permitted destinations remain reachable before their group is curated.
-        groups[groups.length - 1].views.push(...views.filter(view => !groupedTabs.has(view.tab)));
-        return groups.filter(group => group.views.length > 0);
+        return W.groups(options, navigation || W.navigation(options)).map(group => ({
+            label: group.label, views: group.items.flatMap(item => W.views(item.workspace, options)),
+        })).filter(group => group.views.length);
     }
     function DesktopCommandNav({ activeTab, workspaceOptions, onSelectTab, renderIcon }) {
         const W = window.WR.LeagueWorkspaces;
         const active = W.resolve(activeTab, workspaceOptions);
         const navigation = W.navigation(workspaceOptions);
-        const definitions = [
-            { label: 'Your team', ids: workspaceOptions?.standardLeague === false ? ['lenses', 'home', 'team'] : ['home', 'team', 'lenses'] },
-            { label: 'Market & draft', ids: ['market', 'draft'] },
-            { label: 'League & research', ids: ['league', 'research'] },
-            { label: 'Tools', ids: ['settings', 'help'] },
-        ];
-        const grouped = new Set(definitions.flatMap(group => group.ids));
-        const groups = definitions.map(group => ({ label: group.label, items: group.ids.map(id => navigation.find(item => item.workspace === id)).filter(Boolean) }));
-        groups[groups.length - 1].items.push(...navigation.filter(item => !grouped.has(item.workspace)));
+        const groups = W.groups(workspaceOptions, navigation);
         return <nav className="wr-desktop-command" aria-label="Your command center">
             <h2 className="wr-desktop-command-title">Command center</h2>
             {groups.filter(group => group.items.length).map(group => <section key={group.label} className="wr-desktop-command-group" aria-label={group.label}>
@@ -449,7 +521,6 @@
                     </div>}
                     <button className="wr-command-customize" type="button" onClick={() => setEditingDock(v => !v)} aria-expanded={editingDock}>{editingDock ? 'Back to command center' : 'Customize bottom menu'}</button>
                     {editingDock && <section aria-label="Customize bottom menu">
-                        <p>Choose up to four destinations. The top-left menu always opens every view. Saved for this account and league format.</p>
                         <p>{selected.length} of 4 selected</p>
                         {selected.map((tab,index) => <div key={tab} className="wr-dock-order"><span>{choices.find(c=>c.tab===tab)?.label}</span><button type="button" disabled={index===0} aria-label={'Move ' + tab + ' left'} onClick={()=>moveDock(tab,-1)}>←</button><button type="button" disabled={index===selected.length-1} aria-label={'Move ' + tab + ' right'} onClick={()=>moveDock(tab,1)}>→</button></div>)}
                         {choices.map(item => <label key={item.tab} className="wr-dock-choice"><input type="checkbox" checked={selected.includes(item.tab)} disabled={!selected.includes(item.tab) && selected.length>=4} onChange={()=>toggleDock(item.tab)} />{item.label}</label>)}
@@ -527,10 +598,19 @@
             } else if (tab === 'league-team' && options?.rosterId != null) {
                 context = { scope: gameDayScope, rosterId: options.rosterId, sourceTab: options.sourceTab, year: options.year };
             }
+            if (['fa', 'trades', 'compare'].includes(tab) && options?.view) context = { view: options.view };
+            if (tab === 'wire' && options?.topic) context = { topic: options.topic };
             if (routeContext === undefined) setLocalRouteContext(context);
             if (onTabChange) onTabChange(tab, context);
             else setLocalActiveTab(tab);
         }, [onTabChange, gameDayScope, routeContext]);
+        const returnFromDetail = fallback => {
+            if (window.App.NavigationGuard?.canNavigate() === false) return;
+            const parent = window.history?.state?.parent;
+            if (parent?.view === 'league' && String(parent.leagueId) === String(league.id)) window.history.back();
+            else if (onTabChange) onTabChange(fallback, null, { replace: true });
+            else setActiveTab(fallback);
+        };
         const [tradeSubTab, setTradeSubTab] = useState(null); // when set, TradeCalcTab opens this sub-tab
         const [selectedPlayerPid, setSelectedPlayerPid] = useState(null);
         const [headerDraftInfo, setHeaderDraftInfo] = useState(null);
@@ -539,9 +619,13 @@
         // ── TIME CONTEXT — the temporal lens of the entire app ──
         // Single source of truth. All modules read timeYear and derived helpers.
         const currentSeason = parseInt(league.season) || new Date().getFullYear();
+        const timeKey = LEAGUE_WR_KEYS.TIME_YEAR + ':' + JSON.stringify([
+            _provider?.id, window.OD?.getCurrentUserId?.(), sleeperUserId, league.league_id || league.id, currentSeason,
+        ]);
         const [timeYear, setTimeYear] = useState(() => {
-            const saved = LeagueStorage.get(LEAGUE_WR_KEYS.TIME_YEAR);
-            return saved !== null ? parseInt(saved) : currentSeason;
+            if (activeTab === 'league-team' && entryContext?.year >= 2000 && entryContext.year <= currentSeason) return Number(entryContext.year);
+            const saved = Number(LeagueStorage.get(timeKey));
+            return Number.isInteger(saved) && saved >= 2000 ? saved : currentSeason;
         });
         const [timeLoading, setTimeLoading] = useState(false);
         const [timeRecomputeTs, setTimeRecomputeTs] = useState(Date.now());
@@ -718,73 +802,44 @@
         window._wrSelectPlayer = selectPlayer;
         window.openPlayerModal = selectPlayer;
         // SI-2 deferred: expose nav + compare globals so the unified PlayerCard's action buttons work.
-        window.wrNavigateTab = (tab) => { try { setActiveTab(tab); } catch (_) {} };
-        window.wrOpenCompare = (pid) => {
-            try {
-                // Jump to My Roster → Compare view and pre-select the player's team when possible.
-                setActiveTab('myteam');
-                const roster = (currentLeague?.rosters || []).find(r => (r.players || []).concat(r.taxi || [], r.reserve || []).includes(String(pid)));
-                if (roster) window._wrComparePreselect = roster.roster_id;
-                // Defer dispatching a custom event so the tab has time to mount
-                setTimeout(() => window.dispatchEvent(new CustomEvent('wr:open-compare', { detail: { pid, rosterId: roster?.roster_id } })), 50);
-            } catch (_) { /* noop */ }
-        };
-        // Player-vs-player: open the Compare tab's Players mode and queue this player.
-        // We persist the intent (player + scope) to the SAME localStorage keys
-        // CompareTab reads on mount, so it survives any tab/mount churn — the
-        // in-memory global + deferred event are just the already-mounted fast path.
+        window.wrNavigateTab = (tab, options) => { try { setActiveTab(tab, options); } catch (_) {} };
+        // Use the same scoped selection in Research, Compare and every player entry point.
+        const comparisonScope = window.WR.PlayerCompareHandoff.scope(currentLeague, sleeperUserId);
+        useEffect(() => () => window.WR.PlayerCompareHandoff.cancel(), [comparisonScope, activeTab]);
         window.WR.PlayerCompareHandoff.discardStale(currentLeague, sleeperUserId);
         window.wrComparePlayers = (pid, options = {}) => {
-            let replacement = null;
-            try {
-                const handoff = window.WR.PlayerCompareHandoff;
-                const current = handoff.context(currentLeague, sleeperUserId);
+            const handoff = window.WR.PlayerCompareHandoff;
+            const current = handoff.context(currentLeague, sleeperUserId);
+            const open = ids => {
                 const requestSequence = window._wrPlayerCompareSerial = (window._wrPlayerCompareSerial || 0) + 1;
                 const requestId = String(Date.now()) + ':' + String(requestSequence);
-                if (Array.isArray(pid) || options.replace === true) {
-                    const ids = handoff.playerIds(pid);
-                    if (options.replace !== true || !ids.length || ids.some(id => !playersData?.[id])
-                        || !['accountKey', 'leagueId', 'season'].every(key => String(options[key] ?? '') === current[key])
-                        || options.platform != null && String(options.platform) !== current.platform) return false;
-                    const target = { kind: 'players-replace', ...current, playerIds: ids, requestId, source: options.source || 'player-comparison' };
-                    if (!handoff.matches(target, currentLeague, sleeperUserId)) return false;
-                    replacement = target;
-                    window._wrPlayerCompareTarget = target;
-                    try { delete window._wrAddComparePlayer; } catch (_) { window._wrAddComparePlayer = null; }
-                    setActiveTab('compare');
-                    setTimeout(() => {
-                        if (window._wrPlayerCompareTarget?.requestId !== requestId || !handoff.matches(target, currentLeague, sleeperUserId)) return;
-                        window.dispatchEvent(new CustomEvent('wr:replace-compare-players', { detail: target }));
-                    }, 50);
-                    return true;
+                const target = { kind: 'players-replace', ...current, playerIds: ids, requestId, source: options.source || 'player-comparison' };
+                if (!handoff.matches(target, currentLeague, sleeperUserId)) return false;
+                window._wrPlayerCompareTarget = target;
+                try {
+                    options.onCommit?.();
+                    setActiveTab('compare', { view: 'players' });
+                } catch (_) {
+                    handoff.clear(target);
+                    return false;
                 }
-                // Preserve the player card's additive single-player behavior.
-                // A newer replacement or a changed context cancels its timer.
-                handoff.clear(window._wrPlayerCompareTarget);
-                const lid = currentLeague?.league_id || currentLeague?.id || '';
-                if (pid != null && pid !== '') {
-                    window._wrAddComparePlayer = String(pid);
-                    if (lid) {
-                        try {
-                            const key = 'wr_compare_players_' + lid;
-                            const list = JSON.parse(localStorage.getItem(key) || '[]').map(String);
-                            if (!list.includes(String(pid))) list.push(String(pid));
-                            localStorage.setItem(key, JSON.stringify(list.slice(0, 4)));
-                            localStorage.setItem('wr_compare_scope_' + lid, 'players');
-                        } catch (_) { /* storage best-effort */ }
-                    }
-                }
-                setActiveTab('compare');
+                handoff.save(currentLeague, sleeperUserId, ids);
                 setTimeout(() => {
-                    if (window._wrPlayerCompareSerial !== requestSequence || !handoff.sameContext(current, currentLeague, sleeperUserId)) return;
-                    window.dispatchEvent(new CustomEvent('wr:add-compare-player', { detail: { pid } }));
+                    if (window._wrPlayerCompareTarget?.requestId !== requestId || !handoff.matches(target, currentLeague, sleeperUserId)) return;
+                    window.dispatchEvent(new CustomEvent('wr:replace-compare-players', { detail: target }));
                 }, 50);
                 return true;
-            } catch (_) {
-                if (replacement) window.WR?.PlayerCompareHandoff?.clear(replacement);
-                return false;
+            };
+            if (Array.isArray(pid) || options.replace === true) {
+                const ids = handoff.playerIds(pid);
+                if (options.replace !== true || !ids.length || ids.some(id => !playersData?.[id])
+                    || !['accountKey', 'leagueId', 'season'].every(key => String(options[key] ?? '') === current[key])
+                    || options.platform != null && String(options.platform) !== current.platform) return false;
+                return open(ids);
             }
+            return handoff.choose({ league: currentLeague, userId: sleeperUserId, playersData, pid, trigger: options.trigger, commit: open });
         };
+        window.wrOpenCompare = window.wrComparePlayers;
 
         useEffect(() => {
             window.S = window.S || {};
@@ -840,7 +895,7 @@
         }, [timeYear, maxTimeYear, currentSeason]);
 
         // Persist time year
-        useEffect(() => { LeagueStorage.set(LEAGUE_WR_KEYS.TIME_YEAR, String(timeYear)); }, [timeYear]);
+        useEffect(() => { LeagueStorage.set(timeKey, String(timeYear)); }, [timeKey, timeYear]);
 
         // Validate shared dependencies from ReconAI CDN
         useEffect(() => {
@@ -857,15 +912,6 @@
                 console.warn('[War Room] Missing shared dependencies:', missing.join(', '), '— some features may not work. Try refreshing.');
             }
         }, []);
-
-        // Save base player data on first load (before any age projection)
-        // Also expose on window.App for cross-module reads (SOS projection, trade-calc)
-        useEffect(() => {
-            if (Object.keys(playersData).length > 100) {
-                window.App._playersCache = playersData;
-                if (!basePlayersData) setBasePlayersData(playersData);
-            }
-        }, [playersData]);
 
         // ── SOS engine init — fires once playersData is populated ──
         useEffect(() => {
@@ -888,19 +934,10 @@
             const rankTerm = skinShowsDynastyValue ? 'Dynasty Rank' : 'Asset Rank';
             const windowTerm = skinShowsAgeCurve ? 'Compete Window' : 'Season Window';
             const rosPointsHelp = { term: 'ROS pts', def: 'Projected fantasy points over the rest of the season, using your league scoring. For example, 15 points per game for 12 remaining games is about 180 ROS pts. This is not a 0–10,000 rating or a health score. Compare weekly projections and lineup gain for streaming decisions.' };
-            const quickItems = [
-                ...(!skinShowsDynastyValue ? [rosPointsHelp] : []),
-                { term: valueTerm, def: skinShowsDynastyValue ? 'Dynasty value score (0-10,000). Production + age + situation + market.' : 'Value rating (0–10,000), not projected fantasy points. Accounts for production, role, scarcity, and market context. Separate from ROS pts and Health Score.' },
-                { term: 'Health Score', def: 'Team grade (0-100). 90+ Elite, 80+ Contender, 70+ Crossroads.' },
-                { term: 'Elite Player', def: '7000+ ' + skinValueShort + ' or top 5 at their position across all league rosters.' },
-                { term: windowTerm, def: skinShowsAgeCurve ? 'Years until your weakest position group ages out.' : 'Current-season readiness for this league format.' },
-                { term: 'Player Tags', def: 'Mark players as Trade Block, Cut, Untouchable, or Watch.' },
-                { term: 'Flash Brief', def: 'Quick-action dashboard. Analyst mode shows deep data.' },
-            ];
             const fullItems = [
                 { cat: 'Find Your Workspace', items: [
-                    { term: 'Home', def: 'Start with priority decisions, this week’s matchup, and upcoming dates. Open Game Day for your weekly lineup.' },
-                    { term: 'My Team', def: 'Manage your roster and Game Day lineup. Team outlook explains the current assessment; GM plan sets your chosen direction. Decision review keeps your past decisions together.' },
+                    { term: 'Overview', def: 'Start with priority decisions, this week’s matchup, and upcoming dates. Open Game Day for your weekly lineup.' },
+                    { term: 'Roster', def: 'Manage your roster and Game Day lineup. Team outlook explains the current assessment; GM plan sets your chosen direction. Decision review keeps your past decisions together.' },
                     { term: 'Market', def: 'Plan waivers, explore trades when your league allows them, and revisit saved targets. Roster coverage actions carry the position and week into your waiver plan.' },
                     { term: 'Draft', def: 'Prepare your board, practice, follow a live draft, and review results. Draft analysis contains historical position patterns and outcomes.' },
                     { term: 'League', def: 'Find standings, all matchups, league dates, Cup information, and history. Calendar dates marked Estimated need confirmation; custom reminders stay in this browser.' },
@@ -932,39 +969,37 @@
                     { term: 'Not A Blind Sort', def: 'Use DHQ to build a shortlist, then check position need, tier breaks, lineup rules, health, and roster construction. The best move is often the best tier fit, not just the highest number.' },
                 ]},
                 { cat: 'Team Assessment', items: [
-                    { term: 'Health Score', def: 'Your team\u2019s competitive readiness on a 0-100 scale. 60% is based on your optimal starting lineup strength, 40% on positional depth and coverage. 90+ = Elite tier, 80+ = Contender, 70+ = Crossroads.' },
+                    { term: 'Health Score', def: 'A team readiness score out of 100 based on lineup strength and positional coverage.' },
                     { term: 'Contender Rank', def: 'How you stack up for winning THIS season. Based on your best possible starting lineup PPG compared to every other team in the league.' },
                     { term: rankTerm, def: skinShowsDynastyValue ? 'Your long-term foundation strength. Based on total ' + skinValueShort + ' value across your entire roster - starters, bench, taxi, and picks.' : 'Your format-adjusted roster strength. Based on total ' + skinValueShort + ' value across your active roster context.' },
                     { term: windowTerm, def: skinShowsAgeCurve ? 'How many more years your roster can realistically compete before age-related decline forces a rebuild. Based on the age curves of your weakest position group.' : 'How ready your roster is for the current season format, without forcing a multi-year age-curve read.' },
                 ]},
                 { cat: 'Trading And Tools', items: [
-                    { term: 'Owner DNA', def: 'A behavioral profile derived from each owner\u2019s trade history. Types include Fleecer, Stalwart, Dominator, Acceptor, and Desperate. It helps estimate how hard a deal will be to close.' },
+                    { term: 'Owner DNA', def: 'Observed trade patterns for a manager. Small samples can overstate a preference.' },
                     { term: 'Trade Impact', def: 'Before you send a trade, see exactly how it changes your health score, elite count, positional leverage, and competitive tier. Simulates the roster swap and recalculates the team.' },
-                    { term: 'Acceptance Likelihood', def: 'Predicted chance the other owner accepts your offer, based on value difference, their DNA type, positional needs, package shape, and owner behavior.' },
+                    { term: 'Negotiation score', def: 'A comparison out of 100 based on price, positional fit and manager history. It does not predict the probability of acceptance.' },
+                    { term: 'FAAB', def: 'Free Agent Acquisition Budget. Successful waiver bids draw from the league budget. Suggested bids are estimates.' },
                     { term: 'Fit Score', def: 'How well a draft or waiver target fills your specific roster needs. A team thin at RB will see RB options scored higher than a team already overloaded there.' },
                     { term: 'Player Tags', def: 'Mark players as Trade Block, Cut, Untouchable, or Watch List to keep your roster decisions in view.' },
                 ]},
 	            ];
-	            if (module) {
+	            const quickTerms = ['ROS pts', valueTerm, 'Health Score', 'Elite Player', windowTerm, 'Player Tags'];
+            const quickItems = fullItems.flatMap(section => section.items).filter(item => quickTerms.includes(item.term));
+            if (module) {
                     const matches = item => (item.term + ' ' + item.def).toLowerCase().includes(guideQuery.trim().toLowerCase());
                     const filteredSections = fullItems.map(section => ({ ...section, items: section.items.filter(matches) })).filter(section => section.items.length);
                     if (alexPhone) {
                         return <div className="wr-phone-guide">
-                            {helpContext && <div className="wr-phone-guide-context"><strong>Help with {helpContext.label}</strong><button type="button" onClick={() => setActiveTab(helpContext.tab)}>Back to {helpContext.label}</button></div>}
+                            {helpContext && <div className="wr-phone-guide-context"><button type="button" onClick={() => setActiveTab(helpContext.tab)}>Back to {helpContext.label}</button></div>}
                             <label className="wr-help-search">Find a tool or term<input type="search" value={guideQuery} onChange={event => setGuideQuery(event.target.value)} placeholder="Search values, trades, waivers…" /></label>
-                            {!filteredSections.length && <p role="status">No matching terms. Try a different word.</p>}
-                            {filteredSections.map(section => <window.WR.MobileSection key={section.cat + (!!guideQuery)} phone={true} title={section.cat} summary={section.items.length + ' topics'} defaultOpen={!!guideQuery}><dl>{section.items.map(item => <div key={item.term}><dt>{item.term}</dt><dd>{item.def}</dd></div>)}</dl></window.WR.MobileSection>)}
+                            {!filteredSections.length && <p role="status">No matching terms.</p>}
+                            {filteredSections.map(section => <window.WR.MobileSection key={section.cat + (!!guideQuery)} phone={true} title={section.cat} summary={section.items.length + (section.items.length === 1 ? ' topic' : ' topics')} defaultOpen={!!guideQuery}><dl>{section.items.map(item => <div key={item.term}><dt>{item.term}</dt><dd>{item.def}</dd></div>)}</dl></window.WR.MobileSection>)}
                         </div>;
                     }
 	                return React.createElement('div', { style: { padding: '10px 16px 16px', maxWidth: '1280px', margin: '0 auto' } },
+                        helpContext && <div className="wr-phone-guide-context"><button type="button" onClick={() => setActiveTab(helpContext.tab)}>Back to {helpContext.label}</button></div>,
                         React.createElement('label', { className: 'wr-help-search' }, 'Find a tool or term', React.createElement('input', { type: 'search', value: guideQuery, onChange: event => setGuideQuery(event.target.value), placeholder: 'Search values, trades, waivers…' })),
-                        !filteredSections.length && React.createElement('p', { role: 'status' }, 'No matching terms. Try a different word.'),
-	                    React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', marginBottom: '14px' } },
-	                        ...quickItems.filter(matches).map(item => React.createElement('div', { key: item.term, style: { padding: '12px 13px', background: 'var(--black)', border: '1px solid var(--acc-fill3, rgba(212,175,55,0.18))', borderRadius: 'var(--card-radius-sm, 8px)' } },
-	                            React.createElement('div', { style: { fontSize: 'var(--text-body, 1rem)', fontWeight: 800, color: 'var(--gold)', fontFamily: 'var(--font-body)', marginBottom: '4px' } }, item.term),
-	                            React.createElement('div', { style: { fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', lineHeight: 1.45 } }, item.def)
-	                        ))
-	                    ),
+                        !filteredSections.length && React.createElement('p', { role: 'status' }, 'No matching terms.'),
 	                    React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '12px' } },
 	                        ...filteredSections.map(section => React.createElement('section', { key: section.cat, style: { padding: '13px 14px', background: 'var(--black)', border: '1px solid var(--acc-fill3, rgba(212,175,55,0.18))', borderRadius: 'var(--card-radius-sm, 8px)' } },
 	                            React.createElement('div', { style: { fontFamily: 'Rajdhani, sans-serif', fontSize: 'var(--text-body, 1rem)', color: 'var(--gold)', letterSpacing: '0.08em', marginBottom: '10px', textTransform: 'uppercase' } }, section.cat),
@@ -1019,30 +1054,29 @@
             );
         }
 
-        // ── REACTIVE: when timeYear changes, refetch + recompute everything ──
+        // Reapply the selected year when fresh league values arrive. A selected
+        // year is a temporary view, never the season of the source or its cache.
+        const liveScores = window.App?.LI?._baseScoresBackup || window.App?.LI?.playerScores;
         useEffect(() => {
             if (!basePlayersData || !Object.keys(basePlayersData).length) return;
-            let cancelled = false;
+            const state = window.S, leagueId = String(currentLeague.league_id || currentLeague.id);
+            const account = window.OD?.getCurrentUserId?.();
+            const current = () => !cancelled && window.S === state && state?.players === basePlayersData
+                && String(state.currentLeagueId) === leagueId && account === window.OD?.getCurrentUserId?.();
+            let cancelled = false, overlay, projectedPlayers, selectedStats;
+            if (!current()) return;
+            const baseLI = window.App?.LI;
+            const delta = timeYear - Number(currentLeague.season || currentSeason);
             setTimeLoading(true);
 
             (async () => {
                 try {
-                    // 1. Fetch stats for selected year (historical has real data, future returns empty)
-                    const newStats = await fetchSeasonStats(String(timeYear)).catch(() => ({}));
-                    if (cancelled) return;
-
-                    // 2. Update stats state
+                    const newStats = delta === 0 ? state.statsData || {}
+                        : await fetchSeasonStats(String(timeYear)).catch(() => ({}));
+                    if (!current()) return;
+                    selectedStats = newStats;
                     setStatsData(newStats);
-
-                    // 3. Compute projected player data with age progression + DHQ projection
-                    const delta = timeYear - currentSeason;
-                    const baseLI = window.App?.LI;
-
-                    // CRITICAL: always read from backup (original scores), never from potentially-projected current scores
-                    if (baseLI && !baseLI._baseScoresBackup && baseLI.playerScores) {
-                        baseLI._baseScoresBackup = { ...baseLI.playerScores };
-                    }
-                    const originalScores = baseLI?._baseScoresBackup || baseLI?.playerScores || {};
+                    const originalScores = baseLI?.playerScores || {};
 
                     if (delta !== 0) {
                         // A. Build projected players with age advancement + projected DHQ as field
@@ -1072,7 +1106,7 @@
                             } else {
                                 projDhq = baseDhq;
                             }
-                            projScores[pid] = projDhq;
+                            if (Number.isFinite(originalScores[pid])) projScores[pid] = projDhq;
                             projected[pid] = {
                                 ...p,
                                 age: projAge || p.age,
@@ -1083,13 +1117,13 @@
                             };
                         });
 
-                        // B. Update playersData state (triggers all child re-renders)
+                        projectedPlayers = projected;
                         setPlayersData(projected);
 
-                        // C. Write projected scores to LI.playerScores — THE source all modules read
-                        if (baseLI) {
-                            baseLI.playerScores = projScores;
-                            baseLI._projectedYear = timeYear;
+                        if (baseLI && window.App.LI === baseLI && window.App.LI_LOADED &&
+                            String(baseLI.sourceLeagueId) === leagueId && !baseLI._projectedYear) {
+                            overlay = { ...baseLI, _projectedYear: timeYear, _baseScoresBackup: originalScores, playerScores: projScores };
+                            window.App.LI = overlay;
 
                             // Debug: log projections
                             if (typeof DEV_MODE !== 'undefined' && DEV_MODE) {
@@ -1103,43 +1137,21 @@
                             }
                         }
                     } else {
-                        // Restore base data — original ages and original DHQ scores
                         setPlayersData(basePlayersData);
-                        if (baseLI && baseLI._baseScoresBackup) {
-                            baseLI.playerScores = { ...baseLI._baseScoresBackup };
-                            delete baseLI._projectedYear;
-                        }
                     }
 
-                    // D. Also override the dynastyValue() function's source for this render cycle
-                    // dynastyValue reads from LI.playerScores which we just updated above.
-                    // Clear assessTeamFromGlobal cache so health scores recompute with fresh data.
                     if (window.assessTeamFromGlobal?._cache) window.assessTeamFromGlobal._cache = {};
                     if (window.assessAllTeamsFromGlobal?._cache) window.assessAllTeamsFromGlobal._cache = {};
-                    if (window.S) {
-                        window.S._timeContextTs = Date.now();
-                    }
+                    state._timeContextTs = Date.now();
 
-                    // 4. Update window.S (write-through cache for ReconAI bridge)
-                    if (window.S) {
-                        window.S.season = String(timeYear);
-                        window.S.playerStats = {};
-                        Object.entries(newStats).forEach(([pid, s]) => {
-                            window.S.playerStats[pid] = {};
-                            const pts = typeof calcRawPts === 'function' ? calcRawPts(s) : (s.pts_half_ppr || 0);
-                            const gp = s.gp || 0;
-                            window.S.playerStats[pid].prevTotal = pts ? Math.round(pts * 10) / 10 : 0;
-                            window.S.playerStats[pid].prevAvg = gp > 0 ? Math.round(pts / gp * 10) / 10 : 0;
-                            window.S.playerStats[pid].prevRawStats = s;
-                        });
-                        // Mirror to SeasonContext
-                        setSeasonCtxData(prev => ({
-                            ...prev,
-                            season: String(timeYear),
-                            playerStats: window.S.playerStats,
-                            lastUpdated: Date.now(),
-                        }));
-                    }
+                    // Keep selected statistics in SeasonContext. The league
+                    // bridge retains current evidence for pricing and refresh.
+                    const playerStats = delta === 0 ? state.playerStats : {};
+                    if (delta !== 0) Object.entries(newStats).forEach(([pid, s]) => {
+                        const result = window.calcFantasyPts.observed(s, currentLeague?.scoring_settings || {}, basePlayersData[pid]?.position, { season: timeYear });
+                        playerStats[pid] = { seasonTotal: result.points, seasonAvg: result.ppg, curRawStats: s };
+                    });
+                    setSeasonCtxData(prev => ({ ...prev, season: String(timeYear), playerStats, lastUpdated: Date.now() }));
 
                     // 5. Force analytics recompute
                     setAnalyticsData(null);
@@ -1151,8 +1163,20 @@
                 if (!cancelled) setTimeLoading(false);
             })();
 
-            return () => { cancelled = true; };
-        }, [timeYear, basePlayersData]);
+            return () => {
+                cancelled = true;
+                // Never restore over a later refresh, league change or sign-out.
+                if (overlay && window.App.LI === overlay) {
+                    if (window.S === state && String(state.currentLeagueId) === leagueId && account === window.OD?.getCurrentUserId?.())
+                        window.App.LI = baseLI;
+                    else window.App.invalidateLeagueIntel?.();
+                    if (window.assessTeamFromGlobal?._cache) window.assessTeamFromGlobal._cache = {};
+                    if (window.assessAllTeamsFromGlobal?._cache) window.assessAllTeamsFromGlobal._cache = {};
+                }
+                if (projectedPlayers && window.App._playersCache === projectedPlayers) window.App._playersCache = window.S?.players;
+                if (delta && selectedStats && window._wrStatsData === selectedStats) window._wrStatsData = window.S?.statsData;
+            };
+        }, [timeYear, basePlayersData, currentLeague, liveScores]);
 
         // handleTimeYearChange is now just a setter — the effect does the work
         function handleTimeYearChange(year) {
@@ -1162,8 +1186,9 @@
         }
         const [analyticsData, setAnalyticsData] = useState(null);
         const [analyticsTab, setAnalyticsTab] = useState('roster');
-        const [rosterFilter, setRosterFilter] = useState('All');
-        const [rosterSort, setRosterSort] = useState({ key: 'sleeper', dir: 1 });
+        const rosterHistory = window.WR.Journey?.read('roster', comparisonScope);
+        const [rosterFilter, setRosterFilter] = useState(rosterHistory?.rosterFilter || 'All');
+        const [rosterSort, setRosterSort] = useState(rosterHistory?.rosterSort || { key: 'sleeper', dir: 1 });
         const defaultRosterCols = ['pos','age','dhq','posRankLg','ppg','durability','peak','action','sos'];
         const [visibleCols, setVisibleCols] = useState(() => {
             const stored = LeagueStorage.get(LEAGUE_WR_KEYS.ROSTER_COLS);
@@ -1176,18 +1201,27 @@
         });
         const [showColPicker, setShowColPicker] = useState(false);
         const [colPreset, setColPreset] = useState('default');
-        const [expandedPid, setExpandedPid] = useState(null);
+        const [expandedPid, setExpandedPid] = useState(rosterHistory?.expandedPid || null);
         const [, setAvatarKey] = useState(0); // force re-render when avatar changes
         const [transactions, setTransactions] = useState([]);
         const [wireMoves, setWireMoves] = useState(null);
         const wireMoveScope = JSON.stringify([sleeperUserId, currentLeague?.league_id || currentLeague?.id, currentLeague?.season]);
         const [rankedTeams, setRankedTeams] = useState([]);
-        const [dhqStatus, setDhqStatus] = useState({ loading: false, step: '', progress: 0 });
+        const [dhqStatus, setDhqStatus] = useState({ loading: false, step: '' });
         const [loadStage, setLoadStage] = useState('');
         const [editingKpi, setEditingKpi] = useState(null); // index being edited, null = not editing
         const [leagueSelectedTeam, setLeagueSelectedTeam] = useState(null);
         const [leagueSort, setLeagueSort] = useState('health');
         const [leagueViewMode, setLeagueViewMode] = useState('roster');
+        React.useEffect(() => {
+            if (activeTab === 'league-team') setLeagueViewMode(entryContext?.view === 'history' ? 'history' : 'roster');
+        }, [activeTab, entryContext?.rosterId, entryContext?.view]);
+        function selectTeamView(view) {
+            setLeagueViewMode(view);
+            if (window.WR.Journey?.current().tab === 'league-team') {
+                window.WR.Journey.save('profile', comparisonScope, { view }, { view });
+            }
+        }
         // Compare was promoted to its own top-level tab (js/tabs/compare.js) — it
         // owns its local compareTeamId state. myTeamView no longer needed now that
         // My Roster doesn't host a Compare sub-view.
@@ -1210,8 +1244,8 @@
             'contender-rank': { label: 'Contender Rank',  icon: '', category: 'League',   tip: 'Win-now rank based on optimal starting lineup PPG vs league. How competitive are you THIS season?' },
             'dynasty-rank':   { label: skinShowsDynastyValue ? 'Dynasty Rank' : 'Asset Rank', icon: '', category: 'League', tip: skinShowsDynastyValue ? 'Long-term rank based on total roster ' + skinValueShort + ' value. How strong is your dynasty foundation?' : 'Format-adjusted rank based on total roster value.' },
             'window':         { label: skinShowsAgeCurve ? 'Compete Window' : 'Season Window', icon: '', category: 'Projection', tip: skinShowsAgeCurve ? 'Estimated years your roster can compete based on age decay' : 'Current-season readiness based on format-adjusted roster context' },
-            'hit-rate':       { label: 'Trade Win Rate',  icon: '', category: 'Trades',   tip: 'Percentage of trades where you gained value (won or fair)' },
-            'net-trade':      { label: 'Net ' + skinValueShort + '/Trade', icon: '', category: 'Trades', tip: 'Average ' + skinValueShort + ' gained or lost per trade' },
+            'hit-rate':       { label: 'Win or Fair',  icon: '', category: 'Trades',   tip: 'Wins and fair trades as a share of graded deals' },
+            'net-trade':      { label: 'Average per deal', icon: '', category: 'Trades', tip: 'Average net DHQ at current prices across priced trades' },
             'trade-velocity': { label: 'Trade Velocity',  icon: '', category: 'Trades',   tip: 'Number of trades completed this season' },
             'pick-capital':   { label: 'Pick Capital',    icon: '', category: 'Draft',    tip: 'Total value of your draft picks across next 3 seasons. Includes traded picks.' },
             'draft-roi':      { label: 'Draft ROI',       icon: '', category: 'Draft',    tip: 'Current DHQ of drafted players vs capital spent' },
@@ -1319,6 +1353,7 @@
         const workspaceOptions = {
             standardLeague,
             isPhone: alexPhone,
+            spectator: !!window.App?.Chopped?.spectator?.(currentLeague, myRoster),
             showGameDay: leagueSkin?.features?.showGameDay ?? (leagueSkin?.phase === 'in_season'),
             showTrades: leagueSkin?.features?.showTrades,
             showGmOffice: leagueSkin?.type !== 'chopped',
@@ -1326,14 +1361,22 @@
             accountId: sleeperUserId,
             legacyAnalyticsView: analyticsTab,
         };
+        // Bind replay to the mounted league rather than querying obsolete sidebar buttons.
+        useEffect(() => {
+            const scope = { resolve: tab => window.WR.LeagueWorkspaces.resolve(tab, workspaceOptions), go: setActiveTab };
+            window.WR.briefingScope = scope;
+            return () => { if (window.WR.briefingScope === scope) delete window.WR.briefingScope; };
+        }, [setActiveTab, workspaceOptions.showTrades, workspaceOptions.spectator, workspaceOptions.standardLeague, workspaceOptions.isPhone]);
         const workspaceRoute = window.WR.LeagueWorkspaces.resolve(activeTab, workspaceOptions);
+        const workspaceHeading = standardLeague && workspaceRoute.tab === 'targets'
+            ? window.WR.LeagueWorkspaces.resolve('fa', workspaceOptions).label : workspaceRoute.label;
         const viewTab = workspaceRoute.tab;
         const workspace = window.WR.LeagueWorkspaces.workspace(viewTab, workspaceOptions);
         const workspaceViews = window.WR.LeagueWorkspaces.views(workspace.id, workspaceOptions);
         const teamProfileOrigin = React.useRef(null);
         const teamProfileTrigger = React.useRef(null);
         const origin = teamProfileOrigin.current;
-        const profileEntry = viewTab === 'league-team' && entryContext?.scope === gameDayScope && entryContext.year === timeYear ? entryContext : null;
+        const profileEntry = viewTab === 'league-team' && entryContext?.rosterId != null && (!entryContext.scope || entryContext.scope === gameDayScope) && (!entryContext.year || Number(entryContext.year) === Number(timeYear)) ? entryContext : null;
         const savedSource = ['central', 'dashboard'].includes(profileEntry?.sourceTab) ? profileEntry.sourceTab : null;
         const sameOrigin = origin?.scope === gameDayScope && origin.year === timeYear
             && (!profileEntry || String(profileEntry.rosterId) === String(origin.rosterId));
@@ -1367,7 +1410,9 @@
             // Format-aware: ROS values in redraft, dynasty elsewhere.
             const scores = (window.App?.PlayerValue?.valueMap ? window.App.PlayerValue.valueMap() : null) || LI.playerScores || {};
             const myPlayers = myRoster?.players || [];
-            const profile = LI.ownerProfiles?.[myRoster?.roster_id];
+            const sourceLeague = currentLeague?.league_id ?? currentLeague?.id;
+            const profile = sourceLeague != null && String(LI.sourceLeagueId) === String(sourceLeague)
+                ? LI.ownerProfiles?.[myRoster?.roster_id] : null;
             switch(kpiKey) {
                 case 'contender-rank': {
                     // PPG-based rank — how competitive are you right now?
@@ -1375,48 +1420,26 @@
                     const rp = league2?.roster_positions || [];
                     const ppgRanks = (league2.rosters || []).map(r => {
                         const ppg = typeof window.App?.calcOptimalPPG === 'function'
-                            ? window.App.calcOptimalPPG(r.players || [], playersData, window.S?.playerStats || {}, rp)
-                            : 0;
+                            ? window.App.calcOptimalPPG(r.players || [], playersData, window.S?.playerStats || {}, rp, r)
+                            : null;
                         return { rid: r.roster_id, ppg };
-                    }).sort((a, b) => b.ppg - a.ppg);
-                    // Offseason fallback: if all PPGs are 0, estimate from DHQ values
-                    if (ppgRanks.every(r => r.ppg === 0)) {
-                        ppgRanks.forEach(r => {
-                            const roster = (currentLeague.rosters || []).find(ros => ros.roster_id === r.rid);
-                            const totalDHQ = (roster?.players || []).reduce((s, pid) => s + (scores[pid] || 0), 0);
-                            r.ppg = Math.round(totalDHQ / 550); // Same fallback as health score
-                        });
-                        ppgRanks.sort((a, b) => b.ppg - a.ppg);
-                    }
-                    const myPPG = ppgRanks.find(r => r.rid === myRoster?.roster_id)?.ppg || 0;
+                    }).filter(r => Number.isFinite(r.ppg)).sort((a, b) => b.ppg - a.ppg);
+                    const myPPG = ppgRanks.find(r => r.rid === myRoster?.roster_id)?.ppg;
+                    if (myPPG == null) return { value: '—', sub: 'Incomplete lineup' };
                     const cRank = ppgRanks.findIndex(r => r.rid === myRoster?.roster_id) + 1;
                     const allPPGs = ppgRanks.map(r => r.ppg).sort((a, b) => a - b);
-                    return { value: '#' + (cRank || '?') + '/' + standings.length, sub: myPPG > 0 ? 'Win-now rank by ' + myPPG.toFixed(1) + ' PPG' : 'Win-now rank by starter PPG', color: cRank <= 3 ? 'var(--k-2ecc71, #2ecc71)' : cRank <= 6 ? 'var(--gold)' : 'var(--k-e74c3c, #e74c3c)', sparkData: allPPGs };
+                    return { value: '#' + cRank + '/' + ppgRanks.length, sub: myPPG.toFixed(1) + ' PPG', color: cRank <= 3 ? 'var(--k-2ecc71, #2ecc71)' : cRank <= 6 ? 'var(--gold)' : 'var(--k-e74c3c, #e74c3c)', sparkData: allPPGs };
                 }
                 case 'dynasty-rank': {
                     // Total DHQ rank — long-term dynasty strength (players + pick capital)
                     const dVals = (currentLeague.rosters || []).map(r => {
                         const playerDHQ = (r.players || []).reduce((s, pid) => s + (scores[pid] || 0), 0);
-                        // Add pick capital value
-                        let pickDHQ = 0;
-                        {
-                            const totalTeams = (currentLeague.rosters || []).length || 16;
-                            const draftRounds = currentLeague.settings?.draft_rounds || 5;
-                            const leagueSeason = parseInt(currentLeague.season) || new Date().getFullYear();
-                            for (let yr = leagueSeason; yr <= leagueSeason + 2; yr++) {
-                                for (let rd = 1; rd <= draftRounds; rd++) {
-                                    const pv = typeof getIndustryPickValue === 'function' ? getIndustryPickValue((rd - 1) * totalTeams + Math.ceil(totalTeams / 2), totalTeams, draftRounds) : window.App.PlayerValue?.getPickValue?.(yr, rd, totalTeams) ?? 0;
-                                    const tradedAway = (window.S?.tradedPicks || []).find(p => parseInt(p.season) === yr && p.round === rd && p.roster_id === r.roster_id && p.owner_id !== r.roster_id);
-                                    if (!tradedAway) pickDHQ += pv;
-                                    const acquired = (window.S?.tradedPicks || []).filter(p => parseInt(p.season) === yr && p.round === rd && p.owner_id === r.roster_id && p.roster_id !== r.roster_id);
-                                    acquired.forEach(() => { pickDHQ += pv; });
-                                }
-                            }
-                        }
-                        return { rid: r.roster_id, total: playerDHQ + pickDHQ };
+                        const rights = window.App.TeamComparison.draftCapital({league:currentLeague,roster:r});
+                        return { rid:r.roster_id, total:playerDHQ + (rights.totalValue ?? 0), ready: rights.complete && rights.valued };
                     }).sort((a, b) => b.total - a.total);
+                    if (!dVals.length || dVals.some(t => !t.ready)) return {value:'—', sub:'Incomplete draft capital'};
                     const myDTotal = dVals.find(r => r.rid === myRoster?.roster_id)?.total || 0;
-                    const dRank = dVals.findIndex(r => r.rid === myRoster?.roster_id) + 1;
+                    const dRank = dVals.findIndex(r => r.total === myDTotal) + 1;
                     const allDVals = dVals.map(r => r.total).sort((a, b) => a - b);
                     return { value: '#' + (dRank || '?') + '/' + standings.length, sub: myDTotal > 0 ? Math.round(myDTotal / 1000) + 'K total assets' : 'Dynasty rank', color: dRank <= 3 ? 'var(--k-2ecc71, #2ecc71)' : dRank <= 6 ? 'var(--gold)' : 'var(--k-e74c3c, #e74c3c)', sparkData: allDVals };
                 }
@@ -1457,22 +1480,20 @@
                     return { value: pct + '%', sub: 'In top 5 players', color: pct >= 65 ? 'var(--k-e74c3c, #e74c3c)' : pct >= 50 ? 'var(--gold)' : 'var(--k-2ecc71, #2ecc71)' };
                 }
                 case 'hit-rate': {
-                    if (!profile || !profile.trades) return { value: '\u2014', sub: 'Trade win rate', color: 'var(--silver)' };
+                    if (!profile || !profile.trades) return { value: '—', sub: 'No graded trades', color: 'var(--silver)' };
                     const total = (profile.tradesWon || 0) + (profile.tradesLost || 0) + (profile.tradesFair || 0);
-                    const rate = total > 0 ? Math.round(((profile.tradesWon || 0) + (profile.tradesFair || 0)) / total * 100) : 0;
-                    return { value: rate + '%', sub: 'Win/fair rate', color: rate >= 60 ? 'var(--k-2ecc71, #2ecc71)' : rate >= 40 ? 'var(--gold)' : 'var(--k-e74c3c, #e74c3c)' };
+                    if (!total) return { value: '—', sub: 'No graded trades', color: 'var(--silver)' };
+                    const rate = Math.round(((profile.tradesWon || 0) + (profile.tradesFair || 0)) / total * 100);
+                    return { value: rate + '%', sub: total + ' graded', color: rate >= 60 ? 'var(--k-2ecc71, #2ecc71)' : rate >= 40 ? 'var(--gold)' : 'var(--k-e74c3c, #e74c3c)' };
                 }
                 case 'faab-efficiency': {
-                    const budget = myRoster?.settings?.waiver_budget || 0;
-                    const spent = myRoster?.settings?.waiver_budget_used || 0;
-                    if (!budget) return { value: '\u2014', sub: 'No FAAB', color: 'var(--silver)' };
-                    const remaining = budget - spent;
+                    const { budget,remaining,isFAAB } = window.App.FaabPolicy.read(currentLeague,myRoster);
+                    if (remaining == null) return { value:'—', sub:!isFAAB && budget===0 ? 'No FAAB' : 'Balance unavailable', color:'var(--silver)' };
                     return { value: '$' + remaining, sub: '$' + budget + ' budget', color: remaining > budget * 0.5 ? 'var(--k-2ecc71, #2ecc71)' : remaining > budget * 0.25 ? 'var(--gold)' : 'var(--k-e74c3c, #e74c3c)' };
                 }
                 case 'net-trade': {
-                    if (!profile) return { value: '\u2014', sub: 'Net DHQ/trade', color: 'var(--silver)' };
-                    const avg = profile.avgValueDiff || 0;
-                    return { value: (avg >= 0 ? '+' : '') + Math.round(avg), sub: 'Avg per trade', color: avg >= 100 ? 'var(--k-2ecc71, #2ecc71)' : avg >= 0 ? 'var(--gold)' : 'var(--k-e74c3c, #e74c3c)' };
+                    const {average: avg, label, coverage} = window.App.tradePriceSummary(profile);
+                    return { value: label, sub: coverage, color: !avg ? 'var(--silver)' : avg >= 100 ? 'var(--k-2ecc71, #2ecc71)' : avg >= 0 ? 'var(--gold)' : 'var(--k-e74c3c, #e74c3c)' };
                 }
                 case 'trade-velocity': {
                     if (!profile) return { value: '\u2014', sub: 'Trades', color: 'var(--silver)' };
@@ -1612,27 +1633,8 @@
                     return { value: trades, sub: 'Trades this cycle', color: trades >= 5 ? 'var(--k-2ecc71, #2ecc71)' : trades >= 2 ? 'var(--gold)' : 'var(--silver)' };
                 }
                 case 'pick-capital': {
-                    let totalPickValue = 0;
-                    let pickCount = 0;
-                    const totalTeams = (currentLeague.rosters || []).length || 16;
-                    const draftRounds = currentLeague.settings?.draft_rounds || 5;
-                    const leagueSeason = parseInt(currentLeague.season) || new Date().getFullYear();
-                    const tp = window.S?.tradedPicks || [];
-                    for (let yr = leagueSeason; yr <= leagueSeason + 2; yr++) {
-                        for (let rd = 1; rd <= draftRounds; rd++) {
-                            const tradedAway = tp.find(p => parseInt(p.season) === yr && p.round === rd && p.roster_id === myRoster?.roster_id && p.owner_id !== myRoster?.roster_id);
-                            if (!tradedAway) {
-                                totalPickValue += typeof getIndustryPickValue === 'function' ? getIndustryPickValue((rd - 1) * totalTeams + Math.ceil(totalTeams / 2), totalTeams, draftRounds) : window.App.PlayerValue?.getPickValue?.(yr, rd, totalTeams) ?? 0;
-                                pickCount++;
-                            }
-                            const acquired = tp.filter(p => parseInt(p.season) === yr && p.round === rd && p.owner_id === myRoster?.roster_id && p.roster_id !== myRoster?.roster_id);
-                            acquired.forEach(() => {
-                                totalPickValue += typeof getIndustryPickValue === 'function' ? getIndustryPickValue((rd - 1) * totalTeams + Math.ceil(totalTeams / 2), totalTeams, draftRounds) : window.App.PlayerValue?.getPickValue?.(yr, rd, totalTeams) ?? 0;
-                                pickCount++;
-                            });
-                        }
-                    }
-                    return { value: totalPickValue > 0 ? Math.round(totalPickValue / 1000) + 'K' : '\u2014', sub: pickCount + ' picks over 3 years', color: totalPickValue >= 20000 ? 'var(--k-2ecc71, #2ecc71)' : totalPickValue >= 10000 ? 'var(--gold)' : 'var(--k-e74c3c, #e74c3c)' };
+                    const cap = window.App.TeamComparison.draftCapital({league:currentLeague,roster:myRoster});
+                    return {value:cap.valued ? cap.totalValue.toLocaleString() : '—', sub:cap.label, color:'var(--gold)'};
                 }
                 case 'trade-leverage': {
                     const assess = typeof window.assessTeamFromGlobal === 'function' ? window.assessTeamFromGlobal(myRoster?.roster_id) : null;
@@ -1939,7 +1941,7 @@
                 } catch (e) { window.wrLog('refresh.cleanup', e); }
                 window.App?.clearDataCaches?.();
                 window.Sleeper?.clearSeasonCaches?.();
-                if (window.App) { window.App.LI = {}; window.App.LI_LOADED = false; window._liLoading = false; }
+                window.App?.invalidateLeagueIntel?.();
                 await loadLeagueDetails();
             } finally {
                 refreshInFlightRef.current = false;
@@ -1950,6 +1952,12 @@
         async function loadLeagueDetails() {
             // New full load supersedes any in-flight background revalidation.
             const loadSeq = ++loadSeqRef.current;
+            const account = window.OD?.getCurrentUserId?.() ?? null;
+            const currentLoad = () => loadSeq === loadSeqRef.current && account === (window.OD?.getCurrentUserId?.() ?? null);
+            const nextLeagueId = String(currentLeague.id || currentLeague.league_id);
+            if (String(window.S?.currentLeagueId) !== nextLeagueId || (!currentLeague._mfl && String(window.S?.myUserId) !== String(sleeperUserId))) {
+                window.App?.invalidateLeagueIntel?.();
+            }
             try {
                 // Clear assessment caches for THIS league so health scores compute fresh.
                 // Key by league ID — switching back to a previously-loaded league can
@@ -2026,6 +2034,7 @@
 
                 // Hydrate the league through the provider — single call
                 // that replaces the old per-platform fetch pipelines.
+                if (!currentLoad()) return;
                 const hydrated = await provider.hydrate(currentLeague, {
                     sleeperPlayers,
                     currentWeek,
@@ -2034,27 +2043,27 @@
                     nflState,
                 });
 
-                if (loadSeq !== loadSeqRef.current) return;
+                if (!currentLoad()) return;
                 applyHydrated(hydrated, { provider, sleeperPlayers, nflState, currentWeek, myRosterData, background: false });
 
                 // Register the background revalidator (audit:refresh-stale step 4).
                 // WR.Sync calls it on tab return / focus / in-season interval:
                 // re-hydrate with the memoized player DB + a FRESH nfl state, then
-                // re-apply. Stale-while-revalidate — background syncs never clear
-                // or reload LI (values keep their own 8h/manual cadence) and never
+                // re-apply. Refresh values only for an expired or changed scope. Never
                 // touch loading/loadStage. loadSeq mirrors the _wppFetchToken
                 // pattern: a league switch or manual refresh invalidates any
                 // in-flight background sync from the previous load.
                 if (window.WR?.Sync?.registerRevalidator) {
                     const bgLeagueId = currentLeague.id || currentLeague.league_id;
                     window.WR.Sync.registerRevalidator(async () => {
-                        if (loadSeq !== loadSeqRef.current) return;
+                        if (!currentLoad()) return;
                         const [bgPlayers, bgStateRaw] = await Promise.all([
                             fetchAllPlayers().catch(() => sleeperPlayers),                 // memoized player DB
                             fetchJSON(`${SLEEPER_BASE_URL}/state/nfl`).catch(() => ({})),  // always fresh — week-rollover source
                         ]);
                         const bgNfl = (bgStateRaw && Object.keys(bgStateRaw).length) ? bgStateRaw : (window.S?.nflState || nflState);
                         const bgWeek = bgNfl?.week || bgNfl?.display_week || window.S?.currentWeek || currentWeek;
+                        if (!currentLoad()) return;
                         const bgHydrated = await provider.hydrate(currentLeague, {
                             sleeperPlayers: bgPlayers,
                             currentWeek: bgWeek,
@@ -2062,7 +2071,7 @@
                             prevSeason: STATS_YEAR,
                             nflState: bgNfl,
                         });
-                        if (loadSeq !== loadSeqRef.current) return;
+                        if (!currentLoad()) return;
                         if (window.S?.currentLeagueId && String(window.S.currentLeagueId) !== String(bgLeagueId)) return;
                         // Integrity gate (background only): hydrate's inner fetches
                         // degrade to {}/[] on failure, so a network blip could
@@ -2079,6 +2088,13 @@
                             throw new Error('Background revalidation returned empty rosters/users — keeping current data');
                         }
                         applyHydrated(bgHydrated, { provider, sleeperPlayers: bgPlayers, nflState: bgNfl, currentWeek: bgWeek, myRosterData, background: true });
+                        if (window.App?.loadLeagueIntel && !window.App.leagueIntelReady?.()) {
+                            await window.App.loadLeagueIntel();
+                            if (!currentLoad() || String(window.S?.currentLeagueId) !== nextLeagueId) return;
+                            if (!window.App.leagueIntelReady?.()) throw new Error('League values unavailable');
+                            setTimeRecomputeTs(Date.now());
+                            window.dispatchEvent(new CustomEvent('wr:league-values-loaded'));
+                        }
                     });
                 }
 
@@ -2090,24 +2106,29 @@
                 // Yield to the browser so the render commits before DHQ blocks
                 await new Promise(r => setTimeout(r, 0));
 
-                if (typeof window.App?.loadLeagueIntel === 'function' && (!window.App.LI_LOADED || String(window.App.LI?.sourceLeagueId || '') !== String(currentLeague.id || currentLeague.league_id))) {
-                    setDhqStatus({ loading: true, step: 'Analyzing league history...', progress: 20 });
+                if (!currentLoad() || String(window.S?.currentLeagueId) !== nextLeagueId) return;
+                if (typeof window.App?.loadLeagueIntel === 'function' && !window.App.leagueIntelReady?.()) {
+                    setDhqStatus({ loading: true, step: 'Analyzing league history…' });
                     try {
                         await window.App.loadLeagueIntel();
+                        if (!currentLoad() || String(window.S?.currentLeagueId) !== nextLeagueId) return;
+                        if (!window.App.leagueIntelReady?.()) throw new Error('League values unavailable');
                         window.dispatchEvent(new CustomEvent('wr:league-values-loaded'));
                         console.log('[War Room] DHQ engine loaded:', Object.keys(window.App.LI?.playerScores || {}).length, 'players valued');
-                        setDhqStatus({ loading: false, step: 'Complete!', progress: 100 });
+                        setDhqStatus({ loading: false, step: '' });
                         setStatsData(prev => ({ ...prev })); // force re-render
                         setTimeRecomputeTs(Date.now()); // refresh KPIs and rankings
                     } catch (e) {
+                        if (!currentLoad()) return;
                         console.warn('[War Room] DHQ engine error:', e);
-                        setDhqStatus({ loading: false, step: 'Error: ' + e.message, progress: 0 });
+                        setDhqStatus({ loading: false, step: '' });
                     }
                 }
 
                 // Load rookie prospect data from enrichment CSVs (fire-and-forget)
                 if (typeof window.loadRookieProspects === 'function') {
                     window.loadRookieProspects().then(cache => {
+                        if (!currentLoad()) return;
                         console.log('[War Room] Rookie enrichment loaded:', cache?.count || 0, 'prospects');
                         setTimeRecomputeTs(Date.now()); // refresh to show enriched data
                     }).catch(e => console.warn('[War Room] Rookie data load failed:', e));
@@ -2116,7 +2137,7 @@
                 // Load player tags (syncs with ReconAI)
                 if (window.OD?.loadPlayerTags) {
                     window.OD.loadPlayerTags(currentLeague.id || currentLeague.league_id).then(tags => {
-                        if (loadSeq !== loadSeqRef.current) return;
+                        if (!currentLoad()) return;
                         window._playerTags = tags || {};
                         setTimeRecomputeTs(Date.now()); // force re-render to show tags
                     }).catch(err => window.wrLog('tags.load', err));
@@ -2129,12 +2150,12 @@
                 // Load league docs context for commissioner mode (fire-and-forget)
                 if (window.OD?.getLeagueDocsContext) {
                     window.OD.getLeagueDocsContext(currentLeague.id || currentLeague.league_id).then(ctx => {
-                        if (ctx) window._leagueDocsContext = ctx;
+                        if (currentLoad() && ctx) window._leagueDocsContext = ctx;
                     }).catch(() => {});
                 }
 
             } catch (err) {
-                if (loadSeq !== loadSeqRef.current) return;
+                if (!currentLoad()) return;
                 console.error('Failed to load league details:', err);
                 setError(err.message || 'Failed to load league details');
                 setLoading(false);
@@ -2146,11 +2167,11 @@
         // Commits a provider.hydrate() result to React state + the window.S
         // bridge. Shared by the full loadLeagueDetails path and the WR.Sync
         // background revalidator. background:true = stale-while-revalidate
-        // refresh: skips the load-stage UI and NEVER touches LeagueIntel —
-        // rosters/matchups/transactions stay fresh while DHQ values keep
-        // their own 8h/manual cadence. Errors propagate to the caller
+        // refresh skips the load-stage UI. Changed price inputs invalidate
+        // the previous board before consumers run. Errors propagate to the caller
         // (loadLeagueDetails' catch sets the error UI; WR.Sync logs).
         function applyHydrated(hydrated, { provider, sleeperPlayers, nflState, currentWeek, myRosterData, background = false }) {
+            const connectedSeason = currentLeague.season || activeYear;
             // Pull enrichment out of _extras (Sleeper only — others empty)
             const stats       = hydrated._extras?.stats       || {};
             const projections = hydrated._extras?.projections || {};
@@ -2176,6 +2197,28 @@
             // won't re-render from this mutation, but setStatsData /
             // setSeasonCtxData below trigger re-renders anyway.
             currentLeague.rosters = rosters;
+            // Retry verified ownership and consumption together. The hydrate
+            // fallback [] is not proof that no transfers took place.
+            if (provider.id === 'mfl') {
+                currentLeague.drafts = hydrated.drafts || [];
+                currentLeague._mflFuturePicks = hydrated._extras?.mflFuturePicks || null;
+                const native = window.App.TeamComparison.mflContext(currentLeague);
+                Object.assign(currentLeague,native || {_nativeDraft:null,tradedPicks:undefined,_pickFeedState:'unavailable',
+                    _draftInventory:undefined,_draftInventoryState:'unavailable'});
+            }
+            if (provider.id === 'sleeper' && window.App?.TeamComparisonData && [1,2].includes(Number(currentLeague.settings?.type))) {
+                const seq = loadSeqRef.current;
+                const isCurrent = () => seq === loadSeqRef.current && currentLeague.rosters === rosters;
+                window.App.TeamComparisonData.load(currentLeague, {isCurrent, force:background}).then(snapshot => {
+                    if (!isCurrent() || snapshot.status === 'cancelled') return;
+                    Object.assign(currentLeague, snapshot.context);
+                    if (String(window.S?.currentLeagueId) === String(currentLeague.id || currentLeague.league_id)) {
+                        const active = window.S.leagues?.find(l => String(l.league_id) === String(window.S.currentLeagueId));
+                        if (active) Object.assign(active,snapshot.context);
+                    }
+                    setTimeRecomputeTs(Date.now());
+                }).catch(err => window.wrLog?.('picks.load',err));
+            }
             if (leagueUsers.length) currentLeague.users = leagueUsers;
 
             // Re-resolve myRosterData now that rosters may have changed
@@ -2188,6 +2231,7 @@
             setStatsData(stats);
             setProjectionsData(projections);
             setStats2025Data(prevStats);
+            setBasePlayersData(players);
             setPlayersData(players);
             if (!background) setLoadStage('Computing values...');
 
@@ -2212,17 +2256,17 @@
                 window.S.leagueUsers = leagueUsers;
                 window.S.leagues = [{ ...currentLeague, league_id: currentLeague.league_id || currentLeague.id }];
                 const pointsLeagueId = currentLeague.id || currentLeague.league_id;
-                const pointsScope = window.App.WeeklyProj.weeklyPointsScope(pointsLeagueId, activeYear, currentLeague.scoring_settings);
+                const pointsScope = window.App.WeeklyProj.weeklyPointsScope(pointsLeagueId, connectedSeason, currentLeague.scoring_settings);
                 if (window.S.weeklyPlayerPointsScope !== pointsScope) {
                     window.S.weeklyPlayerPoints = {};
                     window.S.weeklyPlayerPlayed = {};
                     window.S.weeklyPlayerPointsComplete = false;
                     window.S.weeklyPlayerPointsLeagueId = null;
                     window.S.weeklyPlayerPointsScope = pointsScope;
-                    window.S.weeklyPlayerPointsSeason = activeYear;
+                    window.S.weeklyPlayerPointsSeason = connectedSeason;
                 }
                 window.S.currentLeagueId = pointsLeagueId;
-                window.S.season = activeYear;
+                window.S.season = connectedSeason;
                 window.S.nflState = hydrated.nflState && Object.keys(hydrated.nflState).length ? hydrated.nflState : nflState;
                 window.S.currentWeek = currentWeek;
                 window.S.tradedPicks = window.App?.normalizeTradedPicks
@@ -2236,7 +2280,7 @@
 
                 // Completed NFL logs fill history gaps for recent pickups; league
                 // matchup actuals preserve custom scoring wherever available.
-                const throughWeek = Number(activeYear) < Number(window.S.nflState?.season) || window.S.nflState?.season_type === 'post'
+                const throughWeek = Number(connectedSeason) < Number(window.S.nflState?.season) || window.S.nflState?.season_type === 'post'
                     ? 18 : window.S.nflState?.season_type === 'pre' ? 0 : Math.max(0, Math.min(18, currentWeek - 1));
                 window.S.weeklyPlayerPointsThroughWeek = throughWeek;
                 const pointsFresh = wppFetchedAtRef.current.scope === pointsScope
@@ -2246,7 +2290,7 @@
                     const fetchToken = (window._wppFetchToken = (window._wppFetchToken || 0) + 1);
                     window.S.weeklyPlayerPointsComplete = false;
                     window.App.WeeklyProj.loadWeeklyPoints({
-                        leagueId: pointsLeagueId, season: activeYear, throughWeek, scoring: currentLeague.scoring_settings,
+                        leagueId: pointsLeagueId, season: connectedSeason, throughWeek, scoring: currentLeague.scoring_settings,
                         previousPoints: window.S.weeklyPlayerPoints, previousPlayed: window.S.weeklyPlayerPlayed,
                     }).then(history => {
                         if (fetchToken !== window._wppFetchToken || window.S?.weeklyPlayerPointsScope !== pointsScope) return;
@@ -2255,11 +2299,12 @@
                         window.S.weeklyPlayerPointsLeagueId = pointsLeagueId;
                         window.S.weeklyPlayerPointsComplete = history.complete === true;
                         if (history.complete) wppFetchedAtRef.current = { ts: Date.now(), scope: pointsScope, throughWeek };
-                        window.dispatchEvent(new CustomEvent('wr:weekly-points-loaded', { detail: { leagueId: pointsLeagueId, season: activeYear } }));
+                        window.dispatchEvent(new CustomEvent('wr:weekly-points-loaded', { detail: { leagueId: pointsLeagueId, season: connectedSeason } }));
                     }).catch(e => window.wrLog?.('weekly-points.load', e));
                 }
                 window.S.myRosterId = myRoster?.roster_id;
                 window.S.platform = provider.id;   // canonical marker
+                window.S.playerCrosswalk = hydrated.playerCrosswalk || null;
                 const _isNonSleeper = provider.id !== 'sleeper';
                 window.S.myUserId = _isNonSleeper
                     ? (myRoster?.owner_id || currentLeague._mflFranchiseId || sleeperUserId)
@@ -2267,27 +2312,23 @@
                 const _userId = window.S.myUserId;
                 const _userName = _isNonSleeper ? (myRoster?._owner_name || 'Owner') : (sleeperUsername || '');
                 window.S.user = { user_id: _userId, display_name: _userName, username: _userName };
+                if (window.App.LI_LOADED && !window.App.leagueIntelReady?.()) window.App.invalidateLeagueIntel?.();
 
                 // Bridge helper functions for dhq-ai.js context builders
                 const _p = players || {};
-                window.myR = () => (window.S.rosters || []).find(r => r.roster_id === window.S.myRosterId);
+                window.myR = () => (window.S.rosters || []).find(r => String(r.roster_id) === String(window.S.myRosterId));
                 window.pName = pid => _p[pid]?.full_name || pid;
                 window.pPos = pid => _p[pid]?.position || '';
                 window.pAge = pid => _p[pid]?.age || 0;
                 window.pM = pos => { if (['DE','DT'].includes(pos)) return 'DL'; if (['CB','S','FS','SS'].includes(pos)) return 'DB'; if (['OLB','ILB','MLB'].includes(pos)) return 'LB'; return pos; };
                 window.dynastyValue = pid => window.App?.LI?.playerScores?.[pid] || 0;
                 window.getFAAB = () => {
-                    const league = window.S.leagues?.[0];
-                    const my = window.myR();
-                    const isFAAB = (league?.settings?.waiver_type === 2) || (league?.settings?.waiver_budget > 0);
-                    const budget = isFAAB ? (league?.settings?.waiver_budget || 0) : 0;
-                    const spent = my?.settings?.waiver_budget_used || 0;
-                    // GM Strategy's minimum-bid override wins over the imported
-                    // platform setting (some leagues/platforms don't expose it
-                    // reliably) — this is what Alex/AI FAAB advice reads.
-                    const gmFaabEff = window.WR?.GmMode?.effects?.(league?.league_id || league?.id) || {};
-                    const minBid = isFAAB ? (gmFaabEff.faabMinBid || (league?.settings?.waiver_budget_min ?? 0)) : 0;
-                    return { budget, spent, remaining: Math.max(0, budget - spent), isFAAB, minBid };
+                    const state = window.S, league = state.leagues?.find(l =>
+                        state.currentLeagueId != null && String(l.league_id ?? l.id) === String(state.currentLeagueId))
+                        || (state.currentLeagueId == null && state.leagues?.length === 1 ? state.leagues[0] : null);
+                    const result = window.App.FaabPolicy.read(league, league ? window.myR() : null);
+                    const permission = league && window.App.RecommendationEligibility?.check?.(league, window.myR(), 'waiver');
+                    return { ...result, bidEligible: result.bidEligible && permission?.ok !== false };
                 };
                 window.loadMentality = () => {
                     const gm = window._wrGmStrategy || {};
@@ -2310,29 +2351,20 @@
                 window.S.apiKey = '';
                 window.S.aiProvider = window.DHQAI?.get()?.provider || 'gemini';
 
-                // Bridge stats data — use prevStats (2025) as base, overlay current season
+                // Year, league rules and position travel with each season.
+                const observed = (pid, raw, season) => window.calcFantasyPts.observed(raw, currentLeague.scoring_settings || {}, players[pid]?.position, { season, nativeOnly: provider.id === 'mfl' });
                 Object.entries(prevStats).forEach(([pid, s]) => {
-                    if (!window.S.playerStats[pid]) window.S.playerStats[pid] = {};
-                    const pts = calcRawPts(s);
-                    const gp = s.gp || 0;
-                    window.S.playerStats[pid].prevTotal = pts ? Math.round(pts * 10) / 10 : 0;
-                    window.S.playerStats[pid].prevAvg = gp > 0 ? Math.round(pts / gp * 10) / 10 : 0;
-                    window.S.playerStats[pid].prevRawStats = s;
+                    const { points, ppg } = observed(pid, s, STATS_YEAR);
+                    window.S.playerStats[pid] = { prevTotal: points, prevAvg: ppg, prevRawStats: s };
                 });
-                // Overlay current season stats if available
                 Object.entries(stats).forEach(([pid, s]) => {
-                    if (!window.S.playerStats[pid]) window.S.playerStats[pid] = {};
-                    const pts = calcRawPts(s);
-                    const gp = s.gp || 0;
-                    if (gp > 0) {
-                        window.S.playerStats[pid].seasonTotal = pts ? Math.round(pts * 10) / 10 : 0;
-                        window.S.playerStats[pid].seasonAvg = Math.round(pts / gp * 10) / 10;
-                    }
+                    const { points, ppg } = observed(pid, s, connectedSeason);
+                    Object.assign(window.S.playerStats[pid] ||= {}, { seasonTotal: points, seasonAvg: ppg, curRawStats: s });
                 });
 
                 // Mirror to SeasonContext so tab components can use React state
                 setSeasonCtxData({
-                    season: activeYear,
+                    season: connectedSeason,
                     playerStats: window.S.playerStats,
                     tradedPicks: tradedPicks || [],
                     rosters: currentLeague.rosters || [],
@@ -2509,8 +2541,8 @@
         // Mirrors the Team Comps page's fantasyPointsFromScoring() approach:
         // always use scoring_settings when available so IDP defensive stats aren't
         // silently zeroed out by Sleeper's pre-calculated pts_half_ppr = 0.
-        function calcRawPts(s) {
-            return window.App.calcRawPts(s, currentLeague?.scoring_settings);
+        function calcRawPts(s, position, season) {
+            return window.App.calcRawPts(s, currentLeague?.scoring_settings || {}, position, { season });
         }
 
         function getPlayerStats(playerId) {
@@ -2523,7 +2555,7 @@
             const yrs = player?.years_exp != null ? player.years_exp : '-';
 
             // Fantasy points — uses league scoring_settings for IDP players
-            const rawPts = calcRawPts(s);
+            const rawPts = calcRawPts(s, player?.position, stats2025Data[playerId] ? STATS_YEAR : timeYear);
             const pts = rawPts !== null ? Number(rawPts).toFixed(1) : '-';
 
             // Games played
@@ -2537,7 +2569,7 @@
 
             // Projected points — use Sleeper projections when available, otherwise 2025 season totals
             const rawProj = p ? (p.pts_half_ppr ?? p.pts_ppr ?? p.pts_std ?? null) : null;
-            const rawPts2025 = calcRawPts(stats2025Data[playerId]);
+            const rawPts2025 = calcRawPts(stats2025Data[playerId], player?.position, STATS_YEAR);
             const proj = rawProj !== null ? Number(rawProj).toFixed(1) : (rawPts2025 !== null ? Number(rawPts2025).toFixed(1) : '-');
 
             return { yrs, pts, gp, avg, proj };
@@ -2575,6 +2607,27 @@
             return user?.display_name || user?.username || 'Unknown';
         }
 
+
+        React.useLayoutEffect(() => {
+            const host = leagueShellRef.current;
+            if (!standardLeague || !host || typeof ResizeObserver === 'undefined') return;
+            const topbar = host.querySelector('.wr-main-content > .header');
+            const dock = host.querySelector('.wr-phone-dock');
+            const update = () => {
+                const top = topbar && getComputedStyle(topbar).position === 'sticky' ? topbar.offsetHeight : 0;
+                host.style.setProperty('--sport-measured-top', top + 'px');
+                if (dock) host.style.setProperty('--sport-measured-dock', dock.offsetHeight + 'px');
+            };
+            const observer = new ResizeObserver(update);
+            if (topbar) observer.observe(topbar);
+            if (dock) observer.observe(dock);
+            update();
+            return () => {
+                observer.disconnect();
+                host.style.removeProperty('--sport-measured-top');
+                host.style.removeProperty('--sport-measured-dock');
+            };
+        }, [error, loading, standardLeague, alexVp.isPhone, alexVp.isTablet, alexVp.kbOpen, viewTab]);
 
         if (error) {
             return (
@@ -2807,6 +2860,7 @@
             // Deduplicate by transaction_id
             const seen = new Set();
             const txns = allTxns.filter(t => {
+                if (!window.App.FaabPolicy.isComplete(t,currentLeague)) return false;
                 const key = t.transaction_id || (t.created + '-' + t.type);
                 if (seen.has(key)) return false;
                 seen.add(key);
@@ -2817,10 +2871,10 @@
             for (const t of txns) {
                 const addOwner = getAddOwner(t, pid);
                 if ((t.type === 'waiver' || t.type === 'free_agent') && addOwner != null && sameRoster(addOwner, rosterId)) {
-                    const cost = t.settings?.waiver_bid || 0;
+                    const cost = t.type === 'waiver' ? window.App.FaabPolicy.amount(t.settings?.waiver_bid) : null;
                     const d = txnDate(t.created);
                     const date = fmtDate(d);
-                    return { method: t.type === 'waiver' ? 'Waiver' : 'FA', date, cost: cost > 0 ? '$' + cost : '', season: d ? String(d.getFullYear()) : '', week: t.leg || t.week || 0 };
+                    return { method: t.type === 'waiver' ? 'Waiver' : 'FA', date, cost: cost != null ? '$' + cost : '', season: d ? String(d.getFullYear()) : '', week: t.leg || t.week || 0 };
                 }
             }
             // Check trades — search LI trade history
@@ -2833,7 +2887,7 @@
                     const week = t.week || '';
                     // Identify partner (other roster on the trade)
                     const partners = (t.roster_ids || Object.keys(t.sides)).filter(r => String(r) !== String(rosterId));
-                    const partnerRid = partners[0];
+                    const partnerRid = t.legs?.find(l => l.type === 'player' && String(l.asset) === String(pid) && l.to === String(rosterId))?.from ?? (partners.length === 1 ? partners[0] : null);
                     // window.S.leagueUsers is the canonical key (set in the hydrate
                     // block above). Using .users used to silently return no match.
                     const users = window.S?.leagueUsers || [];
@@ -2944,9 +2998,9 @@
             }
             setLeagueSelectedTeam(team);
             setLeagueViewMode('roster');
-            setActiveTab('league-team', retainTeamSource ? { rosterId: team.rosterId, sourceTab: viewTab, year: timeYear } : null);
+            setActiveTab('league-team', { rosterId: team.rosterId, sourceTab: retainTeamSource ? viewTab : null, year: timeYear });
         };
-        let profileTeam = leagueSelectedTeam;
+        let profileTeam = viewTab === 'league-team' && !profileEntry ? null : leagueSelectedTeam;
         if (profileEntry?.rosterId != null && String(profileTeam?.rosterId) !== String(profileEntry.rosterId)) {
             profileTeam = teamForRoster(profileEntry.rosterId);
         }
@@ -2984,42 +3038,7 @@
         return (
           <window.App.SeasonContext.Provider value={_seasonCtxValue}>
             <div ref={leagueShellRef} className={'app-container wr-mission-control wr-mission-v8 ' + (standardLeague ? 'wr-standard-league ' : '') + (desktopCommandExpanded ? 'wr-browser-command-expanded ' : '') + leagueSkinClassName} data-league-skin-type={leagueSkin?.type || 'unknown'} data-league-skin-theme={leagueSkin?.theme?.id || 'war-room-default'} onWheel={rerouteWheelToPage} style={{ paddingBottom: '60px' }}>
-                {/* DHQ Loading Bubble — .wr-dhq-bubble: phone tier repoints it
-                    above the bottom dock (index.html PHONE TIER block). */}
-                {dhqStatus.loading && (
-                    <div className="wr-dhq-bubble" style={{
-                        position: 'fixed', bottom: '24px', left: '80px', zIndex: 300,
-                        background: 'var(--black)', border: '2px solid var(--acc-line3, rgba(212,175,55,0.4))',
-                        borderRadius: '16px', padding: '16px 20px', minWidth: '280px',
-                        boxShadow: '0 8px 32px rgba(0,0,0,0.6)',
-                        animation: 'fadeSlideUp 0.3s ease'
-                    }}>
-                        <style>{`@keyframes fadeSlideUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}@keyframes dhqSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}`}</style>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
-                            <div style={{
-                                width: '20px', height: '20px', border: '2px solid var(--acc-line2, rgba(212,175,55,0.3))',
-                                borderTopColor: 'var(--gold)', borderRadius: '50%',
-                                animation: 'dhqSpin 0.8s linear infinite'
-                            }}></div>
-                            <div>
-                                <div style={{ fontFamily: 'var(--font-body)', fontSize: 'var(--text-body, 1rem)', color: 'var(--gold)', fontWeight: 700, letterSpacing: '0.04em' }}>BUILDING LEAGUE INTELLIGENCE</div>
-                                <div style={{ fontSize: 'var(--text-body, 1rem)', color: 'var(--silver)', marginTop: '2px' }}>{dhqStatus.step}</div>
-                            </div>
-                        </div>
-                        <div style={{ background: 'var(--ov-4, rgba(255,255,255,0.06))', borderRadius: 'var(--card-radius-xs, 5px)', height: '4px', overflow: 'hidden' }}>
-                            <div style={{
-                                width: dhqStatus.progress + '%', height: '100%',
-                                background: 'linear-gradient(90deg, var(--gold), var(--k-f0a500, #f0a500))',
-                                borderRadius: 'var(--card-radius-xs, 5px)', transition: 'width 0.5s ease'
-                            }}></div>
-                        </div>
-                        <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', marginTop: '6px', opacity: 0.6 }}>
-                            {dhqStatus.progress < 50 ? 'Analyzing league history, stats, drafts, and transactions. First load takes ~15 seconds, then it\'s cached.' :
-                             dhqStatus.progress < 80 ? 'Scoring every player in your league\'s scoring system...' :
-                             'Almost done — blending market data and computing trade values.'}
-                        </div>
-                    </div>
-                )}
+                <style>{`@keyframes dhqSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}`}</style>
 
                 {/* Mobile hamburger toggle \u2014 hidden while the phone Alex sheet is
                     open (it would paint above the sheet and toggle the drawer
@@ -3277,14 +3296,15 @@
                             <React.Fragment>
                                 <div className="wr-phone-lhdr" style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, paddingLeft: '2px' }}>
                                     {officeReturnLabel && <button type="button" className="wr-empire-return" onClick={() => onBack()} aria-label={'Back to ' + officeReturnLabel}><span aria-hidden="true">‹</span></button>}
-                                    {!wideLeagueHeader && <button type="button" className="mc-menu-trigger" aria-label="Open all views" aria-haspopup="dialog" onClick={() => window.dispatchEvent(new CustomEvent('wr:phone-menu'))}>
+                                    {!wideLeagueHeader && <button type="button" className="mc-menu-trigger" aria-label="More · Open all views" aria-haspopup="dialog" onClick={() => window.dispatchEvent(new CustomEvent('wr:phone-menu'))}>
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+                                        <span>More</span>
                                     </button>}
-                                    <button type="button" className="mc-league-switch" aria-label="Switch league"
+                                    <button type="button" className="mc-league-switch" aria-label="Switch league" aria-description={currentLeague.name} title={currentLeague.name}
                                         onClick={() => onBack({ leagueSelector: true })}
                                         style={{ flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', minHeight: '44px', padding: 0, border: 0, background: 'transparent', color: 'inherit', font: 'inherit' }}>
                                         <span aria-hidden="true" className="mc-v8-phase-dot" style={{ width: 7, height: 7, borderRadius: '50%', flex: 'none', background: phaseColor }} />
-                                        <span className="mc-v8-league-identity"><small>{wideLeagueHeader ? [headerLeagueType?.label, leagueSkin?.phaseMeta?.label].filter(Boolean).join(' · ') : 'DYNASTY HQ'}</small><strong>{currentLeague.name}</strong></span>
+                                        <span className="mc-v8-league-identity">{wideLeagueHeader && <small>{[headerLeagueType?.label, leagueSkin?.phaseMeta?.label].filter(Boolean).join(' · ')}</small>}<strong>{currentLeague.name}</strong></span>
                                         <span aria-hidden="true" style={{ color: 'var(--text-muted)', fontSize: '0.65rem', flex: 'none' }}>▾</span>
                                     </button>
                                     {wideLeagueHeader && <>
@@ -3625,13 +3645,18 @@
                     })()}
                 </div>}
 
+                {dhqStatus.loading && (
+                    <div role="status" className="wr-history-status" style={{ padding: '6px 0', color: 'var(--silver)', fontSize: '0.875rem' }}>
+                        {dhqStatus.step}
+                    </div>
+                )}
                 <header className="wr-workspace-header">
                     <div className="wr-mobile-workspace">
-                        <h1>{workspaceRoute.label}</h1>
+                        <h1>{workspaceHeading}</h1>
                         {workspace.id !== 'help' && <button type="button" className="wr-mobile-help" onClick={() => { setHelpContext({ tab: viewTab, label: workspaceRoute.label }); setActiveTab('legend'); }} aria-label={'Help with ' + workspaceRoute.label}>Help</button>}
                     </div>
                     <div className="wr-workspace-heading">
-                        <div><h1>{standardLeague ? workspaceRoute.label : workspace.label}</h1>{!standardLeague && workspace.description && <p>{workspace.description}</p>}</div>
+                        <div><h1>{standardLeague ? workspaceHeading : workspace.label}</h1>{!standardLeague && workspace.description && <p>{workspace.description}</p>}</div>
                         <div className="wr-workspace-shortcuts">
                             {standardLeague && !desktopCommandExpanded && workspace.id === 'home' && <button type="button" onClick={() => setActiveTab('lenses')}>Saved views</button>}
                             {!standardLeague && workspace.id === 'home' && workspaceOptions.showGameDay && <button type="button" onClick={() => setActiveTab('lineup')}>Open Game Day</button>}
@@ -3648,6 +3673,8 @@
                         sidebarWidth={standardLeague && !alexVp.isDesktop ? 0 : sidebarWidth}
                         onOpenAllWire={onOpenAllWire}
                         forceOpen={viewTab === 'wire'}
+                        onRequestOpen={topic => setActiveTab('wire', { topic })}
+                        onRequestClose={() => returnFromDetail('dashboard')}
                         currentLeague={currentLeague}
                         standings={standings}
                         transactions={wireMoves?.scope === wireMoveScope ? wireMoves.items : []}
@@ -3659,12 +3686,29 @@
 
                 {/* Existing deep links render in their owning workspace. */}
                 <div className="wr-content-frame" data-view={viewTab}>
+                {standardLeague && !loading && !workspaceOptions.spectator && !retainTeamSource
+                    && isSleeper && currentLeague?.season && window.WR?.EntryIntent
+                    && ['fa', 'trades', 'draft', 'compare'].includes(viewTab) && (
+                    <nav aria-label="Specialist tools" style={{display:'flex', justifyContent:'flex-end', columnGap:16, flexWrap:'wrap', paddingInline:12}}>
+                        {({
+                            fa: [['waivers', 'FAAB planner']],
+                            trades: [['trade', 'Trade calculator']],
+                            draft: [['draft', 'Draft board'], ['scouting', 'CSV scouting']],
+                            compare: [['comparison', 'Weekly projections & history']]
+                        })[viewTab].map(([tool, label]) => (
+                            <a key={tool} style={{display:'inline-flex', alignItems:'center', minHeight:44, color:'var(--gold)', fontWeight:600, fontSize:15}}
+                                href={(window.location.pathname.includes('/dist-preview/') ? '../' : '') + window.WR.EntryIntent.toolUrl(tool, currentLeague.league_id || currentLeague.id, currentLeague.season)}>
+                                {label} <span aria-hidden="true"> ›</span>
+                            </a>
+                        ))}
+                    </nav>
+                )}
                 {retainTeamSource && <div style={{ display: viewTab === 'league-team' ? 'none' : 'contents' }}
                     onClickCapture={event => { teamProfileTrigger.current = event.target.closest('button,[role="button"]') || event.target.closest('tr')?.querySelector('button'); }}>
                     {sourceView === 'central' ? renderCompetition() : dashboardEl(overviewWidgets, true, weeklyOverview)}
                 </div>}
                 {standardLeague && viewTab === 'settings' && sleeperUserId && <LeagueStartPreference accountId={sleeperUserId} />}
-                {!loading && !['analytics', 'league'].includes(activeTab) && viewTab !== activeTab && <p role="status" style={{ color: 'var(--silver)', padding: '0 12px' }}>That view is unavailable for this league. Showing {workspaceRoute.label}.</p>}
+                {!loading && !workspaceOptions.spectator && !['analytics', 'league'].includes(activeTab) && viewTab !== activeTab && <p role="status" style={{ color: 'var(--silver)', padding: '0 12px' }}>That view is unavailable for this league. Showing {workspaceRoute.label}.</p>}
                 {retainTeamSource && viewTab !== 'league-team' ? null : viewTab === 'trades' ? (
                     <TradeCalcTabLazy
                         standardLeague={standardLeague}
@@ -3678,6 +3722,8 @@
                         timeRecomputeTs={timeRecomputeTs}
                         viewMode={viewMode}
                         initialSubTab={tradeSubTab}
+                        routeView={entryContext?.view || 'desk'}
+                        onViewChange={view => setActiveTab('trades', { view })}
                         onSubTabConsumed={() => setTradeSubTab(null)}
                     />
                 ) : viewTab === 'myteam' ? <MyTeamTabLazy
@@ -3688,6 +3734,7 @@
                     playersData={playersData}
                     statsData={statsData}
                     statsSeason={timeYear}
+                    priorStatsSeason={STATS_YEAR}
                     stats2025Data={stats2025Data}
                     standings={standings}
                     sleeperUserId={sleeperUserId}
@@ -3715,8 +3762,8 @@
                     getAcquisitionInfo={getAcquisitionInfo}
                 /> : viewTab === 'lineup' && differentCompetitionYear ? showCompetitionSeason('Game Day') : viewTab === 'lineup' ? <LineupTabLazy
                     standardLeague={standardLeague}
-                    initialView={gameDayEntry?.scope === gameDayScope ? gameDayEntry.view : 'week'}
-                    matchupTarget={gameDayEntry?.scope === gameDayScope ? gameDayEntry.matchup : null}
+                    initialView={gameDayEntry && (!gameDayEntry.scope || gameDayEntry.scope === gameDayScope) ? gameDayEntry.view : 'week'}
+                    matchupTarget={gameDayEntry && (!gameDayEntry.scope || gameDayEntry.scope === gameDayScope) ? gameDayEntry.matchup : null}
                     getOwnerName={getOwnerName}
                     myRoster={myRoster}
                     currentLeague={currentLeague}
@@ -3735,12 +3782,13 @@
                     leagueSelectedTeam={profileTeam}
                     setLeagueSelectedTeam={setLeagueSelectedTeam}
                     teamReturnTab={teamReturnTab}
+                    onTeamBack={() => returnFromDetail(teamReturnTab || 'central')}
                     leagueSort={leagueSort}
                     setLeagueSort={setLeagueSort}
                     leagueSubView={leagueSubView}
                     setLeagueSubView={setLeagueSubView}
                     leagueViewMode={leagueViewMode}
-                    setLeagueViewMode={setLeagueViewMode}
+                    setLeagueViewMode={selectTeamView}
                     lpSort={lpSort}
                     setLpSort={setLpSort}
                     lpFilter={lpFilter}
@@ -3784,7 +3832,9 @@
                     getAcquisitionInfo={getAcquisitionInfo}
                 /> : (viewTab === 'fa' || viewTab === 'targets') ? <FreeAgencyTabLazy
                     standardLeague={standardLeague}
-                    initialView={viewTab === 'targets' ? 'targets' : null}
+                    initialView={viewTab === 'targets' ? 'watchlist' : entryContext?.view || 'market'}
+                    accountLoading={!!loadStage}
+                    onViewChange={view => view === 'watchlist' ? setActiveTab('targets') : setActiveTab('fa', { view })}
                     playersData={playersData}
                     statsData={statsData}
                     prevStatsData={stats2025Data}
@@ -3829,15 +3879,15 @@
                     initialSubTab: workspaceRoute.alex,
                     workspaceView: workspaceRoute.alex,
                 }) : viewTab === 'compare' ? React.createElement(CompareTabLazy, {
-                    standardLeague, rosterReturnRef, setActiveTab,
-                    key: String(currentLeague?.league_id || currentLeague?.id) + ':' + currentLeague?.season,
+                    standardLeague, rosterReturnRef, setActiveTab, routeView: entryContext?.view,
+                    key: comparisonScope,
                     currentLeague, leagueSkin, myRoster, playersData, statsData, stats2025Data,
                     priorStatsSeason: STATS_YEAR, standings, sleeperUserId,
                 }) : viewTab === 'stats' ? React.createElement(LeagueStatsTabLazy, {
-                    standardLeague,
-                    key: String(currentLeague?.league_id || currentLeague?.id) + ':' + currentLeague?.season,
-                    currentLeague, myRoster, playersData, getOwnerName, getPlayerName, setActiveTab,
-                }) : viewTab === 'central' ? renderCompetition() : viewTab === 'wire' ? <section className="mc-wire-destination"><button type="button" className="gd-primary" onClick={() => window.dispatchEvent(new CustomEvent('wr:wire-open'))}>Open The Wire</button></section> : viewTab === 'lenses' ? dashboardEl(selectedWidgets) : standardLeague ? dashboardEl(overviewWidgets, true, weeklyOverview) : weeklyOverview?.() || dashboardEl(overviewWidgets, true)}
+                    standardLeague, historyLoading: dhqStatus.loading,
+                    key: comparisonScope,
+                    currentLeague, myRoster, sleeperUserId, playersData, getOwnerName, getPlayerName, setActiveTab,
+                }) : viewTab === 'central' ? renderCompetition() : viewTab === 'wire' ? null : viewTab === 'lenses' ? dashboardEl(selectedWidgets) : standardLeague ? dashboardEl(overviewWidgets, true, weeklyOverview) : weeklyOverview?.() || dashboardEl(overviewWidgets, true)}
                 </div>
                 </div>{/* end marginLeft wrapper */}
 
@@ -3859,7 +3909,7 @@
             />}
 
             {/* Four saved destinations; all routes remain in the header menu. */}
-            {typeof window.WrMissionAlex === 'function' && <window.WrMissionAlex key={String(sleeperUserId) + ':' + (currentLeague?.league_id || currentLeague?.id)} currentLeague={currentLeague} myRoster={myRoster} playersData={playersData} statsData={statsData} sleeperUserId={sleeperUserId} activeTab={viewTab} />}
+            {typeof window.WrMissionAlex === 'function' && <window.WrMissionAlex key={String(sleeperUserId) + ':' + (currentLeague?.league_id || currentLeague?.id)} currentLeague={currentLeague} myRoster={myRoster} playersData={playersData} statsData={statsData} sleeperUserId={sleeperUserId} activeTab={viewTab} setActiveTab={setActiveTab} />}
             <PhoneDock
                 activeTab={viewTab}
                 navItems={navItems}

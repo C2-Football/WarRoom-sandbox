@@ -52,7 +52,7 @@ function fixture(overrides = {}) {
         leaguePositions: ['QB','RB','WR','TE','FLEX'], streamPosSet: new Set(), rookieFilterOptions: { teams: ['SEA'], colleges: ['Example'] },
         normPos: value => value, isRookiePlayer: (_pid, player) => player.age === 24,
         rookieTeamOf: row => row.p.team, rookieCollegeOf: row => row.p.college || '', rookieSlotMatch: () => true, prospectFor: () => null,
-        statsSeason: 2026, marketDataVersion: 0, isPro: true, valueShortLabel: 'VALUE', valueLabel: 'Player value', myRoster: {},
+        statsSeason: 2026, marketDataVersion: 0, isPro: true, valueShortLabel: 'VALUE', valueLabel: 'Player value', myRoster: {}, playersData: {},
         faSigStats: [], faColumns: {}, metricPreference: { key: 'account-a:league-a', selected: ['proj','ppg','dhq','age'], persistent: true }, ...overrides });
     ctx.window.React = ctx.React; ctx.React.useEffect = ctx.useEffect;
     ctx.window.S = { weeklyPlayerPointsLeagueId: 'league-a' };
@@ -63,7 +63,8 @@ function fixture(overrides = {}) {
         z: [{ week: 1, pts: 0 }, { week: 2, pts: 0 }], n: [{ week: 1, pts: -2 }, { week: 2, pts: -4 }],
     })[pid] || [] };
     ctx.window.App.NFLByes = { weekForPlayer: player => ({ SEA: 9, BUF: 5, LV: 6, KC: 14 })[player.team] ?? null };
-    for (const file of ['js/shared/league-stats.js','js/shared/fa-market-data.js','js/shared/player-metrics.js']) vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: file });
+    require('./helpers/production-scorer.cjs')(ctx.window);
+    for (const file of ['js/shared/faab-policy.js','js/shared/league-stats.js','js/shared/fa-market-data.js','js/shared/player-metrics.js']) vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: file });
     ctx.window.WR.PlayerMetrics.Picker = props => { captured.push({ kind: 'columns', props }); return h('button', { type: 'button', className: 'fixture-columns' }, 'Columns · ' + props.preference.selected.length); };
     ctx.window.WR.FilterPill = props => h('button', { type: 'button', onClick: props.onClick }, props.label, props.value);
     ctx.window.WR.SavedViews = { SavedViewBar: props => { captured.push({ kind: 'saved', props }); return h('saved-view-bar', props); } };
@@ -73,7 +74,7 @@ function fixture(overrides = {}) {
     vm.runInContext(source.slice(source.indexOf('    const FA_COLUMNS ='), source.indexOf('    const ROOKIE_DRAFT_LOCK_STATUSES')), ctx);
     vm.runInContext('function faTierCols(cols) { return cols; }', ctx);
     // These are actual production readers, not a parallel copy of their math.
-    for (const name of ['marketStatSource','marketPpgRead','mobileMarketValues','defaultFaSortDirection','handleFaSort']) vm.runInContext(declaration(name), ctx);
+    for (const name of ['waiverBidEvidence','marketStatSource','marketPpgRead','mobileMarketValues','defaultFaSortDirection','handleFaSort']) vm.runInContext(declaration(name), ctx);
     vm.runInContext(declaration('compareMarketNumber', 'VariableDeclarator'), ctx);
     vm.runInContext(declaration('compareMarketText', 'VariableDeclarator'), ctx);
     vm.runInContext('faColumns = { ...FA_COLUMNS };', ctx);

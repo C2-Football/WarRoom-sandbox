@@ -3,7 +3,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 const now = Date.parse('2026-10-18T15:00:00Z');
 const window = { App: { NFLByes: { weekForPlayer: p => p?.bye_week } }, S: { currentLeagueId: 'lineup-league', nflState: { season: 2026, week: 6 }, user: { user_id: 'owner' } } };
 const ctx = vm.createContext({ window, console, Promise, Date });
-for (const path of ['js/shared/roster-lens-basis.js', 'js/shared/roster-lineup-lens.js']) vm.runInContext(fs.readFileSync(path, 'utf8'), ctx, { filename: path });
+for (const path of ['js/shared/startsit-engine.js','js/shared/roster-lens-basis.js', 'js/shared/roster-lineup-lens.js']) vm.runInContext(fs.readFileSync(path, 'utf8'), ctx, { filename: path });
 const Lens = window.App.RosterLineupLens;
 const player = (name, position, more = {}) => ({ full_name: name, position, team: 'KC', ...more });
 const players = { qb: player('Starting QB', 'QB'), wr: player('Starting WR', 'WR'), rb: player('Starting RB', 'RB'),

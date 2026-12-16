@@ -24,6 +24,29 @@
   // only what's still missing — re-running an IIFE that already ran would
   // double-register its listeners and reset its module state.
   var executed = {};
+  // Vault and Duat share some sheets. Activating the existing link prevents
+  // duplicate requests and preserves the cascade even when both games open.
+  var styleRequests = new WeakMap();
+  function activateSheet(link) {
+    if (styleRequests.has(link)) return styleRequests.get(link);
+    var loaded = new Promise(function (resolve, reject) {
+      var deadline = setTimeout(function () { finish(true); }, GROUP_TIMEOUT_MS);
+      function finish(error) {
+        clearTimeout(deadline);
+        link.onload = link.onerror = null;
+        if (error) {
+          link.rel = 'wr-pending';
+          styleRequests.delete(link);
+          reject(new Error('Game stylesheet failed to load: ' + link.getAttribute('href')));
+        } else resolve();
+      }
+      link.onload = function () { finish(false); };
+      link.onerror = function () { finish(true); };
+      link.rel = 'stylesheet';
+    });
+    styleRequests.set(link, loaded);
+    return loaded;
+  }
   // A stalled request (no load, no error) is the common mobile failure: cellular
   // drops the connection and the browser never settles the tag. Without a
   // deadline the tab sits on "Loading …" forever. 45s clears a cold 1.26MB draft
@@ -72,24 +95,42 @@
         return (tag.getAttribute('type') || '').toLowerCase() === 'text/wr-deferred';
       }).map(function (tag) { return tag.getAttribute('src'); }).filter(Boolean);
 
-      if (!srcs.length) return done();
-
-      timer = setTimeout(function () {
-        fail(new Error('Module group "' + name + '" timed out after ' + GROUP_TIMEOUT_MS + 'ms'));
-      }, GROUP_TIMEOUT_MS);
+      var sheets = Array.prototype.slice.call(
+        document.querySelectorAll('link[data-wr-styles~="' + name + '"]')
+      ).filter(function (link) { return link.getAttribute('data-wr-styles') && (link.rel === 'wr-pending' || styleRequests.has(link)); });
+      if (!srcs.length && !sheets.length) return done();
 
       // Count completions instead of hanging the resolve off the last tag's
       // onload: async=false already serialises execution, and a counter still
       // settles correctly when a retry skips tags that ran on the first pass.
-      var remaining = srcs.length;
+      // If a sheet fails while scripts are in flight, let those scripts
+      // settle first. An early retry must not evaluate an IIFE twice.
+      var remaining = srcs.length + sheets.length;
+      var sheetError = null;
+      function completeOne() {
+        if (--remaining === 0) {
+          if (sheetError) fail(sheetError);
+          else done();
+        }
+      }
+      sheets.forEach(function (link) {
+        activateSheet(link).then(completeOne, function (err) {
+          sheetError = err;
+          completeOne();
+        });
+      });
+      timer = setTimeout(function () {
+        fail(new Error('Module group "' + name + '" timed out after ' + GROUP_TIMEOUT_MS + 'ms'));
+      }, GROUP_TIMEOUT_MS);
+
       srcs.forEach(function (src) {
-        if (executed[src]) { if (--remaining === 0) done(); return; }
+        if (executed[src]) { completeOne(); return; }
         var s = document.createElement('script');
         s.src = src;
         s.async = false; // parallel fetch, in-order execution
         s.onload = function () {
           executed[src] = true;
-          if (--remaining === 0) done();
+          completeOne();
         };
         s.onerror = function () {
           fail(new Error('Module group "' + name + '" failed to load: ' + src));

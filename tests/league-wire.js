@@ -34,7 +34,14 @@ tree = app.render(); app.rotate(); assert.equal(app.intervals(), 1, 'pause preve
 find(n => n.props['aria-label'] === 'Next update').props.onClick();
 tree = app.render(); assert.doesNotMatch(text(find(n => n.props.className === 'wr-wire-headline')), /CCC 7/, 'manual navigation works while paused');
 find(n => n.type === 'select').props.onChange({ target: { value: 'trends' } });
-tree = app.render(); assert.equal(text(find(n => n.props.className === 'wr-wire-headline')), 'Open The Wire');
+let requestedTopic;
+app.props.onRequestOpen = topic => { requestedTopic = topic; };
+tree = app.render();
+const emptyHeadline = find(n => n.props.className === 'wr-wire-headline');
+assert.equal(text(emptyHeadline).trim(), 'League stories and archive');
+assert.equal(text(find(n => n.props.className === 'wr-wire-count')).replace(/\s/g, ''), '0/0');
+emptyHeadline.props.onClick();
+assert.equal(requestedTopic, 'trends', 'empty headline opens the selected Wire topic');
 assert.doesNotMatch(text(tree), /won on|BIGGEST WIN|UGLIEST WIN/, 'unfinished scores are not called wins');
 const accessible = harness({ reduced: true }); accessible.render(); accessible.rotate(); assert.equal(accessible.intervals(), 0, 'reduced motion disables rotation');
 const phoneTree = harness({ phone: true }).render();

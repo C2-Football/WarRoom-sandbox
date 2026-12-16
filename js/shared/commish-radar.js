@@ -149,21 +149,17 @@
     function draftCheckin(person, cls, teams) {
         const first = String(person.name || 'there').split(/\s+/)[0];
         if (cls === 'DARK_ALL') {
-            // Dark everywhere = life happened. Human check-in, zero fantasy
-            // pressure — the leagues are not the point of this message.
             return pickCopy('commish-radar:' + person.userId + ':all', [
-                'Hey ' + first + " — haven't seen you around in a while. Everything good on your end?",
-                first + ", just checking in — you've gone quiet lately and I wanted to make sure you're doing alright. No league talk needed.",
-                'Hey ' + first + ", noticed you've been off the grid. Hope all is well — give me a shout when you get a sec.",
+                'Hey ' + first + ', checking in. Is there anything you need from me?',
+                'Hi ' + first + ', how are things going?',
             ]);
         }
         if (cls === 'DARK_ONE') {
             const darkTeam = teams.find(t => t.status === 'DARK');
             const lg = darkTeam ? darkTeam.leagueName : 'the league';
             return pickCopy('commish-radar:' + person.userId + ':' + (darkTeam ? darkTeam.leagueId : 'one'), [
-                'Hey ' + first + ' — ' + lg + ' misses you. Anything I can tweak to make it worth your time again?',
-                first + ', your ' + lg + " squad has been on autopilot for a bit. Want to talk trades, or is something about that league not working for you?",
-                'Hey ' + first + " — be honest with me: has " + lg + ' gotten stale for you? Open to ideas if so.',
+                'Hey ' + first + ', how are things going in ' + lg + '?',
+                'Hi ' + first + ', is there anything I can help with in ' + lg + '?',
             ]);
         }
         if (cls === 'FADING') {

@@ -12,8 +12,7 @@ const initializers = compare.slice(compare.indexOf('function CompareTab('), comp
     + '\nreturn { scope: compareScope, players: comparePlayerIds };\n}';
 const effectStart = compare.indexOf('    // Scoped replacements seed');
 const effect = compare.slice(effectStart, compare.indexOf('    }, [playerHandoffScope, playersData]);', effectStart) + '    }, [playerHandoffScope, playersData]);'.length);
-const legacyStart = compare.indexOf('    // Players mode deep-link');
-const legacyEffect = compare.slice(legacyStart, compare.indexOf('    }, []);', legacyStart) + '    }, []);'.length);
+const selectionKey = 'wr_compare_players_v2:account%3Aone:sleeper:league-one:2026';
 const plain = value => JSON.parse(JSON.stringify(value));
 
 function setup() {
@@ -22,7 +21,7 @@ function setup() {
     const observed = { scope: 'duel', players: ['old1', 'old2', 'old3', 'old4'], replacements: 0 };
     const currentLeague = { league_id: 'league-one', season: '2026' };
     const playersData = Object.fromEntries(['incoming', 'outgoing', 'other', 'old1', 'old2', 'old3', 'old4'].map(pid => [pid, { full_name: pid }]));
-    storage.set('wr_compare_players_league-one', JSON.stringify(observed.players));
+    storage.set(selectionKey, JSON.stringify(observed.players));
     const localStorage = { getItem: key => storage.get(key) || null, setItem: (key, value) => { writes.push([key, value]); storage.set(key, value); } };
     const window = { App: {}, WR: { WaiverPlans: { account: () => account } }, S: { currentLeagueId: 'league-one', platform: 'sleeper' },
         addEventListener(name, handler) { if (!handlers.has(name)) handlers.set(name, new Set()); handlers.get(name).add(handler); },
@@ -51,7 +50,7 @@ function setup() {
 let env = setup();
 assert.equal(env.replace(['outgoing', 'incoming']), true);
 assert.deepEqual(env.navigation, ['compare']);
-assert.equal(env.writes.length, 0, 'A lazy handoff does not prewrite a league-only selection before its scope is checked');
+assert.deepEqual(env.writes, [[selectionKey, JSON.stringify(['outgoing', 'incoming'])]], 'Only the verified scoped selection is available for reload');
 env.flush();
 assert.deepEqual(env.initial(), { scope: 'players', players: ['outgoing', 'incoming'] }, 'A lazy mount replaces a full saved list with the exact proposed pair');
 env.mount(); env.flush();
@@ -103,19 +102,19 @@ env.replace(['outgoing', 'incoming']);
 env.ctx.localStorage = { getItem() { throw Error('blocked'); }, setItem() { throw Error('blocked'); } };
 assert.deepEqual(env.initial(), { scope: 'players', players: ['outgoing', 'incoming'] }, 'A verified pair survives unavailable browser storage');
 
-env = setup(); env.storage.set('wr_compare_players_league-one', JSON.stringify(['outgoing']));
+env = setup(); env.storage.set(selectionKey, JSON.stringify(['outgoing']));
 assert.equal(env.window.wrComparePlayers('incoming'), true);
-assert.deepEqual(JSON.parse(env.storage.get('wr_compare_players_league-one')), ['outgoing', 'incoming'], 'The player card single-player API remains additive');
-assert.equal(env.window._wrAddComparePlayer, 'incoming');
+assert.deepEqual(JSON.parse(env.storage.get(selectionKey)), ['outgoing', 'incoming'], 'The player card single-player API remains additive');
+assert.deepEqual(plain(env.window._wrPlayerCompareTarget.playerIds), ['outgoing', 'incoming']);
 env.observed.players = env.initial().players;
-vm.runInContext(legacyEffect, env.ctx); env.flush();
+env.mount(); env.flush();
 assert(env.observed.players.includes('incoming'));
-assert.equal(env.observed.players.filter(pid => pid === 'incoming').length, 1, 'Legacy lazy/event paths remain deduplicated');
+assert.equal(env.observed.players.filter(pid => pid === 'incoming').length, 1, 'Lazy/event paths remain deduplicated');
 
-env = setup(); env.mount();
+env = setup(); env.storage.delete(selectionKey); env.mount();
 env.window.wrComparePlayers('other'); env.replace(['outgoing', 'incoming']); env.flush();
 assert.deepEqual(env.observed.players, ['outgoing', 'incoming'], 'A superseded single-player timer cannot contaminate the exact lens pair');
 env = setup(); env.ctx.setActiveTab = () => { throw Error('navigation unavailable'); };
 assert.equal(env.replace(['outgoing', 'incoming']), false, 'Unexpected navigation failure reports failure to the lens');
 assert.equal(env.window._wrPlayerCompareTarget, undefined, 'An unsuccessful navigation leaves no deferred replacement to replay later');
-console.log('PASS player comparison handoff: exact pair/open-slot replacement, lazy/mounted delivery, legacy append, unavailable storage and stale-context rejection');
+console.log('PASS player comparison handoff: exact pair/open-slot replacement, lazy/mounted delivery, scoped append, unavailable storage and stale-context rejection');

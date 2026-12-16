@@ -555,9 +555,11 @@ async function main() {
       if (!chosen) throw new Error('trade partner choice was not retained');
       await page.getByRole('button', { name: 'Owners', exact: true }).click();
       await waitForText(page, 'Owners · sorted by power');
-      await page.locator('.tc-center-build').click();
+      await page.getByRole('button', { name:'Trade Builder', exact:true }).click();
       await page.locator('#tc-active-builder').waitFor({ state: 'visible' });
-      await assertSurfaceReady(page, 'Trade Center clicked state', ['YOU SEND', 'YOU GET', 'Back to Trade Finder']);
+      await assertSurfaceReady(page, 'Trade Center clicked state', ['YOU SEND', 'YOU GET', 'Trade Finder']);
+      await page.getByRole('button', {name:'Trade Finder',exact:true}).click();
+      await partner.waitFor({state:'visible'});
       await page.close();
     });
 

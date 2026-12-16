@@ -516,10 +516,10 @@
                 detail = 'Follow the remaining selections.';
             } else if (isAuction) {
                 label = yours ? 'YOUR NOMINATION' : distance === 1 ? 'YOU NOMINATE NEXT' : `${distance} NOMINATIONS UNTIL YOURS`;
-                detail = yours ? 'Choose a player to open bidding.' : `${onClockTeam?.name || 'The current manager'} is choosing a player.`;
+                detail = yours ? '' : `${onClockTeam?.name || 'The current manager'} is choosing a player.`;
             } else {
                 label = yours ? 'YOUR PICK' : distance === 1 ? 'YOU’RE NEXT' : `${distance} PICKS UNTIL YOUR TURN`;
-                detail = yours ? 'Choose a player to lock in your pick.' : nextPick ? `Next pick: ${pickLabel(league.draftOrder, nextPick.overall, nextPick.round)} · #${nextPick.overall}` : '';
+                detail = yours ? '' : nextPick ? `Next pick: ${pickLabel(league.draftOrder, nextPick.overall, nextPick.round)} · #${nextPick.overall}` : '';
             }
             if (paused || waiting) {
                 detail = !humanTeam ? paused ? 'The draft will continue when the room resumes.' : 'The draft has not started.'
@@ -630,7 +630,7 @@
                                 h('button', { className: 'tl-btn primary', disabled: !canDraftSelected, onClick: () => draftCard(selectedCard, 'human') }, `${isAuction ? 'NOMINATE' : 'DRAFT'} ${selectedCard.name.toUpperCase()}`),
                                 h('button', { className: 'tl-btn', disabled: !humanTeam || !revealReady || drafted.has(selectedCard.identity), 'aria-pressed': selectedQueued, onClick: () => toggleQueueFor(selectedCard.identity) }, selectedQueued ? 'Unqueue' : 'Queue')),
                             scoutBlock && h('p', { style: { fontSize: 11.5, color: 'var(--warn)', marginTop: 8 } }, scoutBlock))
-                            : h('p', { className: 'tl-empty' }, 'Select a player on the big board to open the scout file.'));
+                            : null);
         const scoutDialog = scoutOpen && selectedCard ? h('div', { className: 'tl-scout-overlay', onClick: (event) => { if (event.target === event.currentTarget) closeScout(); } },
             h('section', { className: 'tl-scout-dialog', role: 'dialog', 'aria-modal': true, 'aria-label': `${selectedCard.name} career scout`, ref: scoutDialogRef },
                 h('div', { className: 'tl-scout-dialog-header' }, h('strong', null, 'Career in this draw'), h('button', { type: 'button', className: 'tl-btn', onClick: closeScout }, '← Back to draft')), scoutFile)) : null;
@@ -835,7 +835,7 @@
                 draftControls,
                 h('div', { className: 'tl-draft-turn', role: 'status', 'aria-live': 'polite', 'aria-atomic': true },
                     h('strong', { className: 'tl-draft-turn-label' }, turn.label),
-                    h('span', { className: 'tl-draft-turn-detail' }, turn.detail)),
+                    turn.detail && h('span', { className: 'tl-draft-turn-detail' }, turn.detail)),
                 h('div', { className: 'tl-draft-turn-footer', 'aria-label': 'Current draft turn' },
                     h('div', { className: 'tl-draft-current-manager' },
                         onClockTeam && h(window.TimeLeagueHelmetIcon, { helmet: onClockTeam.helmet, letter: window.App.TimeLeagueHelmet.monogramFor(onClockTeam.name), size: 32, title: onClockTeam.name }),

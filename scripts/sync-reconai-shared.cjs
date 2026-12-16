@@ -67,9 +67,11 @@ function hasBundledSnapshot() {
 }
 
 const SOURCE = findSourceDir();
+const sandbox = require('./sandbox-shared/apply.cjs');
 
 if (!SOURCE) {
   if (hasBundledSnapshot()) {
+    sandbox.verifySnapshot(TARGET);
     console.log('[sync-reconai-shared] Source checkout unavailable; using bundled reconai-shared snapshot');
     process.exit(0);
   }
@@ -77,6 +79,13 @@ if (!SOURCE) {
   process.exit(1);
 }
 
+const overrides = sandbox.prepare(SOURCE);
+const TWIN = 'player-value.js';
+const twinLocal = path.join(ROOT, 'js', 'utils', TWIN);
+const expectedTwin = overrides.get(TWIN) || fs.readFileSync(path.join(SOURCE, TWIN));
+if (!fs.readFileSync(twinLocal).equals(expectedTwin)) {
+  throw new Error('[sync-reconai-shared] DRIFT: player-value.js differs from the reviewed twin');
+}
 fs.rmSync(TARGET, { recursive: true, force: true });
 fs.mkdirSync(TARGET, { recursive: true });
 
@@ -86,7 +95,8 @@ for (const file of FILES) {
     console.error(`[sync-reconai-shared] Missing shared file: ${src}`);
     process.exit(1);
   }
-  fs.copyFileSync(src, path.join(TARGET, file));
+  if (overrides.has(file)) fs.writeFileSync(path.join(TARGET, file), overrides.get(file));
+  else fs.copyFileSync(src, path.join(TARGET, file));
 }
 
 console.log(`[sync-reconai-shared] Copied ${FILES.length} files to ${path.relative(ROOT, TARGET)}/`);
@@ -94,14 +104,10 @@ console.log(`[sync-reconai-shared] Copied ${FILES.length} files to ${path.relati
 fs.mkdirSync(SERVER_TARGET, { recursive: true });
 for (const file of SERVER_FILES) fs.copyFileSync(path.join(SOURCE, file), path.join(SERVER_TARGET, file));
 
-// ── Un-vendored twin: player-value.js ───────────────────────────────────────
-// player-value.js is deliberately NOT in FILES. index.html loads War Room's own
-// js/utils/player-value.js directly, and dhq-shared/player-value.js is a
-// hand-maintained twin kept byte-identical by convention only — this sync will
-// never propagate a change to it in either direction. That convention has no
-// enforcement, so a one-sided edit silently forks the value engine (DHQ, ROS,
-// keeper blend) between the two repos. Fail loudly instead.
-for (const file of ['startsit-engine.js', 'weekly-proj.js', 'nfl-context.js', 'redraft-market.js', 'roster-trade-lens.js', 'waiver-roster-read.js', 'roster-lens-basis.js']) fs.copyFileSync(path.join(SOURCE, file), path.join(ROOT, 'js/shared', file));
+// The portfolio, roster and draft room use the tracked player-value twin.
+// Verify both ends of the pinned sandbox override before replacing any files.
+const mirrored = ['startsit-engine.js', 'weekly-proj.js', 'nfl-context.js', 'redraft-market.js', 'roster-trade-lens.js', 'waiver-roster-read.js', 'roster-lens-basis.js'];
+for (const file of mirrored) if (!sandbox.local[file]) fs.copyFileSync(path.join(SOURCE, file), path.join(ROOT, 'js/shared', file));
 
 // Keep the sandbox Waiver Lens fix while the shared dependency remains pinned.
 // Reconcile and resume copying this file when dhq-shared updates the lens.
@@ -113,26 +119,6 @@ if (!sharedWaiverLens.equals(localWaiverLens) && createHash('sha256').update(sha
   console.error('[sync-reconai-shared] Reconcile the sandbox Waiver Lens fixes with the updated dhq-shared module before syncing.');
   process.exit(1);
 }
-const TWIN = 'player-value.js';
-const twinLocal = path.join(ROOT, 'js', 'utils', TWIN);
-const twinShared = path.join(SOURCE, TWIN);
-
-if (fs.existsSync(twinLocal) && fs.existsSync(twinShared)) {
-  const localSrc = fs.readFileSync(twinLocal, 'utf8');
-  const sharedSrc = fs.readFileSync(twinShared, 'utf8');
-  if (localSrc !== sharedSrc) {
-    console.error(
-      `[sync-reconai-shared] DRIFT: ${TWIN} differs between the two repos.\n` +
-      `  warroom:    js/utils/${TWIN}\n` +
-      `  dhq-shared: ${path.relative(ROOT, twinShared)}\n` +
-      `  This file is not vendored — edit BOTH copies by hand, then re-run.\n` +
-      `  Diff them with: diff js/utils/${TWIN} ${path.relative(ROOT, twinShared)}`
-    );
-    process.exit(1);
-  }
-  console.log(`[sync-reconai-shared] ${TWIN} twin in sync (not vendored — hand-maintained)`);
-}
-
 // ── Rookie/prospect CSVs (shared data) ──────────────────────────────────────
 // Vendored from dhq-shared/draft-war-room into War Room's own draft-war-room/ so
 // the app loads them SAME-ORIGIN (no cross-repo jsDelivr fetch). Copy-in-place —
@@ -160,7 +146,9 @@ if (fs.existsSync(DATA_SOURCE)) {
   process.exit(1);
 }
 
-// Identical source fingerprint in browser history and the headless canonical host.
+// Fingerprint the browser modules that will actually execute, including sandbox fixes.
 const {MODULES}=require(path.join(SOURCE,'value-monitor-runtime.cjs'));
-const engineSource=MODULES.map(name=>name+fs.readFileSync(path.join(SOURCE,name),'utf8')).join('')+fs.readFileSync(path.join(ROOT,'js/shared/availability-forecast.js'),'utf8');
+const effective = name => name === TWIN ? twinLocal : mirrored.includes(name) ? path.join(ROOT,'js/shared',name)
+  : FILES.includes(name) ? path.join(TARGET,name) : path.join(SOURCE,name);
+const engineSource=MODULES.map(name=>name+fs.readFileSync(effective(name),'utf8')).join('')+['availability-forecast.js','faab-policy.js'].map(name=>name+fs.readFileSync(path.join(ROOT,'js/shared',name),'utf8')).join('');
 fs.writeFileSync(path.join(ROOT,'js/shared/value-engine-version.js'),'window.App=window.App||{};window.App.ValueEngineVersion='+JSON.stringify(createHash('sha256').update(engineSource).digest('hex'))+';\n');

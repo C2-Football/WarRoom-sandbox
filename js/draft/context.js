@@ -358,13 +358,14 @@
             .filter(Boolean);
     }
 
-    function projectedValue(player, years) {
+    function projectedValue(player, years, eliteSnapshot) {
         const dhq = Number(player?.dhq || player?.val || 0);
         const age = Number(player?.age || player?.csv?.age || 0);
         const project = window.App?.PlayerValue?.projectPlayerValue;
         if (!project || !dhq || !age || !years) return dhq;
         try {
-            return Number(project(player.pid, dhq, age, player.pos, years)) || dhq;
+            const meta = eliteSnapshot ? { elite: eliteSnapshot(player.pid) } : undefined;
+            return Number(project(player.pid, dhq, age, player.pos, years, meta)) || dhq;
         } catch (_) {
             return dhq;
         }
@@ -402,26 +403,38 @@
         const archKey = strategy.draftArchetype || 'balanced';
         const archMultFn = window.App?.DraftGameplan?.archetypeMultiplier;
 
-        return asArray(pool).slice().sort((a, b) => {
-            const score = p => {
-                const pos = p?.pos || p?.position || '';
-                const baseValue = projectedValue(p, adapter.projectionYears);
-                let value = baseValue;
-                value *= Number(adapter.positionMultipliers?.[pos] || 1);
-                if (archMultFn) value *= archMultFn(archKey, pos);
-                if (adapter.id === 'best_ball' && p?.tier && Number(p.tier) <= 2) value *= 1.035;
-                if (needs.has(pos)) value *= (1 + 0.12 * needBias * Number(adapter.needBias || 1));
-                if (targetPositions.has(p?.pos)) value *= 1.05;
-                if (fadePositions.has(p?.pos)) value *= 0.96;
-                const age = Number(p?.age || p?.csv?.age || 0);
-                if (age && age <= 24 && ['RB', 'WR', 'TE'].includes(p?.pos) && adapter.id !== 'redraft') value *= youthPremium * Number(adapter.youthPremium || 1);
-                if (p?.tier === 1 || p?.csv?.tier === 1) value *= 1.04;
-                return clampAiBoardScore(value, baseValue);
-            };
-            const delta = score(b) - score(a);
+        // Rank the league once for this synchronous board. Never share scores
+        // between leagues, strategy changes or later player updates.
+        const players = asArray(pool);
+        let eliteSnapshot;
+        if (adapter.projectionYears && window.App?.PlayerValue?.projectPlayerValue &&
+            players.some(p => (p?.age || p?.csv?.age) && (p?.dhq || p?.val))) {
+            try {
+                eliteSnapshot = window.App.createElitePlayerSnapshot?.();
+            } catch (_) {
+                // Partial data can prevent a snapshot. Use the live projector.
+            }
+        }
+        const score = p => {
+            const pos = p?.pos || p?.position || '';
+            const baseValue = projectedValue(p, adapter.projectionYears, eliteSnapshot);
+            let value = baseValue;
+            value *= Number(adapter.positionMultipliers?.[pos] || 1);
+            if (archMultFn) value *= archMultFn(archKey, pos);
+            if (adapter.id === 'best_ball' && p?.tier && Number(p.tier) <= 2) value *= 1.035;
+            if (needs.has(pos)) value *= (1 + 0.12 * needBias * Number(adapter.needBias || 1));
+            if (targetPositions.has(p?.pos)) value *= 1.05;
+            if (fadePositions.has(p?.pos)) value *= 0.96;
+            const age = Number(p?.age || p?.csv?.age || 0);
+            if (age && age <= 24 && ['RB', 'WR', 'TE'].includes(p?.pos) && adapter.id !== 'redraft') value *= youthPremium * Number(adapter.youthPremium || 1);
+            if (p?.tier === 1 || p?.csv?.tier === 1) value *= 1.04;
+            return clampAiBoardScore(value, baseValue);
+        };
+        return players.map(player => ({ player, score: score(player) })).sort((a, b) => {
+            const delta = b.score - a.score;
             if (Math.abs(delta) > 0.001) return delta;
-            return (Number(b?.dhq || 0) - Number(a?.dhq || 0));
-        }).map(p => idKey(p?.pid)).filter(Boolean);
+            return Number(b.player?.dhq || 0) - Number(a.player?.dhq || 0);
+        }).map(({ player }) => idKey(player?.pid)).filter(Boolean);
     }
 
     function buildBoardContext(input) {

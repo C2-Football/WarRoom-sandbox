@@ -51,29 +51,42 @@
     }
     root.WR.StatsReports = { parsePlan, run, context };
 })(window);
-function LeagueStatsTab({ standardLeague, currentLeague, myRoster, playersData, getOwnerName, getPlayerName }) {
+function LeagueStatsTab({ standardLeague, historyLoading, sleeperUserId, currentLeague, myRoster, playersData, getOwnerName, getPlayerName }) {
     const engine = window.App.LeagueStats;
     const isPhone = window.WR?.useViewport?.().isPhone === true;
     const hasResearchViews = isPhone || standardLeague;
-    const [mobilePanel, setMobilePanel] = React.useState(null);
-    const [activeSavedView, setActiveSavedView] = React.useState(null);
+    const journey = window.WR?.Journey;
+    const researchScope = JSON.stringify([window.App?.AccountStorage?.owner?.(), sleeperUserId,
+        currentLeague?._mfl ? 'mfl' : currentLeague?._espn ? 'espn' : 'sleeper',
+        currentLeague?.league_id || currentLeague?.id, currentLeague?.season]);
+    const initial = React.useRef(null);
+    if (!initial.current) {
+        const route = journey?.current();
+        initial.current = { ...journey?.read('research', researchScope),
+            ...(route?.tab === 'stats' && route.context?.scope === 'week' && { scope: 'week', week: route.context.week }) };
+    }
+    const savedResearch = initial.current;
+    const [mobilePanel, setMobilePanel] = React.useState(() => savedResearch.mobilePanel ?? (null));
+    const [activeSavedView, setActiveSavedView] = React.useState(() => savedResearch.activeSavedView ?? (null));
     const detailOpener = React.useRef(null);
     const detailPane = React.useRef(null);
-    const [mobileLayout, setMobileLayout] = React.useState('dense');
-    const [denseKeys, setDenseKeys] = React.useState(['fantasyPoints', 'gp', 'raw:rec', 'raw:rush_yd']);
-    const [comparePids, setComparePids] = React.useState([]);
-    const [watchOnly, setWatchOnly] = React.useState(false);
+    const [mobileLayout, setMobileLayout] = React.useState(() => savedResearch.mobileLayout ?? ('dense'));
+    const [denseKeys, setDenseKeys] = React.useState(() => savedResearch.denseKeys ?? (['fantasyPoints', 'gp', 'raw:rec', 'raw:rush_yd']));
+    const comparison = window.WR?.PlayerCompareHandoff;
+    const [comparePids, setComparePids] = React.useState(() => comparison?.read(currentLeague, sleeperUserId) || []);
+    const saveComparison = ids => setComparePids(comparison.save(currentLeague, sleeperUserId, ids));
+    const [watchOnly, setWatchOnly] = React.useState(() => savedResearch.watchOnly ?? (false));
     const [notebookRevision, setNotebookRevision] = React.useState(0);
     const [researchNotice, setResearchNotice] = React.useState('');
-    const [researchView, setResearchView] = React.useState('players');
-    const [reportPrompt, setReportPrompt] = React.useState('');
-    const [reportState, setReportState] = React.useState({ status: 'idle', result: null, error: '', saved: false });
+    const [researchView, setResearchView] = React.useState(() => savedResearch.researchView ?? ('players'));
+    const [reportPrompt, setReportPrompt] = React.useState(() => savedResearch.reportPrompt ?? (''));
+    const [reportState, setReportState] = React.useState(() => savedResearch.reportState ?? ({ status: 'idle', result: null, error: '', saved: false }));
     const [savedStatsReports, setSavedStatsReports] = React.useState([]);
     const [savedReportStatus, setSavedReportStatus] = React.useState('idle');
     const reportRequest = React.useRef(0);
     const leagueId = String(currentLeague?.league_id || currentLeague?.id || '');
     React.useEffect(() => {
-        setComparePids([]); setResearchNotice('');
+        setResearchNotice('');
         setResearchView('players'); setReportPrompt(''); setReportState({ status: 'idle', result: null, error: '', saved: false });
         reportRequest.current++;
         const changed = () => setNotebookRevision(n => n + 1);
@@ -93,25 +106,87 @@ function LeagueStatsTab({ standardLeague, currentLeague, myRoster, playersData, 
         }).catch(() => { if (alive) setSavedReportStatus('error'); });
         return () => { alive = false; };
     }, [leagueId, researchView, reportState.saved]);
-    const [detailView, setDetailView] = React.useState('overview');
-    const [detailQuery, setDetailQuery] = React.useState('');
+    const [detailView, setDetailView] = React.useState(() => savedResearch.detailView ?? ('overview'));
+    const [detailQuery, setDetailQuery] = React.useState(() => savedResearch.detailQuery ?? (''));
     const season = String(currentLeague?.season || new Date().getFullYear());
     const [selectedPid, setSelectedPid] = React.useState(null);
     const [gameLog, setGameLog] = React.useState({ key: '', status: 'idle', rows: [] });
-    const [scope, setScope] = React.useState('season');
-    const [week, setWeek] = React.useState(() => window.App?.LeagueLiveScores?.currentWeek(currentLeague) || 1);
-    const [search, setSearch] = React.useState('');
-    const [position, setPosition] = React.useState('');
-    const [team, setTeam] = React.useState('');
-    const [ownership, setOwnership] = React.useState('');
-    const [owner, setOwner] = React.useState('');
-    const [filtersOpen, setFiltersOpen] = React.useState(false);
-    const [perGame, setPerGame] = React.useState(false);
-    const [metricQuery, setMetricQuery] = React.useState('');
-    const [metricGroup, setMetricGroup] = React.useState('');
-    const [selected, setSelected] = React.useState(() => [...new Set(engine.PRESETS.general || [])].filter(key => key !== 'fantasyPoints'));
-    const [sort, setSort] = React.useState({ key: 'fantasyPoints', direction: -1 });
-    const [page, setPage] = React.useState(0);
+    const [scope, setScope] = React.useState(() => savedResearch.scope ?? ('season'));
+    const [week, setWeek] = React.useState(() => savedResearch.week ?? (window.App?.LeagueLiveScores?.currentWeek(currentLeague) || 1));
+    const [search, setSearch] = React.useState(() => savedResearch.search ?? (''));
+    const [position, setPosition] = React.useState(() => savedResearch.position ?? (''));
+    const [team, setTeam] = React.useState(() => savedResearch.team ?? (''));
+    const [ownership, setOwnership] = React.useState(() => savedResearch.ownership ?? (''));
+    const [owner, setOwner] = React.useState(() => savedResearch.owner ?? (''));
+    const [filtersOpen, setFiltersOpen] = React.useState(() => savedResearch.filtersOpen ?? (false));
+    const [optionsOpen, setOptionsOpen] = React.useState(false);
+    const statsScroll = React.useRef(null);
+    const statsRoot = React.useRef(null);
+    // Rotation can move a focused player under the dock or replace the compact
+    // list with a table. Preserve the player across that change without moving
+    // the page when focus has already left the results.
+    React.useEffect(() => {
+        const root = statsRoot.current;
+        if (!standardLeague || !root) return;
+        let frame;
+        let focused = root.contains(document.activeElement) && document.activeElement?.matches('button[data-research-pid]') ? document.activeElement : null;
+        const reveal = () => {
+            // The fixed Wire can cover the bottom of the desktop ledger.
+            // Use its shared inset and the measured top after filters reflow.
+            const ledger = statsScroll.current;
+            if (ledger) {
+                const y = Math.max(0, Math.ceil(ledger.getBoundingClientRect().top));
+                ledger.style.setProperty('--ledger-top', y + 'px');
+            }
+            const active = document.activeElement;
+            if (!focused || (active !== focused && active !== document.body)) return;
+            if (!focused.isConnected && active === document.body) {
+                const pid = focused.dataset.researchPid;
+                focused = Array.from(root.querySelectorAll('button[data-research-pid]'))
+                    .find(button => button.dataset.researchPid === pid);
+                focused?.focus({ preventScroll: true });
+            }
+            if (document.activeElement !== focused) return;
+            const cell = focused.closest('td') || focused;
+            const rect = cell.getBoundingClientRect();
+            const style = getComputedStyle(focused);
+            const top = parseFloat(style.scrollMarginTop) || 0;
+            const bottom = window.innerHeight - (parseFloat(style.scrollMarginBottom) || 0);
+            const port = ledger?.contains(cell) && ledger.getBoundingClientRect();
+            const head = port && ledger.querySelector('thead th')?.getBoundingClientRect();
+            if (rect.top < Math.max(top, head?.bottom || 0) ||
+                rect.bottom > Math.min(bottom, port ? port.bottom : bottom)) {
+                focused.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+            }
+        };
+        const schedule = () => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(reveal);
+        };
+        const track = event => {
+            focused = event.target.matches('button[data-research-pid]') ? event.target : null;
+            if (focused) schedule();
+        };
+        const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+        observer?.observe(root);
+        schedule();
+        root.addEventListener('focusin', track);
+        root.addEventListener('wr:anchor-restored', track);
+        window.addEventListener('resize', schedule);
+        return () => {
+            cancelAnimationFrame(frame);
+            observer?.disconnect();
+            root.removeEventListener('focusin', track);
+            root.removeEventListener('wr:anchor-restored', track);
+            window.removeEventListener('resize', schedule);
+        };
+    }, [standardLeague, leagueId, historyLoading]);
+    const [perGame, setPerGame] = React.useState(() => savedResearch.perGame ?? (false));
+    const [metricQuery, setMetricQuery] = React.useState(() => savedResearch.metricQuery ?? (''));
+    const [metricGroup, setMetricGroup] = React.useState(() => savedResearch.metricGroup ?? (''));
+    const [selected, setSelected] = React.useState(() => savedResearch.selected ?? ([...new Set(engine.PRESETS.general || [])].filter(key => key !== 'fantasyPoints')));
+    const [sort, setSort] = React.useState(() => savedResearch.sort ?? ({ key: 'fantasyPoints', direction: -1 }));
+    const [page, setPage] = React.useState(() => savedResearch.page ?? (0));
     const [revision, setRevision] = React.useState(0);
     const [load, setLoad] = React.useState({ key: '', status: 'loading', data: null, error: null });
     const requestKey = `${season}|${scope === 'week' ? week : 'season'}`;
@@ -140,7 +215,7 @@ function LeagueStatsTab({ standardLeague, currentLeague, myRoster, playersData, 
         return () => { alive = false; if (timer) clearInterval(timer); if (isCurrent) document.removeEventListener('visibilitychange', refreshVisible); };
     }, [requestKey, revision]);
     const data = load.key === requestKey ? load.data : null;
-    const allRows = React.useMemo(() => engine.buildRows({ statsByPid: data?.statsByPid || {}, playersData, league: currentLeague }), [data, playersData, currentLeague]);
+    const allRows = React.useMemo(() => engine.buildRows({ statsByPid: data?.statsByPid || {}, playersData, league: currentLeague, period: scope, season, week: scope === 'week' ? week : null }), [data, playersData, currentLeague, scope, season, week]);
     const allMetrics = React.useMemo(() => engine.metrics(data?.statsByPid || {}), [data]);
     const metricByKey = React.useMemo(() => Object.fromEntries(allMetrics.map(metric => [metric.key, metric])), [allMetrics]);
     const detailPlayer = allRows.find(row => row.pid === selectedPid);
@@ -157,6 +232,9 @@ function LeagueStatsTab({ standardLeague, currentLeague, myRoster, playersData, 
     const presetKeys = key => [...new Set(['gp', ...(engine.PRESETS?.[key] || [])])].filter(key => key !== 'fantasyPoints');
     const activePreset = Object.keys(engine.PRESETS || {}).find(key => presetKeys(key).join('|') === [...new Set(selected)].filter(key => key !== 'fantasyPoints').join('|')) || '';
     const columns = [...new Set(selected)].map(key => metricByKey[key]).filter(metric => metric && metric.key !== 'fantasyPoints');
+    // The ordering column travels with the player, without rewriting the saved preset.
+    const orderedStat = !['name', 'fantasyPoints'].includes(sort.key) && metricByKey[sort.key];
+    const tableMetrics = orderedStat ? [orderedStat, ...columns.filter(m => m.key !== sort.key)] : columns;
     const metricOptions = engine.filterMetrics(allMetrics, { query: metricQuery, group: metricGroup || undefined }).filter(metric => metric.key !== 'fantasyPoints');
     const value = (row, key) => metricByKey[key] ? engine.value(row, metricByKey[key], { perGame }) : null;
     const format = (row, metric, asPerGame = perGame) => {
@@ -183,8 +261,15 @@ function LeagueStatsTab({ standardLeague, currentLeague, myRoster, playersData, 
     const pageSize = 50, pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
     const safePage = Math.min(page, pageCount - 1);
     const pageRows = filtered.slice(safePage * pageSize, (safePage + 1) * pageSize);
-    React.useEffect(() => { setPage(0); }, [search, position, team, ownership, owner, perGame, scope, week, sort.key, sort.direction, currentLeague?.league_id, watchOnly]);
-    const changeSort = key => setSort(previous => ({ key, direction: previous.key === key ? -previous.direction : (key === 'name' ? 1 : -1) }));
+    const firstPage = React.useRef(true);
+    React.useEffect(() => {
+        if (firstPage.current) firstPage.current = false;
+        else setPage(0);
+    }, [search, position, team, ownership, owner, perGame, scope, week, sort.key, sort.direction, currentLeague?.league_id, watchOnly]);
+    const changeSort = key => {
+        if (statsScroll.current) statsScroll.current.scrollLeft = 0;
+        setSort(previous => ({ key, direction: previous.key === key ? -previous.direction : (key === 'name' ? 1 : -1) }));
+    };
     const toggleMetric = key => setSelected(previous => previous.includes(key) ? previous.filter(item => item !== key) : [...previous, key]);
     const exportCsv = () => {
         const exportMetrics = [metricByKey.fantasyPoints, ...columns].filter(Boolean);
@@ -206,6 +291,33 @@ function LeagueStatsTab({ standardLeague, currentLeague, myRoster, playersData, 
     const updated = data?.updatedAt ? new Date(data.updatedAt) : null;
     const ownerOptions = (currentLeague?.rosters || []).map(roster => ({ id: String(roster.roster_id), name: getOwnerName?.(roster.roster_id) || `Team ${roster.roster_id}` }));
     const resetFilters = () => { setSearch(''); setPosition(''); setTeam(''); setOwnership(''); setOwner(''); setWatchOnly(false); };
+    React.useEffect(() => {
+        const route = journey?.current();
+        if (route?.tab !== 'stats' || String(route.leagueId) !== leagueId || route.allWire) return;
+        journey.save('research', researchScope, {
+            mobilePanel, activeSavedView, mobileLayout, denseKeys, watchOnly, researchView, reportPrompt,
+            reportState: reportState.status === 'loading' ? undefined : reportState,
+            detailView, detailQuery, scope, week, search, position, team, ownership, owner, filtersOpen,
+            perGame, metricQuery, metricGroup, selected, sort, page,
+        }, { scope, week });
+    }, [researchScope, mobilePanel, activeSavedView, mobileLayout, denseKeys, watchOnly, researchView,
+        reportPrompt, reportState, detailView, detailQuery, scope, week, search, position, team, ownership,
+        owner, filtersOpen, perGame, metricQuery, metricGroup, selected, sort, page]);
+    React.useEffect(() => {
+        if (!journey) return;
+        const showPlayer = () => {
+            const route = journey.current();
+            const pid = route.tab === 'stats' && String(route.leagueId) === leagueId && route.context?.player;
+            if (!pid || !playersData?.[pid]) { setSelectedPid(null); return; }
+            if ((isPhone || route.card) && window.WR?.openPlayerCard) {
+                setSelectedPid(null);
+                window.WR.openPlayerCard(pid, { scoringSettings: currentLeague?.scoring_settings || {}, context: 'stats', restoring: true });
+            } else setSelectedPid(pid);
+        };
+        showPlayer();
+        window.addEventListener('popstate', showPlayer);
+        return () => window.removeEventListener('popstate', showPlayer);
+    }, [playersData, isPhone, leagueId]);
     const openDetail = (pid, opener) => {
         detailOpener.current = opener || document.activeElement;
         setMobilePanel(null);
@@ -213,17 +325,24 @@ function LeagueStatsTab({ standardLeague, currentLeague, myRoster, playersData, 
             window.WR.openPlayerCard(pid, { scoringSettings: currentLeague?.scoring_settings || {}, context: 'stats' });
             return;
         }
+        journey?.detail(pid);
         setDetailView('overview'); setDetailQuery(''); setSelectedPid(pid);
     };
     React.useEffect(() => {
-        if (standardLeague && !isPhone && selectedPid) detailPane.current?.focus();
+        if (standardLeague && !isPhone && selectedPid && detailPane.current) {
+            // WebKit can center the entire game log and lose its controls above the viewport.
+            const panel = detailPane.current;
+            panel.focus({ preventScroll: true });
+            panel.querySelector('.dhs-title')?.scrollIntoView({ block: 'start', behavior: 'instant' });
+        }
     }, [standardLeague, isPhone, selectedPid]);
     const closeDetail = () => {
+        journey?.closeDetail();
         setSelectedPid(null);
         if (standardLeague && detailOpener.current?.isConnected) detailOpener.current.focus();
     };
     const scopeLabel = scope === 'week' ? `Week ${week}` : 'Full season';
-    const activeFilters = [position, team, ownership, owner].filter(Boolean).length;
+    const activeFilters = [position, team, owner || ownership].filter(Boolean).length;
     const reportFilterLabels = [search.trim() ? `Search: “${search.trim()}”` : '', position ? 'Position: ' + position : '', team ? 'NFL team: ' + team : '',
         ownership ? ownership === 'free' ? 'Free agents' : 'Rostered players' : '', owner ? 'League team: ' + (ownerOptions.find(option => option.id === owner)?.name || owner) : '', watchOnly ? 'Your watchlist' : ''].filter(Boolean);
     const buildReport = async event => {
@@ -294,13 +413,12 @@ function LeagueStatsTab({ standardLeague, currentLeague, myRoster, playersData, 
     const metricTiles = (row, metrics, asPerGame = perGame, className = 'dhs-detail-metrics') => <dl className={className}>{[...new Map(metrics.map(metric => [metric.key, metric])).values()].map(metric => <div key={metric.key}><dt title={metric.label}>{compactLabels[metric.key] || metric.label}</dt><dd>{format(row, metric, asPerGame)}</dd></div>)}</dl>;
     const logRows = React.useMemo(() => gameLog.rows.map(entry => ({ ...entry, row: entry.raw ? engine.buildRows({
         statsByPid: { [selectedPid]: entry.raw }, playersData: { [selectedPid]: playersData?.[selectedPid] },
-        league: { scoring_settings: currentLeague?.scoring_settings || {} }
-    }).find(item => String(item.pid) === String(selectedPid)) : null })), [gameLog, selectedPid, playersData, currentLeague]);
+        league: { scoring_settings: currentLeague?.scoring_settings || {} }, period: 'week', season, week: entry.week
+    }).find(item => String(item.pid) === String(selectedPid)) : null })), [gameLog, selectedPid, playersData, currentLeague, season]);
     const detailMetrics = detailPlayer ? allMetrics.filter(metric => engine.value(detailPlayer, metric, { perGame }) != null) : [];
     const searchedDetailMetrics = engine.filterMetrics(detailMetrics, { query: detailQuery });
     const detailGroups = [...new Set(searchedDetailMetrics.map(metric => metric.group || 'general'))];
     const filterFields = <React.Fragment>
-        {!isPhone && <label>Find a player<input type="search" placeholder="Search players, teams, positions" value={search} onChange={e => setSearch(e.target.value)} /></label>}
         <label>Position<select value={position} onChange={e => setPosition(e.target.value)}><option value="">All positions</option>{positions.slice().sort().map(pos => <option key={pos}>{pos}</option>)}</select></label>
         <label>NFL team<select value={team} onChange={e => setTeam(e.target.value)}><option value="">All NFL teams</option>{[...new Set(allRows.map(row => row.team).filter(Boolean))].sort().map(t => <option key={t}>{t}</option>)}</select></label>
         <label>Availability<select value={ownership} onChange={e => { setOwnership(e.target.value); if (e.target.value === 'free') setOwner(''); }}><option value="">All players</option><option value="rostered">Rostered</option><option value="free">Free agents</option></select></label>
@@ -340,9 +458,8 @@ function LeagueStatsTab({ standardLeague, currentLeague, myRoster, playersData, 
         <label>Stat view<select aria-label="Stat view preset" value={activePreset} onChange={e => { if (engine.PRESETS?.[e.target.value]) setSelected(presetKeys(e.target.value)); }}><option value="">Custom columns</option>{Object.keys(engine.PRESETS || {}).map(key => <option key={key} value={key}>{key[0].toUpperCase() + key.slice(1)}</option>)}</select></label>
         <label>Display<select value={perGame ? 'game' : 'total'} onChange={e => setPerGame(e.target.value === 'game')}><option value="total">Totals</option><option value="game">Per game</option></select></label>
     </React.Fragment>;
-    const columnPicker = <details className="dhs-columns"><summary>Choose stats · {columns.length + 1} columns selected</summary>
-        <p className="dhs-note">{isPhone ? 'The compact table keeps 3 or 4 pinned stats visible. Use All columns for the complete ledger, or open any player for their full breakdown.' : 'Fantasy points stay pinned. Search every numeric stat supplied for this period; descriptive metrics and original fields are both available.'}</p>
-        <div className="dhs-actions" style={{ justifyContent: 'flex-start' }}><input aria-label="Find a stat" type="search" placeholder="Find a stat, e.g. targets" value={metricQuery} onChange={e => setMetricQuery(e.target.value)} /><select aria-label="Stat category" value={metricGroup} onChange={e => setMetricGroup(e.target.value)}><option value="">All categories</option>{[...new Set(allMetrics.map(m => m.group).filter(Boolean))].sort().map(group => <option key={group} value={group}>{group[0].toUpperCase() + group.slice(1)}</option>)}</select>
+    const columnPicker = <details className="dhs-columns"><summary>Choose stats · {columns.length + 1}</summary>
+        <div className="dhs-actions" style={{ justifyContent: 'flex-start' }}><input aria-label="Find a stat" type="search" placeholder="Find a stat" value={metricQuery} onChange={e => setMetricQuery(e.target.value)} /><select aria-label="Stat category" value={metricGroup} onChange={e => setMetricGroup(e.target.value)}><option value="">All categories</option>{[...new Set(allMetrics.map(m => m.group).filter(Boolean))].sort().map(group => <option key={group} value={group}>{group[0].toUpperCase() + group.slice(1)}</option>)}</select>
             <button type="button" onClick={() => setSelected(previous => [...new Set([...previous, ...metricOptions.map(m => m.key)])])}>Add shown</button><button type="button" onClick={() => setSelected(['gp'])}>Clear extra stats</button></div>
         <div className="dhs-metric-grid">{metricOptions.map(metric => <label key={metric.key}><input type="checkbox" checked={selected.includes(metric.key)} onChange={() => toggleMetric(metric.key)} /><span>{metric.label}<small>{metric.key.startsWith('raw:') ? metric.key.slice(4) : metric.group}</small></span></label>)}</div>
         {!metricOptions.length && <p className="dhs-note">No stats match that search.</p>}
@@ -359,11 +476,13 @@ function LeagueStatsTab({ standardLeague, currentLeague, myRoster, playersData, 
         if (isPhone) setSelectedPid(null);
         setTimeout(() => window.WR.openPlayerCard(pid, { scoringSettings: currentLeague?.scoring_settings || {} }), 0);
     }}>Full player card</button>;
-    const denseMetrics = denseKeys.map(key => metricByKey[key] || (key === 'fantasyPoints' ? { key, label: 'Fantasy points' } : key === 'gp' ? { key, label: 'Games' } : { key, label: compactLabels[key] || key.replace('raw:', '') }));
-    const toggleCompare = pid => {
-        setComparePids(previous => previous.includes(pid) ? previous.filter(id => id !== pid) : [...previous.slice(-3), pid]);
-        closeDetail();
-    };
+    const visibleKeys = sort.key !== 'name' && !denseKeys.includes(sort.key) && metricByKey[sort.key]
+        ? [...denseKeys.slice(0,-1), sort.key] : denseKeys;
+    const denseMetrics = visibleKeys.map(key => metricByKey[key] || (key === 'fantasyPoints' ? { key, label: 'Fantasy points' } : key === 'gp' ? { key, label: 'Games' } : { key, label: compactLabels[key] || key.replace('raw:', '') }));
+    const toggleCompare = (pid, trigger) => comparison.choose({
+        league: currentLeague, userId: sleeperUserId, playersData, pid, trigger, toggle: true,
+        commit: ids => { saveComparison(ids); closeDetail(); },
+    });
     const contextualAction = row => {
         const notebook = window.WR?.PlayerNotebook;
         const action = notebook?.resolveAction?.({ pid: row.pid, league: currentLeague, rosters: currentLeague?.rosters, myRosterId: myRoster?.roster_id, features: window.App?.LeagueSkin?.getCurrent?.()?.features || {}, context: 'research' });
@@ -373,25 +492,54 @@ function LeagueStatsTab({ standardLeague, currentLeague, myRoster, playersData, 
         else window.WR?.openPlayerCard?.(row.pid, { scoringSettings: currentLeague?.scoring_settings || {} });
     };
     const actionLabel = row => window.WR?.PlayerNotebook?.resolveAction?.({ pid: row.pid, league: currentLeague, rosters: currentLeague?.rosters, myRosterId: myRoster?.roster_id, context: 'research' })?.label || 'Player details';
-    const playerActions = row => <div className="mc-research-actions"><button type="button" onClick={() => contextualAction(row)}>{actionLabel(row)} →</button><button type="button" aria-pressed={comparePids.includes(row.pid)} onClick={() => toggleCompare(row.pid)}>{comparePids.includes(row.pid) ? 'Remove comparison' : 'Compare player'}</button><button type="button" aria-pressed={!!window.WR?.PlayerNotebook?.isWatched?.(row.pid, leagueId)} onClick={() => {
+    const playerActions = row => <div className="mc-research-actions"><button type="button" onClick={() => contextualAction(row)}>{actionLabel(row)} →</button><button type="button" aria-pressed={comparePids.includes(row.pid)} onClick={event => toggleCompare(row.pid, event.currentTarget)}>{comparePids.includes(row.pid) ? 'Remove comparison' : 'Compare player'}</button><button type="button" aria-pressed={!!window.WR?.PlayerNotebook?.isWatched?.(row.pid, leagueId)} onClick={() => {
         const book = window.WR?.PlayerNotebook, watched = book?.isWatched?.(row.pid, leagueId);
         const ok = book?.update?.(row.pid, { watch: !watched }, { leagueId });
         setResearchNotice(ok ? watched ? 'Removed from your league watchlist.' : 'Added to your league watchlist.' : 'Could not save the watchlist on this device.');
         setNotebookRevision(n => n + 1);
     }}>{window.WR?.PlayerNotebook?.isWatched?.(row.pid, leagueId) ? 'Watching ✓' : 'Watch player'}</button></div>;
-    const comparisonRows = comparePids.map(pid => allRows.find(row => row.pid === pid)).filter(Boolean);
+    const comparisonRows = comparePids.map(pid => allRows.find(row => row.pid === pid)
+        || { pid, name: getPlayerName?.(pid) || playersData?.[pid]?.full_name || pid, unavailable: true });
     const comparisonPanel = <div className="mc-research-comparison">
         <p className="dhs-note">{season} · {scopeLabel} · {perGame ? 'Per game' : 'Totals'} · Your league scoring</p>
         <div className="dhs-comparison-grid">{comparisonRows.map(row => <article key={row.pid}>
-            <button type="button" onClick={event => openDetail(row.pid, event.currentTarget)}>
-                <strong>{row.name}</strong><small>{row.position} · {row.team}</small>
-            </button>
-            {metricTiles(row, [...denseMetrics, ...columns])}
-            <button type="button" onClick={() => setComparePids(previous => previous.filter(pid => pid !== row.pid))}>Remove</button>
+            {row.unavailable ? <><strong>{row.name}</strong><small>Stats unavailable</small></> : <>
+                <button type="button" data-research-pid={row.pid} onClick={event => openDetail(row.pid, event.currentTarget)}>
+                    <strong>{row.name}</strong><small>{row.position} · {row.team}</small>
+                </button>
+                {metricTiles(row, [...denseMetrics, ...columns])}
+            </>}
+            <button type="button" onClick={() => saveComparison(comparePids.filter(pid => pid !== row.pid))}>Remove</button>
         </article>)}</div>
         <button type="button" onClick={() => setMobilePanel(null)}>Done</button>
     </div>;
-    const denseResults = <div className="mc-research-table" aria-label="Player stats results"><div className="mc-research-heading" style={{ gridTemplateColumns: 'minmax(108px,1fr) repeat(' + denseMetrics.length + ',minmax(31px,.4fr))' }}><button type="button" onClick={() => changeSort('name')}>PLAYER</button>{denseMetrics.map(metric => <button type="button" key={metric.key} title={metric.label} onClick={() => changeSort(metric.key)}>{metric.key === 'fantasyPoints' ? perGame ? 'FP/G' : 'FPTS' : compactLabels[metric.key] || metric.label}{sort.key === metric.key ? sort.direction === 1 ? ' ↑' : ' ↓' : ''}</button>)}</div>{pageRows.map(row => <button className="mc-research-row" type="button" key={row.pid} onClick={event => openDetail(row.pid, event?.currentTarget)} aria-label={row.name + ': player card'} style={{ gridTemplateColumns: 'minmax(108px,1fr) repeat(' + denseMetrics.length + ',minmax(31px,.4fr))' }}><span className="mc-market-name"><strong>{getPlayerName?.(row.pid) || row.name}</strong><small>{row.position} · {row.team || 'FA'} · {row.rostered ? (row.ownerNames || []).join(', ') || 'Rostered' : 'Free agent'}{comparePids.includes(row.pid) ? ' · Comparing' : ''}</small></span>{denseMetrics.map(metric => <span key={metric.key} className={metric.key === 'fantasyPoints' ? 'mc-research-score' : ''}>{format(row, metric)}</span>)}</button>)}</div>;
+    const resultCount = filtered.length.toLocaleString() + (filtered.length === 1 ? ' player' : ' players');
+    const periodSelect = <select aria-label="Stats period" value={scope === 'week' ? String(week) : 'season'} onChange={e => {
+        setScope(e.target.value === 'season' ? 'season' : 'week');
+        if (e.target.value !== 'season') setWeek(Number(e.target.value));
+    }}><option value="season">Full season</option>{Array.from({ length: 18 }, (_, i) => <option key={i + 1} value={i + 1}>Week {i + 1}</option>)}</select>;
+    const resultSearch = <input type="search" aria-label="Find a player" placeholder="Search players, teams, positions" value={search} onChange={e => setSearch(e.target.value)} />;
+    const rowIdentity = row => [row.position || '—', row.team || 'FA',
+        (row.ownerNames || []).join(', ') || (row.rostered ? 'Rostered' : 'Free agent'),
+        comparePids.includes(row.pid) && 'Comparing'].filter(Boolean).join(' · ');
+    const metricLabel = m => m.key === 'fantasyPoints' ? perGame ? 'FP/G' : 'FPTS' : compactLabels[m.key] || m.label;
+    const shortStat = m => ({gp:'GP','raw:rec':'Rec','raw:rush_yd':'Rush yd','raw:pass_yd':'Pass yd','raw:rec_yd':'Rec yd'})[m.key] || metricLabel(m);
+    const directionLabel = key => sort.key !== key ? '' : sort.direction === 1 ? ' ↑' : ' ↓';
+    const denseResults = <div className="mc-research-table" aria-label="Player stats results"
+        style={{ '--stat-count': denseMetrics.length, '--stat-tracks': denseMetrics.map(m => m.key === 'fantasyPoints' ? 'minmax(3.625rem,.52fr)' : 'minmax(44px,.39fr)').join(' ') }}>
+        <div className="mc-research-heading">
+            <button type="button" onClick={() => changeSort('name')}>Player{directionLabel('name')}</button>
+            {denseMetrics.map(m => <button type="button" key={m.key} title={m.label}
+                aria-label={m.label + (sort.key === m.key ? sort.direction === 1 ? ', ascending' : ', descending' : '')}
+                onClick={() => changeSort(m.key)}>{shortStat(m)}{directionLabel(m.key)}</button>)}
+        </div>
+        {pageRows.map(row => <button className="mc-research-row" type="button" key={row.pid} data-research-pid={row.pid}
+            onClick={event => openDetail(row.pid, event?.currentTarget)}
+            aria-label={[row.name, rowIdentity(row), ...denseMetrics.map(m => m.label + ' ' + format(row,m)), 'Player card'].join(', ')}>
+            <span className="mc-market-name"><strong>{getPlayerName?.(row.pid) || row.name}</strong><small>{rowIdentity(row)}</small></span>
+            {denseMetrics.map(m => <span key={m.key} className={m.key === 'fantasyPoints' ? 'mc-research-score' : ''}>{format(row,m)}</span>)}
+        </button>)}
+    </div>;
     const mobileDetail = detailPlayer && <React.Fragment>
         <div className="dhs-detail-hero"><div><h3>{detailPlayer.name}</h3><p>{detailPlayer.position} · {detailPlayer.team || 'No NFL team'}<br />{(detailPlayer.ownerNames || []).join(', ') || 'Free agent'}</p></div><div><b>{metricByKey.fantasyPoints ? format(detailPlayer, metricByKey.fantasyPoints) : '—'}</b><span>{perGame ? 'Fantasy / game' : 'Fantasy points'}</span></div></div>
         {playerActions(detailPlayer)}
@@ -402,11 +550,22 @@ function LeagueStatsTab({ standardLeague, currentLeague, myRoster, playersData, 
         {detailView === 'log' && logContent}
         {detailView === 'all' && <div className="dhs-detail-groups"><label className="dhs-mobile-search"><span>Find a player stat</span><input type="search" value={detailQuery} onChange={e => setDetailQuery(e.target.value)} placeholder="Search yards, tackles, snaps…" /></label>{detailGroups.map(group => <details key={group} open={detailQuery.trim() ? true : undefined}><summary>{group[0].toUpperCase() + group.slice(1)} <span>{searchedDetailMetrics.filter(m => (m.group || 'general') === group).length}</span></summary>{searchedDetailMetrics.filter(m => (m.group || 'general') === group).map(metric => <div className="dhs-detail-stat" key={metric.key}><span>{metric.label}<small>{metric.key.startsWith('raw:') ? metric.key.slice(4) : 'Calculated stat'}</small></span><b>{format(detailPlayer, metric)}</b></div>)}</details>)}{!searchedDetailMetrics.length && <p className="dhs-note">No reported stats match this search.</p>}</div>}
     </React.Fragment>;
-    const playerTable = <div className={`dhs-table-scroll${isPhone ? ' dhs-mobile-table' : ''}`} tabIndex={0} role="region" aria-label="Player stats table, scroll horizontally for more columns"><table>
-        <thead><tr>{sortHeader('name', 'Player', 'dhs-player')}{sortHeader('fantasyPoints', perGame ? 'FP / G' : 'Fantasy', 'dhs-points', 'Calculated fantasy points under this league’s scoring settings')}{columns.map(metric => sortHeader(metric.key, metric.label, '', `${metric.label}${perGame && !metric.rate && metric.key !== 'gp' ? ' per game' : ''}`))}</tr></thead>
-        <tbody>{pageRows.map(row => <tr key={row.pid}><td className="dhs-player"><button type="button" onClick={event => openDetail(row.pid, event?.currentTarget)}>{getPlayerName?.(row.pid) || row.name}</button><button type="button" style={{ display: 'block', fontSize: '.625rem', color: 'var(--gold,#d4af37)', marginTop: 3 }} onClick={event => openDetail(row.pid, event?.currentTarget)}>Stats & game log</button><small>{row.position || '—'} · {row.team || 'No NFL team'} · {(row.ownerNames || []).join(', ') || 'Free agent'}</small></td><td className="dhs-points">{metricByKey.fantasyPoints ? format(row, metricByKey.fantasyPoints) : '—'}</td>{columns.map(metric => <td key={metric.key}>{format(row, metric)}</td>)}</tr>)}</tbody>
-    </table></div>;
-    return <section className={`dhq-stats${isPhone ? ' dhs-mobile' : ''}`} aria-label="Player statistics">
+    const playerTable = <div ref={statsScroll} className={`dhs-table-scroll dhs-ledger${isPhone ? ' dhs-mobile-table' : ''}`} tabIndex={0} role="region" aria-label="Player statistics">
+        <table style={{ '--stat-columns': tableMetrics.length }}>
+            <thead><tr>{sortHeader('name', 'Player', 'dhs-player')}{sortHeader('fantasyPoints', perGame ? 'FP / G' : 'FPTS', 'dhs-points', 'League fantasy points')}
+                {tableMetrics.map(m => sortHeader(m.key, metricLabel(m), '', m.label + (perGame && !m.rate && m.key !== 'gp' ? ' per game' : '')))}
+            </tr></thead>
+            <tbody>{pageRows.map(row => <tr key={row.pid}>
+                <td className="dhs-player"><button type="button" aria-describedby={'dhs-owner-' + row.pid} data-research-pid={row.pid}
+                    aria-expanded={selectedPid === row.pid} onClick={event => openDetail(row.pid, event?.currentTarget)}>
+                    {getPlayerName?.(row.pid) || row.name}</button><small id={'dhs-owner-' + row.pid}>{rowIdentity(row)}</small></td>
+                <td className="dhs-points">{metricByKey.fantasyPoints ? format(row, metricByKey.fantasyPoints) : '—'}</td>
+                {tableMetrics.map(m => <td key={m.key}>{format(row,m)}</td>)}
+            </tr>)}</tbody>
+        </table>
+    </div>;
+    const researchNavigation = hasResearchViews && <nav className={isPhone ? 'mc-market-tabs mc-research-tabs' : 'sl-view-bar'} aria-label={standardLeague ? 'Research views' : 'Stats hub views'}><button type="button" aria-pressed={researchView === 'players' && !watchOnly} onClick={() => { setResearchView('players'); setWatchOnly(false); }}>All players</button><button type="button" aria-pressed={researchView === 'players' && watchOnly} onClick={() => { setResearchView('players'); setWatchOnly(true); }}>Watchlist</button><button type="button" aria-pressed={researchView === 'ai'} onClick={() => setResearchView('ai')}>Ask AI</button></nav>;
+    return <section ref={statsRoot} className={`dhq-stats${isPhone ? ' dhs-mobile' : ''}`} aria-label="Player statistics">
         <style>{`
             .dhq-stats{padding:20px 24px;max-width:1500px;margin:0 auto;color:var(--white,#f5f2ea);font-family:var(--font-body,'DM Sans',sans-serif);--stats-bg:var(--off-black,#1b1b22);--stats-line:rgba(189,184,173,.15)}.dhq-stats *{box-sizing:border-box}.dhs-title{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}.dhs-title h2{font:700 1.7rem var(--font-title,'Rajdhani',sans-serif);margin:0}.dhs-note{font-size:.75rem;color:var(--text-muted,#8d887e);line-height:1.6;margin:5px 0}.dhs-actions,.dhs-toolbar,.dhs-filters,.dhs-pagination{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dhs-actions{justify-content:flex-end}.dhq-stats button,.dhq-stats select,.dhq-stats input[type=search]{font:inherit;font-size:.75rem;color:var(--white,#f5f2ea);background:var(--black,#121217);border:1px solid var(--stats-line);border-radius:var(--card-radius-sm, 8px);min-height:36px;padding:7px 10px}.dhq-stats button{cursor:pointer}.dhq-stats button:disabled{opacity:.45;cursor:default}.dhq-stats button:focus-visible,.dhq-stats input:focus-visible,.dhq-stats select:focus-visible,.dhq-stats summary:focus-visible{outline:2px solid var(--gold,#d4af37);outline-offset:2px}.dhs-toolbar{padding:12px 14px;background:var(--stats-bg);border:1px solid var(--stats-line);border-radius:10px 10px 0 0;justify-content:space-between}.dhs-toolbar label,.dhs-filters label{font-size:.6875rem;color:var(--silver,#bdb8ad);display:flex;align-items:center;gap:6px}.dhs-toolbar select{max-width:160px}.dhs-filters{padding:12px 14px;border:1px solid var(--stats-line);border-top:0;align-items:flex-end}.dhs-filters label{display:grid;gap:5px}.dhs-filters input{width:230px;max-width:100%}.dhs-filters select{max-width:180px}.dhs-columns{border:1px solid var(--stats-line);border-top:0;padding:12px 14px;background:var(--stats-bg)}.dhs-columns summary{cursor:pointer;font-size:.75rem;color:var(--gold,#d4af37)}.dhs-metric-grid{max-height:280px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:5px;margin-top:10px}.dhs-metric-grid label{display:flex;align-items:center;gap:8px;font-size:.75rem;padding:7px;background:var(--black,#121217);border-radius:var(--card-radius-xs, 5px)}.dhs-metric-grid input{accent-color:var(--gold,#d4af37)}.dhs-metric-grid small{display:block;color:var(--text-muted,#8d887e);font-size:.625rem}.dhs-count{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 0;font-size:.6875rem;color:var(--text-muted,#8d887e)}.dhs-table-scroll{max-height:68vh;overflow:auto;border:1px solid var(--stats-line);border-radius:var(--card-radius-sm, 8px);background:var(--stats-bg)}.dhq-stats table{border-collapse:separate;border-spacing:0;width:100%;font-size:.75rem}.dhq-stats th,.dhq-stats td{padding:11px 12px;border-bottom:1px solid var(--stats-line);text-align:right;white-space:nowrap;min-width:110px}.dhq-stats th{position:sticky;top:0;z-index:3;background:var(--stats-bg);color:var(--silver,#bdb8ad);font-weight:500}.dhq-stats th button{border:0;background:transparent;padding:0;min-height:25px;white-space:nowrap}.dhq-stats td{font-family:var(--font-mono,'JetBrains Mono',monospace);font-variant-numeric:tabular-nums}.dhq-stats .dhs-player{position:sticky;left:0;min-width:200px;width:200px;max-width:200px;text-align:left;background:var(--stats-bg);z-index:2;font-family:inherit;white-space:normal}.dhq-stats .dhs-points{position:sticky;left:200px;min-width:96px;width:96px;background:var(--stats-bg);z-index:2;border-right:1px solid rgba(212,175,55,.25);color:var(--gold,#d4af37)}.dhq-stats th.dhs-player,.dhq-stats th.dhs-points{z-index:5}.dhs-player button{border:0;background:transparent;padding:0;min-height:0;text-align:left;font-weight:600;line-height:1.45}.dhs-player small{display:block;font-size:.625rem;color:var(--text-muted,#8d887e);margin-top:4px;line-height:1.4}.dhq-stats tbody tr:hover td{background:var(--black,#121217)}.dhs-pagination{justify-content:space-between;margin-top:14px;font-size:.75rem;color:var(--silver,#bdb8ad)}.dhs-empty{padding:28px 16px;border:1px solid var(--stats-line);border-radius:var(--card-radius-sm, 8px);text-align:center}.dhs-alert{padding:10px 14px;color:var(--gold,#d4af37);font-size:.75rem;line-height:1.6}.dhs-subtle{color:var(--text-muted,#8d887e)}@media(max-width:600px){.dhq-stats{padding:12px}.dhs-filters label{flex:1 1 130px}.dhs-filters select,.dhs-filters input{width:100%;max-width:none}.dhq-stats .dhs-player{min-width:155px;width:155px;max-width:155px}.dhq-stats .dhs-points{left:155px;min-width:78px;width:78px}.dhq-stats th,.dhq-stats td{padding:10px 8px}.dhs-title h2{font-size:1.5rem}.dhs-toolbar{align-items:flex-start}.dhs-metric-grid{grid-template-columns:1fr}}
         `}</style>
@@ -435,17 +594,19 @@ function LeagueStatsTab({ standardLeague, currentLeague, myRoster, playersData, 
             }
         `}</style>
 
-        <header className="dhs-title"><div>{!isPhone && !standardLeague && <h2>Research</h2>}<p className="dhs-note">{isPhone || standardLeague ? `${season} · ${scopeLabel} · ${perGame ? 'Per game' : 'League scoring'}` : `Every player. Every available stat. Scored for ${currentLeague?.name || 'your league'}.`}</p></div>
+        <header className="dhs-title">
+            {isPhone ? <span className="dhs-note">{season} · {perGame ? 'Per game' : 'League scoring'}</span>
+                : standardLeague ? researchNavigation : <h2>Research</h2>}
             <div className="dhs-actions"><button type="button" disabled={load.status === 'loading'} onClick={() => setRevision(v => v + 1)}>{load.status === 'loading' ? 'Refreshing…' : 'Refresh'}</button>{!isPhone && <button type="button" onClick={exportCsv} disabled={!filtered.length || !data}>Export CSV</button>}</div>
         </header>
-        {hasResearchViews && <nav className={isPhone ? 'mc-market-tabs mc-research-tabs' : 'sl-view-bar'} aria-label={standardLeague ? 'Research views' : 'Stats hub views'}><button type="button" aria-pressed={researchView === 'players' && !watchOnly} onClick={() => { setResearchView('players'); setWatchOnly(false); }}>All players</button><button type="button" aria-pressed={researchView === 'players' && watchOnly} onClick={() => { setResearchView('players'); setWatchOnly(true); }}>Watchlist</button><button type="button" aria-pressed={researchView === 'ai'} onClick={() => setResearchView('ai')}>Ask AI</button></nav>}
+        {isPhone && researchNavigation}
         {hasResearchViews && researchView === 'ai' && <section className="dhs-ai" aria-label="Ask AI for a stats report">
             <form className="dhs-ai-composer" onSubmit={buildReport}>
                 <label htmlFor="dhs-ai-prompt">What report should Alex build?</label>
-                <textarea id="dhs-ai-prompt" value={reportPrompt} maxLength={1500} rows={3} placeholder="Show the top 10 free-agent WRs by targets, with catches and fantasy points." onChange={event => setReportPrompt(event.target.value)} disabled={reportState.status === 'loading'} />
+                <textarea id="dhs-ai-prompt" value={reportPrompt} maxLength={1500} rows={3} placeholder="Report request" onChange={event => setReportPrompt(event.target.value)} disabled={reportState.status === 'loading'} />
                 <div className="dhs-ai-scope"><select aria-label="Report stats period" value={scope === 'week' ? String(week) : 'season'} onChange={event => { setScope(event.target.value === 'season' ? 'season' : 'week'); if (event.target.value !== 'season') setWeek(Number(event.target.value)); }}><option value="season">Full season</option>{Array.from({ length: 18 }, (_, index) => <option key={index + 1} value={index + 1}>Week {index + 1}</option>)}</select><button type="submit" disabled={!reportPrompt.trim() || reportState.status === 'loading' || load.status !== 'ready'}>{reportState.status === 'loading' ? 'Building…' : 'Build report'}</button></div>
                 <p className="dhs-note">{season} · {scopeLabel} · {currentLeague?.name || 'Your league'} scoring</p>
-                <div className="dhs-ai-filters"><p>{reportFilterLabels.length ? 'Using ' + reportFilterLabels.join(' · ') : 'Using all players in this league’s stat ledger.'}</p>{reportFilterLabels.length > 0 && <button type="button" onClick={resetFilters}>Clear player filters</button>}</div>
+                <div className="dhs-ai-filters"><p>{reportFilterLabels.length ? 'Using ' + reportFilterLabels.join(' · ') : 'All players'}</p>{reportFilterLabels.length > 0 && <button type="button" onClick={resetFilters}>Clear player filters</button>}</div>
                 <div className="dhs-ai-examples" aria-label="Example reports">{['Top 10 free-agent WRs by targets', 'Compare my running backs by fantasy points per game', 'Top 10 players by fantasy points'].map(prompt => <button key={prompt} type="button" disabled={reportState.status === 'loading'} onClick={() => setReportPrompt(prompt)}>{prompt}</button>)}</div>
             </form>
             {reportState.status === 'loading' && <p className="dhs-ai-status" role="status">Alex is building your report from the loaded league stats…</p>}
@@ -461,26 +622,48 @@ function LeagueStatsTab({ standardLeague, currentLeague, myRoster, playersData, 
             {savedStatsReports.length > 0 && <details className="dhs-ai-saved"><summary>Saved stat reports · {savedStatsReports.length}</summary>{savedStatsReports.map(report => <details key={report.id}><summary>{report.title}</summary><div>{report.content}</div></details>)}</details>}
         </section>}
         {(!hasResearchViews || researchView !== 'ai') && <React.Fragment>
-        {comparisonRows.length > 0 && <div className="mc-research-compare"><span>{comparisonRows.length} / 4 selected</span><button type="button" disabled={comparisonRows.length < 2} onClick={() => setMobilePanel('compare')}>Compare players</button><button type="button" onClick={() => setComparePids([])}>Clear</button></div>}
+        {comparisonRows.length > 0 && <div className="mc-research-compare"><span>{comparisonRows.length} / 4 selected</span><button type="button" disabled={comparisonRows.length < 2} onClick={() => setMobilePanel('compare')}>Compare players</button><button type="button" onClick={() => saveComparison([])}>Clear</button></div>}
         {standardLeague && !isPhone && mobilePanel === 'compare' && <section className="dhs-columns" aria-label="Player comparison">{comparisonPanel}</section>}
-        {isPhone ? <React.Fragment><div className="dhs-mobile-controls">
-            <label className="dhs-mobile-search"><input type="search" aria-label="Find a player" placeholder="Search players, teams, positions" value={search} onChange={e => setSearch(e.target.value)} /></label>
-            <div className="dhs-mobile-tools"><select aria-label="Stats period" value={scope === 'week' ? String(week) : 'season'} onChange={e => { setScope(e.target.value === 'season' ? 'season' : 'week'); if (e.target.value !== 'season') setWeek(Number(e.target.value)); }}><option value="season">Full season</option>{Array.from({ length: 18 }, (_, i) => <option key={i + 1} value={i + 1}>Week {i + 1}</option>)}</select><button type="button" onClick={() => setMobilePanel('filters')} aria-haspopup="dialog">Filters{activeFilters ? ` (${activeFilters})` : ''}</button><button type="button" onClick={() => setMobilePanel('options')} aria-haspopup="dialog">Stat view</button></div>
+        <div className={isPhone ? 'dhs-mobile-controls' : 'dhs-toolbar dhs-browse'}>
+            <label className="dhs-mobile-search">{resultSearch}</label>
+            {isPhone ? <div className="dhs-mobile-tools">{periodSelect}<button type="button" onClick={() => setMobilePanel('filters')} aria-haspopup="dialog">Filters{activeFilters ? ` (${activeFilters})` : ''}</button><button type="button" onClick={() => setMobilePanel('options')} aria-haspopup="dialog">Stat view</button></div> : <React.Fragment>
+                {periodSelect}
+                <button type="button" aria-expanded={filtersOpen} aria-controls="dhs-player-filters" onClick={() => setFiltersOpen(!filtersOpen)}>Filters{activeFilters ? ` (${activeFilters})` : ''}</button>
+                <button type="button" aria-expanded={optionsOpen} aria-controls="dhs-stat-options" onClick={() => setOptionsOpen(!optionsOpen)}>Stat view</button>
+            </React.Fragment>}
         </div>
-        {(team || ownership || owner) && <div className="dhs-active-filters">{team && <button type="button" onClick={() => setTeam('')}>{team} ×</button>}{owner ? <button type="button" onClick={() => setOwner('')}>{ownerOptions.find(o => o.id === owner)?.name || 'League team'} ×</button> : null}{ownership && <button type="button" onClick={() => { setOwnership(''); setOwner(''); }}>{ownership === 'free' ? 'Free agents' : 'Rostered'} ×</button>}</div>}
-
-        </React.Fragment> : <React.Fragment><div className="dhs-toolbar"><div className="dhs-actions"><label>Season <strong>{season}</strong></label><label>View<select value={scope} onChange={e => setScope(e.target.value)}><option value="season">Full season</option><option value="week">By week</option></select></label>{scope === 'week' && <label>Week<select value={week} onChange={e => setWeek(Number(e.target.value))}>{Array.from({ length: 18 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}</select></label>}</div>{viewControls}{standardLeague && savedViewBar}</div>
-        <button type="button" className="dhs-filter-toggle" aria-expanded={filtersOpen} aria-controls="dhs-player-filters" onClick={() => setFiltersOpen(!filtersOpen)}>Filters {filtersOpen ? '↑' : '↓'}</button><div id="dhs-player-filters" className={`dhs-filters${filtersOpen ? ' is-open' : ''}`}>{filterFields}</div>{columnPicker}</React.Fragment>}
-        {!isPhone && detailPlayer && <aside ref={detailPane} tabIndex={-1} className="dhs-columns" aria-label={`${detailPlayer.name} stats detail`}><div className="dhs-title" style={{ marginBottom: 6 }}><div><strong>{detailPlayer.name}</strong><p className="dhs-note">{detailPlayer.position} · {detailPlayer.team || 'No NFL team'} · {season} regular season</p></div><div className="dhs-actions">{fullPlayerCard}<button type="button" onClick={closeDetail}>Close detail</button></div></div>{standardLeague && playerActions(detailPlayer)}<details><summary>All available stats · {scopeLabel}</summary><div className="dhs-metric-grid">{detailMetrics.map(metric => <div key={metric.key} style={{ padding: 8, fontSize: '.75rem' }}><span className="dhs-subtle">{metric.label}</span> <strong>{format(detailPlayer, metric)}</strong></div>)}</div></details><p className="dhs-note">Weekly game log · Selected columns · Totals for each week</p>{logContent}</aside>}
-        <div className="dhs-count"><span>{filtered.length.toLocaleString()} players{!isPhone && ` · ${scopeLabel}${perGame ? ' · Per game' : ''}`}</span><span>{updated && !Number.isNaN(updated.getTime()) ? `Updated ${isPhone ? updated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : updated.toLocaleString()}` : 'Sleeper stats'}{!isPhone && ' · Calculated league scoring'}</span></div>
-        {data && !Object.keys(data.statsByPid || {}).length && <p className="dhs-alert" role="status">No stats have been reported for this period. Players remain searchable; unavailable values show a dash.</p>}
+        {!isPhone && <React.Fragment>
+            <div id="dhs-player-filters" className="dhs-filters" hidden={!filtersOpen}>{filterFields}</div>
+            <div id="dhs-stat-options" className="dhs-options" hidden={!optionsOpen}>
+                <div className="dhs-toolbar">{viewControls}{standardLeague && savedViewBar}</div>
+                {columnPicker}
+            </div>
+        </React.Fragment>}
+        {(isPhone || !filtersOpen) && activeFilters > 0 && <div className="dhs-active-filters">
+            {position && <button type="button" onClick={() => setPosition('')}>{position} ×</button>}
+            {team && <button type="button" onClick={() => setTeam('')}>{team} ×</button>}
+            {owner ? <button type="button" onClick={() => {setOwner(''); setOwnership('');}}>{ownerOptions.find(o => o.id === owner)?.name || 'League team'} ×</button>
+                : ownership && <button type="button" onClick={() => setOwnership('')}>{ownership === 'free' ? 'Free agents' : 'Rostered'} ×</button>}
+        </div>}
+        {!isPhone && detailPlayer && <aside ref={detailPane} tabIndex={-1} onKeyDown={event => {
+            if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent?.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            closeDetail();
+        }} className="dhs-columns" aria-label={`${detailPlayer.name} stats detail`}><div className="dhs-title" style={{ marginBottom: 6 }}><div><strong>{detailPlayer.name}</strong><p className="dhs-note">{detailPlayer.position} · {detailPlayer.team || 'No NFL team'} · {season} regular season</p></div><div className="dhs-actions">{fullPlayerCard}<button type="button" onClick={closeDetail}>Close detail</button></div></div>{standardLeague && playerActions(detailPlayer)}<details><summary>All available stats · {scopeLabel}</summary><div className="dhs-metric-grid">{detailMetrics.map(metric => <div key={metric.key} style={{ padding: 8, fontSize: '.75rem' }}><span className="dhs-subtle">{metric.label}</span> <strong>{format(detailPlayer, metric)}</strong></div>)}</div></details><p className="dhs-note">Weekly totals</p>{logContent}</aside>}
+        <div className="dhs-count"><span role="status">{data && allRows.length > 0 && resultCount}{data && allRows.length > 0 && !isPhone && (perGame ? ' · Per game' : ' · League scoring')}</span>
+            {updated && !Number.isNaN(updated.getTime()) && <time dateTime={updated.toISOString()} title={updated.toLocaleString()}>Updated {updated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>}
+        </div>
+        {filtered.some(row => row.incompleteScoring) && <div className="dhs-alert" role="status">Points unavailable where game bonus counts are missing.</div>}
+        {filtered.some(row => row.unsupportedScoring) && <div className="dhs-alert" role="status">League scoring includes unsupported rules.</div>}
+        {data && allRows.length > 0 && !Object.keys(data.statsByPid || {}).length && <p className="dhs-alert" role="status">No stats reported for this period.</p>}
         {load.status === 'error' && <div className="dhs-alert" role="status">{data ? 'Refresh failed. Showing the last successful stats for this period.' : 'Stats could not load. Refresh to try again.'}</div>}
-        {!data && load.status === 'loading' ? <div className="dhs-empty" role="status">Loading player statistics…</div> : !filtered.length ? <div className="dhs-empty"><strong>{allRows.length ? 'No players match these filters.' : 'No player stats have been reported for this period.'}</strong><p className="dhs-note">{allRows.length ? 'Try another name, team, or position.' : 'Choose a different week or check back after games begin.'}</p><button type="button" onClick={resetFilters}>Reset filters</button></div> : isPhone && mobileLayout === 'dense' ? denseResults : isPhone && mobileLayout === 'players' ? <ul className="dhs-mobile-results" aria-label="Player stats results">{pageRows.map((row, index) => <li key={row.pid}><button type="button" className="dhs-mobile-player" aria-label={`${row.name}: stats and game log`} aria-haspopup="dialog" onClick={event => openDetail(row.pid, event?.currentTarget)}><span className="dhs-player-main"><span className="dhs-rank">{safePage * pageSize + index + 1}</span><span className="dhs-identity"><strong>{getPlayerName?.(row.pid) || row.name}</strong><small>{row.position || '—'} · {row.team || 'No NFL team'}</small></span><span className="dhs-player-score"><b>{metricByKey.fantasyPoints ? format(row, metricByKey.fantasyPoints) : '—'}</b><span>{perGame ? 'FP / G' : 'FPTS'}</span></span></span>{metricTiles(row, cardMetrics(row), perGame, 'dhs-stat-strip')}<span className="dhs-player-owner"><span>{(row.ownerNames || []).join(', ') || 'Free agent'}</span><span>Details ›</span></span></button></li>)}</ul> : playerTable}
-        {filtered.length > 0 && <div className="dhs-pagination"><span>{safePage * pageSize + 1}–{Math.min((safePage + 1) * pageSize, filtered.length)} of {filtered.length.toLocaleString()} players</span><div className="dhs-actions"><button type="button" disabled={safePage === 0} onClick={() => setPage(Math.max(0, safePage - 1))}>Previous</button><span>Page {safePage + 1} of {pageCount}</span><button type="button" disabled={safePage + 1 >= pageCount} onClick={() => setPage(Math.min(pageCount - 1, safePage + 1))}>Next</button></div></div>}
+        {!data && load.status === 'loading' ? <div className="dhs-empty" role="status">Loading player statistics…</div> : !filtered.length ? load.status === 'error' && !data ? null : <div className="dhs-empty">{allRows.length ? <button type="button" onClick={resetFilters}>Reset filters</button> : <strong role="status">No stats reported for this period.</strong>}</div> : isPhone && mobileLayout === 'dense' ? denseResults : isPhone && mobileLayout === 'players' ? <ul className="dhs-mobile-results" aria-label="Player stats results">{pageRows.map((row, index) => <li key={row.pid}><button type="button" className="dhs-mobile-player" data-research-pid={row.pid} aria-label={`${row.name}: stats and game log`} aria-haspopup="dialog" onClick={event => openDetail(row.pid, event?.currentTarget)}><span className="dhs-player-main"><span className="dhs-rank">{safePage * pageSize + index + 1}</span><span className="dhs-identity"><strong>{getPlayerName?.(row.pid) || row.name}</strong><small>{row.position || '—'} · {row.team || 'No NFL team'}</small></span><span className="dhs-player-score"><b>{metricByKey.fantasyPoints ? format(row, metricByKey.fantasyPoints) : '—'}</b><span>{perGame ? 'FP / G' : 'FPTS'}</span></span></span>{metricTiles(row, cardMetrics(row), perGame, 'dhs-stat-strip')}<span className="dhs-player-owner"><span>{(row.ownerNames || []).join(', ') || 'Free agent'}</span><span aria-hidden="true">›</span></span></button></li>)}</ul> : playerTable}
+        {pageCount > 1 && <div className="dhs-pagination"><span>{safePage * pageSize + 1}–{Math.min((safePage + 1) * pageSize, filtered.length)} of {filtered.length.toLocaleString()} players</span><div className="dhs-actions"><button type="button" disabled={safePage === 0} onClick={() => setPage(Math.max(0, safePage - 1))}>Previous</button><span>Page {safePage + 1} of {pageCount}</span><button type="button" disabled={safePage + 1 >= pageCount} onClick={() => setPage(Math.min(pageCount - 1, safePage + 1))}>Next</button></div></div>}
         <details className="dhs-methodology"><summary>About these stats</summary><p className="dhs-note">A dash means unavailable, never zero. Per-game totals require a reported games-played count; rates stay rates. Provider raw rates are shown as supplied; use derived rates for ratios calculated from totals. Fantasy points use your league’s scoring rules and may differ from commissioner-adjusted matchup totals. NFL teams and league ownership reflect current player and roster data. Current-season stats refresh every minute while visible.</p></details>
         </React.Fragment>}
-        {isPhone && <LeagueStatsMobileSheet open={!!mobilePanel} title={mobilePanel === 'filters' ? 'Filter players' : mobilePanel === 'compare' ? 'Player comparison' : 'Stat view'} onClose={() => setMobilePanel(null)}>{mobilePanel === 'compare' ? comparisonPanel : mobilePanel === 'filters' ? <React.Fragment><div className="dhs-sheet-fields">{filterFields}</div><div className="dhs-sheet-footer"><button type="button" onClick={() => setMobilePanel(null)}>Show {filtered.length.toLocaleString()} players</button></div></React.Fragment> : <React.Fragment><div className="dhs-sheet-fields"><div className="dhs-mobile-sort"><label>Sort by<select aria-label="Sort players by" value={sort.key} onChange={e => setSort({ key: e.target.value, direction: e.target.value === 'name' ? 1 : -1 })}><option value="name">Player name</option>{allMetrics.map(metric => <option key={metric.key} value={metric.key}>{metric.key === 'fantasyPoints' ? 'Fantasy points' : metric.label}</option>)}</select></label><button type="button" aria-label={sort.direction === 1 ? 'Sort descending' : 'Sort ascending'} onClick={() => setSort(previous => ({ ...previous, direction: -previous.direction }))}>{sort.direction === 1 ? '↑' : '↓'}</button></div>{viewControls}<label>Layout<select value={mobileLayout} onChange={e => setMobileLayout(e.target.value)}><option value="dense">Compact table</option><option value="players">Player cards</option><option value="table">Table · All columns</option></select></label><fieldset className="mc-research-pinned"><legend>Pinned stats · choose 3 or 4</legend>{denseKeys.map((key, index) => <label key={index}>Column {index + 1}<select aria-label={'Pinned stat ' + (index + 1)} value={key} onChange={e => { const next = denseKeys.slice(); const existing = next.indexOf(e.target.value); if (existing >= 0) next[existing] = key; next[index] = e.target.value; setDenseKeys(next); }}>{allMetrics.map(metric => <option key={metric.key} value={metric.key}>{metric.label}</option>)}</select></label>)}<button type="button" onClick={() => setDenseKeys(previous => previous.length === 4 ? previous.slice(0, 3) : [...previous, allMetrics.find(metric => !previous.includes(metric.key))?.key || 'gp'])}>{denseKeys.length === 4 ? 'Use 3 columns' : 'Add fourth column'}</button></fieldset></div>{columnPicker}{savedViewBar}<button type="button" onClick={exportCsv} disabled={!filtered.length || !data}>Export CSV</button><div className="dhs-sheet-footer"><button type="button" onClick={() => setMobilePanel(null)}>Done</button></div></React.Fragment>}</LeagueStatsMobileSheet>}
-        {isPhone && <LeagueStatsMobileSheet open={!!detailPlayer} title="Player stats" onClose={() => setSelectedPid(null)}>{mobileDetail}</LeagueStatsMobileSheet>}
+        {isPhone && <LeagueStatsMobileSheet open={!!mobilePanel} title={mobilePanel === 'filters' ? 'Filter players' : mobilePanel === 'compare' ? 'Player comparison' : 'Stat view'} onClose={() => setMobilePanel(null)}>{mobilePanel === 'compare' ? comparisonPanel : mobilePanel === 'filters' ? <React.Fragment><div className="dhs-sheet-fields">{filterFields}</div><div className="dhs-sheet-footer"><button type="button" onClick={() => setMobilePanel(null)}>Show {resultCount}</button></div></React.Fragment> : <React.Fragment><div className="dhs-sheet-fields"><div className="dhs-mobile-sort"><label>Sort by<select aria-label="Sort players by" value={sort.key} onChange={e => setSort({ key: e.target.value, direction: e.target.value === 'name' ? 1 : -1 })}><option value="name">Player name</option>{allMetrics.map(metric => <option key={metric.key} value={metric.key}>{metric.key === 'fantasyPoints' ? 'Fantasy points' : metric.label}</option>)}</select></label><button type="button" aria-label={sort.direction === 1 ? 'Sort descending' : 'Sort ascending'} onClick={() => setSort(previous => ({ ...previous, direction: -previous.direction }))}>{sort.direction === 1 ? '↑' : '↓'}</button></div>{viewControls}<label>Layout<select value={mobileLayout} onChange={e => setMobileLayout(e.target.value)}><option value="dense">Compact table</option><option value="players">Player cards</option><option value="table">Table · All columns</option></select></label><fieldset className="mc-research-pinned"><legend>Pinned stats · choose 3 or 4</legend>{denseKeys.map((key, index) => <label key={index}>Column {index + 1}<select aria-label={'Pinned stat ' + (index + 1)} value={key} onChange={e => { const next = denseKeys.slice(); const existing = next.indexOf(e.target.value); if (existing >= 0) next[existing] = key; next[index] = e.target.value; setDenseKeys(next); }}>{allMetrics.map(metric => <option key={metric.key} value={metric.key}>{metric.label}</option>)}</select></label>)}<button type="button" onClick={() => setDenseKeys(previous => previous.length === 4 ? previous.slice(0, 3) : [...previous, allMetrics.find(metric => !previous.includes(metric.key))?.key || 'gp'])}>{denseKeys.length === 4 ? 'Use 3 columns' : 'Add fourth column'}</button></fieldset></div>{columnPicker}{savedViewBar}<button type="button" onClick={exportCsv} disabled={!filtered.length || !data}>Export CSV</button><div className="dhs-sheet-footer"><button type="button" onClick={() => setMobilePanel(null)}>Done</button></div></React.Fragment>}</LeagueStatsMobileSheet>}
+        {isPhone && <LeagueStatsMobileSheet open={!!detailPlayer && !window.WR?.openPlayerCard} title="Player stats" onClose={closeDetail}>{mobileDetail}</LeagueStatsMobileSheet>}
     </section>;
 }
 // Add keyboard dismissal, focus containment and return-to-row behavior to the

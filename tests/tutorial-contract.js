@@ -61,10 +61,27 @@ test('War Room config uses shared tutorial engine and legacy key compatibility',
 test('War Room loads the shared tutorial engine and exposes replay in settings', () => {
   hasEvery(index, [
     "'assistant-tutorial.js'",
-    'js/tutorial.js?v=20260503tutorial1',
+    'js/tutorial.js?v=20261216gmy5',
   ], 'War Room index');
   ok(sync.includes("'assistant-tutorial.js'"), 'sync script must copy shared tutorial engine');
   ok(settings.includes('Replay GM Briefing'), 'settings replay control missing');
+});
+
+test('briefing only offers destinations supported in the mounted league', () => {
+  let config;
+  const visits = [];
+  const window = { App: { AssistantTutorial: { start(c) { config = c; return true; } } }, WR: {} };
+  require('node:vm').runInNewContext(tutorial, { window });
+  ok(!window.replayWRTutorial(), 'no stale league');
+  const scope = { resolve: tab => ({ tab: tab === 'trades' ? 'fa' : tab, label: tab }), go: tab => visits.push(tab) };
+  window.WR.briefingScope = scope;
+  ok(window.replayWRTutorial(() => visits.push('close')), 'replay');
+  ok(config.steps.map(s => s.tab).join(',') === 'dashboard,myteam,fa,draft', 'disabled route omitted');
+  ok(config.steps.every(s => s.link && !s.desc && !s.board && !s.target), 'single heading and direct league link');
+  config.steps[1].visit();
+  delete window.WR.briefingScope;
+  config.steps[2].visit();
+  ok(visits.join(',') === 'close,myteam', 'explicit navigation only, no stale callbacks');
 });
 
 test('app account tutorial state remains server-mediated', () => {

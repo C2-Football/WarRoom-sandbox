@@ -102,7 +102,9 @@ function harness({ integrated = false, pro = true, metrics = false, idp = false 
     const context = vm.createContext({ window: root, React, console, CustomEvent: root.CustomEvent, localStorage,
         InlineCareerStats: 'career', getPlayerAnnotation: () => null, wrAlpha: color => color,
         setTimeout: fn => fn(), requestAnimationFrame: noop, document: root.document });
+    vm.runInContext(fs.readFileSync('js/components/sports-score.js', 'utf8'), context);
     if (metrics) { root.React = React; vm.runInContext(fs.readFileSync('js/shared/player-metrics.js', 'utf8'), context); }
+    vm.runInContext(fs.readFileSync('js/shared/faab-policy.js','utf8'),context);
     vm.runInContext(fs.readFileSync('js/shared/roster-lens-basis.js', 'utf8'), context);
     vm.runInContext(compiledLens, context);
     const api = root.WR.RosterLens;
@@ -664,7 +666,7 @@ test('the metric sorting header stays above the original position groups as lens
 test('yellow player bars replace stats with the gain while open and neutral players retain their four stat columns', async () => {
     const h = harness({ integrated: true, metrics: true }), moves = [...waiverCandidates(), secondSourceMove()];
     const metricCells = metric => all(metric, node => node.type === 'span' && !!node.props.title)
-        .map(cell => ({ value: text(find(cell, node => node.type === 'strong')), label: text(find(cell, node => node.type === 'small')) }));
+        .map(cell => ({ value: text(find(cell, node => node.type === 'strong')), label: cell.props.title }));
     const originalMetrics = new Map(Object.keys(h.players).map(pid => [pid, metricCells(find(rosterTrigger(h, pid), node => node.props.className === 'mc-roster-metrics'))]));
     const assertOriginalMetrics = pid => {
         const trigger = rosterTrigger(h, pid), metric = find(trigger, node => node.props.className === 'mc-roster-metrics');
@@ -1014,7 +1016,7 @@ test('conditional lineup gains stay labeled in collapsed rows and expanded previ
     assert.match(text(summary), /\+4\.6lineup ptsIf they play/);
     assert(find(summary, node => node.props.className === 'wr-lens-gain-condition'));
     const weeks = all(find(h.tree, node => node.props['aria-label'] === 'Lineup week'), node => node.type === 'option');
-    assert.equal(text(weeks[0]), 'Wk 6 · Current'); assert.equal(text(weeks[1]), 'Wk 7');
+    assert.equal(text(weeks[0]), 'Wk 6 · Now'); assert.equal(text(weeks[1]), 'Wk 7');
     h.click('Preview move for Starter Receiver');
     const preview = find(h.tree, node => node.props['aria-label'] === 'Lineup swap preview');
     assert.match(text(preview), /\+4\.6lineup ptsIf they play/);

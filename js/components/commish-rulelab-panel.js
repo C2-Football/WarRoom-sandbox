@@ -636,7 +636,7 @@ function WrCommishRuleLabPanel({
 
             <div className="co-rulelab-workspace">
             <div className="co-rulelab-controls" data-testid="rulelab-controls">
-            <Section title="Change the scoring" meta="Pick a preset for an immediate replay, or edit one rule below.">
+            <Section title="Change the scoring">
                 {!presetList.length ? (
                     <div style={{ color: TEXT, fontSize: 'var(--co-readable-body, 0.78rem)' }}>No proposal presets available — the Rule Lab engine has not loaded.</div>
                 ) : (
@@ -694,7 +694,7 @@ function WrCommishRuleLabPanel({
                         <button type="button" onClick={() => { if (hasUnanalyzedChanges) { setQuickDraft(null); onAnalyze?.(); } }} disabled={!hasUnanalyzedChanges}>Preview changes</button>
                         <button type="button" onClick={resetQuickValue} disabled={quickOverride === undefined && !draftIsCurrent}>Reset this rule</button>
                     </div>
-                    {hasUnanalyzedChanges && <p className="co-rulelab-staged" role="status">Changes staged. The impact still reflects your last preview.</p>}
+                    {hasUnanalyzedChanges && <p className="co-rulelab-staged" role="status">Changes staged. This result still reflects your last preview.</p>}
                     <div className="co-rulelab-feedback" aria-live="polite" aria-atomic="true">
                         <strong>{hasUnanalyzedChanges ? 'Last preview' : 'Current preview'}</strong>
                         {compactResult ? <>
@@ -703,7 +703,7 @@ function WrCommishRuleLabPanel({
                                 : compactResult.playoffField ? (compactResult.playoffField.in || []).length + ' in, ' + (compactResult.playoffField.out || []).length + ' out of the playoff field.' : ''}</p>
                             <p>{compactResult.seedOneChanged ? '#1 seed: ' + compactResult.seedOneChanged.from + ' → ' + compactResult.seedOneChanged.to : '#1 seed holds.'}</p>
                             <small>{compactResult.seasonUsed || seasonUsed} · {compactResult.weeksCounted} weeks replayed</small>
-                        </> : <p>{status === 'loading' ? 'Loading season data…' : resultRows.length > 1 ? 'View each league’s replay below.' : 'Replay data is unavailable. See the impact area for details and retry options.'}</p>}
+                        </> : <p>{status === 'loading' ? 'Loading season data…' : resultRows.length > 1 ? resultRows.length + ' league replays' : 'Replay data is unavailable.'}</p>}
                         <button type="button" className="co-rulelab-impact-jump" aria-controls="wr-rulelab-impact" onClick={goToImpact} style={{ minHeight: 44 }}>See replay impact</button>
                     </div>
                 </div>
@@ -712,7 +712,7 @@ function WrCommishRuleLabPanel({
             <section id="wr-rulelab-impact" tabIndex={-1} className="co-rulelab-impact co-rulelab-result" data-testid="rulelab-impact" aria-label="Replay impact">
                 <div className="co-rulelab-impact-heading"><h3>Replay impact</h3>{onRetryReplay && status === 'ready' && <button type="button" disabled={!!sweepBusy} onClick={onRetryReplay}>Reload season data</button>}</div>
                 <p className="co-rulelab-context">Historical lineups, replayed under current league rules and your proposal.</p>
-                <div className="co-analysis-state"><p>{hasUnanalyzedChanges ? 'Changes staged. This result still reflects your last preview. Preview changes before sharing.' : 'Current rules compared with your proposed rules.'}</p></div>
+                {hasUnanalyzedChanges && <div className="co-analysis-state"><p>Preview changes before sharing.</p></div>}
                 {body}
             </section>
             <div className="co-rulelab-save">
@@ -739,7 +739,7 @@ function WrCommishRuleLabPanel({
                     <span style={{ ...microHdr }}>Proposed structure</span>
                     {!rp ? (
                         <React.Fragment>
-                            <span style={{ fontSize: 'var(--co-readable-small, 0.75rem)', color: MUTED, fontFamily: 'var(--font-body)' }}>none — click a slot to start from the first league's current structure</span>
+                            <span style={{ fontSize: 'var(--co-readable-small, 0.75rem)', color: MUTED, fontFamily: 'var(--font-body)' }}>Defaults to the first league’s current slots.</span>
                             {SLOT_UNIVERSE.slice(0, 6).map(s => (
                                 <button key={s} onClick={() => {
                                     const base = currentStructures[0] ? currentStructures[0].slots.slice() : [];

@@ -116,13 +116,6 @@ html.js-nav .topbar--frosted{background:rgba(8,9,12,.78);backdrop-filter:blur(10
 .aha-cta__t{font:600 clamp(20px,2vw,26px) var(--font-mono);color:var(--text-1);margin:0}
 .aha-cta__s{font:400 15px/1.5 var(--font-sans);color:var(--text-2);margin:0;max-width:46ch}
 .tier__note{font:500 var(--fs-micro) var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--pos);margin-top:calc(var(--sp-2)*-1)}
-.mcta{display:none}
-@media(max-width:560px){
-  .mcta{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:45;flex-direction:column;align-items:center;gap:6px;padding:var(--sp-3) var(--sp-4) calc(var(--sp-3) + env(safe-area-inset-bottom));background:rgba(8,9,12,.92);backdrop-filter:blur(10px);border-top:1px solid var(--border)}
-  .mcta .btn{width:100%;text-align:center}
-  body{padding-bottom:108px}
-}
-
 /* ===== real product screenshots (framed) ===== */
 .shot{display:block;width:100%;height:auto;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg-1);box-shadow:0 24px 70px rgba(0,0,0,.5)}
 .shot--tall{max-height:640px;width:auto;max-width:100%;margin:0 auto}
@@ -198,8 +191,6 @@ html.js-nav .topbar--frosted{background:rgba(8,9,12,.78);backdrop-filter:blur(10
 .vbar i{display:block;height:100%;background:linear-gradient(90deg,var(--forge-dim),var(--forge));transform-origin:left;animation:vbarGrow .5s var(--ease) both}
 @keyframes vbarGrow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 /* features section ("the full arsenal") */
-.fbanner{display:flex;align-items:center;justify-content:center;gap:var(--sp-2);flex-wrap:wrap;text-align:center;border:1px solid var(--border);border-left:3px solid var(--forge);background:var(--bg-1);padding:var(--sp-3) var(--sp-4);margin-bottom:var(--sp-7);font:500 var(--fs-label) var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-2)}
-.fbanner b{color:var(--text-1);font-weight:600}
 .fgroup{margin-bottom:var(--sp-6)}
 .fgroup>.intro__eye{margin-bottom:var(--sp-3)}
 .ftier-head{display:flex;align-items:baseline;gap:var(--sp-3);margin-bottom:var(--sp-4);padding-bottom:var(--sp-2);border-bottom:1px solid var(--border-faint)}
@@ -285,14 +276,6 @@ html.js-nav .topbar--frosted{background:rgba(8,9,12,.78);backdrop-filter:blur(10
 .show__brief .bl{display:grid;grid-template-columns:auto 1fr;gap:var(--sp-3)}
 .show__brief .bt{font:400 var(--fs-micro) var(--font-mono);color:var(--text-3);white-space:nowrap}
 .show__brief .bm{font:400 13px/1.45 var(--font-sans);color:var(--text-1)}
-
-/* ===== inscriptions (Sun Tzu / Ken Burns) ===== */
-.inscribe{position:relative;overflow:hidden}
-.inscribe::before{display:none}
-.inscribe__in{position:relative;z-index:2;max-width:900px;margin:0 auto;padding:var(--sp-9) var(--sp-5);text-align:center}
-.inscribe q{display:block;font:500 italic clamp(24px,3.4vw,40px)/1.4 var(--font-serif);color:var(--text-1);quotes:none}
-.inscribe q::before{content:"\201C"}.inscribe q::after{content:"\201D"}
-.inscribe cite{display:block;margin-top:var(--sp-5);font:500 var(--fs-label) var(--font-mono);letter-spacing:.14em;text-transform:uppercase;color:var(--forge);font-style:normal}
 
 /* ===== section ===== */
 .section{position:relative;padding:var(--sp-9) 0}
@@ -409,11 +392,11 @@ html.js-nav .topbar--frosted{background:rgba(8,9,12,.78);backdrop-filter:blur(10
 .ex__deal .swap{color:var(--text-3)}
 .ex__obj{font:400 13px var(--font-mono);color:var(--text-2)}
 .ex__obj b{color:var(--text-1)}
-.ex__vhdr{display:grid;grid-template-columns:88px 1fr 42px;gap:var(--sp-2);padding:0 var(--sp-2) 4px}
+.ex__vhdr{display:grid;grid-template-columns:88px 1fr 58px;gap:var(--sp-2);padding:0 var(--sp-2) 4px}
 .ex__vhdr span{font:500 9px var(--font-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--text-3)}
 .ex__vhdr span:last-child{text-align:right}
 .ex__verdicts{display:flex;flex-direction:column;gap:6px}
-.vrow{display:grid;grid-template-columns:88px 1fr 42px;align-items:center;gap:var(--sp-2);background:var(--bg-inset);border:1px solid var(--border-faint);padding:6px var(--sp-2)}
+.vrow{display:grid;grid-template-columns:88px 1fr 58px;align-items:center;gap:var(--sp-2);background:var(--bg-inset);border:1px solid var(--border-faint);padding:6px var(--sp-2)}
 .vrow .who{font:500 var(--fs-micro) var(--font-mono);letter-spacing:.04em;text-transform:uppercase;color:var(--text-2)}
 .vmid{display:flex}
 .vacc{font:600 12px var(--font-mono);color:var(--text-2);text-align:right}
@@ -578,7 +561,7 @@ html.js-nav .topbar--frosted{background:rgba(8,9,12,.78);backdrop-filter:blur(10
   .eyebrow::before{display:none}
   .intro h2{font-size:clamp(25px,7vw,34px)}
   .section{padding:var(--sp-8) 0}
-  .inscribe__in,.closing__in{padding:var(--sp-8) var(--sp-4)}
+  .closing__in{padding:var(--sp-8) var(--sp-4)}
   .aha-cta{padding:var(--sp-5) var(--sp-4)}
   /* topbar: drop the long sub-label and tighten buttons so the primary CTA never clips */
   .brand small{display:none}
@@ -618,6 +601,32 @@ body.editing .ed-del{opacity:.45;text-decoration:line-through;outline:1px dashed
 @media print{#editbar{display:none}}
 </style>
 <link rel="stylesheet" href="app-surfaces.css?v=20261212office1">
+<style>
+body .stepper button, body .ministep .mc button { width:32px; height:32px; }
+body .rgrid { grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); }
+body .ministep .ml,body .cfg__hint { font-size:13px; }
+@media (any-pointer:coarse),(max-width:1023px) {
+  body .rgrid { grid-template-columns:repeat(auto-fit,minmax(118px,1fr)); }
+  body .stepper button, body .ministep .mc button { width:44px; height:44px; }
+  body .billseg__b, body .btn, body .seg button, body .board__tabs button { min-height:44px; }
+}
+body .hero { min-height:0; padding:24px 0 16px; }
+body .hero .hero__in { padding:0; min-height:0; display:block; }
+body .hero h1 { margin:0; font:650 clamp(20px,2vw,28px)/1.2 -apple-system,BlinkMacSystemFont,system-ui,sans-serif; letter-spacing:-.02em; }
+body #engine { padding-top:0; }
+body .section .intro { margin-bottom:18px; }
+body .section .intro h2 { font-size:clamp(19px,2vw,26px); }
+body .engine > *,body .readout > *,body .topbar__in > * { min-width:0; }
+@media (max-width:767px) {
+  body .topbar .wrap { width:100%; padding-inline:10px; }
+  body .topbar .brand { gap:4px; font-size:13px; letter-spacing:.03em; }
+  body .topbar__in,body .topbar__r { gap:4px; }
+  body .topbar .btn { padding:6px; font-size:13px; white-space:nowrap; }
+  body .brand .beta-badge { font-size:10px; letter-spacing:0; padding:2px; }
+  body .wrap { max-width:100%; }
+  body .hero { padding-top:20px; }
+}
+</style>
 </head>
 <body>
 <div class="brandwash" aria-hidden="true"></div>
@@ -638,30 +647,16 @@ body.editing .ed-del{opacity:.45;text-decoration:line-through;outline:1px dashed
   <div class="hero-fx"><div class="fog-stack"><div class="fog"></div><div class="fog fog--b"></div><div class="fog fog--c"></div></div><div class="grid-faint"></div></div>
   <div class="wrap hero__in">
     <div class="reveal">
-      <span class="eyebrow">Fantasy front office · Dynasty &amp; redraft · Free on Sleeper</span>
-      <h1>Generic advice: stop here.<span class="f">This is your world.</span></h1>
-      <p class="hero__sub">Every other tool ranks players for a league that isn't yours. Dynasty HQ rebuilds every value, trade, and draft call around <b>your exact scoring and roster</b> — and reads <b>how each rival actually operates.</b></p>
-      <div class="hero__cta">
-        <a class="btn btn--primary btn--lg" href="login.html?mode=signup">Start free with Sleeper</a>
-        <button class="btn btn--ghost" onclick="document.getElementById('pricing').scrollIntoView({behavior:'smooth'})">or see plans</button>
-      </div>
-      <div class="hero__fine" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center"><span class="chip">$0 · no credit card</span><span class="chip">Dynasty + redraft</span><span class="chip">Sleeper · MFL</span></div>
+      <h1>Sample player rankings</h1>
     </div>
   </div>
 </section>
 
-
 <!-- CALCULATOR -->
-<section class="section" id="engine"><div class="wrap">
-  <div class="intro reveal">
-    <span class="intro__eye">Built for your league</span>
-    <h2>Your League, <span class="gild">your rankings.</span></h2>
-    <p>DHQ reads your league type, roster, and scoring, then rebuilds every player's value around the rules you actually play. Drag a slider on the left and watch the board rerank.</p>
-  </div>
-
+<section class="section" id="engine" aria-label="League settings and rankings"><div class="wrap">
   <div class="reveal">
   <div class="readout">
-    <div class="readout__tag"><span class="dot"></span><div class="readout__kv"><b>ENGINE LIVE</b><span id="ro-cfg">SF · FULL PPR</span></div></div>
+    <div class="readout__tag"><span class="dot"></span><div class="readout__kv"><b>Scoring</b><span id="ro-cfg">SF · FULL PPR</span></div></div>
     <div class="readout__stream" id="ro-stream"></div>
     <div class="readout__top1"><div class="readout__kv"><span>DHQ #1 OVERALL</span><b id="ro-name" class="mono">—</b></div><div class="v" id="ro-val">—</div></div>
   </div>
@@ -686,16 +681,14 @@ body.editing .ed-del{opacity:.45;text-decoration:line-through;outline:1px dashed
             <div class="seg" id="seg-te"><button data-v="0" class="on">Off</button><button data-v="0.5">+0.5</button></div></div>
           <div class="cfg__row"><span class="cfg__hint" style="color:var(--text-2)">Kicker scoring</span>
             <div class="seg seg--wild" id="seg-kick"><button data-v="off" class="on">Off</button><button data-v="std">Std</button><button data-v="wild">100/FG ⚡</button></div></div>
-          <div class="cfg__hint" id="kick-hint">Kicker scoring off. Crank it to 100/FG and watch what your settings can do.</div>
           <div class="cfg__row"><span class="cfg__hint" style="color:var(--text-2)">IDP scoring</span>
             <div class="seg seg--blue" id="seg-idp"><button data-v="off" class="on">Off</button><button data-v="bal">Bal</button><button data-v="big">Big-play</button></div></div>
-          <div class="cfg__hint" id="idp-hint">IDP off — defensive players hold no value. Turn it on to rate every defender.</div>
         </div>
         <div class="divider"></div>
         <div class="cfg__group">
           <div class="lbl">Roster — starters per team</div>
           <div class="rgrid" id="rgrid"></div>
-          <div class="cfg__hint">More starters at a position = scarcer = more valuable. Drop one to zero and those players fall off your board entirely.</div>
+          <div class="cfg__hint">Zero starters removes the position from the board.</div>
         </div>
       </div>
     </div>
@@ -708,75 +701,75 @@ body.editing .ed-del{opacity:.45;text-decoration:line-through;outline:1px dashed
       </div>
       <div class="board__colhdr"><span>#</span><span>Player</span><span class="r">Proj</span><span class="r">DHQ value</span><span class="r">Δ base</span></div>
       <div id="board-rows"></div>
-      <div class="board__note"><span><b>Just an example.</b> A demo player set to show how the engine reacts — connect your league and your real values will be different.</span></div>
+      <div class="board__note"><span>Demo player set · Not live projections</span></div>
     </div>
-  </div>
-  <div class="aha-cta">
-    <p class="aha-cta__t">That's your board — recomputed live on your settings.</p>
-    <p class="aha-cta__s">Connect your Sleeper league to make it real — your rosters, your matchups, your market, season over season.</p>
-    <a class="btn btn--primary btn--lg" href="login.html?mode=signup">Start free with Sleeper</a>
-    <span class="hero__fine">Free for one Sleeper league · no credit card</span>
   </div>
   </div>
 </div></section>
 
 <!-- PRICING (pulled up to follow the live engine — free-first on-ramp) -->
 <section class="section" id="pricing"><div class="wrap">
-  <div class="intro reveal"><span class="intro__eye">Start free</span><h2>Free to start. <span class="gild">Yours to conquer.</span></h2><p>Connect one Sleeper league free — no credit card. Go Pro for the full front office, monthly or annual (save ~17%). And what's next is already taking shape in DHQ Labs.</p></div>
+  <div class="intro reveal"><h2>Plans</h2></div>
   <div class="tiers reveal">
     <div class="tier">
-      <div class="tier__name">Scout</div><div class="tier__price"><span class="price-amt">$0</span></div><div class="tier__note">Free forever</div>
-      <ul><li>Mobile and desktop experience</li><li>A curated-feature experience</li><li>The raw data, you do your own analysis</li><li>One AI-call per day</li></ul>
+      <div class="tier__name">Scout</div><div class="tier__price"><span class="price-amt">$0</span></div>
+      <ul><li>One Sleeper league</li><li>Player values and trade calculator</li><li>Mock drafts</li></ul>
       <a class="btn btn--primary" href="login.html?mode=signup">Start free with Sleeper</a>
     </div>
     <div class="tier tier--feat" id="tier-dhq">
       <div class="tier__name" style="color:var(--forge)">Dynasty HQ Pro</div>
       <div class="billseg" role="group" aria-label="Billing period">
-        <button type="button" class="billseg__b on" data-bill="mo">Monthly</button>
-        <button type="button" class="billseg__b" data-bill="yr">Annual <span class="billseg__save">SAVE 17%</span></button>
+        <button type="button" class="billseg__b on" data-bill="mo" aria-pressed="true">Monthly</button>
+        <button type="button" class="billseg__b" data-bill="yr" aria-pressed="false">Annual <span class="billseg__save">SAVE 17%</span></button>
       </div>
       <div class="tier__price"><span class="price-amt">$9.99</span><span class="price-per">/mo</span></div>
-      <div class="tier__note tier__save" hidden>Billed $99.99/yr · ≈ $8.33/mo · save ~17%</div>
-      <ul><li>The full Dynasty HQ experience</li><li>DHQ Engine, Owner DNA, Follow-live draft</li><li>Deep GM-strategy customization</li><li>Alex Ingram, your AI GM.</li><li>20 AI calls per-day</li></ul>
+      <div class="tier__note tier__save" hidden></div>
+      <ul><li>Owner DNA</li><li>Live draft tracking</li><li>Custom GM strategy</li><li>Alex Ingram</li></ul>
       <a class="btn btn--primary" href="upgrade.html">Go Pro</a>
     </div>
     <div class="tier">
-      <div class="tier__name">DHQ Labs</div><div class="tier__price"><span class="price-amt">Soon</span></div><div class="tier__note" style="color:var(--tactical)">In development</div>
-      <ul><li>Full redraft functionality</li><li>Empire mode — all leagues, one terminal</li><li>MFL sync</li></ul>
+      <div class="tier__name">DHQ Labs</div><div class="tier__price"><span class="price-amt" style="font-size:1.35rem">In development</span></div>
+      <ul><li>Full redraft functionality</li><li>Empire mode</li><li>MFL sync</li></ul>
       <a class="btn btn--secondary" href="login.html?mode=signup">Get early access</a>
     </div>
   </div>
 </div></section>
+<script src="js/shared/entry-intent.js?v=20261214gmx1"></script>
 <script>
-/* pricing: Dynasty HQ monthly/annual billing toggle */
-(function(){var seg=document.querySelector('#tier-dhq .billseg');if(!seg)return;
-  function el(s){return document.querySelector('#tier-dhq '+s);}
-  var amt=el('.price-amt'),per=el('.price-per'),save=el('.tier__save');
-  seg.addEventListener('click',function(e){var b=e.target.closest('[data-bill]');if(!b)return;
-    Array.prototype.forEach.call(seg.querySelectorAll('[data-bill]'),function(x){x.classList.toggle('on',x===b);});
-    var yr=b.dataset.bill==='yr';
-    if(amt)amt.textContent=yr?'$99.99':'$9.99';
-    if(per)per.textContent=yr?'/yr':'/mo';
-    if(save)save.hidden=!yr;});
+(function () {
+  const tier = document.getElementById('tier-dhq');
+  const buttons = tier.querySelectorAll('[data-bill]');
+  const offerFor = window.WR?.EntryIntent?.offer;
+  if (!offerFor) {
+    // The static monthly link remains valid if the offer module cannot load.
+    tier.querySelector('.billseg').hidden = true;
+    return;
+  }
+  function select(period) {
+    const offer = offerFor(period);
+    const annual = offer.billing === 'annual';
+    for (const button of buttons) {
+      const selected = (button.dataset.bill === 'yr') === annual;
+      button.classList.toggle('on', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    }
+    tier.querySelector('a').href = offer.upgrade;
+    tier.querySelector('.price-amt').textContent = offer.amount;
+    tier.querySelector('.price-per').textContent = annual ? '/yr' : '/mo';
+    const equivalent = tier.querySelector('.tier__save');
+    equivalent.hidden = !annual;
+    equivalent.textContent = annual ? '≈ $' + (Number(offer.amount.slice(1)) / 12).toFixed(2) + '/mo' : '';
+  }
+  for (const button of buttons) {
+    button.addEventListener('click', () => select(button.dataset.bill === 'yr' ? 'annual' : 'monthly'));
+  }
+  select(offerFor()?.billing || 'monthly');
 })();
 </script>
 
-<!-- INSCRIPTION 2 -->
-<section class="inscribe">
-  <div class="fog-stack"><div class="fog"></div><div class="fog fog--b"></div><div class="fog fog--c"></div></div>
-  <div class="inscribe__in reveal">
-    <q>If you know the enemy and know yourself, you need not fear the result of a hundred battles.</q>
-    <cite>Sun Tzu · The Art of War</cite>
-  </div>
-</section>
-
 <!-- OWNER DNA -->
 <section class="section" id="psych"><div class="wrap">
-  <div class="intro reveal">
-    <span class="intro__eye">Owner DNA · Know who you're playing &nbsp;·&nbsp; <span class="preview-tag">Preview</span></span>
-    <h2>You're not playing the rankings. <span class="gild">You're playing the personas.</span></h2>
-    <p>You don't really know your leaguemates. Dynasty HQ does — it profiles every manager from how they actually play: each trade, draft pick, waiver claim, and lineup they've ever set. You get their type, their tendencies, how rattled they are right now — and exactly how to play them. The difference between making an offer and making the one they'll take.</p>
-  </div>
+  <div class="intro reveal"><h2>Owner DNA · Preview</h2></div>
   <div class="owners reveal" id="owner-shots">
     <div class="owner" style="border-left-color:var(--neg)">
       <div><div class="owner__name">Marcus Vale</div><div class="owner__label" style="color:var(--neg)">The Fleecer</div></div>
@@ -808,13 +801,9 @@ body.editing .ed-del{opacity:.45;text-decoration:line-through;outline:1px dashed
 
 <!-- DRAFT ROOM -->
 <section class="section" id="draft"><div class="wrap">
-  <div class="intro reveal">
-    <span class="intro__eye">The draft room · War Room · Mock · Live follow</span>
-    <h2>Walk in <span class="gild">knowing the room.</span></h2>
-    <p>The draft is three jobs, not one. Prep your big board in the War Room — built on your values and every owner's DNA. Mock it against rivals who pick — and trade — like they actually do. Then follow it live from the most advanced command center in fantasy.</p>
-  </div>
+  <div class="intro reveal"><h2>Draft room</h2></div>
   <div class="reveal panel draftwrap" id="draft-shots">
-    <div class="panelhdr"><div class="panelhdr__t">Draft Command</div><div class="drafthd"><span class="pill-live">● Live</span><span class="pill-dyn">Dynasty</span><span class="panelhdr__m">Round 1 · pick 1.09</span></div></div>
+    <div class="panelhdr"><div class="panelhdr__t">Draft Command</div><div class="drafthd"><span class="pill-live">Sample draft</span><span class="pill-dyn">Dynasty</span><span class="panelhdr__m">Superflex</span></div></div>
 
     <div class="drun">
       <span class="drun__lab">Board run</span>
@@ -826,21 +815,20 @@ body.editing .ed-del{opacity:.45;text-decoration:line-through;outline:1px dashed
         <span class="drun__cell"><i>1.08</i><span class="tag tag--WR">WR</span></span>
         <span class="drun__cell drun__cell--now"><i>1.09</i><b>YOU</b></span>
       </div>
-      <span class="drun__flag">Superflex QB run · 3 straight</span>
     </div>
 
     <div class="acall">
       <div class="aorb">A<span class="aorb__pulse"></span></div>
       <div class="acall__body">
-        <div class="acall__hd">Alex Ingram <span>· live read</span></div>
-        <p class="acall__txt">Superflex set off a <b>QB run</b> — three straight off the board — and it slid an elite WR down to you. <b>Puka Nacua</b> is the best player left <em>and</em> the spot you're thinnest; easy call, take him. RBs run deep this class, so a startable back still slides back to your <b>2.04</b>.</p>
-        <div class="acall__chips"><span class="dchip">Best available · WR</span><span class="dchip">Your need · WR</span><span class="dchip">Value +0.4 vs ADP</span><span class="dchip">Plan · RB at 2.04</span></div>
+        <div class="acall__hd">Alex Ingram</div>
+        <p class="acall__txt">Nacua closes the top receiver tier. Two running backs project to go before your next pick.</p>
+        <div class="acall__chips"><span class="dchip">Need · WR</span><span class="dchip">Next pick · 2.04</span></div>
       </div>
     </div>
 
     <div class="draft">
       <div class="dcol">
-        <div class="dcol__h">On the clock · predicted</div>
+        <div class="dcol__h">Projected picks</div>
         <div class="dpick"><div class="dpick__pk">1.10<small>Seat 07</small></div><div class="dpick__m"><div class="dpick__nm"><span class="tag tag--RB">RB</span>De'Von Achane <span class="dv">8,068</span></div><div class="dpick__rs">RB-needy — takes the best back left.</div></div><div class="dpick__pb"><b>79%</b><div class="pbar"><i style="width:79%"></i></div></div></div>
         <div class="dpick"><div class="dpick__pk">1.11<small>Seat 02</small></div><div class="dpick__m"><div class="dpick__nm"><span class="tag tag--TE">TE</span>Brock Bowers <span class="dv">7,941</span></div><div class="dpick__rs">Elite TE — grabs the positional edge.</div></div><div class="dpick__pb"><b>68%</b><div class="pbar"><i style="width:68%"></i></div></div></div>
         <div class="dpick"><div class="dpick__pk">1.12<small>Seat 11</small></div><div class="dpick__m"><div class="dpick__nm"><span class="tag tag--RB">RB</span>Jahmyr Gibbs <span class="dv">7,918</span></div><div class="dpick__rs">Wants the next back before the tier turns.</div></div><div class="dpick__pb"><b>62%</b><div class="pbar"><i style="width:62%"></i></div></div></div>
@@ -851,8 +839,6 @@ body.editing .ed-del{opacity:.45;text-decoration:line-through;outline:1px dashed
           <div class="youbox__rec">Alex's pick · fit 93%</div>
           <div class="youbox__name"><span class="tag tag--WR">WR</span>Puka Nacua</div>
           <div class="youbox__val">8,090</div>
-          <div class="youbox__line">Best value on the board and your biggest need — the WR tier <b>thins right after him</b>.</div>
-          <div class="dchips"><span class="dchip">Top of the board</span><span class="dchip">WR1 · last of tier</span><span class="dchip">Fills your hole</span></div>
         </div>
       </div>
     </div>
@@ -861,46 +847,37 @@ body.editing .ed-del{opacity:.45;text-decoration:line-through;outline:1px dashed
 
 <!-- STRATEGY ENGINE -->
 <section class="section" id="strategy"><div class="wrap">
-  <div class="intro reveal">
-    <span class="intro__eye">The strategy engine · One plan per league</span>
-    <h2>Tell it your plan. <span class="gild">Or let it tell you.</span></h2>
-    <p>Win Now, Compete, or Rebuild — DHQ reads your roster and tells you which window you're in, then lets you overrule it. That one call re-tunes everything: which offers the Trade Center flags as playable, who surfaces on waivers, how the draft board weights picks, and how hard Alex pushes you. Or go Custom and tune it yourself — set the trade-aggression dial, write rules like &ldquo;Sell RB age 27+,&rdquo; lock your untouchables, decide how loud Alex gets. Then set a different plan for every league you run.</p>
-  </div>
+  <div class="intro reveal"><h2>League strategy · Preview</h2></div>
   <div class="strat reveal">
     <div class="strat__bar"><span class="strat__lab">GM Strategy</span><span class="strat__league">Home League · plan 1 of 3</span></div>
 
     <div class="strat__sec">
-      <span class="strat__lab">Mode <span class="strat__tap">· tap to switch</span></span>
+      <span class="strat__lab">Mode</span>
       <div class="modes">
-        <button class="mode mode--on" data-mode="rebuild"><span class="mode__rec">★ Rec</span><b>Rebuild</b><em>Youth, picks, patience.</em></button>
-        <button class="mode" data-mode="compete"><b>Compete</b><em>Build while staying in the hunt.</em></button>
-        <button class="mode" data-mode="winnow"><b>Win Now</b><em>Spend it all to win now.</em></button>
-        <button class="mode" data-mode="custom"><b>Custom</b><em>Hand-tune everything.</em></button>
+        <button class="mode mode--on" data-mode="rebuild"><span class="mode__rec">★ Rec</span><b>Rebuild</b></button>
+        <button class="mode" data-mode="compete"><b>Compete</b></button>
+        <button class="mode" data-mode="winnow"><b>Win Now</b></button>
+        <button class="mode" data-mode="custom"><b>Custom</b></button>
       </div>
-      <p class="strat__hint"><b>Recommended for your roster: Rebuild.</b> Your team grades rebuilding — but you can pick any direction.</p>
     </div>
 
     <div class="strat__sec">
-      <span class="strat__lab">That one call re-tunes everything</span>
       <div class="retune" id="strat-retune">
-        <span class="rchip">Trade Center · floor <b>82%</b></span>
-        <span class="rchip">Waivers · <b>youth first</b></span>
-        <span class="rchip">Draft board · <b>Accumulate</b></span>
-        <span class="rchip">Alex · <b>sell veterans</b></span>
+        <span class="rchip">Timeline · <b>—</b></span>
+        <span class="rchip">Draft board · <b>—</b></span>
+        <span class="rchip">Market · <b>—</b></span>
       </div>
     </div>
 
     <div class="strat__grid">
       <div class="strat__knob">
-        <div class="cfg__row"><span class="strat__lab">Trade acceptance floor</span><b class="strat__val">82%</b></div>
-        <div class="floor"><i style="width:82%"></i><span class="floor__th" style="left:82%"></span></div>
-        <div class="seg seg--sm"><button class="on" data-floor="82">Conservative · 82</button><button data-floor="75">Balanced · 75</button><button data-floor="58">Aggressive · 58</button></div>
+        <div class="cfg__row"><span class="strat__lab">Minimum negotiation score</span><b class="strat__val">—</b></div>
+        <div class="floor"><i style="width:0"></i><span class="floor__th" style="left:0"></span></div>
+        <div class="seg seg--sm"></div>
       </div>
       <div class="strat__knob">
         <span class="strat__lab">Aggression</span>
         <div class="seg seg--full"><button class="on">Conservative</button><button>Medium</button><button>Aggressive</button></div>
-        <span class="strat__lab" style="margin-top:6px">Alex speaks up</span>
-        <div class="seg seg--full seg--blue"><button>Quiet</button><button class="on">Balanced</button><button>Vocal</button></div>
       </div>
     </div>
 
@@ -913,86 +890,91 @@ body.editing .ed-del{opacity:.45;text-decoration:line-through;outline:1px dashed
       </div>
     </div>
 
-    <div class="strat__foot"><span class="strat__hint">One plan per league — set a different strategy for every team you run.</span><span class="strat__save">Save Strategy</span></div>
+    <div class="strat__foot"><span class="strat__hint">One plan per league</span><span class="strat__save">Save Strategy</span></div>
   </div>
 </div></section>
+<script src="js/shared/gm-mode.js?v=20261216gmy8"></script>
 <script>
 /* GM Strategy: pick a mode and the whole panel re-tunes live — the advice-flip */
 (function(){
   var strat=document.querySelector('#strategy .strat');if(!strat)return;
   var modes=strat.querySelector('.modes'),retune=strat.querySelector('#strat-retune');
   var fVal=strat.querySelector('.strat__val'),fFill=strat.querySelector('.floor i'),fTh=strat.querySelector('.floor__th');
-  var segSm=strat.querySelector('.seg--sm'),fulls=strat.querySelectorAll('.seg--full'),segAgg=fulls[0],segVoice=fulls[1];
-  var DATA={
-    rebuild:{floor:82,preset:0,agg:0,voice:1,chips:['Trade Center · floor <b>82%</b>','Waivers · <b>youth first</b>','Draft board · <b>Accumulate</b>','Alex · <b>sell veterans</b>']},
-    compete:{floor:75,preset:1,agg:1,voice:1,chips:['Trade Center · floor <b>75%</b>','Waivers · <b>contender tilt</b>','Draft board · <b>BPA</b>','Alex · <b>balanced</b>']},
-    winnow:{floor:58,preset:2,agg:2,voice:2,chips:['Trade Center · floor <b>58%</b>','Waivers · <b>win-now</b>','Draft board · <b>positional need</b>','Alex · <b>pushes hard</b>']},
-    custom:{floor:75,preset:1,agg:1,voice:1,chips:['Trade Center · floor <b>75%</b>','Waivers · <b>re-ranked</b>','Draft board · <b>BPA</b>','Alex · <b>pushes harder</b>']}
-  };
+  var segSm=strat.querySelector('.seg--sm'),segAgg=strat.querySelector('.seg--full');
   function segOn(s,i){if(!s)return;var b=s.querySelectorAll('button');for(var k=0;k<b.length;k++)b[k].classList.toggle('on',k===i);}
-  function setFloor(v){if(fVal)fVal.textContent=v+'%';if(fFill)fFill.style.width=v+'%';if(fTh)fTh.style.left=v+'%';}
-  function apply(key){var d=DATA[key];if(!d)return;
-    var ms=modes.querySelectorAll('.mode');for(var i=0;i<ms.length;i++)ms[i].classList.toggle('mode--on',ms[i].getAttribute('data-mode')===key);
-    if(retune){var c=retune.querySelectorAll('.rchip');for(var j=0;j<c.length&&j<d.chips.length;j++)c[j].innerHTML=d.chips[j];}
-    setFloor(d.floor);segOn(segSm,d.preset);segOn(segAgg,d.agg);segOn(segVoice,d.voice);}
-  modes.addEventListener('click',function(e){var m=e.target.closest('.mode');if(m&&m.getAttribute('data-mode'))apply(m.getAttribute('data-mode'));});
-  /* sub-knobs respond too, so nothing on the panel feels dead */
-  strat.addEventListener('click',function(e){var b=e.target.closest('.seg button');if(!b)return;var bs=b.parentNode.querySelectorAll('button');for(var i=0;i<bs.length;i++)bs[i].classList.toggle('on',bs[i]===b);if(b.getAttribute('data-floor'))setFloor(+b.getAttribute('data-floor'));});
+  var gm=window.WR?.GmMode,levels=['conservative','medium','aggressive'];
+  if(!gm)return;
+  levels.forEach(function(level,i){
+    var btn=document.createElement('button'),floor=gm.acceptanceFloorFor(level,'custom');
+    btn.type='button';btn.dataset.floor=floor;btn.textContent=['Conservative','Balanced','Aggressive'][i]+' · '+floor;
+    segSm.appendChild(btn);
+  });
+  function setFloor(v){
+    fVal.textContent=v+'/100';fFill.style.width=v+'%';fTh.style.left=v+'%';
+    segSm.querySelectorAll('button').forEach(function(btn){btn.classList.toggle('on',Number(btn.dataset.floor)===v);});
+  }
+  function apply(key){
+    if(!['rebuild','compete','winnow','custom'].includes(key))return;
+    modes.querySelectorAll('.mode').forEach(function(m){m.classList.toggle('mode--on',m.dataset.mode===key);});
+    if(key==='custom')return;
+    var id=key==='winnow'?'win_now':key,cfg=gm.getPreset(id).config,level=cfg.aggression;
+    var chips=retune.querySelectorAll('.rchip');
+    chips[0].querySelector('b').textContent=({'1_year':'1 year','2_3_years':'2–3 years',dynasty_long:'Long term'})[cfg.timeline]||cfg.timeline;
+    chips[2].querySelector('b').textContent=({buy_low:'Buy low',hold:'Hold',sell_high:'Sell high'})[cfg.marketPosture]||cfg.marketPosture;
+    chips[1].querySelector('b').textContent=({accumulate:'Accumulate',bpa:'BPA',consolidate:'Consolidate',positional_need:'Positional need'})[cfg.draftStyle]||cfg.draftStyle;
+    setFloor(gm.acceptanceFloorFor(level,id));segOn(segAgg,levels.indexOf(level));
+  }
+  apply('rebuild');
+  modes.addEventListener('click',function(e){var m=e.target.closest('.mode');if(m)apply(m.dataset.mode);});
+  strat.addEventListener('click',function(e){
+    var b=e.target.closest('.seg button');if(!b)return;
+    var group=b.parentNode,i=Array.from(group.querySelectorAll('button')).indexOf(b);
+    if(group===segSm){setFloor(Number(b.dataset.floor));return;}
+    if(group===segAgg){apply('custom');setFloor(gm.acceptanceFloorFor(levels[i],'custom'));}
+    segOn(group,i);
+  });
 })();
 </script>
 
 <!-- FEATURES (full arsenal) -->
 <section class="section" id="features"><div class="wrap">
-  <div class="intro reveal">
-    <span class="intro__eye">The full arsenal</span>
-    <h2>Everything in your front office.</h2>
-    <p>Free to start, and every tier scales with you — one terminal that rebuilds your entire fantasy world for your exact league. Dynasty or redraft.</p>
-  </div>
-  <div class="fbanner">Dynasty · Redraft · Superflex · IDP · Any scoring — <b>rebuilt for your exact league</b></div>
-
+  <div class="intro reveal"><h2>Features by plan</h2></div>
   <div class="fgroup">
-    <div class="ftier-head"><span class="intro__eye">Scout · Free</span><span class="ftier-price">$0</span></div>
+    <div class="ftier-head"><span class="intro__eye">Scout</span></div>
     <div class="fgrid">
-      <div class="bcell"><div class="bcell__t">The DHQ Engine</div><div class="bcell__d">Every player repriced for your exact scoring and roster.</div></div>
-      <div class="bcell"><div class="bcell__t">The Tool Kit</div><div class="bcell__d">A real trade calculator and mock draft tool, make the moves before you make the moves.</div></div>
-      <div class="bcell"><div class="bcell__t">The Daily Brief</div><div class="bcell__d">Tailored insights for your team and situation</div></div>
+      <div class="bcell"><div class="bcell__t">League scoring and roster settings</div></div>
+      <div class="bcell"><div class="bcell__t">Player rankings</div></div>
+      <div class="bcell"><div class="bcell__t">Trade calculator</div></div>
+      <div class="bcell"><div class="bcell__t">Mock drafts</div></div>
+      <div class="bcell"><div class="bcell__t">Daily Brief</div></div>
     </div>
   </div>
-
   <div class="fgroup">
-    <div class="ftier-head"><span class="intro__eye">Dynasty HQ</span><span class="ftier-price">$9.99<span>/mo</span></span></div>
+    <div class="ftier-head"><span class="intro__eye">Dynasty HQ Pro</span></div>
     <div class="fgrid">
-      <div class="bcell"><div class="bcell__t">Custom KPIs</div><div class="bcell__d">Pick the metrics that define your league and pin them to your homepage.</div></div>
-      <div class="bcell"><div class="bcell__t">Compare &amp; contrast</div><div class="bcell__d">Stack any two or more teams or players side by side and see the gap.</div></div>
-      <div class="bcell"><div class="bcell__t">Roster management</div><div class="bcell__d">Customizable roster view with robust player cards.</div></div>
-      <div class="bcell"><div class="bcell__t">Trade Center</div><div class="bcell__d">AI-assisted trade finder, or build your own — Owner DNA influenced</div></div>
-      <div class="bcell"><div class="bcell__t">Owner DNA</div><div class="bcell__d">Historical &amp; situational awareness profiles every owner in your league, profiling how they trade, and draft.</div></div>
-      <div class="bcell"><div class="bcell__t">Free agents &amp; waivers</div><div class="bcell__d">Deep wire management wth recommended adds, UDFA and cutdown day flexibility</div></div>
-      <div class="bcell"><div class="bcell__t">Gameday Central</div><div class="bcell__d">Start/sit assistant, full season preview, and streaming advice</div></div>
-      <div class="bcell"><div class="bcell__t">Draft Center · War Room</div><div class="bcell__d">Position group breakdowns, League draft predictions, AI recommended draft plan</div></div>
-      <div class="bcell"><div class="bcell__t">Mock-draft room</div><div class="bcell__d">The most robust mock-draft tool in the market — run with real league trades.</div></div>
-      <div class="bcell"><div class="bcell__t">Live-draft follow</div><div class="bcell__d">The most robust live-draft tool in the market — best-available, pick by pick.</div></div>
-      <div class="bcell"><div class="bcell__t">Draft Center · Big Board</div><div class="bcell__d">3 boards, DHQ sorted, AI recommended, and user. Customer sort by position group and globally, to reference during your live draft.</div></div>
-      <div class="bcell"><div class="bcell__t">GM's Office</div><div class="bcell__d">Custom-tune the AI recommendations and model for your team strategy including draft, waivers, and trades</div></div>
-      <div class="bcell"><div class="bcell__t">Deep analytics</div><div class="bcell__d">A model tuned to your own tendencies — your strategy, shaped.</div></div>
-      <div class="bcell"><div class="bcell__t">League history</div><div class="bcell__d">The deepest league history in fantasy — every season and rivalry, remembered with a player hall of fame</div></div>
-      <div class="bcell"><div class="bcell__t">Alex Ingram, your AI GM</div><div class="bcell__d">An AI GM whose personality you shape, who advises you in all facets of running your team.</div></div>
+      <div class="bcell"><div class="bcell__t">Dashboard metrics</div></div>
+      <div class="bcell"><div class="bcell__t">Team and player comparisons</div></div>
+      <div class="bcell"><div class="bcell__t">Roster management</div></div>
+      <div class="bcell"><div class="bcell__t">Trade Finder and Builder</div></div>
+      <div class="bcell"><div class="bcell__t">Owner DNA trade and draft history</div></div>
+      <div class="bcell"><div class="bcell__t">Waivers and undrafted free agents</div></div>
+      <div class="bcell"><div class="bcell__t">Lineups and streaming</div></div>
+      <div class="bcell"><div class="bcell__t">Draft predictions</div></div>
+      <div class="bcell"><div class="bcell__t">Mock drafts with traded picks</div></div>
+      <div class="bcell"><div class="bcell__t">Live draft tracking</div></div>
+      <div class="bcell"><div class="bcell__t">Custom draft boards</div></div>
+      <div class="bcell"><div class="bcell__t">GM strategy settings</div></div>
+      <div class="bcell"><div class="bcell__t">League history and rivalries</div></div>
+      <div class="bcell"><div class="bcell__t">Alex Ingram</div></div>
     </div>
   </div>
-
   <div class="fgroup">
-    <div class="ftier-head"><span class="intro__eye">Pro</span><span class="ftier-price">$99.99<span>/yr</span></span></div>
+    <div class="ftier-head"><span class="intro__eye">DHQ Labs · In development</span></div>
     <div class="fgrid">
-      <div class="bcell"><div class="bcell__t">Everything in Dynasty HQ — billed annually</div><div class="bcell__d">All features, billed yearly — ≈ $8.33/mo, save ~17% vs monthly.</div></div>
-    </div>
-  </div>
-
-  <div class="fgroup">
-    <div class="ftier-head"><span class="intro__eye">DHQ Labs · Coming soon</span><span class="ftier-price" style="color:var(--tactical)">Soon</span></div>
-    <div class="fgrid">
-      <div class="bcell"><div class="bcell__t">Full redraft functionality</div><div class="bcell__d">The complete redraft front office — every tool tuned for single-season leagues.</div></div>
-      <div class="bcell"><div class="bcell__t">Empire mode</div><div class="bcell__d">Every league and asset you run — managed from one terminal.</div></div>
-      <div class="bcell"><div class="bcell__t">And more</div><div class="bcell__d">Commissioner mode, deep MFL sync, different league formats, and more.</div></div>
+      <div class="bcell"><div class="bcell__t">Redraft</div></div>
+      <div class="bcell"><div class="bcell__t">Empire</div></div>
+      <div class="bcell"><div class="bcell__t">Commissioner tools</div></div>
+      <div class="bcell"><div class="bcell__t">MFL sync</div></div>
     </div>
   </div>
 </div></section>
@@ -1001,12 +983,10 @@ body.editing .ed-del{opacity:.45;text-decoration:line-through;outline:1px dashed
 <section class="section" id="about"><div class="wrap">
   <div class="about__in reveal">
     <div class="about__body">
-      <span class="intro__eye" style="margin-bottom:var(--sp-3)">About</span>
+
       <h2>Our <span class="gild">Vision</span></h2>
-      <p>Dynasty HQ was built with one goal: help fantasy football managers build better teams and win more championships.</p>
       <p>For years, I was the manager everyone beat. Frustrated with finishing near the bottom, I became obsessed with understanding what separated good managers from great ones. I developed a system rooted in strategy, data, and disciplined decision-making—and everything changed.</p>
-      <p>Today, I consistently compete for championships across my leagues. Dynasty HQ is the platform I wish I had years ago: powerful tools, actionable insights, and proven strategies designed to give every manager a competitive edge.</p>
-      <p>Fantasy football isn't just a game—it's a challenge to outthink your league. Our mission is to help you do exactly that.</p>
+      <p>Today, I consistently compete for championships across my leagues. Dynasty HQ is the platform I wish I had years ago.</p>
       <div class="about__sign">Founder · Dynasty HQ<a class="about__x" href="https://x.com/DHQfootball" target="_blank" rel="noopener" aria-label="Dynasty HQ on X">𝕏 @DHQfootball</a></div>
     </div>
   </div>
@@ -1016,8 +996,6 @@ body.editing .ed-del{opacity:.45;text-decoration:line-through;outline:1px dashed
 <section class="closing">
   <div class="fog-stack"><div class="fog"></div><div class="fog fog--b"></div><div class="fog fog--c"></div></div><div class="grid-faint"></div>
   <div class="closing__in reveal">
-    <h2>A universe built around your league.</h2>
-    <p>Your scoring. Your rivals. Your history. No other system cares this much about making the experience yours — and only yours.</p>
     <a class="btn btn--primary btn--lg" href="login.html?mode=signup">Start free with Sleeper</a>
     <div class="hero__fine" style="margin-top:var(--sp-4)">Free for one Sleeper league · no credit card</div>
   </div>
@@ -1025,15 +1003,9 @@ body.editing .ed-del{opacity:.45;text-decoration:line-through;outline:1px dashed
 
 <footer class="foot"><div class="wrap foot__in">
   <div class="brand"><img class="brand-logo" src="img/logo.png" alt="Dynasty HQ">DYNASTY&nbsp;HQ <span class="beta-badge">Beta</span></div>
-  <div class="foot__chip"><span style="width:6px;height:6px;border-radius:50%;background:var(--warn);display:inline-block"></span>DHQ ENGINE v0.4 · DEMO BOARD — PLAYER NAMES SHOWN FOR ILLUSTRATION; VALUES ARE MODEL OUTPUT, NOT LIVE PROJECTIONS</div>
+  <div class="foot__chip"><span style="width:6px;height:6px;border-radius:50%;background:var(--warn);display:inline-block"></span>DHQ ENGINE v0.4</div>
   <div class="micro">© 2026 · C2Football <a href="https://x.com/DHQfootball" target="_blank" rel="noopener" style="color:var(--forge);margin-left:8px;text-decoration:none">𝕏 @DHQfootball</a></div>
 </div></footer>
-
-<!-- mobile sticky CTA (shown under 560px) -->
-<div class="mcta">
-  <a class="btn btn--primary btn--lg" href="login.html?mode=signup">Start free with Sleeper</a>
-  <span class="hero__fine">Free for one Sleeper league · no credit card</span>
-</div>
 
 <script>
 /* ============ DHQ ENGINE (validated, +kickers +roster) ============ */
@@ -1272,7 +1244,7 @@ function renderExamples(){
   const obj=inV.reduce((s,v)=>s+v.dhq,0)-outV.reduce((s,v)=>s+v.dhq,0);
   const res={};for(const k in OWNERS)res[k]=verdictOf(OWNERS[k],outV,inV);
   const vrows=Object.keys(OWNERS).map(k=>{const r=res[k];const lab=cap(r.verdict)+(r.sub?' · '+r.sub:'');
-   return `<div class="vrow"><span class="who">${SHORT[k]}</span><span class="vmid"><span class="vpill ${VCLS[r.verdict]}">${lab}</span></span><span class="vacc">${r.acc}%</span></div>`;}).join('');
+   return `<div class="vrow"><span class="who">${SHORT[k]}</span><span class="vmid"><span class="vpill ${VCLS[r.verdict]}">${lab}</span></span><span class="vacc">${r.acc}</span></div>`;}).join('');
   const acc=Object.keys(res).filter(k=>res[k].verdict==='ACCEPT'),rej=Object.keys(res).filter(k=>res[k].verdict==='REJECT');
   const f=k=>OWNERS[k].name.split(' ')[0];
   let note;
@@ -1282,7 +1254,7 @@ function renderExamples(){
   return `<div class="ex">
    <div class="ex__deal"><span>You send <b style="color:var(--neg)">${t.out.join(', ')}</b></span><span class="swap">⇄</span><span>you get <b style="color:var(--pos)">${t.in.join(', ')}</b></span></div>
    <div class="ex__obj">Objective fair value: <b>${sign(obj)}</b> your way · <span class="micro">${t.desc}</span></div>
-   <div class="ex__vhdr"><span>Owner</span><span>Read through their DNA</span><span>Accept</span></div>
+   <div class="ex__vhdr"><span>Owner</span><span>Read through their DNA</span><span>Score /100</span></div>
    <div class="ex__verdicts">${vrows}</div>
    <div class="ex__note">${note}</div></div>`;
  }).join('');
@@ -1292,16 +1264,13 @@ function renderExamples(){
 const SLOTDEFS=[{k:'qb',l:'QB',min:0,max:2},{k:'rb',l:'RB',min:0,max:4},{k:'wr',l:'WR',min:0,max:4},{k:'te',l:'TE',min:0,max:3},{k:'flex',l:'FLEX',min:0,max:3},{k:'k',l:'K',min:0,max:3},{k:'dl',l:'DL',min:0,max:4,idp:true},{k:'lb',l:'LB',min:0,max:4,idp:true},{k:'db',l:'DB',min:0,max:4,idp:true}];
 function renderRoster(){document.getElementById('rgrid').innerHTML=SLOTDEFS.filter(d=>!d.idp||config.idp!=='off').map(d=>`<div class="ministep${d.idp?' ministep--idp':''}"><span class="ml">${d.l}</span><span class="mc"><button onclick="stepSlot('${d.k}',-1)" aria-label="less ${d.l}">–</button><b id="slot-${d.k}">${config.slots[d.k]}</b><button onclick="stepSlot('${d.k}',1)" aria-label="more ${d.l}">+</button></span></div>`).join('');}
 function setSeg(id,val){document.querySelectorAll('#'+id+' button').forEach(b=>b.classList.toggle('on',b.dataset.v===String(val)));}
-function kickHint(){return {off:'Kicker scoring off. Crank it to 100/FG and watch what your settings can do.',std:'Standard kicker scoring — kickers sit near the bottom, where they usually belong.',wild:'100 points per field goal. Your kickers are now the most valuable assets in the league — because your settings say so.'}[config.kick];}
-function idpHint(){return {off:'IDP off — defensive players hold no value. Turn it on to rate every defender.',bal:'Balanced — tackle-weighted; linebackers climb the board.',big:'Big-play — sacks & takeaways spike; edge rushers and ball-hawks surface.'}[config.idp];}
-function updateHints(){document.getElementById('kick-hint').textContent=kickHint();document.getElementById('idp-hint').textContent=idpHint();}
-function syncControls(){document.getElementById('teams-v').textContent=config.teams;setSeg('seg-sf',config.sf?'sf':'1qb');setSeg('seg-ppr',config.ppr);setSeg('seg-patd',config.patd);setSeg('seg-te',config.tePrem);setSeg('seg-kick',config.kick);setSeg('seg-idp',config.idp);renderRoster();updateHints();}
-function wireSeg(id,fn){document.querySelectorAll('#'+id+' button').forEach(b=>b.addEventListener('click',()=>{fn(b.dataset.v);setSeg(id,b.dataset.v);updateHints();recompute();}));}
+function syncControls(){document.getElementById('teams-v').textContent=config.teams;setSeg('seg-sf',config.sf?'sf':'1qb');setSeg('seg-ppr',config.ppr);setSeg('seg-patd',config.patd);setSeg('seg-te',config.tePrem);setSeg('seg-kick',config.kick);setSeg('seg-idp',config.idp);renderRoster();}
+function wireSeg(id,fn){document.querySelectorAll('#'+id+' button').forEach(b=>b.addEventListener('click',()=>{fn(b.dataset.v);setSeg(id,b.dataset.v);recompute();}));}
 function stepTeams(d){config.teams=Math.max(8,Math.min(16,config.teams+d));document.getElementById('teams-v').textContent=config.teams;recompute();}
 function stepSlot(k,d){const def=SLOTDEFS.find(x=>x.k===k);const nv=Math.max(def.min,Math.min(def.max,config.slots[k]+d));config.slots[k]=nv;document.getElementById('slot-'+k).textContent=nv;
  /* rostering a kicker turns kicker scoring on (and jumps to the K tab) so kickers actually show;
     dropping K back to 0 turns it off again. Without this the K slot looked inert. */
- if(k==='k'){if(nv>0&&config.kick==='off'){config.kick='std';setSeg('seg-kick','std');updateHints();setBoardTab('K');}else if(nv===0&&config.kick!=='off'){config.kick='off';setSeg('seg-kick','off');updateHints();if(posFilter==='K')setBoardTab('ALL');}}
+ if(k==='k'){if(nv>0&&config.kick==='off'){config.kick='std';setSeg('seg-kick','std');setBoardTab('K');}else if(nv===0&&config.kick!=='off'){config.kick='off';setSeg('seg-kick','off');if(posFilter==='K')setBoardTab('ALL');}}
  recompute();}
 
 function setBoardTab(pos){posFilter=pos;document.querySelectorAll('#board-tabs button').forEach(x=>x.classList.toggle('on',x.dataset.pos===pos));}
@@ -1387,7 +1356,7 @@ function initMotion(){
 
   /* Neutralize wrappers that carry .reveal but whose CHILDREN we animate, so parent+child
      don't double-hide (and clear the CSS 20px reveal offset on the wrapper). */
-  gsap.set('#engine .reveal:not(.intro), .bento, #pricing .tiers, .closing__in, .inscribe__in',{opacity:1,y:0});
+  gsap.set('#engine .reveal:not(.intro), .bento, #pricing .tiers, .closing__in',{opacity:1,y:0});
 
   /* --- topbar: transparent over the hero, frosted once you scroll past it. CSS does the visual
      transition; we only toggle a class (never transform a position:sticky bar — that breaks
@@ -1419,11 +1388,9 @@ function initMotion(){
   /* ===== ENGINE / CALCULATOR (interactive — NEVER pinned/scrubbed) =====
      Reveal the STABLE wrappers in a quick cascade. The live board rows (#board-rows) and
      readout values are engine-owned (rebuilt on every config change) and are never touched. */
-  gsap.fromTo('#engine .intro',{opacity:0,y:24},{opacity:1,y:0,duration:0.9,ease:'appleHero',scrollTrigger:{trigger:'#engine .intro',start:'top 82%',toggleActions:once}});
   gsap.fromTo('#engine .readout',{opacity:0,y:20},{opacity:1,y:0,duration:0.7,ease:'apple',scrollTrigger:{trigger:'#engine .readout',start:'top 80%',toggleActions:once}});
   gsap.fromTo('#engine .engine > .panel',{opacity:0,y:28},{opacity:1,y:0,duration:0.85,ease:'apple',stagger:0.1,scrollTrigger:{trigger:'#engine .engine',start:'top 78%',toggleActions:once}});
   /* post-engine sign-up rail (new) — fades in at peak intent, after the board reprices */
-  gsap.fromTo('#engine .aha-cta',{opacity:0,y:18},{opacity:1,y:0,duration:0.7,ease:'appleHero',scrollTrigger:{trigger:'#engine .aha-cta',start:'top 88%',toggleActions:once}});
 
   /* ===== OWNER DNA (#psych) — container-level fades only (cards are JS-injected) ===== */
   gsap.fromTo('#psych .intro',{opacity:0,y:20},{opacity:1,y:0,duration:0.7,ease:'apple',scrollTrigger:{trigger:'#psych .intro',start:'top 82%',toggleActions:once}});
@@ -1441,7 +1408,6 @@ function initMotion(){
 
   /* ===== BENTO — signature Apple grid cascade (cells are static, safe to stagger) ===== */
   gsap.fromTo('#features .intro',{opacity:0,y:20},{opacity:1,y:0,duration:0.7,ease:'apple',scrollTrigger:{trigger:'#features .intro',start:'top 82%',toggleActions:once}});
-  gsap.fromTo('#features .fbanner',{opacity:0,y:14},{opacity:1,y:0,duration:0.6,ease:'apple',scrollTrigger:{trigger:'#features .fbanner',start:'top 88%',toggleActions:once}});
   gsap.utils.toArray('#features .fgroup').forEach(function(g){gsap.fromTo(g.querySelectorAll('.ftier-head, .bcell'),{opacity:0,y:22},{opacity:1,y:0,duration:0.55,ease:'apple',stagger:0.06,scrollTrigger:{trigger:g,start:'top 86%',toggleActions:once}});});
 
   /* ===== PRICING — tiers deal in; GM Pro (featured) settles last & hardest (more travel + hero ease) ===== */
@@ -1454,7 +1420,7 @@ function initMotion(){
   gsap.fromTo('#about .about__in',{opacity:0,y:24},{opacity:1,y:0,duration:0.8,ease:'apple',scrollTrigger:{trigger:'#about .about__in',start:'top 82%',toggleActions:once}});
 
   /* ===== CLOSING + FOOTER — dramatic final reveal (h2 -> serif line -> CTA), then a soft landing ===== */
-  gsap.fromTo('.closing__in h2, .closing__in p, .closing__in .btn--lg, .closing__in .hero__fine',{opacity:0,y:28},{opacity:1,y:0,duration:0.9,ease:'appleHero',stagger:0.11,scrollTrigger:{trigger:'.closing__in',start:'top 78%',toggleActions:once}});
+  gsap.fromTo('.closing__in .btn--lg, .closing__in .hero__fine',{opacity:0,y:28},{opacity:1,y:0,duration:0.9,ease:'appleHero',stagger:0.11,scrollTrigger:{trigger:'.closing__in',start:'top 78%',toggleActions:once}});
   gsap.fromTo('.foot__in',{opacity:0,y:16},{opacity:1,y:0,duration:0.7,ease:'apple',scrollTrigger:{trigger:'.foot',start:'top 92%',toggleActions:once}});
 
   /* ===== DESKTOP-ONLY depth: subtle parallax + the ONE cinematic pin. matchMedia auto-cleans
@@ -1469,22 +1435,12 @@ function initMotion(){
     gsap.to('.hero .grid-faint',{yPercent:6,ease:'none',scrollTrigger:{trigger:'.hero',start:'top top',end:'bottom top',scrub:true}});
     /* closing: the faint grid drifts behind the words for depth (never .fog) */
     gsap.fromTo('.closing .grid-faint',{yPercent:6,opacity:0.25},{yPercent:-6,opacity:0.5,ease:'none',scrollTrigger:{trigger:'.closing',start:'top bottom',end:'bottom top',scrub:true}});
-    /* THE single pin (brief #3): Sun Tzu title card — settle in, hold a beat, release upward.
-       Scrubbed timeline (ease:'none'); pinSpacing keeps the following section from jumping. */
-    gsap.timeline({scrollTrigger:{trigger:'.inscribe',start:'top top',end:'+=120%',scrub:true,pin:'.inscribe',pinSpacing:true,anticipatePin:1}})
-      .fromTo('.inscribe__in',{opacity:0,y:36,scale:0.985},{opacity:1,y:0,scale:1,ease:'none',duration:0.55})
-      .to('.inscribe__in',{duration:0.30})                          /* hold (the cinematic breath) */
-      .to('.inscribe__in',{y:-16,opacity:0.85,ease:'none',duration:0.15}); /* release drift */
   });
   mm.add('(max-width:940px)',()=>{
-    /* MOBILE: no pin (pinning hijacks touch on a phone), but keep real depth so it doesn't feel flat —
-       lighter parallax + a scrubbed scale-in on the quote. Lenis syncTouch supplies the momentum glide. */
     gsap.set('.hero .hero__in, .hero .grid-faint, .closing .grid-faint',{willChange:'transform'});
     gsap.to('.hero .hero__in',{yPercent:-4,ease:'none',scrollTrigger:{trigger:'.hero',start:'top top',end:'bottom top',scrub:true}});
     gsap.to('.hero .grid-faint',{yPercent:5,ease:'none',scrollTrigger:{trigger:'.hero',start:'top top',end:'bottom top',scrub:true}});
     gsap.fromTo('.closing .grid-faint',{yPercent:5,opacity:0.25},{yPercent:-5,opacity:0.5,ease:'none',scrollTrigger:{trigger:'.closing',start:'top bottom',end:'bottom top',scrub:true}});
-    /* Sun Tzu quote: scrubbed scale-in as it passes — cinematic, but never traps the scroll */
-    gsap.fromTo('.inscribe__in',{opacity:0,y:22,scale:0.99},{opacity:1,y:0,scale:1,ease:'none',scrollTrigger:{trigger:'.inscribe',start:'top 88%',end:'top 38%',scrub:true}});
   });
 
   ScrollTrigger.refresh(); /* recalc all start/end positions once, after the pin changes page height */

@@ -28,16 +28,20 @@
         await Promise.all(weeks.map(async w => {
             try {
                 const rows = await root.fetchMatchups(lid, w);
-                const byM = new Map();
+                const byM = new Map(), byes = [];
                 if (!Array.isArray(rows)) return;
                 for (const row of rows) {
+                    if (row?.matchup_id === null && row.roster_id != null) {
+                        byes.push([row.roster_id, null]);
+                        continue;
+                    }
                     const key = String(row?.matchup_id ?? '').trim();
                     if (!key || row.roster_id == null || !['string','number'].includes(typeof row.matchup_id)) return;
                     if (!byM.has(key)) byM.set(key, []);
                     byM.get(key).push(row.roster_id);
                 }
                 const pairs = [...byM.values()];
-                if (pairs.length && pairs.every(p=>p.length===2)) out[w] = pairs;
+                if (pairs.length && pairs.every(p=>p.length===2)) out[w] = pairs.concat(byes);
             } catch (e) { /* skip week */ }
         }));
         return out;
@@ -104,8 +108,11 @@
         const ids = new Set(race.rows.map(r => String(r.id)));
         for (let offset = 1; offset <= race.remainingWeeks; offset++) {
             const games = schedule?.[race.throughWeek + offset];
-            if (!Array.isArray(games) || games.some(g => !Array.isArray(g) || g.length !== 2)) return false;
-            const entrants = games.flat().map(String);
+            // Only a declared second-slot null is a bye. An absent or
+            // duplicated roster means the schedule itself is incomplete.
+            if (!Array.isArray(games) || games.some(g => !Array.isArray(g) || g.length !== 2 ||
+                g[0] == null || g[1] === undefined) || games.every(g => g[1] === null)) return false;
+            const entrants = games.flat().filter(id => id !== null).map(String);
             if (entrants.length !== ids.size || new Set(entrants).size !== ids.size || entrants.some(id => !ids.has(id))) return false;
         }
         return true;
@@ -130,6 +137,10 @@
             if (!Array.isArray(team?.weekly) || team.weekly.length !== through - start + 1) return null;
             const weekly = [];
             for (const [index, game] of team.weekly.entries()) {
+                if (game?.opponentId === null && game.opponentPoints === null && game.week === start + index && Number.isFinite(game.pts)) {
+                    weekly.push({week:game.week, pts:game.pts, opponentId:null, opponentPoints:null});
+                    continue;
+                }
                 const opp = String(game?.opponentId), reverse = byId.get(opp)?.weekly?.[index];
                 if (!game || opp === id || !reverse || String(reverse.opponentId) !== id ||
                     game.week !== start + index || game.week !== reverse.week || !Number.isFinite(game.pts) ||
@@ -141,14 +152,15 @@
         const medianEnabled = Number(league.settings?.league_average_match || 0) === 1;
         const credit = (row, a, b) => row[a>b?'wins':a<b?'losses':'ties']++;
         for (let i = 0; i <= through - start; i++) {
+            if (rows.every(t=>t.weekly[i].opponentId===null)) return null;
             const sorted = rows.map(t=>t.weekly[i].pts).sort((a,b)=>a-b);
             const median = (sorted[(sorted.length-1)>>1]+sorted[sorted.length>>1])/2;
             for (const t of rows) {
                 const g = t.weekly[i];
-                credit(t, g.pts, g.opponentPoints);
+                if (g.opponentId !== null) credit(t, g.pts, g.opponentPoints);
                 if (medianEnabled) credit(t, g.pts, median);
                 t.pf += g.pts;
-                t.pa += g.opponentPoints;
+                if (g.opponentId !== null) t.pa += g.opponentPoints;
             }
         }
         for (const t of rows) {
@@ -182,6 +194,10 @@
             !league.rosters.some(r=>!r || r.league_id != null && String(r.league_id)!==keyOf(league)) &&
             (posted==null || (Number.isInteger(posted) && posted>=through && posted<=18)) &&
             ledger?.complete !== false && Array.isArray(ledger?.rows) &&
+            (!ledger.coverage || ledger.coverage.status === 'ready' && ledger.coverage.throughWeek === through) &&
+            (ledger.throughWeek == null || ledger.throughWeek === through) &&
+            (ledger.scope?.league_id == null || String(ledger.scope.league_id) === keyOf(league)) &&
+            (ledger.scope?.season == null || String(ledger.scope.season) === String(league.season)) &&
             !App.Chopped?.isChopped?.(league) && league.type!=='chopped' && league.leagueSkin?.type!=='chopped' &&
             keyOf(league) && /^\d{4}$/.test(String(league.season)) && Number.isInteger(through) &&
             Number.isInteger(end) && end<=18 && [0,1].includes(settings.league_average_match ?? 0);
@@ -206,7 +222,7 @@
         const race = {throughWeek:through, slots, remainingWeeks, rows,
             futureDecisions: remainingWeeks * (1 + Number(settings.league_average_match || 0)),
             forecastHold:supplied?.forecastHold || opts.forecastHold, seedReport:supplied?.seedReport, seedingRule:supplied?.seedingRule};
-        const model = App.PlayoffSeeding?.prepare({league, race, ledger:{rows}});
+        const model = App.PlayoffSeeding?.prepare({league, race, ledger:{rows}, schedule, priorSeasons:opts.priorSeasons});
         const dists = distributions({rows},league);
         if (!dists) return unavailable('The score model is unavailable.');
         const games = scheduleGames(schedule, race, dists);
@@ -245,7 +261,7 @@
             return {...r, rosterId:league.rosters.find(a=>String(a.roster_id)===r.id).roster_id, name:info?.name||t.name||r.id};
         });
         const mine=mapped.find(r=>r.id===String(myRosterId));
-        const game=mine?.games[0];
+        const game=mine?.games.find(g=>g.week===through+1);
         const next=game && !picks[game.key] ? conditional(opts,answer,mine.id,game) : null;
         const leverage=next?.ifWin!=null && next.ifLoss!=null ? {week:next.week, ifWin:next.ifWin, ifLose:next.ifLoss, current:mine.playoffPct} : null;
         return freeze({...answer,rows:mapped,leverage});
@@ -448,7 +464,7 @@
         for (let step = 1; step <= race.remainingWeeks; step++) {
             const week = race.throughWeek + step;
             if (!fullSchedule(schedule, {...race, throughWeek:week - 1, remainingWeeks:1})) continue;
-            const pairs = schedule[week].map(pair => pair.map(String).sort()).sort((x, y) => x[0].localeCompare(y[0]));
+            const pairs = schedule[week].filter(pair=>pair[1] !== null).map(pair => pair.map(String).sort()).sort((x, y) => x[0].localeCompare(y[0]));
             for (const [a, b] of pairs) games.push({key:[week, a, b].join(':'), week, ...predict(dists, a, b)});
         }
         return games;
@@ -456,7 +472,7 @@
 
     function accumulator(row, slots, gameCount) {
         return {
-            id:row.id, made:0, division:0, bye:0, seeds:Array(slots).fill(0), paths:new Map(),
+            id:row.id, made:0, division:0, bye:0, exits:0, opponents:new Map(), seeds:Array(slots).fill(0), paths:new Map(),
             inWithA:new Uint32Array(gameCount), inWithB:new Uint32Array(gameCount),
             medianCounts:new Uint32Array(4), medianMade:new Uint32Array(4), medianTies:0,
         };
@@ -516,6 +532,10 @@
                 sdMargin, marginWeight:(da.sd/sdMargin)**2, sharedSd:da.sd*db.sd/sdMargin});
         });
 
+        // Bye teams still score toward PF and the league median, but
+        // receive neither a matchup decision nor a fictitious opponent.
+        const byeTeams = scheduleByWeek.map((_,i) => schedule[race.throughWeek+1+i].filter(pair=>pair[1]===null)
+            .map(pair=>String(pair[0])).sort().map(id=>indexOf.get(id)));
         const trials = sims;
         const random = rng(seed), slots = race.slots;
         const byes = model.bracket?.byes ?? null;
@@ -530,11 +550,20 @@
         const nextMargins = new Int8Array(ids.length), nextMedianCase = new Int8Array(ids.length);
         let resolved = 0, divisionBerths = false;
         const scores = new Array(ids.length);
+        const trackExits = race.remainingWeeks>1 && !model.automaticBerths &&
+            App.PlayoffSeeding.balanced({...race,rows:input},schedule);
+        const exits = new Set();
         const results = games.map(({week,a,b})=>({week,a,b,winner:null}));
         for (let trial = 0; trial < trials; trial++) {
             const standing = input.map(t=>({...t}));
             const trace = onDraw ? {} : null;
-            for (const weekGames of scheduleByWeek) {
+            for (const [weekIndex,weekGames] of scheduleByWeek.entries()) {
+                for (const i of byeTeams[weekIndex]) {
+                    const d = dists[ids[i]];
+                    scores[i] = Math.round(100 * (d.mean + d.sd * standardNormal(random)));
+                    standing[i].pointsFor = (Math.round(standing[i].pointsFor * 100) + scores[i]) / 100;
+                    if (trace) (trace[race.throughWeek+weekIndex+1] ||= {})[ids[i]] = scores[i] / 100;
+                }
                 for (const game of weekGames) {
                     // Separate streams keep other games' sample scores identical
                     // when the user changes a pick in this scenario.
@@ -570,6 +599,13 @@
                         }
                     });
                 }
+                if (trackExits && weekIndex===0) {
+                    exits.clear();
+                    const credits = standing.map(t=>t.wins + t.ties/2);
+                    const cutoff = credits.slice().sort((a,b)=>b-a)[slots-1];
+                    const remaining = (race.remainingWeeks-1)*(medianEnabled ? 2 : 1);
+                    credits.forEach((value,i)=>{ if (value + remaining < cutoff) exits.add(i); });
+                }
             }
             const field = model.resolve(standing, results);
             if (!field || field.unresolved || field.seeds.length !== slots ||
@@ -588,6 +624,10 @@
                 const t = teams[indexOf.get(id)];
                 t.made++; t.seeds[rank]++;
                 if (rank < byes) t.bye++;
+                else if (byes != null) {
+                    const rival = field.seeds[slots-1-(rank-byes)];
+                    t.opponents.set(rival,(t.opponents.get(rival) || 0)+1);
+                }
                 if (divisions.has(id)) t.division++;
                 for (const [i, g] of results.entries()) {
                     if (g.winner === g.a) t.inWithA[i]++;
@@ -600,6 +640,7 @@
                 const path = paths.get(key);
                 path.count++;
                 if (qualified.has(id)) path.made++;
+                if (exits.has(index)) team.exits++;
                 if (medianEnabled) {
                     const outcome = nextMedianCase[index];
                     if (outcome < 0) team.medianTies++;
@@ -623,13 +664,17 @@
             const expected = row.paths.reduce((n,path)=>n+path.count*(2*path.wins+path.ties),0)/(2*resolved);
             const total = row.paths[0].wins + row.paths[0].losses + row.paths[0].ties;
             const avg = team.seeds.reduce((sum,count,j)=>sum+count*(j+1),0);
-            const next = row.games[0];
+            const next = row.games.find(g=>g.week===race.throughWeek+1);
+            if (!next) { row.medianPaths=[]; row.medianTies=0; }
+            const first = [...team.opponents].sort((a,b)=>b[1]-a[1])[0];
             return {...row, status:model.statusById[team.id] || null, record:race.rows[i].record, remainingSchedule:oppositionById[team.id],
                 titlePct:simulateTitle ? pct(titles.get(team.id)||0,resolved) : null, byePct:byes == null ? null : row.byePct,
                 avgSeed:team.made ? Math.round(10*avg/team.made)/10 : null,
                 projWins:Math.round(expected*10)/10, projLosses:Math.round((total-expected)*10)/10,
                 nextGame: next?.ifWin!=null && next.ifLoss!=null ? {ifWin:next.ifWin, ifLoss:next.ifLoss} : null,
-                weeklyExitPct:race.remainingWeeks===1 ? row.missPct : null};
+                pointsFor:input[i].pointsFor,
+                firstOpponent:first ? {id:first[0],pct:pct(first[1],resolved)} : null,
+                weeklyExitPct:race.remainingWeeks===1 ? row.missPct : trackExits ? pct(team.exits,resolved) : null};
         });
         return {available:true, reason:'', simCount:resolved, skipped, games, rows};
     }

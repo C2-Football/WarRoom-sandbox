@@ -3,8 +3,10 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 const source = fs.readFileSync('js/free-agency.js', 'utf8');
 const values = new Map(), storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) };
 let opened, lastEvent, feedback, section;
-const window = { App: {}, OD: { getCurrentUserId: () => 'owner-a' }, S: {}, WR: { openAcquisition: plan => opened = plan, AIFeedback: { send: vote => feedback = vote } }, dispatchEvent: event => lastEvent = event, wrNavigateTab: tab => section = tab };
+const window = { App: {}, OD: { getCurrentUserId: () => 'owner-a' }, S: {}, WR: { AIFeedback: { send: vote => feedback = vote } }, dispatchEvent: event => { lastEvent = event; if (event.type === 'wr:acquisition-context') opened = event.detail; }, wrNavigateTab: (tab, options) => section = tab === 'fa' ? options?.view : tab };
 const ctx = vm.createContext({ window, localStorage: storage });
+vm.runInContext(fs.readFileSync('js/shared/player-notebook.js','utf8'),ctx);
+vm.runInContext(fs.readFileSync('js/shared/faab-policy.js','utf8'),ctx);
 vm.runInContext(source.slice(source.indexOf('    function waiverPreferenceKey('), source.indexOf('    function FreeAgencyTab(')), ctx);
 vm.runInContext(source.slice(source.indexOf('    function waiverBidEvidence('), source.indexOf('    function FaabCommandCard(')), ctx);
 const league = { league_id: 'league-a', season: 2026, settings: { waiver_budget: 100 } };
@@ -26,7 +28,7 @@ const walk = n => n && typeof n === 'object' ? [n, ...(n.children || []).flatMap
 const text = n => n == null ? '' : typeof n === 'object' ? (n.children || []).map(text).join(' ') : String(n);
 const find = (tree, label) => walk(tree).find(n => n.type === 'button' && text(n) === label);
 const target = { pid: 'target', pos: 'WR', p: { full_name: 'Target Player', position: 'WR', team: 'KC' }, fit: { weeklyGain: 3.2, seasonGain: 0, benchGain: 0, dropPid: 'drop', dropName: 'Bench Player' } };
-Object.assign(ctx, { React: { createElement: h, Fragment: 'fragment' }, CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } }, _faPhone: true, standardLeague: false, isPro: true, streamCandidates: [], actionBoardPlayers: [target], streamHorizon: 'week', setStreamHorizon: horizon => ctx.streamHorizon = horizon, resolvedLeagueSkin: { type: 'dynasty' }, activeVotes: ctx.readWaiverPreferences(a), preferenceKey: a, setMissionVotes: next => {ctx.activeVotes = next.values;}, setMissionNotice: notice => ctx.missionNotice = notice, missionNotice: '', waiverSnapshot: { rosterPlayerIds: ['drop'], instruction: 'No invented probabilities' }, currentLeague: league, acquisitionLeagueId: 'league-a', playerName: p => p.full_name, openFaPlayer() {}, setFaSection: tab => section = tab, bidHistory: null, myRoster: {settings:{waiver_budget_used:10}}, playersData: {target:target.p}, hasFAAB: true, byeRead: () => 'Bye 6', rosterRead: { known:true }, renderActionHqTeaser: () => 'Pro required' });
+Object.assign(ctx, { React: { createElement: h, Fragment: 'fragment' }, CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } }, _faPhone: true, standardLeague: false, isPro: true, streamCandidates: [], actionBoardPlayers: [target], streamHorizon: 'week', setStreamHorizon: horizon => ctx.streamHorizon = horizon, resolvedLeagueSkin: { type: 'dynasty' }, activeVotes: ctx.readWaiverPreferences(a), preferenceKey: a, setMissionVotes: next => {ctx.activeVotes = next.values;}, setMissionNotice: notice => ctx.missionNotice = notice, missionNotice: '', waiverSnapshot: { rosterPlayerIds: ['drop'], instruction: 'No invented probabilities' }, currentLeague: league, acquisitionLeagueId: 'league-a', playerName: p => p.full_name, openFaPlayer() {}, setFaSection: tab => section = tab, bidHistory: null, myRoster: {owner_id:'owner',settings:{waiver_budget_used:10}}, playersData: {target:target.p}, hasFAAB: true, byeRead: () => 'Bye 6', rosterRead: { known:true }, renderActionHqTeaser: () => 'Pro required' });
 ctx.marketWeek=8;
 vm.runInContext(source.slice(source.indexOf('        function recommendationBasis('),source.indexOf('        function renderCandidateRow(')),ctx);
 const panel = source.slice(source.indexOf('        function renderMissionWaiverBoard()'), source.indexOf('        function renderMissionCoverage()'));
@@ -76,6 +78,7 @@ ctx.streamCandidates = [{ fa: target, rosGain: 14.5, delta:-1.2, dropPid:'drop',
 ctx.isPro = false; assert.equal(ctx.renderMissionWaiverBoard(), 'Pro required');
 // Coverage summarizes usable owned players; legal FLEX matching, rather than
 // a comparison with dedicated slot counts, determines which rooms need help.
+vm.runInContext(fs.readFileSync('js/shared/startsit-engine.js','utf8'), ctx);
 vm.runInContext(fs.readFileSync('js/shared/waiver-roster-read.js','utf8'), ctx);
 ctx.buildFaRosterRead=ctx.window.App.buildFaRosterRead;
 const coverageRoster = {roster_id:1,players:['qb','rb','out']};
@@ -106,7 +109,7 @@ const evidenceRows=[{pos:'WR',owned:[],actual:0,required:0,fillsStarter:true},{p
 const evidenceLeague={...league,settings:{waiver_budget:100,waiver_budget_min:0}};
 const completeBid=(id,pid,bid)=>({transaction_id:id,league_id:'league-a',type:'waiver',status:'complete',adds:{[pid]:2},settings:{waiver_bid:bid}});
 const zeroBids=Array.from({length:5},(_,i)=>completeBid('zero-'+i,'target',0));
-Object.assign(ctx,{currentLeague:evidenceLeague,hasFAAB:true,myRoster:{settings:{waiver_budget_used:100}},playersData:{target:target.p,defense:{position:'DEF'}},rosterRead:coverageRead,rosterGapRows:evidenceRows,isPro:true,bidHistory:{leagueId:'league-a',txns:zeroBids},posColors:{WR:'blue',DEF:'gray'}});
+Object.assign(ctx,{currentLeague:evidenceLeague,hasFAAB:true,myRoster:{owner_id:'owner',settings:{waiver_budget_used:100}},playersData:{target:target.p,defense:{position:'DEF'}},rosterRead:coverageRead,rosterGapRows:evidenceRows,isPro:true,bidHistory:{leagueId:'league-a',txns:zeroBids},posColors:{WR:'blue',DEF:'gray'}});
 window.WrTxns={fetchLeagueTxns:()=>Promise.resolve([])};
 tree=ctx.renderMissionCoverageDetails();
 assert.match(flatText(tree),/\$\s*0/,'A spent budget retains an actual zero balance');
@@ -132,16 +135,16 @@ const emptyHistory=walk(tree).find(n=>n.props.className==='mc-coverage-bids');
 assert.equal(emptyHistory.props['data-status'],'ready');assert.equal(walk(emptyHistory).filter(n=>n.type==='p'&&/No completed winning bids recorded yet/.test(flatText(n))).length,1,'An empty loaded history uses one empty state instead of repeated zero-sample rows');
 assert(!walk(emptyHistory).some(n=>n.props.className==='mc-coverage-bid-row'||n.props.className==='mc-coverage-no-bids'));
 for(const invalidSpent of [null,'','   ',-1]) {
-    ctx.myRoster={settings:{waiver_budget_used:invalidSpent}};tree=ctx.renderMissionCoverageDetails();
+    ctx.myRoster={owner_id:'owner',settings:{waiver_budget_used:invalidSpent}};tree=ctx.renderMissionCoverageDetails();
     assert.match(flatText(walk(tree).find(n=>n.props.className==='mc-coverage-budget')),/Unavailable/,'Missing or invalid spending never implies a full untouched budget');
 }
 for(const invalidBudget of [null,'','   ',-10]) {
-    ctx.currentLeague={...evidenceLeague,settings:{...evidenceLeague.settings,waiver_budget:invalidBudget}};ctx.myRoster={settings:{waiver_budget_used:0}};tree=ctx.renderMissionCoverageDetails();
+    ctx.currentLeague={...evidenceLeague,settings:{...evidenceLeague.settings,waiver_budget:invalidBudget}};ctx.myRoster={owner_id:'owner',settings:{waiver_budget_used:0}};tree=ctx.renderMissionCoverageDetails();
     assert.match(flatText(walk(tree).find(n=>n.props.className==='mc-coverage-budget')),/Unavailable.*Total unknown/,'Missing or invalid configured budget never fabricates a zero total');
     assert(!walk(tree).some(n=>n.props.className==='mc-coverage-bid-row'),'Historical ranges require a known valid budget');
 }
 ctx.currentLeague=evidenceLeague;
-ctx.myRoster={settings:{waiver_budget_used:0}};ctx.bidHistory=null;tree=ctx.renderMissionCoverageDetails();assert.match(flatText(tree),/loading/i);
+ctx.myRoster={owner_id:'owner',settings:{waiver_budget_used:0}};ctx.bidHistory=null;tree=ctx.renderMissionCoverageDetails();assert.match(flatText(tree),/loading/i);
 ctx.bidHistory={leagueId:'league-b',txns:zeroBids};tree=ctx.renderMissionCoverageDetails();assert.match(flatText(tree),/loading/i);assert.doesNotMatch(flatText(tree),/5\s+completed\s+bids|median/i,'Another league’s completed bids cannot flash in this league');
 ctx.bidHistory={leagueId:'league-a',txns:zeroBids,error:true};tree=ctx.renderMissionCoverageDetails();assert.match(flatText(tree),/could not load|failed|unavailable/i);assert.doesNotMatch(flatText(tree),/5\s+completed\s+bids|median/i,'A failed refresh does not masquerade as current completed history');
 delete window.WrTxns;ctx.bidHistory=null;tree=ctx.renderMissionCoverageDetails();assert.match(flatText(tree),/unavailable/i);assert.doesNotMatch(flatText(tree),/loading/i,'Missing transaction capability does not show a permanent loading state');

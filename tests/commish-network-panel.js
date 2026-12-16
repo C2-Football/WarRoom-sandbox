@@ -128,8 +128,8 @@ let tree = render(CoefPanel, { coefficient, graph });
 let text = textOf(tree);
 
 test('hero line + scale subtext render', () => {
-  assert.ok(text.includes('One rating per human'));
-  assert.ok(text.includes('0–1000 scale'));
+  assert.ok(!text.includes('One rating per human'));
+  assert.ok(text.includes('500 = 50%'));
 });
 test('meta counts humans and all-play games', () => {
   assert.ok(text.includes('3 humans'));
@@ -154,8 +154,8 @@ test('me row is gold-highlighted and tagged (you)', () => {
   assert.ok(textOf(meRows[0]).includes('jacob'));
   assert.ok(text.includes('(you)'));
 });
-test('caption present', () => {
-  assert.ok(text.includes('Discovered automatically from shared Sleeper accounts'));
+test('no redundant caption', () => {
+  assert.ok(!text.includes('Discovered automatically from shared Sleeper accounts'));
 });
 test('per-league breakdown hidden until row click, shown after', () => {
   assert.ok(!text.includes('↳'));
@@ -175,25 +175,25 @@ test('null-rating league line is honest, not numeric', () => {
   const row = findAll(render(CoefPanel, { coefficient, graph }), n => n.props && n.props.onClick && textOf(n).includes('zed'))[0];
   row.props.onClick();
   const t = textOf(render(CoefPanel, { coefficient, graph }));
-  assert.ok(t.includes('no scored weeks yet'));
+  assert.ok(t.includes('all-play unavailable'));
 });
 test('no rows at all → members empty state', () => {
   freshHooks();
   const t = textOf(render(CoefPanel, { coefficient: { rows: [], gamesTotal: 0 }, graph: { overlap: [] } }));
-  assert.ok(t.includes('No members on the graph yet'));
+  assert.ok(t.includes('No verified members'));
 });
 test('rows without ratings → offseason empty state, network still shown', () => {
   freshHooks();
   const offRows = coefficient.rows.map(r => ({ ...r, rating: null, delta: null, apGames: 0 }));
   const t = textOf(render(CoefPanel, { coefficient: { rows: offRows, gamesTotal: 0 }, graph }));
-  assert.ok(t.includes('No all-play games counted yet'));
+  assert.ok(t.includes('All-play unavailable'));
   assert.ok(t.includes('2+ of your leagues')); // overlap survives offseason
   assert.ok(!t.includes('▲'));
 });
 test('missing coefficient/graph props degrade to empty state, no throw', () => {
   freshHooks();
   const t = textOf(render(CoefPanel, {}));
-  assert.ok(t.includes('No members on the graph yet'));
+  assert.ok(t.includes('No verified members'));
 });
 
 // ── Programme panel ─────────────────────────────────────────────────
@@ -205,8 +205,8 @@ freshHooks();
 tree = render(ProgPanel, { programmes, onExportAll: () => { called++; } });
 text = textOf(tree);
 
-test('header tagline renders', () => {
-  assert.ok(text.includes('One button. Every group chat.'));
+test('no promotional subheading', () => {
+  assert.ok(!text.includes('One button. Every group chat.'));
 });
 test('card carries the export DOM id contract', () => {
   const withId = findAll(tree, n => n.props && n.props.id === 'wr-programme-L1');
@@ -223,9 +223,9 @@ test('headline + results capped at 3 with honest overflow line', () => {
   assert.ok(!text.includes('Gulls def. Hens'));      // 4th result cut
   assert.ok(text.includes('+1 more result'));
 });
-test('scores align via toFixed(1)', () => {
+test('scores retain hundredths', () => {
   assert.ok(text.includes('102.3') && text.includes('100.1'));
-  assert.ok(text.includes('130.0')); // whole-number top score still prints .0
+  assert.ok(text.includes('130.00'));
 });
 test('luck note + standings top-3 with tie-aware records', () => {
   assert.ok(text.includes('losing the schedule'));

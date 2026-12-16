@@ -2,7 +2,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),babel=require('@babel/standalone');
 const values=new Map();let user='alice',blocked=false,notebookWrites=0,event;
 const window={App:{OD:{getCurrentUserId:()=>user}},S:{platform:'sleeper'},WR:{PlayerNotebook:{update:()=>{notebookWrites++;},contextFor:x=>x}},localStorage:{getItem:key=>values.get(key)||null,setItem:(key,value)=>{if(blocked)throw Error('quota');values.set(key,value);}},CustomEvent:class{constructor(type,init){this.type=type;this.detail=init.detail;}},dispatchEvent:e=>event=e};
-const ctx=vm.createContext({window,console});vm.runInContext(fs.readFileSync('js/shared/waiver-plans.js','utf8'),ctx);
+const ctx=vm.createContext({window,console});vm.runInContext(fs.readFileSync('js/shared/faab-policy.js','utf8'),ctx);
+vm.runInContext(fs.readFileSync('js/shared/waiver-plans.js','utf8'),ctx);
 const store=window.WR.WaiverPlans,league={league_id:'league-a',season:2026,settings:{waiver_budget:100}},leagueB={...league,league_id:'league-b'};
 let saved=store.save(league,{pid:'add-a',dropPid:'drop-a',bid:14,position:'WR'});
 assert(saved);assert.equal(event.type,'wr:waiver-plans-changed');assert.equal(store.get(league,'add-a').bid,14);
@@ -19,7 +20,7 @@ user=null;window.S={platform:'mfl',user:{user_id:'franchise-1'}};assert.equal(st
 const source=fs.readFileSync('js/free-agency.js','utf8'),ast=babel.packages.parser.parse(source,{plugins:['jsx']});
 function take(name){let out;babel.packages.traverse.default(ast,{FunctionDeclaration(p){if(p.node.id?.name===name)out=source.slice(p.node.start,p.node.end)}});assert(out);return out;}
 const h=(type,props,...children)=>({type,props:props||{},children:children.flat(Infinity).filter(x=>x!=null&&x!==false)}),walk=n=>n&&typeof n==='object'?[n,...(n.children||[]).flatMap(walk)]:[],text=n=>n&&typeof n==='object'?(n.children||[]).map(text).join(''):String(n??''),button=(tree,label)=>walk(tree).find(n=>n.type==='button'&&text(n)===label);
-Object.assign(ctx,{React:{createElement:h,Fragment:'fragment'},currentLeague:league,acquisitionLeagueId:'league-a',playersData:{'add-a':{full_name:'Target A'},'add-b':{full_name:'Target B'},'drop-a':{full_name:'Drop A'},'drop-b':{full_name:'Drop B'}},availablePlayers:[{pid:'add-a',pos:'WR',p:{position:'WR'},dhq:500},{pid:'add-b',pos:'RB',p:{position:'RB'},dhq:400}],myRoster:{players:['drop-a','drop-b'],settings:{waiver_budget_used:25}},hasFAAB:true,remaining:75,plannedBid:'',acquisitionContext:null,claimPlans:store.list(league),missionNotice:'',isPro:false,_faPhone:false,playerName:(p,id)=>p.full_name||id,normPos:x=>x,faabSuggest:()=>null,openFaPlayer(){},setFaFilter(){},setFaSection(){},setClaimPlanRevision(){},setPlannedBid:value=>ctx.plannedBid=value,setAcquisitionContext:value=>ctx.acquisitionContext=value,setMissionNotice:value=>ctx.missionNotice=value,renderSavedTargets:()=>h('aside',{},'Watchlist stays separate')});
+Object.assign(ctx,{React:{createElement:h,Fragment:'fragment'},currentLeague:league,acquisitionLeagueId:'league-a',playersData:{'add-a':{full_name:'Target A'},'add-b':{full_name:'Target B'},'drop-a':{full_name:'Drop A'},'drop-b':{full_name:'Drop B'}},availablePlayers:[{pid:'add-a',pos:'WR',p:{position:'WR'},dhq:500},{pid:'add-b',pos:'RB',p:{position:'RB'},dhq:400}],myRoster:{owner_id:'owner',players:['drop-a','drop-b'],settings:{waiver_budget_used:25}},hasFAAB:true,remaining:75,plannedBid:'',acquisitionContext:null,claimPlans:store.list(league),missionNotice:'',isPro:false,_faPhone:false,playerName:(p,id)=>p.full_name||id,normPos:x=>x,faabSuggest:()=>null,openFaPlayer(){},setFaFilter(){},setFaSection(){},setClaimPlanRevision(){},setPlannedBid:value=>ctx.plannedBid=value,setAcquisitionContext:value=>ctx.acquisitionContext=value,setMissionNotice:value=>ctx.missionNotice=value,renderSavedTargets:()=>h('aside',{},'Watchlist stays separate')});
 vm.runInContext(babel.transform(take('waiverBidEvidence')+'\n'+take('renderAcquisitionPlan')+'\n'+take('renderMissionClaims'),{presets:['react']}).code,ctx);
 let tree=ctx.renderMissionClaims();assert.match(text(tree),/Add Target A.*Drop Drop B.*\$9/s);
 const targetRow=walk(tree).find(n=>n.props.className==='mc-claim-row'&&text(n).includes('Target A'));
@@ -90,9 +91,11 @@ ctx.hasFAAB=true;
 // mobile Players & picks destination.
 Object.assign(ctx,{_faPhone:true,notebookRevision:0});window.WR.PlayerNotebook.list=()=>[];window.wrNavigateTab=tab=>ctx.navigatedTab=tab;
 vm.runInContext(babel.transform(take('renderSavedTargets'),{presets:['react']}).code,ctx);
-tree=ctx.renderSavedTargets();button(tree,'Browse Stats hub').props.onClick();assert.equal(ctx.navigatedTab,'stats');
-const NotebookEditor=()=>null;Object.assign(ctx,{skinFeatures:{},isDraftProspect:()=>false});window.WR.PlayerNotebook.NotebookEditor=NotebookEditor;window.WR.PlayerNotebook.list=()=>[{pid:'add-a'},{pid:'add-b'}];window.WR.PlayerNotebook.resolveAction=()=>({kind:'watch'});
-tree=ctx.renderSavedTargets();const playerNotes=walk(tree).filter(n=>n.type==='details'&&n.props.className==='mc-claim-player-notes');
-assert.equal(playerNotes.length,2);assert(playerNotes.every(n=>!n.props.open&&walk(n).some(child=>child.type===NotebookEditor)),'Phone watchlists keep each notebook inside its own collapsed Notes disclosure');
+tree=ctx.renderSavedTargets(true);assert(!text(tree).includes('No watched players'),'Empty watchlist waits for account hydration');
+tree=ctx.renderSavedTargets();button(tree,'Browse players').props.onClick();assert.equal(ctx.navigatedTab,'stats');
+const NotebookEditor=()=>null;Object.assign(ctx,{skinFeatures:{},isDraftProspect:()=>false,rosterState:{isUsable:true}});window.WR.PlayerNotebook.NotebookEditor=NotebookEditor;window.WR.PlayerNotebook.list=()=>[{pid:'add-a',personal:{watch:true},league:{}},{pid:'add-b',personal:{},league:{watch:true}}];window.WR.PlayerNotebook.resolveAction=()=>({kind:'watch'});
+tree=ctx.renderSavedTargets();const playerNotes=walk(tree).filter(n=>n.type===NotebookEditor);
+assert.equal(playerNotes.length,2);assert(playerNotes.every(n=>n.props.compact),'Phone watchlists use the compact, initially closed notebook without a second disclosure');
+assert(!walk(tree).some(n=>n.type==='details'&&n.props.className==='mc-claim-player-notes'));
 ctx._faPhone=false;tree=ctx.renderSavedTargets();assert(!walk(tree).some(n=>n.type==='details'&&n.props.className==='mc-claim-player-notes'));assert.equal(walk(tree).filter(n=>n.type===NotebookEditor).length,2,'Desktop watchlists keep the existing inline notebook editors');
 console.log('PASS local waiver plans: account/league/season isolation, reload, edit without duplicate notes, zero/unset bids, priority order, remove, failed-storage retention and acquisition hydration');

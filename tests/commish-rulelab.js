@@ -3,8 +3,7 @@
 // proposed scoring change. Core honesty checks — zero diff for an empty
 // proposal, TE premium touching only TEs, recorded points never entering
 // the diff, a hand-built standings flip, playoff field in/out, player-delta
-// signs, and empty-season truthfulness. calcFn is always injected (a simple
-// key-multiply scorer) so nothing depends on the browser calcFantasyPts,
+// signs, and empty-season truthfulness. The production scorer is injected,
 // and fetch is stubbed before any require — no network, no wall clock.
 'use strict';
 
@@ -29,15 +28,7 @@ async function testAsync(name, fn) {
 }
 
 // ── Injected scorer ─────────────────────────────────────────────────
-// Position-blind key-multiply: pts = Σ statLine[k] × scoring[k]. Mirrors the
-// shape of calcFantasyPts without its defaults, so every expected value in
-// this file is hand-computable. TE premium must come ONLY from the engine's
-// explicit bonus_rec_te handling — this scorer knows nothing about it.
-function calc(stats, sc) {
-  let pts = 0;
-  for (const k of Object.keys(stats || {})) pts += (Number(stats[k]) || 0) * (Number(sc && sc[k]) || 0);
-  return pts;
-}
+const calc = require('./helpers/production-scorer.cjs')({});
 
 // ── Fixture: 4-team league, 2 weeks, one starter each ───────────────
 // Matchups (1v2), (3v4) both weeks. Current scoring: pass_td 4, rec 0,

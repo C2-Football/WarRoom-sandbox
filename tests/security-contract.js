@@ -144,7 +144,13 @@ test('legacy session and set-password endpoints enforce rate limits and audit ou
   });
   ok(getSession.includes("Deno.env.get('SUPABASE_JWT_SECRET') || Deno.env.get('JWT_SECRET')"), 'get-session-token must support JWT_SECRET fallback');
   ok(getSession.includes('passwordless_sleeper_disabled'), 'get-session-token must reject passwordless Sleeper username sessions');
-  ok(!getSession.includes('https://api.sleeper.app/v1/user'), 'get-session-token must not mint JWTs from a username-only Sleeper lookup');
+  const verify = getSession.indexOf('https://api.sleeper.app/v1/user/');
+  const password = getSession.indexOf('if (!passwordMatch)');
+  ok(password > 0 && verify > password && verify < getSession.indexOf('new jose.SignJWT'),
+    'the ID check must follow password validation and precede session creation');
+  ok((getSession.match(/https:\/\/api\.sleeper\.app\/v1\/user/g) || []).length === 1 &&
+    getSession.includes('https://api.sleeper.app/v1/user/${encodeURIComponent(userRow.gift_sleeper_id)}'),
+    'the only Sleeper request must use the stored ID, never a username');
   ok(setPassword.includes('requireActiveAppSession'), 'set-password must allow app-session gift creation only through an active app session');
   ok(setPassword.includes('requireSleeperSession'), 'set-password must verify signed Sleeper session token');
   ok(setPassword.includes('target_mismatch'), 'set-password must block legacy callers from changing another Sleeper account');

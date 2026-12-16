@@ -4,7 +4,7 @@
 
     // ── Sub-components (hooks require stable component boundaries) ──
 
-    function AlexTab({ sectionStyle, sectionTitle }) {
+    function AlexTab({ sectionStyle, sectionTitle, onLeave }) {
         // One canonical Alex voice (owner ruling 2026-07-08): the coaching-style
         // picker (ALEX_STYLES / wr_alex_style) is retired. Any stored
         // wr_alex_style value is ignored by readers — tolerated, never migrated.
@@ -38,7 +38,6 @@
         return (<>
         <div style={sectionStyle}>
             <div style={sectionTitle}>ALEX BADGE</div>
-            <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', marginBottom: '0.75rem' }}>Pick the color of Alex's badge. Shown in briefings and chat.</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: '8px' }}>
                 {badgeColors.map(bc => {
                     const isActive = currentBadge === bc.id;
@@ -70,9 +69,7 @@
             )}
         </div>
         <div style={sectionStyle}>
-            <div style={sectionTitle}>GM BRIEFING</div>
-            <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', marginBottom: '0.75rem', lineHeight: 1.45 }}>Replay the welcome tour any time you want to re-orient the room.</div>
-            <button onClick={() => window.replayWRTutorial?.()} style={{ width: '100%', padding: '0.65rem 0.85rem', background: 'var(--acc-fill2, rgba(212,175,55,0.1))', border: '1px solid var(--acc-line2, rgba(212,175,55,0.35))', borderRadius: 'var(--card-radius-sm, 8px)', color: 'var(--gold)', fontFamily: 'var(--font-body)', fontSize: 'var(--text-body, 1rem)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', cursor: 'pointer' }}>Replay GM Briefing</button>
+            <button onClick={event => { event.currentTarget.focus({ preventScroll: true }); window.replayWRTutorial?.(onLeave); }} style={{ width: '100%', padding: '0.65rem 0.85rem', background: 'var(--acc-fill2, rgba(212,175,55,0.1))', border: '1px solid var(--acc-line2, rgba(212,175,55,0.35))', borderRadius: 'var(--card-radius-sm, 8px)', color: 'var(--gold)', fontFamily: 'var(--font-body)', fontSize: 'var(--text-body, 1rem)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', cursor: 'pointer' }}>Replay GM Briefing</button>
         </div>
         </>);
     }
@@ -83,7 +80,7 @@
     // and its dedicated single-tab render below are removed too rather than
     // leaving a nav item that opens to a blank screen.
 
-    function SettingsContent({ onClose, initDisplayName, onDisplayNameSave, leagueMates, mode = 'modal', accountOnly = false, phoneSheet = false }) {
+    function SettingsContent({ onClose, initDisplayName, onDisplayNameSave, mode = 'modal', accountOnly = false, phoneSheet = false }) {
         const [settingsTab, setSettingsTab] = React.useState('account');
         const [showPw, setShowPw] = React.useState(false);
         const [pwMsg, setPwMsg] = React.useState('');
@@ -93,10 +90,6 @@
         const [newPw, setNewPw] = React.useState('');
         const [confirmPw, setConfirmPw] = React.useState('');
         const [displayName, setDisplayName] = React.useState(initDisplayName || '');
-        const [matesAccess, setMatesAccess] = React.useState(null); // Set of usernames with accounts
-        const [giftLinks, setGiftLinks] = React.useState({}); // { username: { url, password } }
-        const [giftingFor, setGiftingFor] = React.useState(null);
-
         // ── Phone tier (<768, iPhone program Phase 4) ──
         // WR.useViewport (js/shared/viewport.js) precedes the babel chain,
         // so its presence is page-constant — the hook call is order-safe.
@@ -113,23 +106,15 @@
             } catch { return false; }
         }, []);
 
-        const currentTier = React.useMemo(() => {
-            try {
-                const p = JSON.parse(localStorage.getItem('od_profile_v1') || '{}');
-                return p.tier || 'free';
-            } catch { return 'free'; }
-        }, []);
-
-        const tierLabel = { free: 'Dynasty HQ Free', trial: 'Dynasty HQ Trial', scout: 'Scout', warroom: 'Dynasty HQ', pro: 'Dynasty HQ Pro', power: 'Dynasty HQ Power', paid: 'Paid' };
+        const plan = window.WR?.EntryIntent?.plan() || { tier: 'unknown', label: 'View plans', path: 'upgrade.html' };
+        const currentTier = plan.tier;
+        const tierLabel = { guest: 'Guest', standard: 'Dynasty HQ Standard', free: 'Dynasty HQ Free', trial: 'Dynasty HQ Trial', scout: 'Scout', warroom: 'Dynasty HQ', pro: 'Dynasty HQ Pro', power: 'Dynasty HQ Power', paid: 'Paid' };
         const tierColor = { free: 'var(--silver)', trial: 'var(--silver)', scout: 'var(--silver)', warroom: 'var(--gold)', pro: 'var(--gold)', power: 'var(--k-a855f7, #a855f7)', paid: 'var(--gold)' };
         const tierBg    = { free: 'rgba(192,192,192,0.12)', trial: 'rgba(192,192,192,0.12)', scout: 'rgba(192,192,192,0.12)', warroom: 'var(--acc-fill2, rgba(212,175,55,0.12))', pro: 'var(--acc-fill2, rgba(212,175,55,0.12))', power: 'rgba(168,85,247,0.12)', paid: 'var(--acc-fill2, rgba(212,175,55,0.12))' };
 
         function goToManagePlan() {
-            window.location.href = (typeof window.wrIsPro === 'function' && !window.wrIsPro()) ? 'upgrade.html' : 'onboarding.html?manage=true';
+            window.location.href = (window.location.pathname.includes('/dist-preview/') ? '../' : '') + plan.path;
         }
-        // No Stripe customer portal exists yet — onboarding.html?manage=true is the
-        // plan wizard, so nothing here may claim to be a cancellation ('Cancel'
-        // affordances were merged into the honest 'Change Plan' button, 2026-07-06).
 
         function handleDisplayNameSave() {
             if (typeof onDisplayNameSave === 'function') onDisplayNameSave(displayName);
@@ -153,36 +138,6 @@
                 passwordRequestRef.current = false;
                 setPwPending(false);
             }
-        }
-
-        // Load leaguemate access status when modal opens
-        React.useEffect(() => {
-            if (!leagueMates || leagueMates.length === 0) return;
-            const usernames = leagueMates.map(m => m.username).filter(Boolean);
-            window.OD.checkUsersAccess(usernames).then(setMatesAccess).catch(() => setMatesAccess(new Set()));
-        }, []);
-
-        async function handleGiftAccess(mate) {
-            const username = mate.username;
-            if (!username) return;
-            setGiftingFor(username);
-            try {
-                // Generate a random 8-char initial password
-                const pw = Array.from(crypto.getRandomValues(new Uint8Array(4)))
-                    .map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-                await window.OD.createGiftUser({
-                    sleeperUsername: username,
-                    password: pw,
-                    displayName: mate.display_name || null,
-                });
-                const base = window.location.href.replace(/\/[^/]*$/, '/');
-                const url = `${base}login.html?for=${encodeURIComponent(username)}`;
-                setGiftLinks(prev => ({ ...prev, [username]: { url, password: pw } }));
-                setMatesAccess(prev => new Set([...(prev || []), username]));
-            } catch (e) {
-                console.error('Gift failed:', e);
-            }
-            setGiftingFor(null);
         }
 
         const sectionStyle = { marginBottom: 'var(--space-xl)', padding: 'var(--card-pad)', background: 'var(--acc-fill1, rgba(212,175,55,0.07))', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', borderRadius: 'var(--card-radius)' };
@@ -210,13 +165,13 @@
                 <div className="wr-settings-module-screen" style={{ width: '100%' }}>
                     {isGiftedAccount && (
                         <div style={{ marginBottom: '12px', fontSize: 'var(--text-label, 0.75rem)', color: 'var(--gold)', background: 'var(--acc-fill2, rgba(212,175,55,0.12))', border: '1px solid var(--acc-line1, rgba(212,175,55,0.22))', padding: '0.55rem 0.75rem', borderRadius: 'var(--card-radius-sm, 8px)' }}>
-                            Gifted account - change your password below.
+                            Gifted account · Replace your initial password.
                         </div>
                     )}
                     <div className="wr-settings-module-grid" style={moduleGridStyle}>
                         <div style={moduleColumnStyle}>
                             <window.WR.MobileSection title="Profile" defaultOpen={false}><div style={moduleSectionStyle}>
-                                <div style={sectionTitle}>ACCOUNT</div>
+                                {!_phone && <div style={sectionTitle}>ACCOUNT</div>}
                                 <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', marginBottom: '0.5rem' }}>Display name</div>
                                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                                     <input
@@ -229,7 +184,7 @@
                                 </div>
                             </div></window.WR.MobileSection>
                             <window.WR.MobileSection title="Password" defaultOpen={false}><div style={moduleSectionStyle}>
-                                <div style={sectionTitle}>PASSWORD</div>
+                                {!_phone && <div style={sectionTitle}>PASSWORD</div>}
                                 <input style={inputStyle} type="password" aria-label="Current password" autoComplete="current-password" placeholder="Current password" value={currentPw} onChange={e => setCurrentPw(e.target.value)} />
                                 <input style={inputStyle} type="password" aria-label="New password" autoComplete="new-password" placeholder="New password" value={newPw} onChange={e => setNewPw(e.target.value)} />
                                 <input style={{ ...inputStyle, marginBottom: '0.75rem' }} type="password" aria-label="Confirm new password" autoComplete="new-password" placeholder="Confirm new password" value={confirmPw} onChange={e => setConfirmPw(e.target.value)} />
@@ -237,7 +192,7 @@
                                 {pwMsg && <div role="status" aria-live="polite" style={{ marginTop: '0.5rem', fontSize: 'var(--text-label, 0.75rem)', color: pwMsg.startsWith('ok') ? 'var(--win-green)' : 'var(--k-e74c3c, #e74c3c)' }}>{pwMsg}</div>}
                             </div></window.WR.MobileSection>
                             <window.WR.MobileSection title="Sign out" defaultOpen={false}><div style={moduleSectionStyle}>
-                                <div style={sectionTitle}>ACCOUNT ACTIONS</div>
+                                {!_phone && <div style={sectionTitle}>ACCOUNT ACTIONS</div>}
                                 <button onClick={handleLogout} style={{ width: '100%', padding: '0.7rem', background: 'rgba(231,76,60,0.18)', border: '1px solid rgba(231,76,60,0.45)', borderRadius: 'var(--card-radius-sm, 8px)', color: 'var(--k-fca5a5, #fca5a5)', fontFamily: 'var(--font-body)', fontSize: 'var(--text-body, 1rem)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', cursor: 'pointer' }}>
                                     Logout
                                 </button>
@@ -250,10 +205,7 @@
 
                         <div style={moduleColumnStyle}>
                             <window.WR.MobileSection className="wr-settings-display" title="Display" defaultOpen={false}><div style={moduleSectionStyle}>
-                                <div style={sectionTitle}>DISPLAY</div>
-                                <div style={{ fontSize: 'var(--text-body, 1rem)', color: 'var(--silver)', marginBottom: '0.75rem', lineHeight: 1.5 }}>
-                                    Change the visual style of your dashboard widgets.
-                                </div>
+                                {!_phone && <div style={sectionTitle}>DISPLAY</div>}
                                 <div style={_phone ? { display: 'grid', gridTemplateColumns: '1fr', gap: '10px' } : { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                                     {(window.WrTheme ? window.WrTheme.list() : ['default']).map(themeId => {
                                         const t = window.WrTheme?.themes?.[themeId] || {};
@@ -298,25 +250,18 @@
 
                         <div style={moduleColumnStyle}>
                             <window.WR.MobileSection title="Plan" defaultOpen={false}><div style={moduleSectionStyle}>
-                                <div style={sectionTitle}>PLAN</div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.85rem' }}>
-                                    <span style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)' }}>Current plan:</span>
                                     <span style={{ fontSize: 'var(--text-body, 1rem)', fontWeight: 700, color: tierColor[currentTier] || 'var(--silver)', background: tierBg[currentTier] || 'rgba(192,192,192,0.12)', padding: '0.15rem 0.55rem', borderRadius: 'var(--card-radius-xs, 5px)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                                        {tierLabel[currentTier] || 'Dynasty HQ Free'}
+                                        {tierLabel[currentTier] || 'Plan unavailable'}
                                     </span>
                                 </div>
-                                <div style={_phone ? { display: 'grid', gridTemplateColumns: '1fr', gap: '0.5rem' } : { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-                                    <button onClick={goToManagePlan} style={{ ...btnPrimary, fontSize: 'var(--text-label, 0.75rem)' }}>Upgrade</button>
-                                    <button onClick={goToManagePlan} style={{ ...btnOutline, fontSize: 'var(--text-label, 0.75rem)' }}>Change Plan</button>
-                                </div>
+                                    <button onClick={goToManagePlan} style={{ ...btnPrimary, fontSize: 'var(--text-label, 0.75rem)' }}>{plan.label}</button>
                             </div></window.WR.MobileSection>
                             <window.WR.MobileSection title="AI preferences" defaultOpen={false}><div style={moduleSectionStyle}>
-                                <div style={sectionTitle}>AI SETTINGS</div>
-                                <p style={{ color: 'var(--silver)', lineHeight: 1.5 }}>All app features are unlocked. Use shared Gemini or your own AI key.</p>
-                                <button onClick={() => { window.location.href = 'ai-settings.html'; }} style={btnOutline}>Manage AI key</button>
+                                <button onClick={() => { window.location.href = window.WR?.EntryIntent?.withReturn('ai-settings.html') || 'ai-settings.html'; }} style={btnOutline}>Manage AI key</button>
                             </div></window.WR.MobileSection>
                             <window.WR.MobileSection title="Data and refresh" defaultOpen={false}><div style={moduleSectionStyle}>
-                                <div style={sectionTitle}>DATA</div>
+                                {!_phone && <div style={sectionTitle}>DATA</div>}
                                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                                     <button onClick={() => {
                                         Object.keys(localStorage).filter(k => k.startsWith('dhq_leagueintel_') || k.startsWith('dhq_hist_')).forEach(k => localStorage.removeItem(k));
@@ -379,11 +324,11 @@
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '12px 14px', background: 'var(--ov-1, rgba(255,255,255,0.02))', border: '1px solid var(--acc-line1, rgba(212,175,55,0.18))', borderRadius: 'var(--card-radius, 10px)' }}>
                             <div style={{ minWidth: 0 }}>
                                 <div style={labelStyle} >Plan</div>
-                                <div style={{ marginTop: '2px', fontSize: 'var(--text-body, 1rem)', fontWeight: 700, color: tierColor[currentTier] || 'var(--silver)' }}>{tierLabel[currentTier] || 'Dynasty HQ Free'}</div>
+                                <div style={{ marginTop: '2px', fontSize: 'var(--text-body, 1rem)', fontWeight: 700, color: tierColor[currentTier] || 'var(--silver)' }}>{tierLabel[currentTier] || 'Plan unavailable'}</div>
                             </div>
-                            <button onClick={goToManagePlan} style={{ ...btnOutline, flex: 'none', padding: '0.5rem 0.9rem' }}>Manage</button>
+                            <button onClick={goToManagePlan} style={{ ...btnOutline, flex: 'none', padding: '0.5rem 0.9rem' }}>{plan.label}</button>
                         </div>
-                        <button onClick={() => { window.location.href = 'ai-settings.html'; }} style={{ ...btnOutline, width: '100%', marginBottom: '0.75rem' }}>AI settings</button>
+                        <button onClick={() => { window.location.href = window.WR?.EntryIntent?.withReturn('ai-settings.html') || 'ai-settings.html'; }} style={{ ...btnOutline, width: '100%', marginBottom: '0.75rem' }}>AI settings</button>
                         <button onClick={handleLogout} style={{ padding: '0.8rem', background: 'rgba(231,76,60,0.14)', border: '1px solid rgba(231,76,60,0.4)', borderRadius: 'var(--card-radius, 10px)', color: 'var(--k-fca5a5, #fca5a5)', fontFamily: 'var(--font-body)', fontSize: 'var(--text-body, 1rem)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', cursor: 'pointer' }}>Sign out</button>
                     </div>
                 </div>
@@ -459,15 +404,12 @@
                     </>)}
 
                     {/* ══ ALEX TAB — Avatar + GM Briefing replay ══ */}
-                    {settingsTab === 'alex' && <AlexTab sectionStyle={sectionStyle} sectionTitle={sectionTitle} />}
+                    {settingsTab === 'alex' && <AlexTab onLeave={onClose} sectionStyle={sectionStyle} sectionTitle={sectionTitle} />}
 
                     {/* ══ DISPLAY TAB ══ */}
                     {settingsTab === 'display' && (<>
                         <div style={sectionStyle}>
                             <div style={sectionTitle}>DASHBOARD THEME</div>
-                            <div style={{ fontSize: 'var(--text-body, 1rem)', color: 'var(--silver)', marginBottom: '0.75rem', lineHeight: 1.5 }}>
-                                Change the visual style of your dashboard widgets.
-                            </div>
                             <div style={_phone ? { display: 'grid', gridTemplateColumns: '1fr', gap: '10px' } : { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                                 {(window.WrTheme ? window.WrTheme.list() : ['default']).map(themeId => {
                                     const t = window.WrTheme?.themes?.[themeId] || {};
@@ -519,24 +461,15 @@
                     <div style={sectionStyle}>
                         <div style={sectionTitle}>CURRENT PLAN</div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.85rem' }}>
-                            <span style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)' }}>Current plan:</span>
                             <span style={{ fontSize: 'var(--text-body, 1rem)', fontWeight: 700, color: tierColor[currentTier] || 'var(--silver)', background: tierBg[currentTier] || 'rgba(192,192,192,0.12)', padding: '0.15rem 0.55rem', borderRadius: 'var(--card-radius-xs, 5px)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                                {tierLabel[currentTier] || 'Dynasty HQ Free'}
+                                {tierLabel[currentTier] || 'Plan unavailable'}
                             </span>
                         </div>
-                        <div style={_phone ? { display: 'grid', gridTemplateColumns: '1fr', gap: '0.5rem' } : { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-                            <button onClick={goToManagePlan} style={{ ...btnPrimary, fontSize: 'var(--text-label, 0.75rem)' }}>Upgrade</button>
-                            <button onClick={goToManagePlan} style={{ ...btnOutline, fontSize: 'var(--text-label, 0.75rem)' }}>Change Plan</button>
-                        </div>
-                        <div style={{ marginTop: '0.6rem', fontSize: 'var(--text-label, 0.75rem)', color: 'var(--ov-8, rgba(255,255,255,0.3))', textAlign: 'center' }}>Manage your Dynasty HQ subscription</div>
+                            <button onClick={goToManagePlan} style={{ ...btnPrimary, fontSize: 'var(--text-label, 0.75rem)' }}>{plan.label}</button>
                     </div>
 
                     <div style={sectionStyle}>
-                        <div style={sectionTitle}>BYO AI KEY</div>
-                        <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', lineHeight: 1.55, marginBottom: '0.75rem' }}>
-                            All app features are unlocked. Use shared Gemini or add your own Gemini, OpenAI, or Anthropic key for this browser session.
-                        </div>
-                        <button onClick={() => { window.location.href = 'ai-settings.html'; }} style={{ ...btnOutline, width: '100%', flex: 'none', fontSize: 'var(--text-body, 1rem)' }}>Review AI Setup</button>
+                        <button onClick={() => { window.location.href = window.WR?.EntryIntent?.withReturn('ai-settings.html') || 'ai-settings.html'; }} style={{ ...btnOutline, width: '100%', flex: 'none', fontSize: 'var(--text-body, 1rem)' }}>Manage AI key</button>
                     </div>
                     </>)}
 

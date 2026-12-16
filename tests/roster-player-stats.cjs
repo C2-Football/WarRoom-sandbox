@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+require('./helpers/production-scorer.cjs')();
 require('../js/shared/league-stats.js');
 require('../js/shared/scoring-visuals.js');
 const score = globalThis.App.LeagueStats.score;

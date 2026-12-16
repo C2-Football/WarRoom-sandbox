@@ -1,5 +1,5 @@
 const empireLensName = asset => asset?.name || asset?.player?.full_name || 'Player';
-const empireLensInitials = name => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+const empireLensInitials = name => (String(name || '').match(/[\p{L}\p{N}]+/gu) || []).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase() || '★';
 const empireLensGain = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1, signDisplay: 'exceptZero' });
 const empireLensPoints = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
@@ -28,7 +28,7 @@ function EmpireLensPlayer({ player, open, onToggle, onOpenLeague, mode, tab }) {
                 <small>{leagues.length} {leagues.length === 1 ? 'league' : 'leagues'}</small>
             </span>
             <span className="wr-roster-mobile-player-value empire-lens-row-gain" data-positive={bestDelta > 0}>
-                {Number.isFinite(bestDelta) ? <><strong>{empireLensGain.format(bestDelta)} pts</strong><small>{leagues.length > 1 ? 'Best gain' : 'Gain'}</small></> : <strong>—</strong>}
+                {Number.isFinite(bestDelta) ? <><strong>{empireLensGain.format(bestDelta)} pts</strong>{leagues.length > 1 && <small>Best league</small>}</> : <strong>—</strong>}
             </span>
             <span className="wr-roster-mobile-player-chevron" aria-hidden="true">{open ? '⌄' : '›'}</span>
         </button>
@@ -185,7 +185,7 @@ function EmpireLensBoard({ leagues, players, playersLoaded, sleeperUserId, view,
     const changeLeague = (entry, enabled) => onView({ leagueScope: accountKey, leagueOverrides: { ...overrides, [entry.key]: enabled } });
     return <section ref={board} className="empire-lens-board" aria-labelledby="empire-lenses-title">
         <form id="empire-refresh-lenses" className="empire-lens-heading" onSubmit={event => { event.preventDefault(); setRefresh(value => value + 1); }}>
-            <h1 id="empire-lenses-title">Lenses</h1>
+            <h1 className="sports-portfolio-sr" id="empire-lenses-title">Lenses</h1>
             <button type="submit" className="empire-action">Refresh lenses</button>
         </form>
         <nav className="empire-lens-modes" aria-label="Roster lenses">

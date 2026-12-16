@@ -38,6 +38,12 @@
         const type = options.skin?.type || league?.leagueSkin?.type || ({ 1: 'keeper', 2: 'dynasty' })[league?.settings?.type];
         if (!['dynasty', 'keeper'].includes(type)) return unavailable(league, 'Draft capital is disabled for this format.', 'disabled');
         const platform = String(league?._platform || league?._source || league?.platform || league?.provider || '').toLowerCase();
+        const native = App.TeamComparison?.mflContext?.(league);
+        if (native) {
+            const ready = native._nativeDraft.futureKnown && !!native._draftInventory;
+            return {contextKey:contextKey(league),leagueId:id(league.id || league.league_id),season:id(league.season),
+                status:ready?'ready':'partial',ready,fetchedAt:Date.now(),context:native,error:ready?null:'Draft inventory is partial.'};
+        }
         if (league?._espn || league?._mfl || league?._yahoo || (platform && platform !== 'sleeper')) return unavailable(league, 'Verified draft ownership is available for Sleeper connections.');
         if (!league || !id(league.id || league.league_id) || !/^\d{4}$/.test(id(league.season)) || !Array.isArray(league.rosters) || !league.rosters.length) return unavailable(league, 'League and roster context is unavailable.');
         // These are top-level app.js declarations in both source and the

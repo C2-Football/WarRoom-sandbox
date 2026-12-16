@@ -1,0 +1,86 @@
+--- a/yahoo-api.js
++++ b/yahoo-api.js
+@@ -421,67 +421,15 @@
+ // ── Player crosswalk ──────────────────────────────────────────────
+
+-function _normalizeName(name) {
+-  return (name || '')
+-    .toLowerCase()
+-    .replace(/\s+(jr\.?|sr\.?|ii|iii|iv|v)$/i, '')
+-    .replace(/[^a-z\s]/g, '')
+-    .replace(/\s+/g, ' ')
+-    .trim();
+-}
+-
+-/**
+- * Build Yahoo playerId → Sleeper playerId crosswalk.
+- * Matches by normalized full name + NFL team. Cached in localStorage per year.
+- */
+ function buildCrosswalk(sleeperPlayers, yahooPlayers, year) {
+-  const cacheKey = 'yahoo_crosswalk_' + year;
+-
+-  try {
+-    const raw = localStorage.getItem(cacheKey);
+-    if (raw) {
+-      const cached = JSON.parse(raw);
+-      if (Date.now() - (cached._ts || 0) < 24 * 60 * 60 * 1000) {
+-        _crosswalk = cached.map;
+-        _crosswalkYear = year;
+-        return cached.map;
+-      }
+-    }
+-  } catch (e) {}
+-
+-  const nameTeamIndex = {};
+-  const nameOnlyIndex = {};
+-  Object.entries(sleeperPlayers || {}).forEach(([sid, p]) => {
+-    const name = _normalizeName(p.full_name || ((p.first_name || '') + ' ' + (p.last_name || '')));
+-    if (!name) return;
+-    const team = (p.team || 'FA').toUpperCase();
+-    nameTeamIndex[name + '|' + team] = sid;
+-    if (!nameOnlyIndex[name]) nameOnlyIndex[name] = [];
+-    nameOnlyIndex[name].push(sid);
+-  });
+-
+-  const map = {};
+-  (yahooPlayers || []).forEach(yp => {
+-    if (!yp) return;
+-    const yahooId = String(yp._yahoo_id || yp.player_id || '');
+-    if (!yahooId) return;
+-    const name = _normalizeName(yp.full_name);
+-    const team = (yp.team || 'FA').toUpperCase();
+-
+-    let sleeperPid = nameTeamIndex[name + '|' + team];
+-    if (!sleeperPid && nameOnlyIndex[name]) sleeperPid = nameOnlyIndex[name][0];
+-    if (sleeperPid) map[yahooId] = sleeperPid;
+-  });
+-
+-  // Skip caching empty maps — callers sometimes pass an empty sleeperPlayers
+-  // dict. Caching would poison the cache for 24h and prevent rebuild.
+-  try {
+-    if (Object.keys(map).length > 0) {
+-      localStorage.setItem(cacheKey, JSON.stringify({ map, _ts: Date.now() }));
+-    }
+-  } catch (e) {}
+-
+-  _crosswalk = map;
++  const rows = (yahooPlayers || []).map(p => p && ({
++    id:p._yahoo_id || p.player_id, name:p.full_name, position:p.position, team:p.team,
++  }));
++  _crosswalk = window.App?.Platforms?.playerCrosswalk?.('yahoo', sleeperPlayers, rows) || Object.create(null);
+   _crosswalkYear = year;
+-  return map;
++  return _crosswalk;
++}
++
++function _crosswalkForYear(year) {
++  return String(year) === String(_crosswalkYear) ? _crosswalk : null;
+ }
+
+@@ -528,5 +476,5 @@
+
+ function mapToSleeperState(leagueData, teamsData, rostersData, leagueKey, year, crosswalk) {
+-  const cw = crosswalk || _crosswalk || {};
++  const cw = crosswalk || _crosswalkForYear(year) || {};
+
+   const league = mapYahooSettings(leagueData, teamsData, leagueKey, year);

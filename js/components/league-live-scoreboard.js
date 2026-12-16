@@ -9,7 +9,7 @@ function leagueScoreboardProjectedFinish(...args) {
     return window.App.LeagueLiveScores.projectedFinish(...args);
 }
 
-function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData, priorData, getOwnerName, getPlayerName, setActiveTab, selectedWeek, onWeekChange, onRefresh, onOpenTeam, fullBoard = false, overview = false, standardLeague = false }) {
+function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData, priorData, getOwnerName, getPlayerName, setActiveTab, selectedWeek, onWeekChange, onRefresh, onOpenTeam, fullBoard = false, overview = false, standardLeague = false, featured = null }) {
     const service = window.App.LeagueLiveScores;
     const isPhone = !!window.WR?.useViewport?.().isPhone;
     const leagueId = currentLeague?.league_id || currentLeague?.id || '';
@@ -68,7 +68,7 @@ function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData,
         const teamName = standardLeague && (roster?.metadata?.team_name || user?.metadata?.team_name);
         return teamName || getOwnerName?.(row.roster_id) || user?.metadata?.team_name || user?.display_name || `Team ${row.roster_id}`;
     };
-    const points = value => value == null || !Number.isFinite(Number(value)) ? '—' : Number(value).toFixed(2);
+    const { points, score } = window.App.SportsScore;
     const teamPoints = row => service.rosterPoints(row);
     let projections = {};
     if (canOpenGameDay && nflGames.length && window.App?.WeeklyProj?.projectRoster) {
@@ -86,8 +86,9 @@ function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData,
     const projectionLine = (row, opponent) => {
         if (!canOpenGameDay) return null;
         const finish = projectedFinish(row), comparison = compareScores(finish, opponent ? projectedFinish(opponent) : null);
+        if (standardLeague && finish == null) return null;
         const cue = comparison.state === 'leading' ? 'projected ahead' : comparison.state === 'trailing' ? 'projected behind' : comparison.state === 'tied' ? 'projected even' : '';
-        return <span className="mc-score-projection" data-projection-state={comparison.state} aria-label={`Projected finish ${points(finish)}${cue ? '; ' + cue + (comparison.delta ? ' by ' + points(Math.abs(comparison.delta)) : '') : ''}`} title="Projected finish: earned points from completed games plus full-game estimates for unfinished starters. Live estimates are at least points already earned; a dash means required data is unavailable.">Proj. finish <strong>{points(finish)}{cue && <span className="mc-score-projection-cue" aria-hidden="true">{comparison.state === 'leading' ? '↑' : comparison.state === 'trailing' ? '↓' : '='}</span>}</strong>{finish != null && service.finishAssumption?.(row, projections) && <small className="mc-score-finish-assumption"> · if they play</small>}</span>;
+        return <span className="mc-score-projection" data-projection-state={comparison.state} aria-label={`Projected finish ${points(finish)}${cue ? '; ' + cue + (comparison.delta ? ' by ' + points(Math.abs(comparison.delta)) : '') : ''}`} title="Projected finish: earned points from completed games plus full-game estimates for unfinished starters. Live estimates are at least points already earned; a dash means required data is unavailable.">Proj. finish <strong>{points(finish)}{cue && <span className="mc-score-projection-cue" aria-hidden="true">{comparison.state === 'leading' ? '↑' : comparison.state === 'trailing' ? '↓' : '='}</span>}</strong>{finish != null && service.finishAssumption?.(row, projections, playersData, nflGames) && <small className="mc-score-finish-assumption"> · if they play</small>}</span>;
     };
     const groups = (board.groups || []).slice().sort((a, b) => Number(b.teams.some(own)) - Number(a.teams.some(own)));
     const ladder = (board.rows || []).filter(row => {
@@ -121,6 +122,7 @@ function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData,
     const lowestRaceScore = scoredRaceRows.length ? Math.min(...scoredRaceRows.map(racePoints)) : null;
     const lowestRaceCount = scoredRaceRows.filter(row => racePoints(row) === lowestRaceScore).length;
     const raceScoresComplete = raceRows.length > 0 && scoredRaceRows.length === raceRows.length;
+    const spectator = window.App?.Chopped?.spectator?.(currentLeague, myRoster);
     const ownRaceRow = raceRows.find(own);
     const ownRaceScore = racePoints(ownRaceRow);
     const ownRaceGap = raceScoresComplete && ownRaceScore != null ? ownRaceScore - lowestRaceScore : null;
@@ -138,7 +140,13 @@ function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData,
     const loading = ['loading', 'idle', 'refreshing'].includes(board.status);
     const hasRows = (board.rows || []).length > 0;
     const visibleLadder = isPhone && !expanded && !fullBoard ? ladder.slice().sort((a, b) => Number(own(b)) - Number(own(a))).slice(0, 3) : ladder;
-    const visibleGroups = isPhone && !expanded && !fullBoard ? groups.slice(0, 1) : groups;
+    // Overview already shows this pair's score. Keep the original projection and
+    // starter-progress logic, and move those readings beside the featured teams.
+    const featuredGroup = overview && !chopped && fullBoard && week === featured?.week && featured?.teams
+        && groups.find(group => group.teams.length === 2 && group.teams.some(own)
+            && group.teams.every(row => featured.teams[row.roster_id]));
+    const visibleGroups = featuredGroup ? groups.filter(group => group !== featuredGroup)
+        : isPhone && !expanded && !fullBoard ? groups.slice(0, 1) : groups;
     const boardId = `lls-board-${leagueId}`;
     const starters = row => <div className="lls-starters">
         <div className="lls-starter-head"><span>{ownerName(row)}</span><span>Actual</span></div>
@@ -155,7 +163,7 @@ function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData,
     </div>;
     const team = row => <div className={`lls-team${own(row) ? ' lls-own' : ''}`} key={row.roster_id}>
         <span className="lls-team-name">{ownerName(row)}{own(row) && <small>YOU</small>}</span>
-        <div className="lls-team-total"><strong className="lls-score">{points(teamPoints(row))}</strong>{projectionLine(row)}</div>
+        <div className="lls-team-total">{score(teamPoints(row), ownerName(row), 'lls-score')}{projectionLine(row)}</div>
     </div>;
     const matchupTeams = rows => rows.slice().sort((a, b) => Number(own(b)) - Number(own(a)));
     const matchupHeader = rows => {
@@ -173,10 +181,10 @@ function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData,
                 {index === 1 && <span className="lls-vs" aria-hidden="true">VS</span>}
                 <div className={`lls-side${index ? ' lls-side-right' : ''}${own(row) ? ' lls-own' : ''}`} data-score-state={state}>
                     <span className="lls-owner-line"><span className="lls-owner" title={ownerName(row)}>{ownerName(row)}</span>{fullBoard && own(row) && <small className="lls-you">You</small>}</span>
-                    {!fullBoard && <span className="lls-side-label">{own(row) ? 'Your team' : 'Points'}</span>}
-                    <span className="lls-score-line"><strong className="lls-score">{points(teamPoints(row))}</strong>{fullBoard && label && <small className="lls-score-cue">{label}</small>}</span>
+                    {!fullBoard && own(row) && <span className="lls-side-label">Your team</span>}
+                    <span className="lls-score-line">{score(teamPoints(row), ownerName(row), 'lls-score')}{fullBoard && label && <small className="lls-score-cue">{label}</small>}</span>
                     {projectionLine(row, opponent)}
-                    {fullBoard && canOpenGameDay && <span className="mc-score-progress" title="NFL game progress for reported starters. Left includes live and scheduled games; scores may still be corrected.">{leagueScoreboardStarterProgress(row, playersData, nflGames, currentLeague, week).text}</span>}
+                    {fullBoard && canOpenGameDay && (!standardLeague || nflGames.length > 0) && <span className="mc-score-progress" title="NFL game progress for reported starters. Left includes live and scheduled games; scores may still be corrected.">{leagueScoreboardStarterProgress(row, playersData, nflGames, currentLeague, week).text}</span>}
                 </div>
             </React.Fragment>;
             })}
@@ -237,8 +245,16 @@ function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData,
             .mc-chop-race .mc-chop-sort{display:flex;align-items:center;justify-content:flex-end;gap:3px;width:100%;min-height:44px;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:right;cursor:pointer}.mc-chop-race .mc-chop-sort:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}.mc-chop-sort:disabled{cursor:default;opacity:.65}.mc-chop-race-table [aria-sort] .mc-chop-sort{color:var(--white)}
             .mc-chop-race-note{font-size:11px;line-height:1.45;margin:8px 0;color:var(--silver)}.mc-chop-race-table{width:100%;border-collapse:collapse;table-layout:fixed}.mc-chop-race-table th{padding:7px 5px;font-size:10px;font-weight:600;color:var(--silver);text-align:right;border-bottom:1px solid var(--gx-edge,rgba(183,206,255,.2))}.mc-chop-race-table th:first-child{text-align:left;width:auto}.mc-chop-race-table th:not(:first-child){width:63px}.mc-chop-race-table td{padding:0 5px;border-bottom:1px solid rgba(183,206,255,.12)}.mc-chop-race-table td:not(:first-child){text-align:right;font:500 12px var(--font-mono,monospace);font-variant-numeric:tabular-nums;white-space:nowrap}.mc-chop-race-table .is-own{background:rgba(183,206,255,.1)}.mc-chop-race-table .is-risk td:first-child{box-shadow:inset 3px 0 var(--warn,#efbe72)}.mc-chop-race .mc-chop-race-team{display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:44px;min-width:0;width:100%;box-sizing:border-box;padding:6px 2px;border:0;background:transparent;color:var(--white);text-align:left;font:600 12px/1.3 var(--font-body,system-ui,sans-serif)}.mc-chop-race-team>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%}.mc-chop-race-team>small{font-size:10px;line-height:1.2;color:var(--silver)}.mc-chop-race-team .mc-chop-risk-label{color:var(--warn,#efbe72)}.mc-chop-race-table caption{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
         `}</style>}
+        {featuredGroup && canOpenGameDay && featuredGroup.teams.map(row => {
+            const opponent = featuredGroup.teams.find(other => other !== row);
+            const progress = leagueScoreboardStarterProgress(row, playersData, nflGames, currentLeague, week);
+            return ReactDOM.createPortal(<>
+                {projectedFinish(row) != null && projectionLine(row, opponent)}
+                {(progress.finished || progress.remaining || progress.unknown) > 0 && <span className="mc-score-progress">{progress.text}</span>}
+            </>, featured.teams[row.roster_id], String(row.roster_id));
+        })}
         <div className="lls-header">
-            <div className="lls-heading" hidden={isPhone && !expanded && !chopped && hasRows && !fullBoard}><h3>{compactChop ? 'Weekly survival race' : chopped ? 'Weekly scoring race' : overview ? 'League scoreboard' : 'Around the league'}</h3><span className="lls-note">{currentLeague?.season} · Actual points</span></div>
+            {(!standardLeague || overview || chopped) && <div className="lls-heading" hidden={isPhone && !expanded && !chopped && hasRows && !fullBoard}><h3>{compactChop ? 'Weekly survival race' : chopped ? 'Weekly scoring race' : overview ? 'League scoreboard' : 'Around the league'}</h3>{!standardLeague && <span className="lls-note">{currentLeague?.season} · Actual points</span>}</div>}
             <div className="lls-controls">
                 <label>Week <select aria-label="Scoreboard week" value={week} onChange={event => { const value = Number(event.target.value); if (onWeekChange) onWeekChange(value); else setSelection({ leagueId, week: value }); }}>
                     {Array.from({ length: 18 }, (_, i) => i + 1).map(w => <option key={w} value={w}>{w}</option>)}
@@ -254,10 +270,10 @@ function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData,
                 : !hasRows ? <p className="lls-note">Sleeper has not reported {compactChop ? 'team scores' : 'matchups'} for this week yet.</p> : null}
         </div>
         {compactChop && board.supported !== false && raceRows.length > 0 && <div id={boardId}>
-            <div className="mc-chop-race-summary" aria-label={`Your Week ${week} score and gap`}>
+            {ownRaceRow && <div className="mc-chop-race-summary" aria-label={`Your Week ${week} score and gap`}>
                 <div><span>Your actual · Week {week}</span><strong>{points(ownRaceScore)}</strong></div>
-                <div className={ownRaceGap === 0 ? 'is-danger' : undefined}><strong>{ownRaceGap == null ? '—' : `${ownRaceGap > 0 ? '+' : ''}${points(ownRaceGap)} pts`}</strong><span>{!ownRaceRow ? 'Not in this week’s field' : ownRaceGap == null ? 'Gap unavailable' : ownRaceGap === 0 ? lowestRaceCount > 1 ? 'Tied at lowest · in danger' : 'Lowest · in danger' : 'Above the current lowest'}</span></div>
-            </div>
+                <div className={ownRaceGap === 0 ? 'is-danger' : undefined}><strong>{ownRaceGap == null ? '—' : `${ownRaceGap > 0 ? '+' : ''}${points(ownRaceGap)} pts`}</strong><span>{ownRaceGap == null ? 'Gap unavailable' : ownRaceGap === 0 ? lowestRaceCount > 1 ? 'Tied at lowest · in danger' : 'Lowest · in danger' : 'Above the current lowest'}</span></div>
+            </div>}
             <p data-mobile-caption={raceScoresComplete || undefined} className="mc-chop-race-note">{lowestRaceScore == null ? 'Scores and risk are unavailable; official results decide the chop.' : raceScoresComplete ? 'Lowest score is provisionally at risk; official results decide the chop.' : 'Scores are missing; lowest reported is provisionally at risk, pending official results.'}</p>
             <table className="mc-chop-race-table">
                 <caption>Week {week} survival race, sorted by {sort.column === 'actual' ? 'actual score' : 'projected finish'} from {sort.descending ? 'high to low' : 'low to high'}. Projected finish uses earned points and estimates for unfinished starters; a dash means data is unavailable.</caption>
@@ -270,23 +286,23 @@ function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData,
                     const showStarters = !overview && starterSelection === detailKey;
                     const detailId = `${boardId}-starters-${row.roster_id}`;
                     const teamActionLabel = `${overview ? 'Open ' + ownerName(row) + ' team profile' : 'View ' + ownerName(row) + ' Week ' + week + ' starter scores'}${own(row) ? '. Your team' : ''}${atRisk ? '. ' + riskLabel + '; provisional' : score == null ? '. Awaiting score' : ''}`;
-                    return <React.Fragment key={row.roster_id}><tr className={`${own(row) ? 'is-own' : ''}${atRisk ? ' is-risk' : ''}`}><td>{!overview || onOpenTeam ? <button type="button" className="mc-chop-race-team" aria-label={teamActionLabel} aria-expanded={overview ? undefined : showStarters} aria-controls={overview ? undefined : detailId} onClick={() => overview ? onOpenTeam(row.roster_id) : setStarterSelection(showStarters ? null : detailKey)}>{identity}</button> : <div className="mc-chop-race-team">{identity}</div>}</td><td>{points(score)}</td><td>{points(raceFinish.get(row))}{raceFinish.get(row)!=null && service.finishAssumption?.(row,projections) && <small className="mc-chop-finish-assumption">if they play</small>}</td></tr>{showStarters && <tr className="mc-chop-race-detail"><td colSpan={3}><div id={detailId} role="region" aria-label={`${ownerName(row)} Week ${week} starter scores`}>{starters(row)}{onOpenTeam && <button type="button" onClick={() => onOpenTeam(row.roster_id)}>Team profile →</button>}</div></td></tr>}</React.Fragment>;
+                    return <React.Fragment key={row.roster_id}><tr className={`${own(row) ? 'is-own' : ''}${atRisk ? ' is-risk' : ''}`}><td>{!overview || onOpenTeam ? <button type="button" className="mc-chop-race-team" aria-label={teamActionLabel} aria-expanded={overview ? undefined : showStarters} aria-controls={overview ? undefined : detailId} onClick={() => overview ? onOpenTeam(row.roster_id) : setStarterSelection(showStarters ? null : detailKey)}>{identity}</button> : <div className="mc-chop-race-team">{identity}</div>}</td><td>{points(score)}</td><td>{points(raceFinish.get(row))}{raceFinish.get(row)!=null && service.finishAssumption?.(row, projections, playersData, nflGames) && <small className="mc-chop-finish-assumption">if they play</small>}</td></tr>{showStarters && <tr className="mc-chop-race-detail"><td colSpan={3}><div id={detailId} role="region" aria-label={`${ownerName(row)} Week ${week} starter scores`}>{starters(row)}{onOpenTeam && <button type="button" onClick={() => onOpenTeam(row.roster_id)}>Team profile →</button>}</div></td></tr>}</React.Fragment>;
                 })}</tbody>
             </table>
         </div>}
-        {hasRows && !compactChop && <div id={boardId} className="lls-grid lls-matchups" tabIndex={expanded || fullBoard ? undefined : 0} role="region" aria-label={chopped ? 'Weekly team scores' : 'Weekly matchups'}>
+        {hasRows && !compactChop && (chopped || visibleGroups.length > 0) && <div id={boardId} className="lls-grid lls-matchups" tabIndex={expanded || fullBoard ? undefined : 0} role="region" aria-label={chopped ? 'Weekly team scores' : 'Weekly matchups'}>
             {chopped ? visibleLadder.map(row => <article className={`lls-card${own(row) ? ' lls-card-own' : ''}`} key={row.roster_id}>
                 <div className="lls-rank">{teamPoints(row) == null ? 'Awaiting score' : `Position ${ladder.findIndex(r => teamPoints(r) === teamPoints(row)) + 1}`}</div>
                 {team(row)}{(expanded || fullBoard) && <details><summary>Starter scores</summary>{starters(row)}{onOpenTeam && <button type="button" onClick={() => onOpenTeam(row.roster_id)}>Team profile →</button>}</details>}
             </article>) : visibleGroups.map((group, i) => <article className={`lls-card${group.teams.length === 2 ? ' lls-pair' : ''}${group.teams.some(own) ? ' lls-card-own' : ''}`} key={`${group.matchupId ?? 'unpaired'}-${i}`}>
-                {fullBoard && canOpenGameDay && (group.teams.some(own) || (group.teams.length === 2 && group.matchupId != null)) && setActiveTab ? <button type="button" className="mc-score-open" onClick={() => setActiveTab('lineup', { view: 'matchup', ...(group.teams.some(own) ? {} : { matchup: { leagueId: String(leagueId), season: String(currentLeague.season), week: Number(week), rosterIds: matchupTeams(group.teams).map(row => String(row.roster_id)) } }) })} aria-label={group.teams.some(own) ? 'Open your matchup in Game Day' : `Open ${matchupTeams(group.teams).map(ownerName).join(' vs ')} matchup in Game Day`}>{group.teams.length === 2 ? matchupHeader(group.teams) : group.teams.map(team)}<span className="mc-score-destination">Matchup →</span></button> : fullBoard ? <details className="mc-matchup-details"><summary>{group.teams.length === 2 ? matchupHeader(group.teams) : group.teams.map(team)}<span className="mc-score-destination">Players &amp; teams <span aria-hidden="true">⌄</span></span></summary>{group.teams.length === 2 ? matchupStarters(group.teams) : group.teams.map(row => <div key={row.roster_id}>{starters(row)}</div>)}{onOpenTeam && <div className="mc-context-actions">{group.teams.map(row => <button type="button" key={row.roster_id} onClick={() => onOpenTeam(row.roster_id)}>{ownerName(row)} →</button>)}</div>}</details> : group.teams.length === 2 ? matchupHeader(group.teams) : group.teams.map(team)}
+                {(fullBoard || standardLeague) && canOpenGameDay && (group.teams.some(own) || (group.teams.length === 2 && group.matchupId != null)) && setActiveTab ? <button type="button" className="mc-score-open" onClick={() => setActiveTab('lineup', { view: 'matchup', ...(group.teams.some(own) ? {} : { matchup: { leagueId: String(leagueId), season: String(currentLeague.season), week: Number(week), rosterIds: matchupTeams(group.teams).map(row => String(row.roster_id)) } }) })} aria-label={group.teams.some(own) ? 'Open your matchup in Game Day' : `Open ${matchupTeams(group.teams).map(ownerName).join(' vs ')} matchup in Game Day`}>{group.teams.length === 2 ? matchupHeader(group.teams) : group.teams.map(team)}{fullBoard && <span className="mc-score-destination" aria-hidden="true">↗</span>}</button> : fullBoard ? <details className="mc-matchup-details"><summary>{group.teams.length === 2 ? matchupHeader(group.teams) : group.teams.map(team)}<span className="mc-score-destination">Players &amp; teams <span aria-hidden="true">⌄</span></span></summary>{group.teams.length === 2 ? matchupStarters(group.teams) : group.teams.map(row => <div key={row.roster_id}>{starters(row)}</div>)}{onOpenTeam && <div className="mc-context-actions">{group.teams.map(row => <button type="button" key={row.roster_id} onClick={() => onOpenTeam(row.roster_id)}>{ownerName(row)} →</button>)}</div>}</details> : group.teams.length === 2 ? matchupHeader(group.teams) : group.teams.map(team)}
                 {group.teams.length === 1 && <p className="lls-note">No opponent reported this week.</p>}
                 {expanded && !fullBoard && <details><summary>{group.teams.length === 2 ? 'Matchup breakdown' : 'Starter scores'}</summary>{group.teams.length === 2 ? matchupStarters(group.teams) : group.teams.map(row => <div key={row.roster_id}>{starters(row)}</div>)}</details>}
             </article>)}
         </div>}
         {!isPhone && (expanded || fullBoard) && nflGames.length > 0 && <details style={{ marginTop: 16 }}>
             <summary>NFL game scores · Week {week}</summary>
-            <p data-mobile-caption className="lls-note">NFL scoreboard · Refreshes every minute. Kickoff times are shown in your local time.</p>
+
             <div className="lls-grid">{nflGames.map((game, index) => {
                 const state = window.App.NflContext.gameStatus?.(game) || 'unknown';
                 const kickoff = game.kickoff ? new Date(game.kickoff) : null;
@@ -299,8 +315,8 @@ function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData,
             })}</div>
         </details>}
         <div className="lls-footer">
-            <p data-mobile-caption className="lls-note">{updated && !Number.isNaN(updated.getTime()) ? `${isPhone && !expanded ? '' : 'Updated '}${updated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · ` : ''}{expanded || compactChop ? 'Sleeper scores refresh every 30 seconds while visible. Scoring may be delayed or corrected. A dash means no score was reported.' : isPhone ? 'Sleeper' : 'Sleeper · Refreshes every 30s'}{expanded && chopped && !compactChop ? ' Positions are provisional; eliminations follow league results.' : ''}</p>
-            {setActiveTab && !fullBoard && <button type="button" onClick={() => setActiveTab('lineup')}>My Game Plan →</button>}
+            <p data-mobile-caption={!standardLeague || undefined} className="lls-note">{updated && !Number.isNaN(updated.getTime()) ? `${isPhone && !expanded ? '' : 'Updated '}${updated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · ` : ''}{standardLeague && !compactChop ? 'Sleeper' : expanded || compactChop ? 'Sleeper scores refresh every 30 seconds while visible. Scoring may be delayed or corrected. A dash means no score was reported.' : isPhone ? 'Sleeper' : 'Sleeper · Refreshes every 30s'}{expanded && chopped && !compactChop ? ' Positions are provisional; eliminations follow league results.' : ''}</p>
+            {setActiveTab && !fullBoard && !spectator && <button type="button" onClick={() => setActiveTab('lineup')}>My Game Plan →</button>}
         </div>
     </section>;
 }

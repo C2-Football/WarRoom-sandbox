@@ -5,14 +5,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
+  <script src="../js/shared/entry-intent.js?v=20261214gmc1"></script>
+  <script>window.dhqForwarding = window.WR.EntryIntent.forward('scouting', '../');</script>
   <title>Draft War Room</title>
   <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="../js/shared/shared-loader.js?v=20260918forecast1"></script>
+  <script src="../js/shared/shared-loader.js?v=20261213gmb1"></script>
   <script>WRShared.load('rookie-data.js');</script>
-  <script src="./csv-loader.js?v=20261212office1"></script>
+  <script src="../js/shared/faab-policy.js?v=20261213gmb1"></script>
+<script src="./csv-loader.js?v=20261214gmc2"></script>
   <!-- Supabase JS v2 (CDN) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <!-- Supabase project credentials — edit before deploying -->
@@ -152,22 +155,20 @@
     const { useState, useEffect } = React;
 
     const SPORT = "nfl";
-    const DEFAULT_LEAGUE_SEASON = "2026";
-    const DEFAULT_STATS_SEASON = "2025";
+    const entry = window.WR.EntryIntent;
+    const DEFAULT_LEAGUE_SEASON = String(new Date().getFullYear());
+    const DEFAULT_STATS_SEASON = entry.read().stats || entry.read().season || DEFAULT_LEAGUE_SEASON;
     const LS_LOCKED_USERNAME = "draft_board_v2_username";
 
-    const mockPlayers = [
-      { id: 1, name: 'Cameron Ward', pos: 'QB', school: 'Miami', size: '6\'2"', weight: 223, speed: 4.58, tier: 1 },
-      { id: 2, name: 'Shedeur Sanders', pos: 'QB', school: 'Colorado', size: '6\'2"', weight: 215, speed: 4.6, tier: 1 },
-      { id: 3, name: 'Quinn Ewers', pos: 'QB', school: 'Texas', size: '6\'2"', weight: 195, speed: 4.7, tier: 1 },
-      { id: 4, name: 'Riley Leonard', pos: 'QB', school: 'Notre Dame', size: '6\'4"', weight: 212, speed: 4.5, tier: 2 },
-      { id: 5, name: 'Ashton Jeanty', pos: 'RB', school: 'Boise State', size: '5\'9"', weight: 215, speed: 4.42, tier: 1 },
-      { id: 6, name: 'Omarion Hampton', pos: 'RB', school: 'UNC', size: '6\'0"', weight: 220, speed: 4.5, tier: 1 },
-      { id: 7, name: 'Travis Hunter', pos: 'WR', school: 'Colorado', size: '6\'1"', weight: 185, speed: 4.3, tier: 1 },
-      { id: 8, name: 'Tetairoa McMillan', pos: 'WR', school: 'Arizona', size: '6\'5"', weight: 210, speed: 4.5, tier: 1 },
-      { id: 9, name: 'Emeka Egbuka', pos: 'WR', school: 'Ohio State', size: '6\'1"', weight: 206, speed: 4.3, tier: 1 },
-      { id: 10, name: 'Abdul Carter', pos: 'EDGE', school: 'Penn State', size: '6\'3"', weight: 252, speed: 4.4, tier: 1 },
-    ];
+    function ProspectAvatar({ player, className }) {
+      const [failed, setFailed] = useState(null);
+      const src = player.photoUrl;
+      if (!src || failed === src || src.includes('ui-avatars.com/')) {
+        const initials = String(player.name || '').split(/\s+/).map(word => word[0]).slice(0, 2).join('');
+        return <span className={className} aria-hidden="true" style={{textAlign:'center', alignContent:'center'}}>{initials}</span>;
+      }
+      return <img src={src} alt="" className={className} loading="lazy" onError={() => setFailed(src)} />;
+    }
 
     const positions = ['QB', 'RB', 'WR', 'TE', 'EDGE', 'DL', 'LB', 'CB', 'S', 'K'];
 
@@ -179,11 +180,7 @@
 
     // Read URL parameters
     function getUrlParams() {
-      const params = new URLSearchParams(window.location.search);
-      return {
-        username: params.get('username') || '',
-        season: params.get('season') || DEFAULT_LEAGUE_SEASON
-      };
+      return { ...entry.read(), username: entry.username() };
     }
 
     const DraftBoard = () => {
@@ -195,6 +192,7 @@
       const [rankingMode, setRankingMode] = useState('fantasy'); // 'consensus' or 'fantasy'
       const [showPositionFilters, setShowPositionFilters] = useState(false); // toggle for position filter tabs
       const [players, setPlayers] = useState([]);
+      const [prospectsUnavailable, setProspectsUnavailable] = useState(false);
       const [draftPicks, setDraftPicks] = useState({});
       const [selectedPickSlot, setSelectedPickSlot] = useState(null);
       const [selectedPlayerDetail, setSelectedPlayerDetail] = useState(null);
@@ -203,7 +201,7 @@
       const urlParams = getUrlParams();
       
       const [sleeperUsername, setSleeperUsername] = useState(() => {
-        return urlParams.username || localStorage.getItem(LS_LOCKED_USERNAME) || 'skjjcruz';
+        return urlParams.username;
       });
       const [sleeperUserId, setSleeperUserId] = useState(null);
       const [userLeagues, setUserLeagues] = useState([]);
@@ -247,28 +245,27 @@
 
       // Auto-load on mount if we have URL params
       useEffect(() => {
-        if (urlParams.username) {
-          fetchSleeperUser(urlParams.username);
-        } else if (localStorage.getItem(LS_LOCKED_USERNAME)) {
-          fetchSleeperUser(localStorage.getItem(LS_LOCKED_USERNAME));
-        } else {
-          setStatus('Enter Sleeper username and click Reload');
-        }
+        if (urlParams.username) fetchSleeperUser(urlParams.username);
       }, []);
 
-      // Load players from CSV files
+      // Retry the prospect feed without resetting an in-progress draft.
+      const [prospectAttempt, setProspectAttempt] = useState(0);
       useEffect(() => {
-        loadPlayersFromCSV()
+        let active = true;
+        setProspectsUnavailable(false);
+        Promise.resolve().then(() => loadPlayersFromCSV({ force: prospectAttempt > 0 }))
           .then(data => {
-            console.log(`Loaded ${data.length} players from CSV files`);
+            if (!active) return;
+            if (!data?.length) { setProspectsUnavailable(true); return; }
             setPlayers(data);
           })
           .catch(err => {
+            if (!active) return;
             console.error('Error loading players:', err);
-            // Fallback to mock players if CSV fails to load
-            setPlayers(mockPlayers);
+            setProspectsUnavailable(true);
           });
-      }, []);
+        return () => { active = false; };
+      }, [prospectAttempt]);
 
       // Auto-advance mock draft picks + inject each pick into the board as it reveals
       useEffect(() => {
@@ -331,16 +328,19 @@
           
           setUserLeagues(mappedLeagues);
           
-          let auto = mappedLeagues[0];
-          const psycho = mappedLeagues.find(l => (l.name || '').toLowerCase().includes('psycho'));
-          if (psycho) auto = psycho;
-          
+          const auto = activeSeason === urlParams.season
+            ? entry.matchLeague(mappedLeagues, urlParams.league)
+            : mappedLeagues[0];
+          if (!auto) {
+            window.location.replace('../' + entry.back('scouting', urlParams.league, activeSeason));
+            return;
+          }
           setSelectedLeague(auto);
           
           // Load drafts for selected league
           await loadDraftsForLeague(auto.id);
           
-          setStatus(`Leagues loaded ✅ - ${mappedLeagues.length} league(s) found`);
+          setStatus('');
           
         } catch (err) {
           setStatus(`Error: ${err.message}`);
@@ -539,12 +539,12 @@
       };
 
       const handleReload = () => {
+        if (prospectsUnavailable) { setProspectAttempt(n => n + 1); return; }
         fetchSleeperUser(sleeperUsername);
       };
 
       const handleBackToDashboard = () => {
-        // Always navigate back to the dashboard URL
-        window.location.href = '../';
+        window.location.href = '../' + entry.back('scouting', selectedLeague?.id || urlParams.league, leagueSeason);
       };
 
       // ---- Supabase: stable key for the current board -----------------------
@@ -917,7 +917,7 @@
                     }}
                     className="bg-charcoal border border-gold/30 rounded px-2 py-1 text-xs text-white"
                   >
-                    {['2026', '2025', '2024', '2023'].map(year => (
+                    {entry.seasons(leagueSeason).reverse().map(year => (
                       <option key={year} value={year}>{year}</option>
                     ))}
                   </select>
@@ -928,7 +928,7 @@
                     onChange={(e) => setStatsSeason(e.target.value)}
                     className="bg-charcoal border border-gold/30 rounded px-2 py-1 text-xs text-white"
                   >
-                    {['2025', '2024', '2023', '2022'].map(year => (
+                    {Array.from(new Set([...entry.seasons(statsSeason), '2022'])).sort().reverse().map(year => (
                       <option key={year} value={year}>{year}</option>
                     ))}
                   </select>
@@ -976,7 +976,7 @@
 
                   <button
                     onClick={handleReload}
-                    disabled={loading || !sleeperUsername}
+                    disabled={loading || (!sleeperUsername && !prospectsUnavailable)}
                     className="px-3 py-1 bg-gold hover:bg-dark-gold disabled:bg-charcoal disabled:cursor-not-allowed text-black rounded text-xs font-bold whitespace-nowrap"
                   >
                     {loading ? '...' : 'Reload'}
@@ -986,15 +986,14 @@
                     onClick={handleBackToDashboard}
                     className="px-3 py-1 bg-transparent border border-gold text-gold hover:bg-gold/10 rounded text-xs font-bold whitespace-nowrap uppercase tracking-wide font-oswald"
                   >
-                    ← Dashboard
+                    ← Draft
                   </button>
                 </div>
               </div>
             </div>
 
-            <div className="mt-1 text-[10px] text-silver truncate px-2">
-              {status}
-            </div>
+            <div role="status" className="text-xs text-silver px-2">{status}</div>
+            {prospectsUnavailable && <div role="alert">Prospect data unavailable. Reload to retry.</div>}
           </div>
 
           <div className="flex flex-row-reverse gap-1 md:gap-4 p-1 md:p-4 h-[calc(100vh-80px)] md:h-[calc(100vh-100px)]">
@@ -1126,15 +1125,7 @@
                             </div>
 
                             {player && (
-                              <img
-                                src={player.photoUrl}
-                                alt={player.name}
-                                className="hidden md:block w-10 h-10 rounded-full object-cover flex-shrink-0 bg-charcoal"
-                                onError={(e) => {
-                                  e.target.onerror = null;
-                                  e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(player.name)}&background=D4AF37&color=0A0A0A&size=128&bold=true`;
-                                }}
-                              />
+                              <ProspectAvatar player={player} className="hidden md:block w-10 h-10 rounded-full object-cover flex-shrink-0 bg-charcoal" />
                             )}
 
                             <div className="flex-1 min-w-0">
@@ -1308,15 +1299,7 @@
                             <span className="text-loss-red text-[8px] md:text-xs" title={`Down ${Math.abs(player.rankChange)} from #${player.previousRank}`}>▼</span>
                           )}
                         </div>
-                        <img
-                          src={player.photoUrl}
-                          alt={player.name}
-                          className="hidden md:block w-10 h-10 rounded-full object-cover flex-shrink-0 bg-charcoal"
-                          onError={(e) => {
-                            e.target.onerror = null;
-                            e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(player.name)}&background=D4AF37&color=0A0A0A&size=128&bold=true`;
-                          }}
-                        />
+                        <ProspectAvatar player={player} className="hidden md:block w-10 h-10 rounded-full object-cover flex-shrink-0 bg-charcoal" />
                         <div
                           className="flex-1 min-w-0 cursor-pointer"
                           onClick={() => setSelectedPlayerDetail(player)}
@@ -1325,7 +1308,7 @@
                             {player.name}
                           </div>
                           <div className="player-details text-[9px] md:text-xs text-silver truncate">
-                            {player.pos} • {player.school} • {player.size} • {player.weight} lbs
+                            {[player.pos, player.school, player.size, player.weight ? player.weight + ' lbs' : null].filter(Boolean).join(' • ')}
                           </div>
                         </div>
                         <button
@@ -1504,11 +1487,6 @@
                     <div className="mt-3 bg-gold/5 border border-gold/20 rounded-lg p-3 text-xs text-silver leading-relaxed"
                       dangerouslySetInnerHTML={{ __html: renderMarkdown(aiAnalysis) }} />
                   )}
-                  {!aiAnalysis && !aiLoading && !aiError && (
-                    <div className="mt-8 text-center text-silver opacity-25 text-xs">
-                      Select a mode and run analysis
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -1526,15 +1504,7 @@
               >
                 <div className="sticky top-0 bg-charcoal px-6 py-4 border-b border-gold/20 flex justify-between items-center">
                   <div className="flex items-center gap-4">
-                    <img
-                      src={selectedPlayerDetail.photoUrl}
-                      alt={selectedPlayerDetail.name}
-                      className="w-16 h-16 rounded-full object-cover bg-charcoal"
-                      onError={(e) => {
-                        e.target.onerror = null;
-                        e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(selectedPlayerDetail.name)}&background=D4AF37&color=0A0A0A&size=128&bold=true`;
-                      }}
-                    />
+                    <ProspectAvatar player={selectedPlayerDetail} className="w-16 h-16 rounded-full object-cover bg-charcoal" />
                     <div>
                       <h2 className="font-bebas text-2xl font-bold text-gold tracking-wide">{selectedPlayerDetail.name}</h2>
                       <div className="text-sm text-silver">{selectedPlayerDetail.school} • {selectedPlayerDetail.year}</div>
@@ -1678,7 +1648,7 @@
       );
     };
 
-    ReactDOM.render(<DraftBoard />, document.getElementById('root'));
+    if (!window.dhqForwarding) ReactDOM.render(<DraftBoard />, document.getElementById('root'));
   </script>
 <footer style="text-align:center;padding:16px;font-size:12px;color:#666;border-top:1px solid #152333;margin-top:32px;">&copy; 2026 C2Football. All rights reserved.</footer>
 </body>

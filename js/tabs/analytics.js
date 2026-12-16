@@ -236,13 +236,6 @@ function AnalyticsPanel({
     React.useEffect(() => { setPhoneAnalysisViews({ draft: 'dna', trades: 'results' }); }, [currentLeague?.league_id, currentLeague?.id]);
     const phoneAnalysisPicker = (key, choices) => _phone && <label className="la-view-select">Explore<select value={phoneAnalysisViews[key]} onChange={event => setPhoneAnalysisViews(previous => ({ ...previous, [key]: event.target.value }))}>{choices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>;
 
-    const _analyticsContext = {
-        roster: 'Winner-template gaps, room coverage, and roster construction evidence.',
-        draft: 'Pick value, hit-rate patterns, and current-pick strategy.',
-        trades: 'Trade efficiency, waiver activity, FAAB, and market pressure.',
-        assets: 'Full player universe and draft-pick capital in one ledger — toggle Players / Picks.',
-        reports: 'Custom report templates, saved views, and live preview.'
-    };
     const tableRowStyle = (i) => ({ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr 1fr', gap: '8px', padding: '6px 0', borderBottom: '1px solid var(--ov-4, rgba(255,255,255,0.06))', ...(i === 0 ? { fontWeight: 700, color: 'var(--gold)', fontSize: 'var(--text-body, 1rem)', textTransform: 'uppercase', letterSpacing: '0.05em' } : { color: 'var(--silver)' }) });
     const d = analyticsData;
     const sameId = (a, b) => a != null && b != null && String(a) === String(b);
@@ -478,9 +471,9 @@ function AnalyticsPanel({
                     <div>
                         {!compact && <span>{r.kicker || r.label}</span>}
                         <strong>{r.label}</strong>
-                        {r.onAction && <button type="button" onClick={r.onAction} style={{ display: 'block', marginTop: '5px', minHeight: '36px', padding: '5px 8px', background: 'transparent', border: '1px solid var(--acc-line2, rgba(212,175,55,.3))', borderRadius: 'var(--card-radius-sm, 8px)', color: 'var(--gold)', fontSize: '.72rem', cursor: 'pointer', textAlign: 'left' }}>{r.actionLabel || 'Review options'} →</button>}
+                        {r.onAction && <button type="button" onClick={r.onAction} style={{ display: 'block', marginTop: '5px', minHeight: '44px', padding: '5px 8px', background: 'transparent', border: '1px solid var(--acc-line2, rgba(212,175,55,.3))', borderRadius: 'var(--card-radius-sm, 8px)', color: 'var(--gold)', fontSize: 'max(14px, .875rem)', cursor: 'pointer', textAlign: 'left' }}>{r.actionLabel || 'Review options'} →</button>}
                     </div>
-                    {!compact && <em>{r.detail}</em>}
+                    {!compact && r.detail && <em>{r.detail}</em>}
                     <b style={{ color: r.color || undefined }}>{r.value}</b>
                 </div>
             ))}
@@ -716,7 +709,7 @@ function AnalyticsPanel({
                 });
             }
             // (Removed Bench Depth Concern, Total Value Gap, and Strong Compete Window insights —
-            //  they restated the Startable Surplus / Champion Value Gap / Win-Now Pressure KPIs.)
+            //  they restated the Starter-quality gaps / Champion Value Gap / Win-Now Pressure KPIs.)
 
             // ── Starter-quality coverage (rank-based) ──────────────────────────────
             // A "quality starter" = a rostered player whose league-wide positional VALUE
@@ -772,7 +765,7 @@ function AnalyticsPanel({
                 const slotsInt = Math.max(1, Math.round(share));
                 const threshold = Math.max(1, Math.round(share * numTeams));
                 const mine = myCovPlayers
-                    .filter(pid => posOf(pid) === pos)
+                    .filter(pid => posOf(pid) === pos && playerScores[pid] > 0)
                     .map(pid => rankOf(pos, playerScores[pid] || 0))
                     .sort((a, b) => a - b);
                 const have = mine.filter(rk => rk <= threshold).length; // quality starters
@@ -850,15 +843,13 @@ function AnalyticsPanel({
             const eliteDiffDiag = mElite - wElite;
             const dhqGap = m.avgTotalDHQ - w.avgTotalDHQ;
 
-            // Startable Surplus / Deficit — net value-gated (DHQ>=3000) starters vs league lineup needs.
-            let startableSurplus = 0;
-            ['QB','RB','WR','TE','K','DEF','DL','LB','DB'].forEach(pos => {
-                const have = Math.round(m.posStartable?.[pos] || 0);
-                const reqRaw = assessment?.posAssessment?.[pos] || {};
-                const req = reqRaw.startingReq || reqRaw.minQuality || 0;
-                if (!have && !req) return;
-                startableSurplus += (have - req);
-            });
+            // The same position targets drive grades, priorities and this total.
+            // A surplus in one room cannot cancel a gap in another. Shared flex
+            // targets are rounded per room, so this is not a vacant lineup count.
+            const coverageRooms = Object.values(coverageByPos);
+            const gaps = coverageRooms.filter(c => c.have < c.slotsInt);
+            const qualityGaps = coverageRooms.length && myCovPlayers.length && Object.keys(posBoard).length
+                ? gaps.reduce((total, c) => total + c.slotsInt - c.have, 0) : null;
             // Roster Value Concentration (top-5 DHQ share) vs the champion template.
             const concMe = Math.round((m.topPlayerConcentration || 0) * 100);
             const concWin = Math.round((w.topPlayerConcentration || 0) * 100);
@@ -924,8 +915,13 @@ function AnalyticsPanel({
                 : (compYears + 'yr window (model est.)');
             const rosterProofItems = [
                 { label: 'Champion Value Gap', value: winnerN < 2 ? '—' : signedNum(dhqGap, ' DHQ'), detail: winnerN < 2 ? 'Champion sample too small (' + winnerN + ') to benchmark.' : 'You vs ' + winnerN + '-team ' + (winnerSource === 'brackets' ? 'champion' : 'top-standings') + ' template (avg ' + numFmt(w.avgTotalDHQ) + ' DHQ).', tone: winnerN < 2 ? 'warn' : toneFromDelta(dhqGap), color: winnerN < 2 ? warnColor : (dhqGap >= 0 ? goodColor : badColor) },
-                { label: 'Elite Asset Gap', value: winnerN < 2 ? '—' : signedNum(eliteDiffDiag), detail: winnerN < 2 ? 'Champion sample too small to benchmark elites.' : 'Your ' + mElite + ' elites vs ' + wElite + ' for the ' + winnerN + '-team template.', tone: winnerN < 2 ? 'warn' : toneFromDelta(eliteDiffDiag), color: winnerN < 2 ? warnColor : (eliteDiffDiag >= 0 ? goodColor : badColor) },
-                { label: 'Startable Surplus', value: signedNum(startableSurplus), detail: startableSurplus >= 0 ? 'Net value-gated (DHQ≥3000) starters above league requirements — your tradeable depth.' : 'You are short ' + Math.abs(startableSurplus) + ' startable bodies vs league lineup needs.', tone: startableSurplus >= 0 ? 'good' : 'bad', color: startableSurplus >= 0 ? goodColor : badColor },
+                { label: 'Elite Asset Gap', value: winnerN < 2 ? '—' : signedNum(eliteDiffDiag), detail: winnerN < 2 ? 'Champion sample too small to benchmark elites.' : 'Roster ' + mElite + ' · ' + winnerN + '-team template ' + wElite, tone: winnerN < 2 ? 'warn' : toneFromDelta(eliteDiffDiag), color: winnerN < 2 ? warnColor : (eliteDiffDiag >= 0 ? goodColor : badColor) },
+                { label: 'Starter-quality gaps', value: qualityGaps ?? '—',
+                    detail: qualityGaps == null ? 'Position grades unavailable' : qualityGaps
+                        ? 'Below position targets · ' + gaps.map(c => posLabel(c.pos) + ' −' + (c.slotsInt - c.have)).join(' · ')
+                        : 'All position targets met',
+                    tone: qualityGaps == null ? 'neutral' : qualityGaps ? 'bad' : 'good',
+                    color: qualityGaps == null ? warnColor : qualityGaps ? badColor : goodColor },
                 { label: 'Age Window Delta', value: winnerCoreAge == null ? '—' : signedNum(Number(ageDiffDiag.toFixed(1)), ' yrs'), detail: winnerCoreAge == null ? 'Core-age benchmark unavailable for this league.' : 'Age of your competitive core (DHQ-weighted top ' + CORE_N + ', avg ' + projMyAge.toFixed(1) + ' yrs) vs the ' + (winnerN || 0) + '-team champion core (avg ' + projWAge.toFixed(1) + ' yrs). Negative = younger window.', tone: ageDiffDiag <= 0.5 ? 'good' : ageDiffDiag <= 1.5 ? 'warn' : 'bad', color: ageDiffDiag <= 0.5 ? goodColor : ageDiffDiag <= 1.5 ? warnColor : badColor },
                 // Free keeps the raw benchmark delta (number + tone/color); the champion-template
                 // window interpretation in the parenthetical is a Pro read.
@@ -946,7 +942,7 @@ function AnalyticsPanel({
                     kicker: 'Starter Quality',
                     position: pos,
                     label: (c.have === 0 ? 'Add ' : 'Upgrade ') + posLabel(pos) + (c.have === 0 ? ' starter' : ' room'),
-                    detail: posLabel(pos) + ' grades ' + c.grade + ' — ' + c.have + ' of your players rank inside the top ' + c.threshold + ' (' + c.slotsInt + ' slot' + (c.slotsInt > 1 ? 's' : '') + ' × ' + numTeams + ' teams).',
+                    detail: posLabel(pos) + ' grades ' + c.grade + ' — ' + c.have + ' ranked in the top ' + c.threshold + ' · Target ' + c.slotsInt,
                     value: c.severity.toUpperCase(),
                     color: c.color,
                     weight: SEV_WEIGHT[c.severity],
@@ -956,11 +952,14 @@ function AnalyticsPanel({
             // Champion-template gaps that aren't already flagged as a room need.
             templateGaps.filter(g => !g.pos || !evidencePos.has(g.pos)).forEach(g => {
                 const sev = String(g.priority || g.severity || 'low').toLowerCase();
+                const depthBenchmark = g.unit === 'players' && /4000\+ DHQ/.test(g.detail || '');
                 evidenceRows.push({
                     kicker: 'Champion Template',
                     position: g.pos || null,
-                    label: g.action || g.area || 'Roster signal',
-                    detail: g.detail || 'Use module tabs to inspect the player-level evidence behind this room.',
+                    label: depthBenchmark
+                        ? '4,000+ DHQ · Roster ' + g.yours + ' vs ' + g.winners + ' benchmark'
+                        : g.action || g.area || 'Roster signal',
+                    detail: depthBenchmark ? '' : g.detail || '',
                     value: sev.toUpperCase(),
                     color: sevColor(sev),
                     weight: SEV_WEIGHT[sev] ?? 0,
@@ -1006,9 +1005,9 @@ function AnalyticsPanel({
                 {/* Thesis + mode directive + tier/win-now reads = Pro; the raw
                     proof-grid numbers below stay free (D7 raw math). */}
                 {!isPro && <ProLock label="Analytics Command" sub="The research thesis, suggested mode directive, and tier / win-now pressure reads for this roster are Pro." />}
-                {isPro && <div className="analytics-draft-summary"><strong>Roster &amp; winning benchmarks</strong><span>{gm.hasStrategy ? 'Your plan' : 'Assessment suggests'} · <b style={{ color: modeColor }}>{modeLabel}</b></span><details><summary>How to read this</summary><p>{modeDirective} ({modeSource})</p><p>Your plan sets the direction. The coverage and benchmark evidence below describes your current roster.</p><p>Elite player = 7000+ DHQ or top 5 at position. Team benchmarks compare your roster against this league’s proven top teams.</p></details></div>}
+                {isPro && <div className="analytics-draft-summary"><span>{gm.hasStrategy ? 'Your plan' : 'Assessment suggests'} · <b style={{ color: modeColor }}>{modeLabel}</b></span><details><summary>How to read this</summary><p>{modeDirective} ({modeSource})</p><p>Your plan sets the direction. The coverage and benchmark evidence below describes your current roster.</p><p>Elite player = 7000+ DHQ or top 5 at position. Team benchmarks compare your roster against this league’s proven top teams.</p></details></div>}
 
-                {_phone && isPro && <section className="la-priority"><h2>Start here</h2><AnalyticsDataStack rows={gapRows.slice(0, 1)} />{gapRows.length > 1 && <AnalyticsPhoneDisclosure phone title="More roster priorities"><AnalyticsDataStack rows={gapRows.slice(1)} /></AnalyticsPhoneDisclosure>}</section>}
+                {_phone && isPro && <section className="la-priority"><AnalyticsDataStack rows={gapRows.slice(0, 1)} />{gapRows.length > 1 && <AnalyticsPhoneDisclosure phone title="More roster priorities"><AnalyticsDataStack rows={gapRows.slice(1)} /></AnalyticsPhoneDisclosure>}</section>}
                 <AnalyticsPhoneDisclosure phone={_phone} title="Benchmarks & position investment">
                 <AnalyticsProofGrid items={rosterProofItems} />
 
@@ -1030,8 +1029,7 @@ function AnalyticsPanel({
                 <AnalyticsPhoneDisclosure phone={_phone} title="Starter quality by room">
                 <div className="analytics-lab-grid" style={{ gridTemplateColumns: '1fr' }}>
                     <div className="analytics-lab-card">
-                        <span>Coverage Matrix</span>
-                        <strong>Starter Quality By Room</strong>
+                        {!_phone && <strong>Starter quality by room</strong>}
                         {isPro ? <React.Fragment>
                         <div className="analytics-chip-grid">
                             {coveragePosList.map(pos => {
@@ -1264,85 +1262,19 @@ function AnalyticsPanel({
             const _roiDiffSum = myRoiSamples.reduce((s, x) => s + (x.realized - x.expected), 0);
             const _roiExpSum = myRoiSamples.reduce((s, x) => s + x.expected, 0);
             const reachIndex = myRoiN ? Math.round(_roiDiffSum / myRoiN) : null;
-            const leagueSeason = parseInt(currentLeague?.season || activeYear, 10) || new Date().getFullYear();
-            const draftRounds = Number(window.App?.LeagueSkin?.resolveDraftRounds?.({
-                league: currentLeague,
-                leagueSkin: resolvedLeagueSkin,
-                drafts: window.S?.drafts || currentLeague?.drafts || [],
-                fallbackRounds: currentLeague?.settings?.draft_rounds || 5,
-            }) || currentLeague?.settings?.draft_rounds || 5);
-            const totalTeams = leagueRosters.length || 12;
-            const tradedPicks = _SS.tradedPicks || [];
-            const currentDraft = (window.S?.drafts || currentLeague?.drafts || []).find(dft => sameId(dft?.season, leagueSeason) && dft?.draft_order);
-            const draftOrder = currentDraft?.draft_order || {};
-            const slotToRoster = {};
-            if (Object.keys(draftOrder).length) {
-                Object.entries(draftOrder).forEach(([userId, slot]) => {
-                    const roster = leagueRosters.find(r => sameId(r.owner_id, userId));
-                    if (roster?.roster_id != null) slotToRoster[String(slot)] = roster.roster_id;
-                });
-            }
-            const sortedRosters = Object.keys(slotToRoster).length ? leagueRosters : [...leagueRosters].sort((a, b) => {
-                const stA = standings.find(s => { const rr = leagueRosters.find(r => sameId(r.owner_id, s.userId)); return sameId(rr?.roster_id, a.roster_id); });
-                const stB = standings.find(s => { const rr = leagueRosters.find(r => sameId(r.owner_id, s.userId)); return sameId(rr?.roster_id, b.roster_id); });
-                const wA = stA?.wins ?? (a.settings?.wins ?? 0);
-                const wB = stB?.wins ?? (b.settings?.wins ?? 0);
-                if (wA !== wB) return wA - wB;
-                const pfA = (stA?.pointsFor ?? a.settings?.fpts ?? 0) + ((a.settings?.fpts_decimal || 0) / 100);
-                const pfB = (stB?.pointsFor ?? b.settings?.fpts ?? 0) + ((b.settings?.fpts_decimal || 0) / 100);
-                return pfA - pfB;
+            const totalTeams = leagueRosters.length;
+            const draftInventory = currentLeague?._draftInventoryState === 'ready' ? currentLeague._draftInventory : null;
+            const draftRounds = draftInventory?.rounds ?? currentLeague?.settings?.draft_rounds;
+            const capital = window.App.TeamComparison.draftCapital({
+                league:currentLeague, roster:myRoster, skin:resolvedLeagueSkin, includeSeasonal:true,
+                getOwnerName:r=>ownerNameSafe(r?.roster_id),
             });
-            if (!Object.keys(slotToRoster).length) {
-                sortedRosters.forEach((r, i) => { slotToRoster[String(i + 1)] = r.roster_id; });
-            }
-            const pickOrder = {};
-            Object.entries(slotToRoster).forEach(([slot, rid]) => {
-                if (rid != null) pickOrder[String(rid)] = Number(slot);
-            });
-            const slotForOriginalRid = (rid) => pickOrder[String(rid)] || Math.ceil(totalTeams / 2);
-            const discountSlotValue = (value, yr) => {
-                const curYear = parseInt(window.S?.season || currentLeague?.season || activeYear, 10) || new Date().getFullYear();
-                const pickYear = parseInt(yr, 10) || curYear;
-                const yearsAhead = Math.max(0, pickYear - curYear);
-                return Math.round(value * Math.pow(0.88, yearsAhead));
-            };
-            const pickValue = (yr, rd, slotInRound) => {
-                const slot = Math.max(1, Math.min(Number(slotInRound) || Math.ceil(totalTeams / 2), totalTeams));
-                const overall = (rd - 1) * totalTeams + slot;
-                let value = 0;
-                if (typeof window.getPickValueBySlot === 'function') value = window.getPickValueBySlot(rd, slot, totalTeams, draftRounds);
-                if (!value && typeof window.getIndustryPickValue === 'function') value = window.getIndustryPickValue(overall, totalTeams, draftRounds);
-                if (!value) value = window.App?.PlayerValue?.PICK_VALUES_BY_SLOT?.[overall] || 0;
-                if (!value) value = window.App?.LI?.dhqPickValueFn?.(yr, rd, slot) || 0;
-                if (value > 0) return discountSlotValue(value, yr);
-                return window.App?.PlayerValue?.getPickValue?.(yr, rd, totalTeams) || Math.max(100, 9000 - rd * 1600);
-            };
-            const pickLabel = (yr, rd, slot, via) => {
-                const base = rd + '.' + String(Math.max(1, Number(slot) || 1)).padStart(2, '0');
-                const withYear = yr === leagueSeason ? base : String(yr).slice(-2) + ' ' + base;
-                return via ? withYear + ' via ' + via : withYear;
-            };
-            const currentPicks = [];
-            const draftYears = skinFeatures.showFuturePicks === false ? [leagueSeason] : [leagueSeason, leagueSeason + 1, leagueSeason + 2];
-            for (const yr of draftYears) {
-                for (let rd = 1; rd <= draftRounds; rd++) {
-                    const mySlot = slotForOriginalRid(myRid);
-                    const ownMoved = tradedPicks.find(p => sameId(p.season, yr) && Number(p.round) === rd && sameId(p.roster_id, myRid) && !sameId(p.owner_id, myRid));
-                    if (!ownMoved) currentPicks.push({ year: yr, round: rd, slot: mySlot, own: true, label: pickLabel(yr, rd, mySlot), value: pickValue(yr, rd, mySlot) });
-                    tradedPicks
-                        .filter(p => sameId(p.season, yr) && Number(p.round) === rd && sameId(p.owner_id, myRid) && !sameId(p.roster_id, myRid))
-                        .forEach(p => {
-                            const fromSlot = slotForOriginalRid(p.roster_id);
-                            const fromName = ownerNameSafe(p.roster_id);
-                            currentPicks.push({ year: yr, round: rd, slot: fromSlot, own: false, from: fromName, label: pickLabel(yr, rd, fromSlot, fromName), value: pickValue(yr, rd, fromSlot) });
-                        });
-                }
-            }
-            const currentPickValue = currentPicks.reduce((s, p) => s + (p.value || 0), 0);
+            const currentPicks = capital.picks;
+            const currentPickValue = capital.totalValue;
             const earlyPicks = currentPicks.filter(p => p.round <= 2).length;
             const topCurrentPicks = [...currentPicks].sort((a, b) => b.value - a.value || a.year - b.year || a.round - b.round).slice(0, 5);
             const leagueId = currentLeague?.id || currentLeague?.league_id || '';
-            const movedPickCount = tradedPicks.filter(p => !sameId(p.owner_id, p.roster_id)).length;
+            const movedPickCount = leagueRosters.reduce((n,roster)=>n+window.App.TeamComparison.draftCapital({league:currentLeague, roster, skin:resolvedLeagueSkin}).picks.filter(p=>!p.own).length,0);
             // 'Owned Picks' + 'Early Capital' proof cards removed (owner ask) \u2014 the raw pick-capital
             // count duplicated the Winner's Perch / Ideal Draft Strategy panels below with less signal.
             // Surface the league's own most recent completed draft (grade/DHQ) here instead of a
@@ -1416,14 +1348,15 @@ function AnalyticsPanel({
             })();
             // Fallback (no draft outcomes): draft-relevant pick info only \u2014 no championship/history filler.
             const historicalRows = [
-                { kicker: 'Owned Picks', label: currentPicks.length + ' picks', detail: 'Across visible draft years.', value: currentPickValue.toLocaleString() + ' DHQ', color: 'var(--gold)' },
-                { kicker: 'Early Capital', label: earlyPicks + ' in R1-R2', detail: 'Premium capital to anchor a tier break.', value: topCurrentPicks[0]?.label || '\u2014', color: earlyPicks >= 3 ? goodColor : warnColor },
+                { kicker: 'Owned Picks', label: capital.label, detail: capital.complete ? '' : capital.note, value: currentPickValue == null ? '—' : currentPickValue.toLocaleString() + ' DHQ', color: 'var(--gold)' },
+                { kicker: 'Early Capital', label: earlyPicks + ' in R1-R2', detail: '', value: topCurrentPicks[0]?.label || '\u2014', color: earlyPicks >= 3 ? goodColor : warnColor },
             ];
             const buildRows = [
                 // Low-capital branch: 'trade-up candidates' is a seeded do-X directive (Pro);
                 // free gets the raw threshold statement (the color already encodes it).
-                { kicker: 'Early Capital', label: earlyPicks + ' picks in R1-R2', detail: earlyPicks >= 3 ? 'Enough premium capital to anchor a tier break.' : (isPro ? 'Light on premium capital; trade-up candidates.' : 'Fewer than 3 picks in rounds 1-2.'), value: topCurrentPicks[0]?.label || '\u2014', color: earlyPicks >= 3 ? goodColor : warnColor },
-                { kicker: 'Round Shape', label: draftRounds + ' rounds x ' + totalTeams + ' teams', detail: 'Resolved from roster-slot skin rules' + ((!currentLeague?.settings?.draft_rounds && draftRounds === 5) ? ' (fallback estimate).' : '.'), value: (totalTeams * draftRounds).toLocaleString() + ' picks', color: 'var(--k-9b8afb, #9b8afb)' },
+                { kicker: 'Early Capital', label: earlyPicks + ' picks in R1-R2', detail: '', value: topCurrentPicks[0]?.label || '\u2014', color: earlyPicks >= 3 ? goodColor : warnColor },
+                ...(draftRounds && totalTeams ? [{ kicker:'Draft size', label:draftRounds + ' rounds × ' + totalTeams + ' teams',
+                    detail:'', value:(totalTeams * draftRounds).toLocaleString() + ' slots', color:'var(--k-9b8afb, #9b8afb)' }] : []),
             ];
             // Draft research-question header is bare (no stat boxes) \u2014 see AnalyticsCommandPanel call below.
 
@@ -1493,7 +1426,7 @@ function AnalyticsPanel({
                 && SLOT_TIERS.some(t => Object.keys(bySlot?.[t.key] || {}).length > 0);
             // 'all' (pooled, every pick) is always the first tab; slot tiers only
             // join it when this league format + history actually supports them.
-            const confirmedSlot = Number(draftOrder[leagueRosters.find(r => sameId(r.roster_id, myRid))?.owner_id]) || null;
+            const confirmedSlot = window.App.DraftRights?.slot(draftInventory,myRid,1,totalTeams) ?? null;
             const yourSlotTier = confirmedSlot ? (confirmedSlot <= totalTeams / 3 ? 'early' : confirmedSlot <= totalTeams * 2 / 3 ? 'mid' : 'late') : null;
             const strategyTab = isSeasonalLeague ? (slotTierTab || yourSlotTier || 'all') : 'all';
             const activeHitRate = strategyTab === 'all' ? winnerPosHitRate : (bySlot?.[strategyTab] || {});
@@ -1543,11 +1476,7 @@ function AnalyticsPanel({
                     standings, not a choice. */}
                 {(
                     <div className="analytics-panel" style={{ marginBottom: 'var(--card-gap, 14px)' }}>
-                        <div className="analytics-panel-head">
-                            <span>Draft DNA</span>
-                            <em>{draftDnaView === 'mix' ? 'Round-by-round position mix' : (confirmedSlot ? 'Your slot: ' + confirmedSlot + ' · ' : '') + 'Historical starter hit rates'}</em>
-                        </div>
-
+                        {draftDnaView !== 'mix' && confirmedSlot && <strong>Your slot · {confirmedSlot}</strong>}
                         <div className="analytics-dna-tabs" aria-label="Draft DNA views"><button type="button" aria-pressed={draftDnaView === 'mix'} onClick={() => setDraftDnaView('mix')}>Position Mix</button><button type="button" aria-pressed={draftDnaView === 'strategy'} onClick={() => setDraftDnaView('strategy')}>Strategy by Slot</button></div>
                         {draftDnaView === 'mix' ? (() => {
             const mix = draftPosMix.data;
@@ -1558,9 +1487,13 @@ function AnalyticsPanel({
             const seasonSpan = seasonCount > 1 ? (mix.seasons[seasonCount - 1] + '–' + mix.seasons[0]) : String(mix.seasons[0]);
             return (
                 <div className="analytics-dna-mix">
-                        <p style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.75, marginTop: '-4px', marginBottom: '12px', lineHeight: 1.5 }}>
-                            What every team drafted at each position, round by round, pooled across every season this league's Sleeper history reaches — <b style={{ color: 'var(--gold)' }}>{seasonCount} season{seasonCount === 1 ? '' : 's'}</b> ({seasonSpan}).
-                        </p>
+                        <div className="draft-sample">{seasonSpan} · {seasonCount} season{seasonCount === 1 ? '' : 's'} · {roundNums.reduce((n,rd) => n + mix.roundTotals[rd], 0).toLocaleString()} picks</div>
+                        {!_phone && <details className="draft-position-table"><summary>Picks by round</summary>
+                            <table><thead><tr><th scope="col">Round</th><th scope="col">Position</th><th scope="col">Picks</th><th scope="col">Share</th></tr></thead>
+                            <tbody>{roundNums.flatMap(rd => Object.entries(mix.roundCounts[rd] || {}).sort((a,b) => b[1]-a[1]).map(([pos,count]) =>
+                                <tr key={rd + pos}><td>{rd}</td><th scope="row">{posLabel(pos)}</th><td>{count}</td><td>{pctFmt(count / Math.max(1,mix.roundTotals[rd]))}</td></tr>))}</tbody>
+                            </table>
+                        </details>}
                         {roundNums.slice(0, _phone ? phoneRoundLimit : undefined).map(rd => {
                             const total = mix.roundTotals[rd] || 0;
                             const entries = Object.entries(mix.roundCounts[rd] || {}).sort((a, b) => b[1] - a[1]);
@@ -1864,8 +1797,7 @@ function AnalyticsPanel({
                             {!movedPickCount && <p style={{ fontSize: 'var(--text-micro)', color: 'var(--silver)', opacity: 0.6, marginTop: '6px' }}>Fixed-slot league: no historical pick trades, so trade-up modeling is disabled.</p>}
                         </div>
                         <div className="analytics-lab-card">
-                            <span>Build Map</span>
-                            <strong>How To Use The Current Draft Board</strong>
+                            <strong>Build map</strong>
                             <AnalyticsDataStack rows={buildRows} />
                         </div>
                     </div>
@@ -1885,9 +1817,7 @@ function AnalyticsPanel({
             const lp = tr.leagueTradeProfile;
             const mp = tr.myTradeProfile;
             const cleanPreference = (v) => (!v || v === 'Unknown') ? 'No pattern' : v;
-            const waiverBudget = Number(currentLeague?.settings?.waiver_budget || 0);
-            const waiverUsed = Number(myRoster?.settings?.waiver_budget_used || 0);
-            const faabRemaining = waiverBudget > 0 ? Math.max(0, waiverBudget - waiverUsed) : null;
+            const {budget:waiverBudget,spent:waiverUsed,remaining:faabRemaining} = window.App.FaabPolicy.read(currentLeague,myRoster);
             const faabEfficiency = wa.faabEfficiency || {};
             const hasFaabEfficiency = Number.isFinite(Number(faabEfficiency.winners)) || Number.isFinite(Number(faabEfficiency.league));
             const topPosBought = (prof) => {
@@ -1899,7 +1829,23 @@ function AnalyticsPanel({
             const benchSource = d.winnerSource || d.source || 'standings';
             const benchHigh = benchSource === 'brackets' && winnerN >= 3;
             const benchConfColor = benchHigh ? goodColor : warnColor;
-            const mySampleN = (tr.myLast5 || []).length;
+            // The rollup substitutes zero for unpriced deals. Keep the owner's pricing sample.
+            const sourceIntel = window.App?.LI;
+            const sourceLeague = currentLeague?.league_id ?? currentLeague?.id;
+            const priceOwner = sourceLeague == null || String(sourceIntel?.sourceLeagueId) !== String(sourceLeague)
+                ? null : sourceIntel?.ownerProfiles?.[myRoster?.roster_id ?? _SS.myRosterId];
+            const pricing = window.App.tradePriceSummary(priceOwner);
+            const { average: myReturn, priced: pricedTrades, total: mySampleN } = pricing;
+            const priceCoverage = pricing.coverage + (myReturn != null ? ' today' : '');
+            const returnItem = {
+                label: 'Average per deal', value: pricing.label, detail: priceCoverage,
+                tone: myReturn == null ? 'warn' : toneFromDelta(myReturn),
+                color: !myReturn ? 'var(--silver)' : myReturn > 0 ? goodColor : badColor,
+            };
+            const lossSignal = pricedTrades >= 2 && myReturn < 0
+                ? { sev: 'high', title: 'Negative trade return', msg: pricing.label + ' per priced deal at current values.' } : null;
+            const tradeSummaryText = myReturn == null ? priceCoverage + '.'
+                : priceCoverage + '. ' + (myReturn < 0 ? 'Outgoing assets are worth more today.' : myReturn > 0 ? 'Incoming assets are worth more today.' : 'Average return rounds to zero.');
             const winnerTradeN = wp.totalTrades || 0;
             const myGraded = (mp.tradesWon || 0) + (mp.tradesLost || 0) + (mp.tradesFair || 0);
             const myWinRate = myGraded > 0 ? Math.round((mp.tradesWon || 0) / myGraded * 100) : null;
@@ -1916,7 +1862,7 @@ function AnalyticsPanel({
 
             const alerts = [];
             if (mySampleN >= 2 && mp.avgTradesPerSeason < lp.avgTradesPerSeason) alerts.push({ sev: 'medium', title: 'Low Trade Volume', msg: 'You trade below league average (' + mp.avgTradesPerSeason + ' vs ' + lp.avgTradesPerSeason + ' per season). Elite tier teams average ' + wp.avgTradesPerSeason + '.' });
-            if (mySampleN >= 2 && mp.avgValueGained < 0) alerts.push({ sev: 'high', title: 'Losing Value', msg: 'You\'re losing ' + Math.abs(mp.avgValueGained) + ' DHQ per trade on average. Elite tier teams gain +' + wp.avgValueGained + '.' });
+            if (lossSignal) alerts.push(lossSignal);
             if (winnerTradeN >= 2 && wp.partnerPreference && wp.partnerPreference !== 'Unknown' && wp.partnerPreference !== mp.partnerPreference) alerts.push({ sev: 'low', title: 'Trade Partner Strategy', msg: 'Title teams most often trade against ' + cleanPreference(wp.partnerPreference) + '-type owners; you favor ' + cleanPreference(mp.partnerPreference) + '-type owners.' });
 
             // (Removed dead boughtBar* bar-chart items — Trade Flow now renders the net
@@ -1934,10 +1880,9 @@ function AnalyticsPanel({
             const tKpiNum = { fontFamily: 'Rajdhani, sans-serif', fontSize: '2.2rem', lineHeight: 1, color: 'var(--white)', marginBottom: '2px' };
             const tKpiLabel = { fontFamily: 'var(--font-body)', fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', textTransform: 'uppercase', letterSpacing: '0.08em', opacity: 0.7 };
 
-            const valueDeltaColor = mp.avgValueGained >= 0 ? goodColor : badColor;
             const marketProofItems = [
                 { label: 'Trade Frequency Edge', value: signedNum(Number((mp.avgTradesPerSeason - wp.avgTradesPerSeason).toFixed(1))), detail: 'Your trades/season vs elite-tier behavior' + ((window.App?.LI?.leagueYears || []).length ? '.' : ' (season count assumed; league history thin).'), tone: toneFromDelta(mp.avgTradesPerSeason - wp.avgTradesPerSeason), color: mp.avgTradesPerSeason >= wp.avgTradesPerSeason ? goodColor : warnColor },
-                { label: 'Value Per Deal', value: signedNum(mp.avgValueGained, ' DHQ'), detail: 'Average DHQ gained/lost in completed trades.', tone: toneFromDelta(mp.avgValueGained), color: valueDeltaColor },
+                returnItem,
                 { label: 'Trade Win Rate', value: myWinRate == null ? '\u2014' : myWinRate + '%', detail: myWinRate == null ? 'No graded trades yet.' : (mp.tradesWon || 0) + 'W / ' + (mp.tradesFair || 0) + 'F / ' + (mp.tradesLost || 0) + 'L vs elite ' + (wWinRate == null ? 'n/a' : wWinRate + '%') + '.', tone: myWinRate == null ? 'warn' : ((wWinRate != null && myWinRate >= wWinRate) || myWinRate >= 50) ? 'good' : 'warn', color: myWinRate == null ? 'var(--silver)' : (myWinRate >= (wWinRate || 50)) ? goodColor : warnColor },
             ];
             // Net Buy/Sell Posture: positionsSold is already returned by the engine but was unused here.
@@ -1951,15 +1896,6 @@ function AnalyticsPanel({
                 color: 'var(--k-7c6bf8, #7c6bf8)',
             }));
 
-            // ── Trade Strategy Summary ──
-            const tradeVolDiff = mp.avgTradesPerSeason - wp.avgTradesPerSeason;
-            const hasTraded = mp.avgTradesPerSeason > 0;
-            const tradeEfficiency = !hasTraded ? '' : mp.avgValueGained >= 0 ? 'trading efficiently' : 'over-paying in trades';
-            const tradeActivity = !hasTraded ? '' : tradeVolDiff < -1 ? 'under-trading' : tradeVolDiff > 1 ? 'over-trading' : 'trading at the right frequency';
-
-            const tradeSummaryText = !hasTraded
-                ? 'You haven\u2019t made any trades yet. Active trading is a key trait of winning teams \u2014 elite tier teams average ' + wp.avgTradesPerSeason + ' trades/season and ' + (wp.avgValueGained >= 0 ? 'gain +' : 'lose ') + Math.abs(wp.avgValueGained) + ' DHQ per trade. Consider using the trade finder to identify value opportunities.'
-                : 'You average ' + mp.avgTradesPerSeason + ' trades/season vs elite tier teams\' ' + wp.avgTradesPerSeason + '. You ' + (mp.avgValueGained >= 0 ? 'gain +' : 'lose ') + Math.abs(mp.avgValueGained) + ' DHQ per trade (elite tier: ' + signedNum(wp.avgValueGained) + '). You are ' + tradeActivity + ' and ' + tradeEfficiency + '. ' + (mp.avgValueGained < 0 ? 'Focus on extracting value \u2014 target aging stars from contenders or sell depreciating assets.' : 'Keep leveraging your trade edge to consolidate elite talent.');
             const assetListText = (items, picks) => {
                 const clean = (items || []).filter(x => x && x !== 'Unknown');
                 const parts = clean.slice();
@@ -1989,9 +1925,9 @@ function AnalyticsPanel({
             return (
             <React.Fragment>
                 {!isPro && <ProLock label="Market Reads" sub="The market-mispricing thesis and trade-pattern read are Pro. Raw trade and waiver numbers stay below." />}
-                {isPro && <div className="analytics-draft-summary"><strong>Market moves &amp; value</strong><details><summary>How to read this</summary><p>Compare your trade results, waiver prices, and transaction patterns with this league’s winning teams. Historical differences describe the market; they do not guarantee future returns.</p></details></div>}
+                {isPro && <div className="analytics-draft-summary"><details><summary>How to read this</summary><p>Trade returns use current player and pick values. Historical prices and outcomes do not guarantee future returns.</p></details></div>}
 
-                {_phone && isPro && <section className="la-priority"><h2>{hasTraded ? 'Your trade results' : 'No completed trades yet'}</h2><p>{hasTraded ? 'Average value per deal: ' + signedNum(mp.avgValueGained, ' DHQ') + '.' : 'Completed trades will build your personal market record.'}</p><details className="la-disclosure"><summary>Read the market assessment</summary><p>{tradeSummaryText}</p></details></section>}
+                {_phone && isPro && <details className="la-disclosure"><summary>Market assessment</summary><p>{tradeSummaryText}</p></details>}
                 {phoneAnalysisPicker('trades', [['results', 'Trade results'], ['waivers', 'Waiver prices'], ['timing', 'Trade timing'], ['flow', 'Position movement'], ['history', 'Recent trades'], ['alerts', 'Market signals']])}
                 <AnalyticsPhonePanel phone={_phone} active={phoneAnalysisViews.trades === 'results'}><AnalyticsProofGrid items={marketProofItems} /></AnalyticsPhonePanel>
 
@@ -2071,9 +2007,9 @@ function AnalyticsPanel({
                         )}
                         {(tr.myLast5 || []).length > 0 && <div style={{ fontSize: 'var(--text-micro)', color: 'var(--gold)', textTransform: 'uppercase', letterSpacing: '0.09em', fontWeight: 800, margin: '2px 0 4px' }}>Recent Deals</div>}
                         {tr.myLast5.map((trade, i) => {
-                            const netDhq = Number.isFinite(Number(trade.netDhq)) ? Number(trade.netDhq) : Number(trade.net || 0);
+                            const netDhq = trade.netDhq ?? trade.net ?? null;
                             const grade = trade.result || (netDhq > 200 ? 'won' : netDhq < -200 ? 'lost' : 'fair');
-                            const result = grade === 'won' ? 'Won' : grade === 'lost' ? 'Lost' : 'Fair';
+                            const result = netDhq == null ? 'Unpriced' : grade === 'multi' ? 'Multi-team' : grade === 'won' ? 'Won' : grade === 'lost' ? 'Lost' : 'Fair';
                             const resultColor = result === 'Won' ? goodColor : result === 'Lost' ? badColor : warnColor;
                             return (
                                 <div key={i} style={{ padding: '8px 0', borderBottom: '1px solid var(--ov-4, rgba(255,255,255,0.06))', display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -2085,10 +2021,10 @@ function AnalyticsPanel({
                                         {assetListText(trade.gave, trade.gavePicks)} <span style={{ color: 'var(--gold)', margin: '0 4px' }}>{'\u2192'}</span> {assetListText(trade.got, trade.gotPicks)}
                                     </div>
                                     <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', fontSize: 'var(--text-micro)', color: 'var(--silver)', marginTop: '4px' }}>
-                                        <span style={{ color: netDhq >= 0 ? goodColor : badColor, fontWeight: 700 }}>{signedNum(netDhq, ' DHQ')}</span>
-                                        <span>Got {Math.round(trade.myVal || 0).toLocaleString()}</span>
-                                        <span>Gave {Math.round(trade.theirVal || 0).toLocaleString()}</span>
-                                        {Number.isFinite(Number(trade.fairness)) && <span>Fairness {Math.round(trade.fairness)}/100</span>}
+                                        {netDhq != null && <span style={{ color: netDhq >= 0 ? goodColor : badColor, fontWeight: 700 }}>{signedNum(netDhq, ' DHQ')} today</span>}
+                                        {trade.myVal != null && <span>Got {Math.round(trade.myVal).toLocaleString()}</span>}
+                                        {trade.theirVal != null && <span>Gave {Math.round(trade.theirVal).toLocaleString()}</span>}
+                                        {Number.isFinite(trade.fairness) && <span>Fairness {Math.round(trade.fairness)}/100</span>}
                                     </div>
                                 </div>
                             );

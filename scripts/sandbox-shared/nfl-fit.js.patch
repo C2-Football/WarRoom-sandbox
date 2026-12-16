@@ -1,0 +1,214 @@
+--- a/nfl-fit.js
++++ b/nfl-fit.js
+@@ -57,12 +57,6 @@
+     return out;
+   }
+
+-  // Human phrase for the depth-chart role label ("WR3" → "the WR3").
+-  function rolePhrase(label) {
+-    if (!label) return '';
+-    return 'the ' + label;
+-  }
+-
+   // ── computeNFLFit ────────────────────────────────────────────────
+   // opts: { player, capital:{round,pick,nflTeam,isUDFA}, dhq, isRookie }
+   // Returns a structured fit object, or a safe minimal object on any error.
+@@ -84,6 +78,10 @@
+       const competition = resolveCompetition(m);
+       const status = m.statusCode || (p?.status || 'active');
+       const statusReason = m.statusReason || '';
++      // Weekly health is separate from a player's long-term roster status.
++      // A missing lineup engine must never masquerade as a playable designation.
++      const injury = String(p?.injury_status || '').trim();
++      const availability = injury ? App.StartSit?.availability?.(injury) : null;
+       const trend = Number(m.trend || 0);
+       const tier = (App.tradeValueTier?.(dhq) || {}).tier || '';
+
+@@ -99,10 +97,13 @@
+       const clearRole = roleLabel && (pos === 'QB' ? depthRank === 0 : depthRank != null && depthRank <= 1);
+       const buried = roleLabel && depthRank != null && (pos === 'QB' ? depthRank >= 1 : depthRank >= 2);
+       const contested = isSkill && competition.length > 0;
+-      const inactive = ['inactive', 'retired'].includes(status) || /\b(out|ir|pup|suspend)\b/i.test(String(status));
++      const inactive = /\b(inactive|retired|out|ir|pup|suspend(?:ed)?)\b/i.test(String(status))
++        || (availability?.available === false && !availability.unknown);
++      const uncertain = !!injury && (!availability || availability.unknown);
+
+       let fitTier, fitScore;
+       if (inactive) { fitTier = 'Unavailable'; fitScore = 8; }
++      else if (uncertain) { fitTier = 'Unsettled'; fitScore = 50; }
+       else if (!roleLabel && !competition.length) { fitTier = 'Unsettled'; fitScore = 50; }
+       else if (clearRole && !contested) { fitTier = 'Clear path'; fitScore = 84; }
+       else if (contested && !buried) { fitTier = 'Contested'; fitScore = 60; }
+@@ -119,13 +120,13 @@
+         pos, team, dhq, tier,
+         depthRole: roleLabel, depthRank, roleMult,
+         competition, opportunityMult,
+-        status, statusReason, trend,
++        status, statusReason, injury, trend,
+         capital: capitalLabel ? { label: capitalLabel, round: capitalRound } : null,
+         landingSpot: team || null,
+       };
+
+       const confidence = computeConfidence(signals);
+-      const narrative = buildNarrative(name, signals, { clearRole, buried, contested, inactive, isSkill, isRookie: !!opts.isRookie });
++      const narrative = buildNarrative(signals, opts.profile);
+       const contextString = buildContextString(name, signals);
+       const sources = ['dhq', 'sleeper'];
+       if (capitalLabel) sources.push('rookie_capital');
+@@ -157,44 +158,19 @@
+       .join(' and ');
+   }
+
+-  function buildNarrative(name, s, flags) {
++  // Scouting describes evidence. Only the league lineup model can advise a start.
++  // Cards already display health, depth and trend in their own fields.
++  function buildNarrative(s, profile) {
+     const parts = [];
+-    const team = s.team || 'his NFL team';
+-
+-    // Capital / landing-spot lead (rookies).
+-    if (s.capital?.label && s.capital.label !== 'UDFA') {
+-      const capTone = s.capital.round === 1 ? 'the staff invested premium capital'
+-        : s.capital.round && s.capital.round <= 3 ? 'a real day-two investment'
+-        : 'a late-round dart';
+-      parts.push(`Lands in ${team} at ${s.capital.label} — ${capTone}.`);
+-    } else if (s.capital?.label === 'UDFA') {
+-      parts.push(`Undrafted into ${team} — has to earn the role on a camp body's path.`);
++    if (!profile) {
++      if (s.injury) parts.push('Injury status · ' + s.injury);
++      else if (s.statusReason || !/^active$/i.test(s.status)) parts.push(s.statusReason || s.status);
++      if (s.depthRole) parts.push('NFL depth · ' + s.depthRole);
+     }
+-
+-    if (flags.inactive) {
+-      parts.push(`Currently ${s.statusReason || s.status} — value is on hold until that clears.`);
+-    } else if (flags.clearRole && !flags.contested) {
+-      const compClean = `no elite competition for ${s.pos === 'RB' ? 'touches' : s.pos === 'QB' ? 'the job' : 'targets'}`;
+-      parts.push(`He's ${rolePhrase(s.depthRole)} in ${team} with ${compClean} — about as clean a path as the spot offers.`);
+-    } else if (flags.contested) {
+-      const comp = fmtCompetition(s.competition);
+-      const role = s.depthRole ? rolePhrase(s.depthRole) : 'in the mix';
+-      parts.push(comp
+-        ? `He's ${role} behind ${comp}, so ${s.pos === 'RB' ? 'the workload is' : 'targets are'} contested until usage shifts or someone moves.`
+-        : `He's ${role} with real competition for the role.`);
+-    } else if (flags.buried) {
+-      parts.push(`Currently ${rolePhrase(s.depthRole)} — until the depth chart changes this is an upside hold, not a weekly starter.`);
+-    } else if (s.depthRole) {
+-      parts.push(`Settled as ${rolePhrase(s.depthRole)} in ${team}.`);
+-    } else {
+-      parts.push(`Role in ${team} isn't settled yet — I'd trust the value tier over the situation until it clears.`);
+-    }
+-
+-    // Trend read.
+-    if (s.trend >= 15) parts.push(`Production is trending up (+${s.trend}% YoY) — the arrow points the right way.`);
+-    else if (s.trend <= -15) parts.push(`Production is sliding (${s.trend}% YoY) — watch whether it's role or skill.`);
+-
+-    return parts.join(' ');
++    if (s.capital) parts.push([s.team, s.capital.label].filter(Boolean).join(' '));
++    const competition = fmtCompetition(s.competition);
++    if (competition) parts.push('Competition · ' + competition);
++    return parts.join(' · ');
+   }
+
+   // Compact, factual context block for the AI prompt (signals, not prose).
+@@ -203,15 +179,14 @@
+     if (s.pos) lines.push(`Position: ${s.pos}${s.team ? ' · ' + s.team : ''}`);
+     if (s.dhq) lines.push(`DHQ value: ${s.dhq.toLocaleString()}${s.tier ? ' (' + s.tier + ')' : ''}`);
+     if (s.depthRole) lines.push(`Depth-chart role: ${s.depthRole} (role mult ${s.roleMult})`);
++    if (s.injury) lines.push('Injury designation: ' + s.injury);
+     if (s.competition?.length) {
+-      lines.push('Blocked by: ' + s.competition.map((c) => c.name + (c.ppg != null ? ` (${c.ppg} PPG)` : '')).join(', '));
+-    } else if (['RB', 'WR', 'TE'].includes(s.pos)) {
+-      lines.push('Blocked by: none — clear path for the role');
++      lines.push('Competition: ' + s.competition.map((c) => c.name + (c.ppg != null ? ' (' + c.ppg + ' PPG)' : '')).join(', '));
+     }
+     if (s.capital?.label) lines.push(`NFL draft capital: ${s.capital.label}`);
+     if (s.status && s.status !== 'active') lines.push(`Status: ${s.statusReason || s.status}`);
+     if (s.trend) lines.push(`Production trend YoY: ${s.trend > 0 ? '+' : ''}${s.trend}%`);
+-    lines.push('Use these signals as ground truth; verify current depth chart, snap/target share, scheme fit, QB situation, coaching changes, and injury news before writing the fit read.');
++    lines.push('Report only supported NFL role and usage facts. Separate weekly injury status from roster status. Do not give lineup advice or infer starts, availability or workload from depth rank.');
+     return lines.join('\n');
+   }
+
+@@ -227,38 +202,54 @@
+
+   // ── fetchNFLFitNews ──────────────────────────────────────────────
+   // Premium, web-search-enriched fit read. Non-blocking; cached per pid for
+-  // the session. Returns the AI text, or null on free tier / failure (the
++  // matching league, season, week and evidence. Returns null on failure (the
+   // caller should render the deterministic narrative as the baseline).
+-  const _newsCache = {};
+-  async function fetchNFLFitNews(pid, opts) {
+-    opts = opts || {};
++  const _newsCache = new Map();
++  function fitScope(pid, fit, opts) {
++    return JSON.stringify([String(pid), new Date().toISOString().slice(0, 10), opts.leagueId ?? App.LI?.sourceLeagueId ?? S().currentLeagueId,
++      opts.season ?? S().nflState?.season, S().nflState?.week, fit.contextString]);
++  }
++
++  function fetchNFLFitNews(pid, opts = {}) {
+     const id = String(pid);
+-    const cacheKey = id + ':' + (S().nflState?.week || '');
+-    if (_newsCache[cacheKey] !== undefined) return _newsCache[cacheKey];
+-    _newsCache[cacheKey] = null; // mark in-flight so we don't double-fire
+-
+-    try {
+-      const fit = opts.fit || computeNFLFit(id, opts);
+-      const name = pName(id, opts.player);
++    const fit = opts.fit || computeNFLFit(id, opts);
++    // Do not request or render supplemental advice for a player whose
++    // current availability is uncertain or whose designation rules them out.
++    if (fit.signals.injury || ['Unavailable', 'Unknown'].includes(fit.fitTier)) return Promise.resolve(null);
++    const key = fitScope(id, fit, opts);
++    if (_newsCache.has(key)) return _newsCache.get(key);
++    const read = Promise.resolve().then(async () => {
+       const dhqAI = window.dhqAI || App.dhqAI;
+       if (typeof dhqAI !== 'function') return null;
+-
+-      const message = `Give me a tight, current "NFL fit" read on ${name}${fit.signals.team ? ' (' + fit.signals.team + ')' : ''}: `
+-        + `his real role, depth-chart competition, scheme/coaching fit, and the latest news that changes the dynasty outlook. `
+-        + `2-3 sentences, specific, no fluff.`;
+-
+-      const text = await dhqAI('player-scout', message, fit.contextString, { useWebSearch: true });
+-      const out = (text && String(text).trim()) || null;
+-      _newsCache[cacheKey] = out;
+-      return out;
+-    } catch (e) {
+-      window.dhqLog?.('nfl-fit.news', e, id);
+-      _newsCache[cacheKey] = null;
++      const name = pName(id, opts.player);
++      // Never display provider prose. Accept only an attributed, dated
++      // practice report. A report has no authority over weekly availability.
++      const events = new Map([['full-practice', 'Full practice'], ['limited-practice', 'Limited practice'],
++        ['missed-practice', 'Missed practice']]);
++      const message = 'Look up the most recent NFL.com practice report for ' + name +
++        ' from the last seven days. Return only JSON with exactly three fields: event (' +
++        Array.from(events.keys()).join(', ') + '), date (YYYY-MM-DD), source (https://www.nfl.com/news/ article URL). Otherwise NO_UPDATE.';
++      const raw = await dhqAI('player-scout', message, fit.contextString, { useWebSearch: true });
++      let report;
++      try { report = JSON.parse(raw); } catch { return null; }
++      if (!report || Object.keys(report).length !== 3 || !events.has(report.event)
++          || typeof report.source !== 'string' || !/^https:\/\/www\.nfl\.com\/news\/[a-z0-9-]+\/?$/.test(report.source)
++          || typeof report.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(report.date)) return null;
++      const time = Date.parse(report.date + 'T00:00:00Z');
++      const age = Date.now() - time;
++      if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== report.date
++          || age < 0 || age >= 7 * 86400000) return null;
++      return events.get(report.event) + ' · ' + report.date + ' · AI summary (NFL.com)';
++    }).catch(error => {
++      window.dhqLog?.('nfl-fit.news', error, id);
+       return null;
+-    }
+-  }
+-
+-  // ── expose ───────────────────────────────────────────────────────
++    });
++    _newsCache.set(key, read);
++    read.then(result => { if (!result) _newsCache.delete(key); });
++    return read;
++  }
++
++  App.nflFitScope = fitScope;
+   App.computeNFLFit = computeNFLFit;
+   App.fetchNFLFitNews = fetchNFLFitNews;
+   window.computeNFLFit = computeNFLFit;

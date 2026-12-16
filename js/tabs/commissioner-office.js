@@ -304,7 +304,12 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
     // a status-dependent effect's own setState would orphan the run).
     const runRef = React.useRef({ key: null });
     const activityReload = React.useRef(false);
-    const runKey = (leagues || []).map(l => l.league_id || l.id).join(',');
+    const runKey = [myUserId, ...(leagues || []).map(l => [l.league_id || l.id, l.season, l.settings?.start_week, window.App?.Luck?.cutoff?.(l)?.throughWeek, l._portfolioStale].join(':'))].join(',');
+    React.useEffect(() => {
+        if (runRef.current.key == null || runRef.current.key === runKey) return;
+        runRef.current.key = null;
+        setState({status:'idle'});
+    }, [runKey]);
 
     React.useEffect(() => {
         if (state.status !== 'idle') return;
@@ -314,7 +319,7 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
         const live = () => runRef.current.key === runKey && window.App?.AccountSession?.isCurrent?.() !== false;
         const forceActivity = activityReload.current;
         activityReload.current = false;
-        setState({ status: 'loading', step: 'Reading your leagues…' });
+        setState({ status: 'loading', step: 'Loading leagues…' });
         (async () => {
             try {
                 const now = Date.now();
@@ -327,8 +332,10 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
                 const graph = C.buildMemberGraph({ leagues: mine, myUserId });
 
                 // 2. Per-league data: txns, weekly scores → ledgers, drift, drafts.
-                const nfl = (window.S && window.S.nflState) || {};
-                const week = Number(nfl.display_week || nfl.week || 0);
+                const season = String(mine[0].season || '');
+                const nfl = String(window.S?.nflState?.season) === season ? window.S.nflState : {};
+                const cutoff = window.App.Luck.cutoff?.(mine[0])?.throughWeek;
+                const week = Number(nfl.week || nfl.display_week || mine[0].settings?.leg || (cutoff > 0 ? Math.min(cutoff + 1,18) : 0));
                 const txnsByLeague = {}, activityByLeague = {}, rostersByLeague = {}, ledgers = {}, weeklyScoresByLeague = {};
                 await Promise.all(mine.map(async l => {
                     const lid = String(l.league_id || l.id);
@@ -337,9 +344,15 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
                     activityByLeague[lid] = activity;
                     txnsByLeague[lid] = [...activity.txns, ...activity.failedWaivers];
                     try {
+                        if (!/^\d{4}$/.test(String(l.season))) throw Error('Missing league season');
                         const built = await window.App.Luck.build({ league: l });
+                        if (l._portfolioStale || built.coverage?.status !== 'ready') {
+                            ledgers[lid] = { rows: [], weeks: [], coverage: l._portfolioStale ? {status:'unavailable'} : built.coverage };
+                            weeklyScoresByLeague[lid] = {};
+                            return;
+                        }
                         ledgers[lid] = built; weeklyScoresByLeague[lid] = built.weeklyScores || {};
-                    } catch (e) { ledgers[lid] = { rows: [], weeks: [] }; weeklyScoresByLeague[lid] = {}; }
+                    } catch (e) { ledgers[lid] = { rows: [], weeks: [], coverage: {status:'unavailable'} }; weeklyScoresByLeague[lid] = {}; }
                 }));
                 // loadDrafts takes the whole league list and returns a per-league map.
                 let draftsByLeague = {};
@@ -347,7 +360,7 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
                 const playersData = window.App.fetchAllPlayers ? await window.App.fetchAllPlayers().catch(() => ({})) : {};
 
                 if (!live()) return;
-                setState({ status: 'loading', step: 'Running the desk…' });
+                setState({ status: 'loading', step: 'Loading reports…' });
                 // 3. Engines (each guarded — a failed engine empties its wall, not the office).
                 let coefficient = null, radar = null, drift = [], calendar = { events: [] }, conflicts = [], programmes = [], renewal = null;
                 try { coefficient = C.Coefficient?.buildCoefficient ? C.Coefficient.buildCoefficient({ graph, ledgers }) : null; } catch (e) { window.wrLog?.('commish.coefficient', e); }
@@ -448,7 +461,7 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
         const RL = C && C.RuleLab;
         if (!RL) { setRuleLab({ status: 'error' }); return; }
         const nfl = (window.S && window.S.nflState) || {};
-        const curSeason = Number(nfl.season || state.mine[0]?.season || 0);
+        const curSeason = Number(state.mine[0]?.season || nfl.season || 0);
         const anyCounted = Object.values(state.ledgers || {}).some(ld => (ld.weeks || []).length >= 4);
         const wantSeason = rlSeason != null ? rlSeason : (anyCounted ? curSeason : curSeason - 1);
         const wantKey = runKey + '|' + wantSeason;
@@ -1176,10 +1189,10 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
         { key: 'operations', label: 'Settings & calendar', sub: 'Unratified settings changes, draft collisions, deadline stacks.' },
         { key: 'people', label: 'People going quiet', sub: 'Owners drifting dark, open seats, renewal risk.' },
         { key: 'bylaws', label: 'Bylaws & dues', sub: 'Missing constitutions, uncollected dues.' },
-        { key: 'programmes', label: 'Weekly broadcast', sub: 'Recaps composed but not sent. Quiet until Week 1.' },
-        { key: 'coefficient', label: 'Cross-league ratings', sub: 'The human leaderboard. Quiet until Week 1.' },
-        { key: 'rulelab', label: 'Rule Lab', sub: 'A tool rather than an obligation — never queues work.' },
-        { key: 'schedule', label: 'Schedule Builder', sub: 'A planning tool, like Rule Lab — never queues work.' },
+        { key: 'programmes', label: 'Weekly recaps', sub: '' },
+        { key: 'coefficient', label: 'Cross-league ratings', sub: '' },
+        { key: 'rulelab', label: 'Rule Lab', sub: '' },
+        { key: 'schedule', label: 'Schedule Builder', sub: '' },
     ];
 
     // Preferences read fresh on every prefTick so a toggle is reflected
@@ -1277,7 +1290,7 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
                 radar: state.radar, renewal: state.renewal, drift: state.drift,
                 calendar: state.calendar, conflicts: state.conflicts, genesis,
                 treasuries, constitutions: state.constitutions || {}, seats: state.seats,
-                graph: state.graph, mine: state.mine, week: state.week, nowMs: Date.now(),
+                graph: state.graph, mine: state.mine, programmes: state.programmes, week: state.week, nowMs: Date.now(),
             });
             return { ...built, items: (built.items || []).map(item => item.kind === 'dues_zero_collected' ? { ...item, hub: 'dues' } : item) };
         } catch (e) { window.wrLog?.('commish.triage', e); return null; }
@@ -1378,7 +1391,11 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
         const forHub = (hub) => items.filter(it => it.hub === hub);
         const worstSev = (rows) => rows.some(r => r.tier === 'NOW') ? 'bad' : rows.some(r => r.tier === 'SOON') ? 'warn' : null;
         const badge = (hub) => { const rows = forHub(hub).filter(r => r.tier !== 'BACKLOG'); return rows.length ? { n: forHub(hub).length, severity: worstSev(rows) } : null; };
-        const scored = (state.week || 0) > 0 && Object.values(state.ledgers || {}).some(l => (l.weeks || []).length);
+        const reports = (state.programmes || []).filter(p => managedLeagues.some(l => String(l.league_id || l.id) === p.leagueId));
+        const ready = reports.filter(p => !p.empty).length;
+        const preseason = !!reports.length && reports.every(p => p.reason === 'preseason');
+        const incomplete = reports.some(p => p.reason === 'partial');
+        const reportStatus = preseason ? 'Preseason' : incomplete ? 'Incomplete scores' : reports.some(p => p.empty) ? 'Some scores unavailable' : '';
         const lowest = [...(genesis || [])].sort((a, b) => a.pct - b.pct)[0];
         const driftN = state.drift.reduce((s, d) => s + ((d.result && d.result.changes) || []).length, 0);
         const duesTotals = Object.values(treasuries || {}).filter(Boolean).reduce((a, t) => ({ paid: a.paid + t.summary.paid, total: a.total + t.summary.total }), { paid: 0, total: 0 });
@@ -1392,8 +1409,8 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
             { group: 'People & Dues', hub: 'people', name: 'People', badge: badge('people'), stat: String(darkCount), unit: 'FLAGGED DARK', status: ((state.renewal?.summary?.atRisk ?? 0) + ' renewals at risk · ' + state.seats.length + ' seat' + (state.seats.length === 1 ? '' : 's') + ' open'), dormant: false },
             { group: 'Rules', hub: 'governance', name: 'Bylaws & Amendments', badge: badge('governance'), stat: (managedLeagues.length - noCon) + '/' + managedLeagues.length, unit: 'CONSTITUTIONS', status: noCon ? ('No constitution on file in ' + noCon + ' of ' + managedLeagues.length + ' leagues.') : 'Constitutions on file.', dormant: false },
             { group: 'People & Dues', hub: 'dues', name: 'Dues', badge: badge('dues'), stat: duesTotals.paid + '/' + duesTotals.total, unit: 'DUES MARKED', status: 'Manage league dues and payment records.', dormant: false },
-            { group: 'Reports', hub: 'network', name: 'The Coefficient', badge: scored ? badge('network') : null, stat: scored ? String((state.coefficient?.rows || []).length) : '—', unit: scored ? 'HUMANS RATED' : 'NO SCORED WEEKS', status: 'Rates every human across your leagues on one all-play scale. Starts Week 1 — ' + Object.keys(state.graph.people || {}).length + ' humans staged.', dormant: !scored },
-            { group: 'Reports', hub: 'programmes', name: 'Weekly Recaps', badge: scored ? badge('programmes') : null, stat: '—', unit: 'WEEKS PUBLISHED', status: 'One shareable recap per league per week. The first one prints after Week 1.', dormant: !scored },
+            { group: 'Reports', hub: 'network', name: 'The Coefficient', badge: badge('network'), stat: ready ? String((state.coefficient?.rows || []).length) : '—', unit: 'MANAGERS RATED', status: reportStatus, dormant: preseason },
+            { group: 'Reports', hub: 'programmes', name: 'Weekly Recaps', badge: badge('programmes'), stat: ready + '/' + reports.length, unit: 'LEAGUES READY', status: reportStatus, dormant: preseason },
         ];
     }, [state.status, queue, genesis, treasuries, ruleLab.season, schedulesBuilt]);
 
@@ -1627,15 +1644,13 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
         { name: 'People & Dues', hubs: [['people', 'People'], ['dues', 'Dues']] },
         { name: 'Reports', hubs: [['programmes', 'Weekly Recaps'], ['network', 'The Coefficient']] },
     ];
-    const scoredYet = state.status === 'ready' && (state.week || 0) > 0
-        && Object.values(state.ledgers || {}).some(l => (l.weeks || []).length);
+    const preseasonReports = !!state.programmes?.length && state.programmes.every(p => p.reason === 'preseason');
     const sidebarGroups = HUB_GROUPS.map(g => ({
         name: g.name,
-        dormant: g.name === 'Reports' && !scoredYet,
-        hubs: g.hubs.map(([hub, name]) => ({ hub, name, dormant: g.name === 'Reports' && !scoredYet })),
+        dormant: g.name === 'Reports' && preseasonReports,
+        hubs: g.hubs.map(([hub, name]) => ({ hub, name, dormant: g.name === 'Reports' && preseasonReports })),
     }));
     const activeWorkspace = sidebarGroups.find(g => g.hubs.some(h => h.hub === tab));
-    const selectedDesk = activeWorkspace?.hubs.find(h => h.hub === tab)?.name || (tab === 'settings' ? 'Settings' : 'Overview');
     const commandScope = tab === 'command' ? queueFilter.leagueId : tab === 'schedule' ? scheduleActiveId : tab === 'rulelab' ? rlLeagueId : scopeLeagueId;
     const scopeName = (state.mine || []).find(l => String(l.league_id || l.id) === String(commandScope))?.name;
     const hubCounts = React.useMemo(() => {
@@ -1745,19 +1760,19 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
         <div className="co-office-frame">
             <header className="co-office-header">
                 <div className="co-office-heading">
-                    <span className="co-office-wordmark" aria-hidden="true">CO</span>
-                    <div><div className="co-office-eyebrow">Dynasty HQ</div><h1 className="co-office-title">Commissioner's Office</h1></div>
+
+                    <div><h1 className="co-office-title">Commissioner's Office</h1></div>
                 </div>
                 {state.status === 'ready' && <div className="co-office-context">
-                    <span className={'co-office-role' + (sessionOwner ? '' : ' is-public')}>{sessionOwner ? 'Commissioner' : 'View only'}</span>
+
                     <span>{scopeName || (state.mine.length === 1 ? state.mine[0].name : managedLeagues.length + ' managed leagues')}</span>
                 </div>}
                 <button type="button" className="co-office-back" onClick={onBack}>‹ Hub</button>
             </header>
             <div className="co-office-notices">
-            <CommishIgnoreSyncStatus sync={ignoreSync} intent={ignoreIntent}
+            {(sessionOwner || ignoreIntent || (ignoreSync?.phase !== 'auth-required' && ignoreSync?.errorCode !== 'AUTH_REQUIRED')) && <CommishIgnoreSyncStatus sync={ignoreSync} intent={ignoreIntent}
                 onRefresh={() => C?.IgnoreSync?.refresh?.()}
-                onRetry={() => ignoreIntent ? changeAccountIgnore(ignoreIntent.item, ignoreIntent.state) : false} />
+                onRetry={() => ignoreIntent ? changeAccountIgnore(ignoreIntent.item, ignoreIntent.state) : false} />}
             <CommishSessionNotice />
             {localSave.failure && <div role="alert" data-testid="commish-save-error" style={{ padding: 14, marginBottom: 16, background: 'var(--co-fill-bad)', border: `1px solid ${LINE}`, fontSize: '16px', lineHeight: 1.5 }}><strong>Change not saved</strong><div>{localSave.failure.message} Your inputs remain here. Retry the action, or discard the unsaved inputs before leaving.</div><div className="co-recovery-actions">{localSave.failure.retry && <button type="button" onClick={localSave.failure.retry}>{localSave.failure.retryLabel || 'Retry save'}</button>}<button type="button" onClick={localSave.discard}>Discard unsaved inputs</button></div></div>}
             {state.status === 'ready' && state.mine.some(l => state.activityByLeague?.[String(l.league_id || l.id)]?.status !== 'fresh') ? (
@@ -1786,7 +1801,7 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
                                 <span>Workspaces</span><span style={{ color: MUTED, fontWeight: 400 }}>{activeWorkspace?.name || (tab === 'settings' ? 'Settings' : 'Overview')} <span aria-hidden="true">⌄</span></span>
                             </button>
                         ) : null}
-                        {activeWorkspace && <nav className="co-view-switcher" aria-label={activeWorkspace.name + ' views'}>
+                        {activeWorkspace && (compactNavigation || activeWorkspace.name !== 'Reports') && <nav className="co-view-switcher" aria-label={activeWorkspace.name + ' views'}>
                             {activeWorkspace.hubs.map(h => <button key={h.hub} type="button" aria-current={tab === h.hub ? 'page' : undefined} onClick={() => openHub(h.hub, scopeLeagueId)}>{h.name}</button>)}
                         </nav>}
                         {scopeLeagueId ? (
@@ -1811,7 +1826,7 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
     );
 
     if (state.status === 'idle' || state.status === 'loading') {
-        return shell(<div style={{ background: PANEL, border: `1px solid ${LINE}`, borderRadius: 'var(--card-radius-sm, 8px)', padding: '18px', color: TEXT, fontFamily: MONO, fontSize: 'var(--co-readable-body, 0.78rem)' }}>{state.step || 'Opening the office…'}</div>);
+        return shell(<div style={{ background: PANEL, border: `1px solid ${LINE}`, borderRadius: 'var(--card-radius-sm, 8px)', padding: '18px', color: TEXT, fontFamily: MONO, fontSize: 'var(--co-readable-body, 0.78rem)' }}>{state.step || 'Loading…'}</div>);
     }
     if (state.status === 'none') {
         return shell(<div style={{ background: PANEL, border: `1px solid ${LINE}`, borderRadius: 'var(--card-radius-sm, 8px)', padding: '18px', color: TEXT, fontSize: 'var(--co-readable-body, 0.82rem)', lineHeight: 1.6 }}>No commissioner leagues found. Connect a Sleeper account with commissioner access to open your league tools.</div>);
@@ -1827,7 +1842,7 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
     return shell(
         <React.Fragment>
             <div className="co-desk-content" data-desk={tab} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                {tab !== 'command' && <div className="co-desk-breadcrumb"><button type="button" onClick={() => openHub('command')}>Overview</button><span aria-hidden="true">/</span><span>{selectedDesk}</span></div>}
+                {tab !== 'command' && (compactNavigation || activeWorkspace?.name !== 'Reports') && <div className="co-desk-breadcrumb"><button type="button" onClick={() => openHub('command')}>Overview</button></div>}
                 {tab === 'command' ? (window.WrCommishCommandPanel ? (
                     <window.WrCommishCommandPanel
                         queue={queue} kpis={commandKpis} grid={commandGrid} desks={commandDesks}
@@ -1860,7 +1875,7 @@ function CommissionerOffice({ leagues, myUserId, onBack: leaveOffice, onEnterLea
                     leagues={(state.mine || []).map(l => ({ id: String(l.league_id || l.id), name: l.name }))}
                     onAcknowledge={onAcknowledge} onRetryDrift={onRetryDrift} onAddTask={onAddTask} onToggleTask={onToggleTask} onRemoveTask={onRemoveTask}
                     ackTick={ackTick} /> : missing('Ops desk')) : null}
-                {tab === 'programmes' ? (Prog ? <Prog programmes={state.programmes} onExportAll={onExportAll} /> : missing('Programme rack')) : null}
+                {tab === 'programmes' ? (Prog ? <Prog programmes={state.programmes} onExportAll={onExportAll} onRetry={onRetryActivity} /> : missing('Programme rack')) : null}
                 {tab === 'rulelab' ? (window.WrCommishRuleLabPanel ? (
                     <window.WrCommishRuleLabPanel
                         key={'rulelab:' + localSave.reset}
@@ -1971,12 +1986,13 @@ async function copyCommishText(text, writer) {
 }
 
 function CommishIgnoreSyncStatus({ sync, intent, onRefresh, onRetry }) {
+    const needsLogin = sync?.phase === 'auth-required' || sync?.errorCode === 'AUTH_REQUIRED';
     const busy = ['checking', 'loading', 'saving'].includes(sync?.phase) || intent?.status === 'saving';
     const failed = intent?.status === 'failed' || ['error', 'auth-required', 'unavailable'].includes(sync?.phase);
-    const message = (sync?.phase === 'auth-required' || sync?.errorCode === 'AUTH_REQUIRED') ? 'Sign in with your Dynasty HQ email account to sync ignored tasks. Use email and password on the sign-in page.'
+    const message = (sync?.phase === 'auth-required' || sync?.errorCode === 'AUTH_REQUIRED') ? 'Your Dynasty HQ session is required to sync ignored tasks.'
         : intent?.status === 'saving' ? 'Saving task choice…'
         : intent?.status === 'failed' ? intent.message
-            : sync?.phase === 'ready' ? 'Ignored tasks synced to your account. Your signed-in devices refresh these choices when you return to the app.'
+            : sync?.phase === 'ready' ? 'Changes appear on other signed-in devices when you reopen Dynasty HQ.'
                 : sync?.error || 'Checking ignored tasks on your account…';
     const button = { minHeight: '44px', padding: '8px 12px', borderRadius: 'var(--card-radius-sm)', border: '1px solid var(--co-line)', color: 'var(--co-accent)', background: 'transparent', cursor: 'pointer' };
     if (sync?.phase === 'ready' && !busy && !failed && !sync.cacheError) {
@@ -1988,9 +2004,9 @@ function CommishIgnoreSyncStatus({ sync, intent, onRefresh, onRetry }) {
         <div>{message}</div>
         {sync?.cacheError && <div>{sync.cacheError}{sync.phase === 'ready' && !sync.pending ? ' Your confirmed account choice is saved online.' : ''}</div>}
         {failed && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-            {intent?.status === 'failed' && <button type="button" style={button} disabled={busy} onClick={onRetry}>Retry task sync</button>}
-            <button type="button" style={button} disabled={busy} onClick={onRefresh}>Retry sync</button>
-            {(sync?.phase === 'auth-required' || sync?.errorCode === 'AUTH_REQUIRED') && <a style={button} href={window.location.pathname.includes('/dist-preview/') ? '../login.html' : 'login.html'}>Sign in to sync tasks</a>}
+            {!needsLogin && intent?.status === 'failed' && <button type="button" style={button} disabled={busy} onClick={onRetry}>Retry task sync</button>}
+            {!needsLogin && intent?.status !== 'failed' && <button type="button" style={button} disabled={busy} onClick={onRefresh}>Retry sync</button>}
+            {(sync?.phase === 'auth-required' || sync?.errorCode === 'AUTH_REQUIRED') && <a style={button} href={(window.location?.pathname?.includes('/dist-preview/') ? '../' : '') + (window.WR?.EntryIntent?.withReturn('login.html?reauth=1') || 'login.html')}>Sign in to sync tasks</a>}
         </div>}
     </div>;
 }
@@ -2024,8 +2040,8 @@ function CommishSessionNotice() {
     if (window.App?.AccountStorage?.owner?.()) return null;
     return <div className="co-access-notice" data-testid="commish-session-warning" role="status" style={{ padding: 14, marginBottom: 16, background: 'var(--co-fill-warn)', border: '1px solid var(--co-line)', borderRadius: 12, fontSize: '16px', lineHeight: 1.5 }}>
         <strong>View-only Sleeper connection</strong>
-        <div>Your Sleeper leagues are connected, but no active Dynasty HQ sign-in is available. Sign in to save tasks, schedules, dues and private plans.</div>
-        <a href={/\/dist-preview\//.test(window.location?.pathname || '') ? '../login.html' : 'login.html'} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, marginTop: 8 }}>Sign in to save plans</a>
+        <div>Saving tasks, schedules, dues and private plans requires a Dynasty HQ account.</div>
+        <a href={(window.location?.pathname?.includes('/dist-preview/') ? '../' : '') + (window.WR?.EntryIntent?.withReturn('login.html?reauth=1') || 'login.html')} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, marginTop: 8 }}>Sign in to save plans</a>
     </div>;
 }
 

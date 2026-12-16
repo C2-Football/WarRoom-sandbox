@@ -8,7 +8,7 @@
     const idOf = league => String(league?.league_id || league?.id || '');
     const own = (map, key) => Object.prototype.hasOwnProperty.call(map || {}, key);
     const basisOf = args => App.RosterLensBasis?.normalize?.(args.basis) || (['average','idp-average'].includes(args.basis) ? args.basis:'projected');
-    const ids = roster => [...new Set([...(roster?.players || []), ...(roster?.reserve || []), ...(roster?.taxi || [])].filter(x => x != null && String(x) !== '0').map(String))];
+    const ids = roster => [...new Set([...(roster?.players || []), ...(roster?.reserve || []), ...(roster?.ir || []), ...(roster?.taxi || [])].filter(x => x != null && String(x) !== '0').map(String))];
     const windowOf = args => App.RosterLensBasis?.normalizeWindow?.(args.averageWindow) || 'season';
     const norm = pos => App.normPos?.(pos) || App.RosterLensBasis?.position?.(pos) || ({ DST:'DEF', 'D/ST':'DEF', DE:'DL', DT:'DL', NT:'DL', IDL:'DL', EDGE:'DL', CB:'DB', S:'DB', SS:'DB', FS:'DB', OLB:'LB', ILB:'LB', MLB:'LB' }[pos] || pos);
     const typeOf = args => args.skin?.type || App.LeagueSkin?.build?.({league:args.league})?.type
@@ -69,7 +69,6 @@
         if (value && typeof value === 'object') return value.available === false ? null : number(value.points?.median ?? value.median);
         return number(value);
     }
-    const projectedVolume = line => !!line && ['pts_ppr','pts_std','pass_att','rush_att','rec_tgt','rec','idp_tkl','fga','xpm'].some(key => number(line[key]) > 0);
     function rosMatches(args, week) {
         const state=args.rosState;
         return !!state && String(state.leagueId) === idOf(args.league) && number(state.week) === week
@@ -144,7 +143,7 @@
         const partial=read.beforeWeekly.partial;
         const beforeWeek=read.beforeWeekly.complete || partial ? number(read.beforeWeekly.total) : null;
         const beforeRos=read.beforeRos?.complete ? number(read.beforeRos.total) : null;
-        const reserve=new Set([...(args.roster.reserve || []),...(args.roster.taxi || [])].map(String));
+        const reserve=new Set([...(args.roster.reserve || []),...(args.roster.ir || []),...(args.roster.taxi || [])].map(String));
         const missingRos=type === 'chopped' ? [] : ids(args.roster).filter(pid => !reserve.has(pid) && ros(pid) == null);
         const seasonReason=basis !== 'projected'
             ? 'Current-season averages are historical benchmarks, not rest-of-season forecasts. Choose Projected for a season comparison.'
@@ -154,6 +153,7 @@
             'There aren’t enough scores to compare on this basis.',{suggestProjected:true});
         if (beforeWeek == null && beforeRos == null) return result(args,'unavailable',basis === 'projected' ? 'Too few player projections to compare waiver moves. Try Avg points to compare recent performance.'
             : basis === 'average' ? 'Current-season average comparisons are incomplete. Missing averages stay unknown.' : 'Current-season averages or required projections are incomplete for this comparison.');
+        const {remaining=null,minBid=null,minimumSource} = App.FaabPolicy?.read(args.league,args.roster) || {};
         Object.entries(players).forEach(([pid,p]) => {
             const pos=norm(p.position), value=valueOf(pid);
             if (owned.has(pid) || (counts[pid] || 0) >= copies || !read.rows.some(r => r.pos === pos)
@@ -185,8 +185,7 @@
                 if (delta < 0) cautions.push((basis === 'projected' ? 'Lowers this week’s best lineup by ':'Lowers the lineup benchmark by ')+Math.abs(delta).toFixed(1)+' points.');
                 if (basis !== 'projected') cautions.push('Current-season averages describe past games and do not forecast next week.');
                 if (rosDelta < 0) cautions.push('Lowers projected ROS lineup points by '+Math.abs(rosDelta).toFixed(1)+'.');
-                const budget=number(args.league.settings?.waiver_budget), spent=number(args.roster.settings?.waiver_budget_used);
-                const price={bid:null,remaining:budget != null && spent != null ? Math.max(0,budget-spent):null,minimum:number(args.league.settings?.waiver_budget_min),basis:'Choose your maximum on the claim plan; no winning bid is predicted.'};
+                const price={bid:null,remaining,minimum:minBid,minimumSource,basis:'No winning bid is predicted.'};
                 candidates.push({id,pid,dropPid,anchorPlayerId:dropPid,player:p,drop:dropPid ? players[dropPid]:null,
                     incoming:[incoming],outgoing:outgoing ? [outgoing]:[],weekly,season,price,cautions,requiresLockCheck:true,
                     basis,averageWindow:windowOf(args),reason:partial && delta > 0 ? '+'+delta.toFixed(1)+' points across compared lineup slots.' : delta > 0 ? '+'+delta.toFixed(1)+(basis === 'average' ? (windowOf(args) === 'season' ? ' current-season average lineup points.' : ' last '+windowOf(args)+' games average lineup points.'):basis === 'idp-average' ? ' mixed-basis lineup points.':' projected lineup points this week.') : '+'+rosDelta.toFixed(1)+' projected ROS lineup points.',
@@ -234,9 +233,6 @@
         if (!args.projectionsByPid && basisOf(args) !== 'average') {
             args.projectionsByPid={};
             Object.entries(args.players).forEach(([pid,p]) => {
-                const raw=providerLines?.[pid], baseline=projectedVolume(raw)
-                    || args.statsData[pid]?.gp > 0 || args.priorData[pid]?.gp > 0 || projectedVolume(args.projectionsData?.[pid]);
-                if (!baseline) return;
                 try {
                     const projected=App.WeeklyProj?.projectPlayer?.(pid,{playersData:args.players,statsData:args.statsData,priorData:args.priorData,projectionsData:args.projectionsData,providerProjections:providerLines || {},scoring:args.league.scoring_settings || {},week:args.week});
                     const scenario=App.RosterForecastScenario?.adapt(projected) || projected;

@@ -22,6 +22,7 @@ async function gifts() {
     async rpc(name, args) {
       assert.equal(name, 'provision_gift_password');
       assert.equal(args.p_actor, session.userId);
+      assert.equal(args.p_sleeper_user_id, 'target-sleeper');
       rpcCalls++;
       return { data: canCreate, error: null };
     },
@@ -30,15 +31,22 @@ async function gifts() {
     ...base, createClient: () => db, requireActiveAppSession: async () => session,
     requireSleeperSession: async () => legacy, hasAdminRole: async () => isAdmin,
     bcrypt: { hash: async () => 'synthetic-bcrypt' },
-    fetch: async () => { fetches++; return { ok: true, json: async () => ({ user_id: 'target-sleeper' }) }; },
+    fetch: async () => { fetches++; return { ok: true, json: async () => ({ user_id: 'target-sleeper', username: 'target' }) }; },
   });
-  const call = (patch = {}, method = 'POST') => handler({ method, json: async () => ({ username: 'target', password: 'synthetic-password', ...patch }) });
+  const call = (patch = {}, method = 'POST') => handler({ method, json: async () => ({ username: 'target', password: 'synthetic-password', sleeperUserId: 'target-sleeper', ...patch }) });
   assert.equal((await call()).status, 403);
   assert.equal(rpcCalls, 0); assert.equal(fetches, 0);
   session = null;
   assert.equal((await call()).status, 401);
   session = { userId: 'admin-user' }; isAdmin = true;
-  assert.equal((await call()).status, 200); assert.equal(rpcCalls, 1);
+  assert.equal((await call({ sleeperUserId: undefined })).status, 400);
+  assert.equal((await call({ sleeperUserId: 'former-id' })).status, 409);
+  assert.equal((await call({ username: 'wrong-name' })).status, 409);
+  assert.equal(rpcCalls, 0);
+  const issued = await call();
+  assert.equal(issued.status, 200); assert.equal(rpcCalls, 1);
+  assert.equal(issued.body.sleeperUserId, 'target-sleeper');
+  assert.equal(issued.body.username, 'target');
   canCreate = false; // A competing request set the password after the lookup.
   assert.equal((await call()).status, 409);
   existing = { sleeper_username: 'target', password_hash: 'existing-hash' };
@@ -46,7 +54,10 @@ async function gifts() {
   session = null; legacy = { username: 'different-user' };
   assert.equal((await call()).status, 403);
   legacy = { username: 'target' };
-  assert.equal((await call()).status, 200);
+  assert.equal((await call({ sleeperUserId: undefined })).status, 200);
+  existing.gift_sleeper_id = 'previous';
+  assert.equal((await call()).status, 409);
+  existing.gift_sleeper_id = 'target-sleeper';
   changed = false;
   assert.equal((await call()).status, 409);
   assert.equal((await call({}, 'GET')).status, 405);

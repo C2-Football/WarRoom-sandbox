@@ -84,6 +84,11 @@ const walk = (node, activeOnly = false) => !node || typeof node !== 'object' || 
 const find = (tree, predicate, activeOnly = true) => walk(tree, activeOnly).find(predicate);
 const button = (tree, label, activeOnly = true) => find(tree, node => node.type === 'button' && (node.props['aria-label'] === label || text(node).includes(label)), activeOnly);
 const field = (tree, label, activeOnly = true) => find(tree, node => node.props['aria-label'] === label, activeOnly);
+const invitationField = tree => {
+    const label = find(tree, node => node.type === 'label' && text(node) === 'Invitation link or code');
+    assert(label, 'Invitation has a persistent label');
+    return find(label, node => node.type === 'input' && node.props.required);
+};
 const placeholder = (tree, value) => find(tree, node => node.props.placeholder === value);
 const labeledSelect = (tree, label) => find(find(tree, node => node.type === 'label' && text(node.children[0]) === label), node => node.type === 'select');
 const change = (node, value) => { assert(node, 'Expected an editable field'); node.props.onChange({ target: { value } }); };
@@ -171,8 +176,8 @@ const test = async (name, fn) => { await fn(); passed++; console.log('ok ' + nam
     await test('Join requires explicit valid submission, extracts only the token, and forwards existing guest controls', () => {
         const joins = []; const draw = mount({ onJoinInvite: value => joins.push(value), joinPanel: h('p', { 'aria-label': 'Existing guest controls' }, 'Guest pass') });
         let tree = draw(); button(tree, 'Join league').props.onClick(); tree = draw(); assert(field(tree, 'Existing guest controls')); assert(button(tree, 'Open invitation').props.disabled); assert.deepEqual(joins, []);
-        change(placeholder(tree, 'Paste your invitation'), 'https://untrusted.example/route?tl_invite=fixture-seat-code'); tree = draw(); assert.deepEqual(joins, []); submit(tree); tree = draw(); assert.deepEqual(joins, ['fixture-seat-code']);
-        for (const invalid of ['https://example.test/without-token', '<invalid>', 'x'.repeat(513), 'has spaces']) { change(placeholder(tree, 'Paste your invitation'), invalid); tree = draw(); submit(tree); tree = draw(); assert(find(tree, node => node.props.role === 'alert')); }
+        change(invitationField(tree), 'https://untrusted.example/route?tl_invite=fixture-seat-code'); tree = draw(); assert.deepEqual(joins, []); submit(tree); tree = draw(); assert.deepEqual(joins, ['fixture-seat-code']);
+        for (const invalid of ['https://example.test/without-token', '<invalid>', 'x'.repeat(513), 'has spaces']) { change(invitationField(tree), invalid); tree = draw(); submit(tree); tree = draw(); assert(find(tree, node => node.props.role === 'alert')); }
         assert.deepEqual(joins, ['fixture-seat-code']);
     });
     await test('pending invitations force Join initially and on arrival without automatically claiming a seat', () => {

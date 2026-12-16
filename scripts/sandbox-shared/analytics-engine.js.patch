@@ -1,0 +1,68 @@
+--- a/analytics-engine.js
++++ b/analytics-engine.js
+@@ -613,11 +613,10 @@
+   const pn = pid => S?.players?.[pid]?.full_name || pid;
+   const mapMyTrade = t => {
+     const mySide = t.sides?.[myRid] || { players: [], picks: [], totalValue: 0 };
+-    const otherRid = t.roster_ids?.find(r => r !== myRid);
+-    const theirSide = otherRid ? (t.sides?.[otherRid] || { players: [], picks: [], totalValue: 0 }) : mySide;
+-    const myVal = mySide.totalValue || 0;
+-    const theirVal = theirSide.totalValue || 0;
+-    const net = myVal - theirVal;
++    const theirSide = mySide.sent || {};
++    const myVal = mySide.totalValue ?? null;
++    const theirVal = mySide.spent ?? null;
++    const net = mySide.net ?? null;
+     return {
+       season: t.season, week: t.week, ts: t.ts || 0,
+       gave: (theirSide.players || []).slice(0, 3).map(pn),
+@@ -625,11 +624,11 @@
+       gavePicks: (theirSide.picks || []).length,
+       gotPicks: (mySide.picks || []).length,
+       myVal, theirVal, net, netDhq: net, // netDhq alias: the trades-tab template reads trade.netDhq
+-      result: net > theirVal * 0.05 ? 'won' : net < -myVal * 0.05 ? 'lost' : 'fair',
+-      fairness: t.fairness || 0,
++      result: net == null ? 'unpriced' : t.roster_ids.length !== 2 ? 'multi' : t.winner == null ? 'fair' : net > 0 ? 'won' : 'lost',
++      fairness: t.fairness ?? null,
+     };
+   };
+-  const myTradesMapped = tradeHistory.filter(t => t.roster_ids?.includes(myRid)).map(mapMyTrade);
++  const myTradesMapped = tradeHistory.filter(t => t.sides?.[myRid]).map(mapMyTrade);
+   const myLast5 = [...myTradesMapped].sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 5);
+   // All-time most-lopsided trades (same clean shape as myLast5) for the Biggest Win/Loss KPI.
+   const myBiggestWin = myTradesMapped.filter(t => t.net > 0).sort((a, b) => b.net - a.net)[0] || null;
+@@ -1169,14 +1168,12 @@
+
+         // Win/loss based on value
+         const mySide = t.sides?.[rosterId];
+-        const otherRid = t.roster_ids?.find(r => r !== rosterId);
+-        const theirSide = t.sides?.[otherRid];
+-        const myVal = mySide?.totalValue || 0;
+-        const theirVal = theirSide?.totalValue || 0;
+-
+-        if (myVal > theirVal * 1.15) weightedWins += weight;
+-        else if (theirVal > myVal * 1.15) weightedLosses += weight;
+-        else weightedFair += weight;
++        const theirSide = mySide?.sent;
++        if (mySide?.net != null && t.roster_ids?.length === 2) {
++            if (t.winner == null) weightedFair += weight;
++            else if (mySide.net > 0) weightedWins += weight;
++            else weightedLosses += weight;
++        }
+
+         // Pick direction
+         const gotPicks = (mySide?.picks || []).length;
+@@ -1192,9 +1189,10 @@
+     if (totalWeight === 0) return null;
+
+     // Normalize
+-    const winRate = weightedWins / totalWeight;
+-    const lossRate = weightedLosses / totalWeight;
+-    const fairRate = weightedFair / totalWeight;
++    const gradedWeight = weightedWins + weightedLosses + weightedFair;
++    const winRate = gradedWeight ? weightedWins / gradedWeight : 0;
++    const lossRate = gradedWeight ? weightedLosses / gradedWeight : 0;
++    const fairRate = gradedWeight ? weightedFair / gradedWeight : 0;
+     const pickBuyer = weightedPicksBought > weightedPicksSold * 1.5;
+     const pickSeller = weightedPicksSold > weightedPicksBought * 1.5;
+     const highVolume = weightedVolume / totalWeight > 0.7;

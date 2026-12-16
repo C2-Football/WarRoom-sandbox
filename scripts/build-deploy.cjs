@@ -175,6 +175,11 @@ function processEntry(entry, html) {
     return `<script${before}src=${q}${src.split('?')[0]}?v=${hash}${q}${after}>`;
   });
 
+  // In the compiled app only, keep game links in their cascade positions
+  // without fetching them. Raw Babel pages retain ordinary stylesheets.
+  html = html.replace(/<link\b[^>]*\bdata-wr-styles="[^"]+"[^>]*>/gi,
+    tag => tag.replace('rel="stylesheet"', 'rel="wr-pending"'));
+
   // These styles are also verified in the release manifest. Keep installed
   // clients from retaining a prior layout after the script bundle has updated.
   html = html.replace(/<link\b([^>]*?)\bhref=(["'])([^"']+)\2([^>]*)>/gi, (match, before, quote, href, after) => {
@@ -222,8 +227,6 @@ async function build() {
 
   const duatFiles = directory => fs.readdirSync(path.join(ROOT, directory), { withFileTypes: true })
     .flatMap(entry => entry.isDirectory() ? duatFiles(directory + '/' + entry.name) : entry.isFile() ? [directory + '/' + entry.name] : []);
-  const duatStyles = fs.readdirSync(ROOT).filter(name => /^duat(?:-[a-z-]+)?\.css$/.test(name));
-  const dashboardStyles = ['dashboard-lenses.css', 'dashboard-builder.css', 'dashboard-views.css', 'dashboard-reminders.css', 'lens-composition.css'];
   // The Pages sandbox shares the live scoreboard service. Keep status reads
   // independent until the relay supports them. Only this public parser ships.
   if (process.env.GITHUB_REPOSITORY === 'C2-Football/WarRoom-sandbox' && allSrcs.has('js/shared/league-wire-updates.js')) {
@@ -247,7 +250,11 @@ async function build() {
     htmlByEntry['index.html'] = page.replace(policy, policy + ' ' + endpoint)
       .replace(script, `<script data-wire-status="${hash}" src="js/shared/league-wire-updates.js`);
   }
-  for (const name of [...duatStyles, ...dashboardStyles, ...duatFiles('images/duat'), 'data/duat/lore-catalog.json']) {
+  // Pages ships all root styles. Include separately loaded dashboards and
+  // games in the same fingerprint map as styles referenced by this entry.
+  const entryStyles = new Set(fs.readdirSync(ROOT, {withFileTypes:true})
+    .filter(file => file.isFile() && file.name.endsWith('.css')).map(file => file.name));
+  for (const name of [...entryStyles, ...duatFiles('images/duat'), 'data/duat/lore-catalog.json']) {
     assetHash.set(name, contentHash(fs.readFileSync(path.join(ROOT, name))));
   }
   for (const [entry, html] of Object.entries(htmlByEntry)) processEntry(entry, html);
@@ -255,7 +262,7 @@ async function build() {
   const revision = process.env.GITHUB_SHA || execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
   fs.writeFileSync(path.join(OUT_DIR, 'release.json'), JSON.stringify({
     revision, builtAt: new Date().toISOString(), environment: process.env.GITHUB_REPOSITORY || 'local-preview',
-    assets: Object.fromEntries([...assetHash].filter(([name]) => name.includes('time-league') || name.includes('duat') || name.includes('dashboard-') || name.includes('lens-') || WORKERS.includes(name) || name === 'js/shared/reminder-unsubscribe.js' || name === 'js/shared/wire-status.js')),
+    assets: Object.fromEntries([...assetHash].filter(([name]) => entryStyles.has(name) || name.includes('time-league') || name.includes('duat') || name.includes('dashboard-') || name.includes('lens-') || WORKERS.includes(name) || name === 'js/shared/reminder-unsubscribe.js' || name === 'js/shared/wire-status.js')),
   }, null, 2) + '\n');
 
   const pct = rawBytes ? Math.round((1 - outBytes / rawBytes) * 100) : 0;

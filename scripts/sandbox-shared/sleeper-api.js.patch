@@ -1,0 +1,127 @@
+--- a/sleeper-api.js
++++ b/sleeper-api.js
+@@ -231,54 +231,106 @@
+ // One scorer for production projections and raw NFL lines. Missing settings are
+ // zero; explicit zero wins over aliases. Thresholds use the provider event count
+ // when supplied, otherwise the raw yardage. Unknown rules are reported, not used.
+-function calcFantasyPtsDetailed(stats, sc, position) {
+-  stats = stats || {}; sc = sc || {};
+-  const pos = String(position || stats.position || '').toUpperCase();
+-  const aliases = {
++  const fantasyAliases = {
+     idp_tkl: ['tkl'], idp_tkl_solo: ['tkl_solo'], idp_tkl_ast: ['tkl_ast'], idp_tkl_loss: ['tkl_loss'],
+     idp_sack: ['sack'], idp_int: ['int'], idp_qb_hit: ['qb_hit'], idp_ff: ['ff'],
+     idp_pass_def: ['pass_def'], idp_def_td: ['def_td'], idp_fum_rec: ['fum_rec'],
+-    idp_blk_kick: ['blk_kick'], idp_safe: ['safe'],
++    idp_blk_kick: ['blk_kick'], idp_safe: ['safe'], idp_sack_yd: ['sack_yd'],
++    idp_int_ret_yd: ['int_ret_yd'], idp_fum_ret_yd: ['fum_ret_yd'], idp_pass_def_3p: ['pass_def_3p'],
+   };
+-  const direct = new Set(('pass_yd pass_td pass_int pass_int_td pass_2pt pass_sack pass_cmp pass_att pass_inc pass_fd rush_yd rush_td rush_2pt rush_att rush_fd rec rec_yd rec_td rec_2pt rec_fd rec_tgt fum fum_lost fum_rec_td xpm xpmiss fgm fgm_yds fgmiss sack int ff fum_rec def_td safe blk_kick blk_kick_ret_yd fg_ret_yd sack_yd int_ret_yd fum_ret_yd def_pr_td def_kr_td def_2pt def_3_and_out def_4_and_stop def_forced_punts pts_allow yd_allow yds_allow st_td st_ff st_fum_rec st_tkl_solo kr_yd pr_yd def_st_td def_st_ff def_st_fum_rec def_st_tkl_solo idp_sack_yd idp_int_ret_yd idp_fum_ret_yd idp_pass_def_3p').split(' '));
++  const fantasyDirect = new Set(('pass_yd pass_td pass_int pass_int_td pass_2pt pass_sack pass_cmp pass_att pass_inc pass_fd rush_yd rush_td rush_2pt rush_att rush_fd rec rec_yd rec_td rec_2pt rec_fd rec_tgt fum fum_lost fum_rec_td xpm xpmiss fgm fgm_yds fgmiss sack int ff fum_rec def_td safe blk_kick blk_kick_ret_yd fg_ret_yd sack_yd int_ret_yd fum_ret_yd def_pr_td def_kr_td def_kr_yd def_pr_yd def_2pt def_3_and_out def_4_and_stop def_forced_punts pts_allow yd_allow yds_allow st_td st_ff st_fum_rec st_tkl_solo kr_yd pr_yd def_st_td def_st_ff def_st_fum_rec def_st_tkl_solo idp_sack_yd idp_int_ret_yd idp_fum_ret_yd idp_pass_def_3p').split(' '));
++  const fantasyDefenseKeys = new Map(Object.entries(fantasyAliases).flatMap(([key, names]) => names.map(name => [name, key])));
++function calcFantasyPtsDetailed(stats, sc, position, period = 'week') {
++  stats = stats || {}; sc = sc || {};
++  const pos = String(position || stats.position || '').trim().toUpperCase();
++  const defense = ['DEF', 'DST', 'D/ST'].includes(pos);
++  const idp = ['DL','DE','DT','NT','EDGE','ED','IDL','LB','ILB','OLB','MLB','DB','CB','S','SS','FS','IDP'].includes(pos);
++  const aggregate = period === 'season' || (period !== 'projection' && Number(stats.gp ?? stats.games_played) > 1);
++  const missing = [], aliases = fantasyAliases;
+   let points = 0; const unsupported = [];
+   const read = names => { for (const name of names) if (stats[name] != null && Number.isFinite(Number(stats[name]))) return Number(stats[name]); return 0; };
+   for (const [key, weight] of Object.entries(sc)) {
+     if (!Number.isFinite(Number(weight))) { unsupported.push(key); continue; }
+     if (Number(weight) === 0) continue;
+     let value;
++    if (key.startsWith('idp_') && pos && !idp) continue;
++    if (/^(pts_allow|yds?_allow|def_st_|def_pr_|def_kr_|def_2pt|def_3_and_out|def_4_and_stop|def_forced_punts)/.test(key) && pos && !defense) continue;
+     if (aliases[key]) {
+-      if (pos === 'DEF' || pos === 'DST') continue;
+       value = key === 'idp_tkl' && stats.idp_tkl == null && stats.tkl == null
+         ? read(['idp_tkl_solo','tkl_solo']) + read(['idp_tkl_ast','tkl_ast'])
+         : read([key, ...aliases[key]]);
+-    } else if (Object.values(aliases).some(names => names.includes(key))) {
+-      const canonical = Object.keys(aliases).find(k => aliases[k].includes(key));
+-      if (pos !== 'DEF' && pos !== 'DST' && Object.prototype.hasOwnProperty.call(sc, canonical)) continue;
+-      value = read([key, canonical]);
++    } else if (fantasyDefenseKeys.has(key)) {
++      const canonical = fantasyDefenseKeys.get(key);
++      // In mixed leagues unprefixed defensive rules score D/ST only.
++      if (pos && !defense || !pos && Object.prototype.hasOwnProperty.call(sc, canonical)) continue;
++      value = read([key]);
+     } else if (/^bonus_rec_(qb|rb|wr|te)$/i.test(key)) {
+-      value = pos === key.slice(10).toUpperCase() ? read(['rec']) : 0;
++      if (!pos && read([key, 'rec'])) missing.push(key);
++      value = pos === key.slice(10).toUpperCase() ? read([key, 'rec']) : 0;
+     } else if (/^bonus_(pass|rush|rec)_yd_\d+p?$/.test(key)) {
+       const match = key.match(/^bonus_(pass|rush|rec)_yd_(\d+)p?$/);
+-      value = stats[key] != null ? read([key]) : Number(read([match[1] + '_yd']) >= Number(match[2]));
++      // A total can cross a threshold without any one game crossing it.
++      const reached = read([match[1] + '_yd']) >= Number(match[2]);
++      if (aggregate && reached && stats[key] == null) missing.push(key);
++      value = stats[key] != null ? read([key]) : Number(!aggregate && reached);
+     } else if (/^(pts_allow|yds_allow|yd_allow|fgm|fgmiss)_\d+(_\d+|p)?$/.test(key)) {
+       const match = key.match(/^(pts_allow|yds_allow|yd_allow|fgm|fgmiss)_(\d+)(?:_(\d+)|(p))?$/);
+       if (stats[key] != null) value = read([key]);
+       else if (match[1] === 'pts_allow' || match[1] === 'yd_allow' || match[1] === 'yds_allow') {
+         const rawKeys = match[1] === 'pts_allow' ? ['pts_allow'] : [match[1], match[1] === 'yds_allow' ? 'yd_allow' : 'yds_allow'];
+-        value = rawKeys.every(k => stats[k] == null) ? 0 : Number(read(rawKeys) >= Number(match[2]) && (!!match[4] || read(rawKeys) <= Number(match[3] || match[2])));
++        const hasRaw = rawKeys.some(k => stats[k] != null);
++        // Reported bucket counts take precedence. Providers omit empty buckets.
++        if (aggregate && hasRaw && !Object.keys(stats).some(k => rawKeys.some(raw => k.startsWith(raw + '_')))) missing.push(key);
++        value = !aggregate && hasRaw ? Number(read(rawKeys) >= Number(match[2]) && (!!match[4] || read(rawKeys) <= Number(match[3] || match[2]))) : 0;
+       } else value = 0;
+       // 50+ and its split 50–59/60+ buckets are alternate encodings.
+       if ((key === 'fgm_50p' || key === 'fgmiss_50p') && (sc[key.replace('50p','50_59')] != null || sc[key.replace('50p','60p')] != null)) continue;
+     } else if (key === 'yds_allow' || key === 'yd_allow') value = read([key, key === 'yds_allow' ? 'yd_allow' : 'yds_allow']);
+-    else if (direct.has(key)) value = read([key]);
++    else if (fantasyDirect.has(key)) value = read([key]);
+     else { unsupported.push(key); continue; }
+     points += value * Number(weight);
+   }
+-  return { points: Math.round(points * 100) / 100, unsupported, supported: unsupported.length === 0 };
+-}
+-function calcFantasyPts(stats, sc, position) { return calcFantasyPtsDetailed(stats, sc, position).points; }
++  return { points: Math.round(points * 1e6) / 1e6, unsupported, missing, supported: !unsupported.length && !missing.length };
++}
++function calcFantasyPts(stats, sc, position, period) {
++  const result = calcFantasyPtsDetailed(stats, sc, position, period);
++  return result.supported ? result.points : null;
++}
+ calcFantasyPts.detailed = calcFantasyPtsDetailed;
++
++// Observed production is separate from a forecast. An unavailable observation
++// has no rate, while a played zero and negative points are both observations.
++calcFantasyPts.observed = function observed(stats, sc, position, context = {}) {
++  const { period = 'season', season, week } = context;
++  const absent = { points: null, ppg: null, games: null };
++  if (!stats || typeof stats !== 'object' || Array.isArray(stats)) return absent;
++  if (stats.season != null && season != null && String(stats.season) !== String(season)) return absent;
++  if (stats.week != null && (period !== 'week' || week != null && Number(stats.week) !== Number(week))) return absent;
++  const number = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
++  const native = stats._mflScoring;
++  const games = number(stats.gp ?? stats.games_played ?? native?.games);
++  if (games != null && (!Number.isInteger(games) || games <= 0)) return absent;
++  if (native) {
++    const key = JSON.stringify(Object.entries(sc || {}).sort(([a], [b]) => a.localeCompare(b)));
++    if (native.scoringKey !== key || season == null || String(native.season) !== String(season)
++        || (period === 'week' ? week == null || Number(native.week) !== Number(week) : native.week != null)) return absent;
++    const points = number(native.points);
++    const ppg = period === 'season' ? number(native.average) : null;
++    return { points, ppg, games };
++  }
++  if (context.nativeOnly) return absent;
++  const reported = Object.keys(stats).some(k => !['gp','games_played','season','season_type','week','player_id','team_id','game_id','gms_active'].includes(k) && number(stats[k]) != null);
++  if (!reported && !(period === 'week' && games === 1)) return absent;
++  let points;
++  if (sc == null) points = number(stats.pts_half_ppr ?? stats.pts_ppr ?? stats.pts_std);
++  else {
++    if (!Object.keys(sc).length) return absent;
++    const detail = calcFantasyPtsDetailed(stats, sc, position, period);
++    if (!detail.supported) return { ...absent, games, missing: detail.missing, unsupported: detail.unsupported };
++    points = detail.points;
++  }
++  return { points, games, ppg: games > 0 && points != null ? points / games : null };
++};
+
+ // ── Normalize traded picks: owner_id can be roster_id OR user_id ─
+ // Sleeper's /traded_picks API is ambiguous — detect which type and

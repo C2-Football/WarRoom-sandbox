@@ -23,6 +23,7 @@
         return clamp(nfl.display_week || nfl.week || state.currentWeek || league?.settings?.leg || 1);
     }
     function rosterPoints(row) {
+        if (/^(cancelled|canceled|postponed|suspended)$/i.test(row?.status)) return null;
         // An explicit replacement is the scored result, including zero and
         // penalties. A malformed replacement cannot verify the original score.
         return number(row?.custom_points ?? row?.points);
@@ -38,7 +39,7 @@
             delete individual[key];
         }
         return (raw, position, pid) => {
-            const team = ['DEF', 'DST', 'TEAM'].includes(position) || (!position && /^(?:TEAM_)?[A-Z]{2,3}$/.test(String(pid)));
+            const team = ['DEF', 'DST', 'D/ST', 'TEAM'].includes(String(position).toUpperCase()) || (!position && /^(?:TEAM_)?[A-Z]{2,3}$/.test(String(pid)));
             return calculate(raw, team ? rules : individual, team ? 'DEF' : position);
         };
     }
@@ -152,9 +153,15 @@
         return finish;
     }
 
-    function finishAssumption(row, projections) {
-        return (row?.starters || []).some(pid => projections?.[pid]?.availabilityUnknown
-            && projections[pid].conditionalPoints?.median != null) ? 'If questionable players play' : null;
+    function finishAssumption(row, projections, playersData, games) {
+        const normalize = team => { const key = String(team || '').toUpperCase(); return ({ WSH: 'WAS', JAC: 'JAX', LA: 'LAR', AZ: 'ARI', OAK: 'LV', SD: 'LAC' })[key] || key; };
+        return (row?.starters || []).some(pid => {
+            if (!projections?.[pid]?.availabilityUnknown || projections[pid].conditionalPoints?.median == null) return false;
+            if (!games) return true;
+            const team = normalize(playersData?.[pid]?.team);
+            const game = games.find(g => [normalize(g.home), normalize(g.away)].includes(team));
+            return !!game && ['live','upcoming'].includes(App.NflContext?.gameStatus?.(game));
+        }) ? 'If questionable players play' : null;
     }
 
     function groupRows(rows) {

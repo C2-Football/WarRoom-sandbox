@@ -76,7 +76,7 @@ function WrCommishCoefficientPanel({ coefficient, graph }) {
         return (
             <Section title="The Coefficient">
                 <div style={{ color: TEXT, fontSize: 'var(--co-readable-body, 0.78rem)', lineHeight: 1.5 }}>
-                    No members on the graph yet — The Coefficient builds itself from the leagues you commission once their rosters and scores load.
+                    No verified members.
                 </div>
             </Section>
         );
@@ -86,8 +86,7 @@ function WrCommishCoefficientPanel({ coefficient, graph }) {
         <Section title="The Coefficient" meta={meta}>
             {/* Hero framing: the one-line thesis, then the scale so 500 reads. */}
             <div style={{ marginBottom: '10px' }}>
-                <div style={{ color: TEXT, fontSize: '0.9rem', fontWeight: 600 }}>One rating per human — every league counted.</div>
-                <div style={{ ...microHdr, textTransform: 'none', letterSpacing: 0, marginTop: '2px' }}>All-play win rate on a 0–1000 scale · 500 = league-average human</div>
+                <div style={{ ...microHdr, textTransform: 'none', letterSpacing: 0, marginTop: '2px' }}>All-play win rate · 500 = 50%</div>
             </div>
 
             {/* Overlap strip: the cross-league network, real even in offseason. */}
@@ -141,7 +140,7 @@ function WrCommishCoefficientPanel({ coefficient, graph }) {
                                         ↳ <span style={{ color: TEXT }}>{pl.leagueName}</span>
                                         {pl.rating != null
                                             ? <span> — rating {pl.rating} · all-play {pl.apRecord} · h2h {h2h(pl.record)}</span>
-                                            : <span> — no scored weeks yet · h2h {h2h(pl.record)}</span>}
+                                            : <span> — all-play unavailable</span>}
                                     </div>
                                 )) : null}
                             </React.Fragment>
@@ -152,13 +151,10 @@ function WrCommishCoefficientPanel({ coefficient, graph }) {
                 // Offseason honesty: the network above is real, the table isn't
                 // until games count — never print a column of dashes as data.
                 <div style={{ color: TEXT, fontSize: 'var(--co-readable-body, 0.78rem)', lineHeight: 1.5, padding: '10px 0' }}>
-                    No all-play games counted yet — The Coefficient starts rating humans from the first scored week of the season.
+                    All-play unavailable.
                 </div>
             )}
 
-            <div style={{ ...microHdr, textTransform: 'none', letterSpacing: 0, marginTop: '10px' }}>
-                Discovered automatically from shared Sleeper accounts — all-play based, honest across different scoring.
-            </div>
         </Section>
     );
 }
@@ -167,7 +163,7 @@ function WrCommishCoefficientPanel({ coefficient, graph }) {
 // One card per commissioned league, each a self-contained page the export
 // capture can screenshot into a group chat. The card DOM id is the export
 // contract: 'wr-programme-<leagueId>' wraps exactly what should ship.
-function WrCommishProgrammePanel({ programmes, onExportAll }) {
+function WrCommishProgrammePanel({ programmes, onExportAll, onRetry }) {
     const GOLD = 'var(--gold, #d4af37)', SILVER = 'var(--silver, #9aa0a6)', TEXT = 'var(--text, #e8e8ea)';
     const PANEL = 'var(--panel, #15151b)', LINE = 'var(--ov-4, rgba(255,255,255,0.08))';
     const MONO = 'var(--font-mono, "JetBrains Mono", monospace)';
@@ -179,13 +175,17 @@ function WrCommishProgrammePanel({ programmes, onExportAll }) {
     const list = Array.isArray(programmes) ? programmes : [];
 
     const EMPTY_REASON = {
-        no_ledger: 'Weekly scores could not be loaded for this league.',
-        no_counted_weeks: 'No weeks in the books yet — this page prints after the first scored week.',
-        no_scores: 'No scores posted for the latest counted week yet.',
+        no_ledger: 'Weekly scores could not be loaded.',
+        no_counted_weeks: 'No verified scores.',
+        no_scores: 'No scores posted for the latest counted week.',
+        unavailable: 'Scores unavailable.',
+        partial: 'Incomplete scores.',
+        preseason: 'Season hasn’t started.',
+        loading: 'Loading scores…',
     };
 
     const fmtRec = (w, l, t) => w + '-' + l + (t ? '-' + t : '');
-    const num = n => Number(n || 0).toFixed(1); // toFixed(1) everywhere — mono columns misalign when 100 sits beside 98.4
+    const num = n => Number.isFinite(n) ? n.toFixed(2) : '—';
 
     const Card = ({ p }) => (
         <div style={{ background: PANEL, border: `1px solid ${LINE}`, borderRadius: 'var(--card-radius-sm, 8px)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
@@ -198,11 +198,12 @@ function WrCommishProgrammePanel({ programmes, onExportAll }) {
 
                 {p.empty ? (
                     <div style={{ color: TEXT, fontSize: 'var(--co-readable-small, 0.76rem)', lineHeight: 1.5 }}>
-                        {EMPTY_REASON[p.reason] || 'Nothing to print for this league yet.'}
+                        {EMPTY_REASON[p.reason] || EMPTY_REASON.unavailable}
+                        {p.reason === 'partial' && p.missingWeeks?.length ? ' Missing ' + p.missingWeeks.map(w => 'W' + w).join(', ') : null}
                     </div>
                 ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                        <div style={{ color: TEXT, fontSize: 'var(--co-readable-body, 0.82rem)', fontWeight: 600, lineHeight: 1.4 }}>{p.headline}</div>
+                        {p.results?.length > 0 && <div style={{ color: TEXT, fontSize: 'var(--co-readable-body, 0.82rem)', fontWeight: 600, lineHeight: 1.4 }}>{p.headline}</div>}
 
                         {p.results && p.results.length ? (
                             <div>
@@ -252,6 +253,7 @@ function WrCommishProgrammePanel({ programmes, onExportAll }) {
 
             {/* Export sits OUTSIDE the captured id — a button in the PNG would
                 read like a broken screenshot in the group chat. */}
+            {p.empty && !['loading','preseason'].includes(p.reason) && onRetry && <button type="button" style={{...goldBtn,minHeight:44}} onClick={onRetry} aria-label={'Retry scores for ' + p.leagueName}>Retry scores</button>}
             {window.wrExport && !p.empty ? (
                 <div style={{ padding: '8px 14px', borderTop: `1px solid ${LINE}` }}>
                     <button onClick={() => window.wrExport.capture(document.getElementById('wr-programme-' + p.leagueId), 'programme-' + p.leagueId)} style={goldBtn}>
@@ -265,22 +267,18 @@ function WrCommishProgrammePanel({ programmes, onExportAll }) {
     return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-                <div>
-                    <h2 className="co-section-title">Matchday Programme</h2>
-                    <div style={{ color: TEXT, fontSize: '0.9rem', fontWeight: 600, marginTop: '2px' }}>One button. Every group chat.</div>
-                </div>
                 {typeof onExportAll === 'function' && list.some(p => !p.empty) ? (
                     <button onClick={() => onExportAll()} style={goldBtn}>Export All</button>
                 ) : null}
             </div>
 
             {list.length ? (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '14px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: '14px' }}>
                     {list.map((p, i) => <Card key={p.leagueId || i} p={p} />)}
                 </div>
             ) : (
                 <div style={{ background: PANEL, border: `1px solid ${LINE}`, borderRadius: 'var(--card-radius-sm, 8px)', padding: '14px 16px', color: TEXT, fontSize: 'var(--co-readable-body, 0.78rem)', lineHeight: 1.5 }}>
-                    No commissioned leagues to print — the programme composes one page per league you run, from its latest scored week.
+                    No commissioned leagues to print.
                 </div>
             )}
         </div>

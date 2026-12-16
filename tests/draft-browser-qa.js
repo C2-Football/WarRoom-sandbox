@@ -238,7 +238,8 @@ async function main() {
     process.stdout.write('.');
 
     await clickTopDraftView(desktop, 'Big Board');
-    await desktop.waitForFunction(() => /Draft Big Board/i.test(document.body.innerText), null, { timeout: 45000 });
+    await desktop.locator('[data-draft-pid]').first().waitFor({ state: 'visible', timeout: 45000 });
+    if (/Draft Big Board/i.test(await desktop.locator('body').innerText())) failures.push('big-board@1365: repeated active tab heading');
     const boardSnap = await assertNoOverflow(desktop, 'big-board@1365', failures);
     const boardTextLower = boardSnap.text.toLowerCase();
     ['Default Board', 'AI Recommended', 'User Board'].forEach(text => {
@@ -313,7 +314,7 @@ async function main() {
       await mobile.goto(`${baseUrl}${BASE_PATH}?dev=true&user=${USER}#league=${LEAGUE_ID}&tab=draft`, {
         waitUntil: 'domcontentloaded', timeout: 45000,
       });
-      await mobile.getByRole('button', { name: 'Open all views', exact: true }).click();
+      await mobile.getByRole('button', { name: 'More · Open all views', exact: true }).click();
       await mobile.getByRole('dialog').getByRole('button', { name: 'Mock draft', exact: true }).click();
       await mobile.locator('.draft-setup-start').waitFor({ state: 'visible', timeout: 25000 });
       const mobileSnap = await assertNoOverflow(mobile, `mock-draft-center@${width}`, failures);

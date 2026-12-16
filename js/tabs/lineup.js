@@ -162,9 +162,8 @@ function MatchupBreakdown({ matchup, comparison, week, pro, pmeta, upgrade, comp
         {reviewControls}
         {pro && !actualMode && benchmarkContext && Basis?.comparison && <div className="gd-matchup-benchmark-tools"><select aria-label="Matchup point comparison basis" value={basis} onChange={event => setBenchmarkChoice({ scope, basis: ['average', 'idp-average'].includes(event.target.value) ? event.target.value : 'projected' })}><option value="projected">Projected</option><option value="average">Avg points</option>{hasIdp && <option value="idp-average">IDP avg</option>}</select>{empirical && nativeAverages && !prepared && <span role="status">Loading averages…</span>}</div>}
         <div className="gd-matchup-heading">
-            <div><div className="gd-matchup-eyebrow">Week {week} · {actualMode ? comparison.headerLabel : empirical ? basisLabel : reviewing ? 'Submitted lineup projections' : 'Matchup outlook'}</div><h2>vs {oppName}</h2>
-                {!compact && !empirical && <p data-mobile-caption>{reviewing ? 'Submitted starters · actual points against their saved projections' : 'Projected points · your lineup plan vs their ' + (pro ? 'optimal' : 'current') + ' lineup'}</p>}
-                <div className="gd-matchup-totals"><span><strong>{actualMode ? actualFmt(myTotal) : fmt(myTotal)}</strong><small>You</small>{actualMode && <small>Proj {fmt(comparison.projectedMine)}</small>}</span><span className="gd-matchup-versus">vs</span><span><strong>{actualMode ? actualFmt(theirTotal) : fmt(theirTotal)}</strong><small>Them</small>{actualMode && <small>Proj {fmt(comparison.projectedTheirs)}</small>}</span></div>
+            <div><div className="gd-matchup-eyebrow">{!reviewControls && <>Week {week} · </>}{actualMode ? comparison.headerLabel : empirical ? basisLabel : reviewing ? 'Submitted lineup projections' : compact ? 'Matchup outlook' : 'Projected points · your lineup plan vs their ' + (pro ? 'optimal' : 'current') + ' lineup'}</div><h2>vs {oppName}</h2>
+                <div className="gd-matchup-totals"><span><strong>{actualMode ? actualFmt(myTotal) : fmt(myTotal)}</strong><small>You</small>{actualMode && Number.isFinite(comparison.projectedMine) && <small>Proj {fmt(comparison.projectedMine)}</small>}</span><span className="gd-matchup-versus">vs</span><span><strong>{actualMode ? actualFmt(theirTotal) : fmt(theirTotal)}</strong><small>Them</small>{actualMode && Number.isFinite(comparison.projectedTheirs) && <small>Proj {fmt(comparison.projectedTheirs)}</small>}</span></div>
             </div>
             {pro && !reviewing && !empirical ? <div className={'gd-matchup-odds is-' + tone(margin)}><strong>{fc.winPct == null ? '—' : fc.winPct + '%'}</strong><span>Win probability</span><small>{margin == null ? 'Forecast unavailable' : margin === 0 ? 'Even projection' : fmt(Math.abs(margin)) + ' pts ' + (margin > 0 ? 'ahead' : 'behind')}</small></div> : null}
         </div>
@@ -172,12 +171,12 @@ function MatchupBreakdown({ matchup, comparison, week, pro, pmeta, upgrade, comp
         {pro ? <React.Fragment>
             {!compact && !reviewing && !empirical && <p className="gd-matchup-context">Their current lineup: {fmt(matchup?.oppCurTotal)} · Optimal: {fmt(matchup?.oppIdealTotal)}{Number.isFinite(matchup?.oppCurTotal) && matchup.oppIdealTotal - matchup.oppCurTotal > 0.5 ? <span> · {fmt(matchup.oppIdealTotal - matchup.oppCurTotal)} projected points on their bench</span> : null}</p>}
             <div className="gd-matchup-focus" aria-label="Matchup key edges">
-                <div className="is-ahead"><small>{actualMode ? 'Actual edge' : 'Your biggest edge'}</small><strong>{best ? best.pos + ' +' + fmt(best.delta) : incomplete ? 'Incomplete data' : actualMode ? 'No lead yet' : empirical ? 'No benchmark edge' : 'No projected edge'}</strong><span data-mobile-caption>{actualMode ? 'Points scored so far' : best ? 'Your strongest position advantage' : 'Look for gains in the close slots'}</span></div>
-                <div className="is-behind"><small>{actualMode ? 'Actual gap' : 'Biggest gap'}</small><strong>{toughest ? toughest.pos + ' −' + fmt(Math.abs(toughest.delta)) : incomplete ? 'Incomplete data' : actualMode ? 'No deficit' : empirical ? 'No benchmark deficit' : 'No projected deficit'}</strong><span data-mobile-caption>{actualMode ? 'Points scored so far' : toughest ? 'Their strongest position advantage' : incomplete ? empirical ? 'Some benchmarks are unavailable' : 'Some projections are unavailable' : 'No position group trails'}</span></div>
-                <div className="is-close"><small>{actualMode ? 'Final vs pregame' : 'Close contests'}</small><strong>{actualMode ? comparison.myDelta == null ? comparison.allFinal ? 'No baseline' : 'In progress' : (comparison.myDelta > 0 ? '+' : '') + fmt(comparison.myDelta) : close.length + ' ' + (close.length === 1 ? 'slot' : 'slots')}</strong><span data-mobile-caption>{actualMode ? comparison.myDelta == null ? 'Player results below' : 'Your submitted lineup' : empirical ? 'Within 2 benchmark points' : 'Within 2 projected points'}</span></div>
+                <div className="is-ahead"><small>{actualMode ? 'Actual edge' : 'Your biggest edge'}</small><strong>{best ? best.pos + ' +' + fmt(best.delta) : incomplete ? 'Incomplete data' : actualMode ? 'No lead yet' : empirical ? 'No benchmark edge' : 'No projected edge'}</strong></div>
+                <div className="is-behind"><small>{actualMode ? 'Actual gap' : 'Biggest gap'}</small><strong>{toughest ? toughest.pos + ' −' + fmt(Math.abs(toughest.delta)) : incomplete ? 'Incomplete data' : actualMode ? 'No deficit' : empirical ? 'No benchmark deficit' : 'No projected deficit'}</strong></div>
+                <div className="is-close"><small>{actualMode ? 'Final vs pregame' : 'Close contests'}</small><strong>{actualMode ? comparison.myDelta == null ? comparison.allFinal ? 'No baseline' : 'In progress' : (comparison.myDelta > 0 ? '+' : '') + fmt(comparison.myDelta) : close.length + ' ' + (close.length === 1 ? 'slot' : 'slots')}</strong>{!actualMode && <span>{empirical ? 'Within 2 benchmark points' : 'Within 2 projected points'}</span>}</div>
             </div>
             <div className="gd-matchup-section-heading"><h3>Position strength</h3><button type="button" className="gd-matchup-show-all" aria-pressed={allOpen} aria-controls={listId} disabled={!expandable.length} onClick={() => setExpanded({ scope, groups: allOpen ? [] : expandable.map(row => row.key) })}>{allOpen ? 'Hide all players' : 'Show all players'}</button></div>
-            <p data-mobile-caption className="gd-matchup-position-help">{actualMode ? 'Actual and projection side by side · tap a row for players.' : 'By lineup slot · tap a row for players. You lead ' + leads + ' of ' + rows.length + ' slots.'}</p>
+            {!actualMode && <p className="gd-matchup-position-help">You lead {leads} of {rows.length} slots.</p>}
             <div className="gd-position-legend"><span>You ◀</span><span>▶ Opponent</span></div>
             <div className="gd-position-list" id={listId}>{positions.map((position, groupIndex) => {
                 const open = openGroups.includes(position.key), detailId = listId + '-group-' + groupIndex;
@@ -387,7 +386,7 @@ function MyLineupTab({
         ? (pro ? '50px minmax(0,1fr) 54px 34px' : '50px minmax(0,1fr) 54px')
         : (pro ? '50px minmax(0,1fr) 58px 50px 48px 38px 38px' : '50px minmax(0,1fr) 58px 48px 38px 38px');
     const SLOT_DISPLAY_ORDER = { QB: 1, RB: 2, WR: 3, TE: 4, REC_FLEX: 5, FLEX: 6, WRTQ: 7, SUPER_FLEX: 8, K: 20, DEF: 21, IDP_FLEX: 30, DL: 31, LB: 32, DB: 33, WILDCARD: 40 };
-    const BENCH = new Set(['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'RES']);
+    const BENCH = SS?.BENCH_SLOTS || new Set(['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'RES', 'RESERVE']);
 
     function pmeta(pid) {
         const p = (playersData && playersData[pid]) || {};
@@ -397,9 +396,9 @@ function MyLineupTab({
     }
     const weekNavigator = <div className="gd-week-nav" aria-label="Lineup week navigation">
         <button type="button" aria-label="Previous lineup week" disabled={planningWeek <= liveWeek} onClick={() => setWeekChoice({ scope: leagueScope, week: planningWeek - 1 })}>‹</button>
-        <label><span>Lineup week</span><select aria-label="Lineup week" aria-describedby="gd-lineup-week-context" value={planningWeek} onChange={event => setWeekChoice({ scope: leagueScope, week: Number(event.target.value) })}>
-            {Array.from({ length: 19 - liveWeek }, (_, index) => liveWeek + index).map(week => <option key={week} value={week}>{isPhone ? 'Wk ' : 'Week '}{week}{week === liveWeek ? (isPhone ? ' · Current' : ' · This week') : ''}</option>)}
-        </select><small data-mobile-caption={!isFutureWeek || undefined} id="gd-lineup-week-context">{isFutureWeek ? 'Future lineup · saved on this device' : 'This week’s lineup'}</small></label>
+        <label><span>Lineup week</span><select aria-label="Lineup week" aria-describedby={isFutureWeek ? 'gd-lineup-week-context' : undefined} value={planningWeek} onChange={event => setWeekChoice({ scope: leagueScope, week: Number(event.target.value) })}>
+            {Array.from({ length: 19 - liveWeek }, (_, index) => liveWeek + index).map(week => <option key={week} value={week}>{isPhone ? 'Wk ' : 'Week '}{week}{week === liveWeek ? (isPhone ? ' · Now' : ' · This week') : ''}</option>)}
+        </select>{isFutureWeek && <small id="gd-lineup-week-context">Future lineup · saved on this device</small>}</label>
         <button type="button" aria-label="Next lineup week" disabled={planningWeek >= 18} onClick={() => setWeekChoice({ scope: leagueScope, week: planningWeek + 1 })}>›</button>
     </div>;
     const gradeColor = g => (g === 'A' ? GREEN : g === 'B' ? GOLD : g === 'C' ? SILVER : g === 'D' ? AMBER : RED);
@@ -440,7 +439,7 @@ function MyLineupTab({
     const cleanPlan = plan => {
         const next = {}, seen = new Set();
         const active = new Set((myRoster?.players || []).map(String));
-        const reserves = new Set([...(myRoster?.reserve || []), ...(myRoster?.taxi || [])].map(String));
+        const reserves = new Set([...(myRoster?.reserve || []), ...(myRoster?.ir || []), ...(myRoster?.taxi || [])].map(String));
         startingSlots.forEach(sl => {
             const pid = plan?.[sl.idx] == null ? '' : String(plan[sl.idx]);
             if (!pid || !active.has(pid) || reserves.has(pid) || seen.has(pid)) return;
@@ -513,7 +512,7 @@ function MyLineupTab({
         if (!review || String(workingAssign[slot.idx] || '') !== String(review.outgoingPid || '')) return null;
         const pid = String(review.incomingPid);
         if (!(myRoster?.players || []).map(String).includes(pid)
-            || [...(myRoster?.reserve || []), ...(myRoster?.taxi || [])].map(String).includes(pid)
+            || [...(myRoster?.reserve || []), ...(myRoster?.ir || []), ...(myRoster?.taxi || [])].map(String).includes(pid)
             || Object.values(workingAssign).map(String).includes(pid)
             || isByePlayer(pid)
             || ['O', 'OUT', 'IR', 'PUP', 'SUS', 'SUSPENDED', 'DNP', 'NA', 'COV'].includes(String(playersData?.[pid]?.injury_status || '').toUpperCase())
@@ -544,14 +543,14 @@ function MyLineupTab({
     // matchup multipliers, and GM strategy must not reorder rolling averages.
     const formOptimal = React.useMemo(() => {
         if (!SS?.optimalLineupWeekly) return { starters: [], total: 0 };
-        const reserves = new Set([...(myRoster?.reserve || []), ...(myRoster?.taxi || [])].map(String));
+        const reserves = new Set([...(myRoster?.reserve || []), ...(myRoster?.ir || []), ...(myRoster?.taxi || [])].map(String));
         const pool = (myRoster?.players || []).map(String).filter(pid => !reserves.has(pid)).map(pid => ({
-            pid, pos: pmeta(pid).pos, pts: formPts(pid),
+            pid, pos: pmeta(pid).pos, position: playersData?.[pid]?.position, fantasy_positions:playersData?.[pid]?.fantasy_positions, pts: formPts(pid),
             available: result?.projections?.[pid]?.available !== false && SS.availability(injuryOf(pid)).available && gameState(pid) === 'upcoming',
         }));
-        return SS.optimalLineupWeekly(pool, currentLeague?.roster_positions || []);
+        return SS.optimalLineupWeekly(pool, currentLeague?.roster_positions || [], myRoster || {});
     }, [myRoster, currentLeague, playersData, result, formWindow, ctxTick, nflGames]);
-    const formComplete = startingSlots.length > 0 && formOptimal.starters.length === startingSlots.length;
+    const formComplete = formOptimal.complete !== false && startingSlots.length > 0 && formOptimal.starters.length === startingSlots.length;
     const canOptimize = optimizerAvailable && formComplete;
     const missingPlanForm = startingSlots.some(sl => formPts(workingAssign[sl.idx]) == null);
     const objPts = pid => formPts(pid) ?? 0;
@@ -955,7 +954,7 @@ function MyLineupTab({
         reviewComparison.oppName = roster?.metadata?.team_name || user?.metadata?.team_name || user?.display_name || (reviewWeek === planningWeek ? liveOpponentName : 'Team ' + reviewComparison.rosterIds[1]);
         reviewComparison.updatedAt = reviewScores.updatedAt;
     }
-    const reviewNavigator = <div className="gd-review-navigation"><label>Matchup week<select aria-label="Matchup week" value={reviewWeek} onChange={event => setReviewChoice({ scope: forecastContextKey, week: Number(event.target.value) })}>{Array.from({ length: planningWeek }, (_, i) => i + 1).map(value => <option key={value} value={value}>Week {value}{value === liveWeek ? ' · Current' : value < liveWeek ? ' · Review' : ''}</option>)}</select></label><button type="button" disabled={!reviewScores.supported || ['loading', 'refreshing'].includes(reviewScores.status)} onClick={() => reviewScores.refresh?.()}>Refresh scores</button></div>;
+    const reviewNavigator = <div className="gd-review-navigation"><label><select aria-label="Matchup week" value={reviewWeek} onChange={event => setReviewChoice({ scope: forecastContextKey, week: Number(event.target.value) })}>{Array.from({ length: planningWeek }, (_, i) => i + 1).map(value => <option key={value} value={value}>Week {value}{value === liveWeek ? ' · Current' : value < liveWeek ? ' · Review' : ''}</option>)}</select></label><button type="button" disabled={!reviewScores.supported || ['loading', 'refreshing'].includes(reviewScores.status)} onClick={() => reviewScores.refresh?.()}>Refresh scores</button></div>;
     const awaitingScores = standardLeague && liveTotal == null && liveOpponentTotal == null;
     const mobileScoreStatus = liveScores.error ? (awaitingScores ? 'Scores unavailable' : 'Last available scores')
         : liveScores.status === 'loading' ? 'Loading scores'
@@ -993,13 +992,19 @@ function MyLineupTab({
                 setGdView(id === 'odds' ? 'odds' : 'week');
             }}>{label}</button>)}</div>;
     }
+    const openBreakdown = standardLeague && !rosterView && phoneView !== 'matchup' && liveOpponent;
+    const scoreRows = <>
+        {window.App.SportsScore.team({ league: currentLeague, rosterId: myRoster?.roster_id, name: homeTeamName || 'Your team', actual: liveTotal })}
+        {liveOpponent && window.App.SportsScore.team({ league: currentLeague, rosterId: liveOpponent.roster_id, name: liveOpponentName, actual: liveOpponentTotal })}
+    </>;
     const mobileScoreboard = (
         <section className="gd-scoreboard" aria-label="Week matchup score">
-            <div className="gd-eyebrow">Week {liveWeek} · {mobileScoreStatus}</div>
-            <div className="gd-scoreboard-sides">
-                <div><span className="gd-team-name">{homeTeamName || 'Your team'}</span><strong>{liveTotal == null ? '—' : liveTotal.toFixed(2)}</strong></div>
-                {liveOpponent ? <React.Fragment><span className="gd-versus" aria-hidden="true">vs</span><div><span className="gd-team-name">{liveOpponentName}</span><strong>{liveOpponentTotal == null ? '—' : liveOpponentTotal.toFixed(2)}</strong></div></React.Fragment> : null}
-            </div>
+            <div className="gd-eyebrow">{rosterView && <>Week {liveWeek} · </>}{mobileScoreStatus}</div>
+            {openBreakdown ? <button type="button" className="gd-scoreboard-sides sports-open-matchup" onClick={() => {
+                setReviewChoice({ scope: forecastContextKey, week: liveWeek });
+                setPhoneView('matchup');
+            }}>{scoreRows}<span className="sports-matchup-link">Matchup <span aria-hidden="true">→</span></span></button>
+                : <div className="gd-scoreboard-sides">{scoreRows}</div>}
             <div className="gd-score-update">
                 <span>{liveScores.error ? 'Refresh failed · check your platform.' : liveScores.updatedAt ? (awaitingScores ? 'Checked ' : 'Updated ') + new Date(liveScores.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : liveScores.supported ? 'Waiting for this week’s scoring.' : 'Follow scoring on your league platform.'}</span>
                 {liveScores.supported && liveScores.refresh ? <button type="button" onClick={() => liveScores.refresh()} aria-label="Refresh scores">Refresh</button> : null}
@@ -1023,7 +1028,7 @@ function MyLineupTab({
         const slots = startingSlots.length ? startingSlots : platformStarters.map((pid, idx) => ({ idx, slotName: 'START', elig: [] }));
         const assigned = startingSlots.length ? workingAssign : Object.fromEntries(platformStarters.map((pid, idx) => [idx, pid]));
         const used = new Set(Object.values(assigned).map(String));
-        const reserves = new Set([...(myRoster?.reserve || []), ...(myRoster?.taxi || [])].map(String));
+        const reserves = new Set([...(myRoster?.reserve || []), ...(myRoster?.ir || []), ...(myRoster?.taxi || [])].map(String));
         const fmt = (value, places = 1) => Number.isFinite(value) ? value.toFixed(places) : '—';
         const statusLabel = pid => {
             const game = gameFor(pid), state = gameState(pid);
@@ -1053,7 +1058,7 @@ function MyLineupTab({
             <div className="roster-lineup-heading"><div><div className="gd-eyebrow">Week {liveWeek}</div><h2>Starting lineup</h2></div>
                 <div className="roster-lineup-form" aria-label="Player form window">{[['L3', 3], ['L5', 5], ['L8', 8], ['SZN', 'season']].map(([label, value]) => <button type="button" key={label} aria-pressed={formWindow === value} onClick={() => setFormWindow(value)}>{label}</button>)}</div>
             </div>
-            <p data-mobile-caption className="roster-lineup-hint">{tracking ? 'Started players are locked. You can still plan changes for later games.' : 'Plan your starters here. Live scores appear when games begin.'} {isMfl ? 'Set your final lineup on MFL.' : 'Set your final lineup on your league platform.'}</p>
+            <p data-mobile-caption className="roster-lineup-hint">{tracking ? 'Started players are locked. You can still plan changes for later games.' : 'Live scores start at kickoff.'} {isMfl ? 'Set your final lineup on MFL.' : 'Set your final lineup on your league platform.'}</p>
             <div className="roster-lineup-actions">
                 {pro ? <button type="button" className="gd-primary" disabled={!canOptimize} onClick={applyOptimal}>Apply Optimal</button> : null}
                 <span>{formWinLabel} PPG · {workingTotal.toFixed(1)} lineup total{missingPlanForm ? ' · partial' : ''}</span>
@@ -1154,7 +1159,7 @@ function MyLineupTab({
                 {trackingLineup ? mobileScoreboard : null}
                 <div style={{ padding: '32px 12px', textAlign: 'center', maxWidth: '520px', margin: '0 auto' }}>
                 <div style={{ fontSize: '1.1rem', color: GOLD, fontWeight: 600, marginBottom: '10px', letterSpacing: '0.04em' }}>{isPhone ? 'Projections unavailable' : 'LINEUP COMMAND CENTER'}</div>
-                <div>{isPhone ? 'Lineup planning will appear when weekly projections load.' : "No weekly projections yet. This lights up in-season once roster and stat data are synced — start/sit guidance is built from each player's role, recent form, and matchup, scored through your league's exact settings."}</div>
+                <div>Weekly projections unavailable.</div>
                 </div>
                 {!isPhone && scoreReview}
                 </>}
@@ -1166,9 +1171,8 @@ function MyLineupTab({
     const projOf = pid => (pid && result.projections[pid]) || null;
 
     // Roster pools.
-    const resSet = new Set((myRoster && myRoster.reserve) || []);
-    const taxiSet = new Set((myRoster && myRoster.taxi) || []);
-    const activeIds = ((myRoster && myRoster.players) || []).filter(id => id && !resSet.has(id) && !taxiSet.has(id)).map(String);
+    const inactive = new Set([...(myRoster?.reserve || []), ...(myRoster?.ir || []), ...(myRoster?.taxi || [])].map(String));
+    const activeIds = (myRoster?.players || []).filter(Boolean).map(String).filter(id => !inactive.has(id));
     const usedPids = new Set(Object.values(workingAssign).filter(Boolean).map(String));
 
     function eligibleFor(slot) {
@@ -1201,7 +1205,7 @@ function MyLineupTab({
     function PlayerCells({ pid }) {
         if (!pid) {
             return (<React.Fragment>
-                <span style={{ color: SILVER, opacity: 0.6, fontStyle: 'italic' }}>Empty — tap to set</span>
+                <span style={{ color: SILVER, opacity: 0.6, fontStyle: 'italic' }}>Empty</span>
                 <span />{pro ? <span /> : null}{!isPhone ? <React.Fragment><span /><span /><span /></React.Fragment> : null}
             </React.Fragment>);
         }
@@ -1679,9 +1683,16 @@ function MyLineupTab({
         // original slot index and the saved/submitted assignments stay intact.
         const sortedDispSlots = phoneSort.key ? [...dispSlots].sort((a, b) => comparePlayerIds(workingAssign[a.idx], workingAssign[b.idx], phoneSort)) : dispSlots;
         const SortHeader = metricsApi?.SortHeader;
-        const sortHeader = picker => SortHeader ? <SortHeader groupMetrics columns={sortColumns} sort={picker ? pickerSort : phoneSort}
-            onSort={key => changePlayerSort(key, picker)} className={picker ? 'gd-picker-sort-heading' : 'gd-player-sort-heading'}
-            style={{ gridTemplateColumns: 'minmax(105px,1fr) repeat(' + metricKeys.length + ',minmax(33px,.44fr))' }} /> : null;
+        const sortHeader = picker => {
+            if (!SortHeader) return null;
+            const current = picker ? pickerSort : phoneSort;
+            const label = current.key === 'name' ? 'Player' : sortColumns.find(col => col.key === current.key)?.label;
+            return <details className="gd-sort-controls">
+                <summary>{label ? 'Sort · ' + label + (current.dir > 0 ? ' ↑' : ' ↓') : 'Sort players'}</summary>
+                <SortHeader groupMetrics columns={sortColumns} sort={current}
+                    onSort={key => changePlayerSort(key, picker)} className={picker ? 'gd-picker-sort-heading' : 'gd-player-sort-heading'} />
+            </details>;
+        };
 
         // Phone rows keep the projection and selected-window PPG visible together.
         // A tap opens eligible replacements and deeper matchup/form context.
@@ -1690,7 +1701,7 @@ function MyLineupTab({
             const slotLabel = sl.slotName.replace('_', ' ');
             const open = openSlot === sl.idx;
             if (!pid) {
-                return <MobilePlayerRow key={sl.idx} pos={SLOT_SHORT[sl.slotName] || sl.slotName} name="Empty — tap to set" tag={slotLabel}
+                return <MobilePlayerRow key={sl.idx} pos={SLOT_SHORT[sl.slotName] || sl.slotName} name="Empty" tag={slotLabel}
                     slots={playerMetricSlots(null)} accent={open ? 'gold' : undefined}
                     onClick={() => setOpenSlot(open ? null : sl.idx)} />;
             }
@@ -1765,7 +1776,7 @@ function MyLineupTab({
                     {openSl ? (
                         <div className="gd-mobile-sheet" style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '8px 14px 4px' }}>
                             {lensReviewNote(openSl)}
-                            <div className="mc-swap-summary"><span>SIT</span><strong>{openPid ? pmeta(openPid).name : 'Empty slot'}</strong><small data-mobile-caption>Choose the player to START below</small></div>
+                            <div className="mc-swap-summary"><span>SIT</span><strong>{openPid ? pmeta(openPid).name : 'Empty slot'}</strong></div>
                             {metricPreference && <window.WR.PlayerMetrics.Picker preference={metricPreference} />}
                             <div className="wr-seg">
                                 {[['L3', 3], ['L5', 5], ['L8', 8], ['SZN', 'season']].map(opt => (
@@ -1780,7 +1791,7 @@ function MyLineupTab({
                                     {' · Lo '}<span style={{ color: SILVER, fontWeight: 700 }}>{openFs.low.toFixed(1)}</span>
                                 </div>
                             ) : null}
-                            <div data-mobile-caption style={{ fontFamily: MONO, fontSize: MICRO, letterSpacing: '0.05em', color: SILVER, textTransform: 'uppercase' }}>Eligible for {openSl.slotName.replace('_', ' ')} — tap to start</div>
+                            <div data-mobile-caption style={{ fontFamily: MONO, fontSize: MICRO, letterSpacing: '0.05em', color: SILVER, textTransform: 'uppercase' }}>Eligible for {openSl.slotName.replace('_', ' ')}</div>
                             {sortHeader(true)}
                             {openElig.map(pickRow)}
                             {!openElig.length ? <div style={{ color: SILVER, fontSize: '0.74rem', opacity: 0.7 }}>No eligible bench players.</div> : null}
@@ -1915,7 +1926,7 @@ function MyLineupTab({
                 </div>
             ) : null}
 
-            <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '1fr 300px', gap: '16px', alignItems: 'start' }}>
+            <div className="gd-plan-layout" style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '1fr 300px', gap: '16px', alignItems: 'start' }}>
                 <div style={{ minWidth: 0 }}>
                     {renderMflPush()}
                     {/* Hero — Pro: Your lineup vs Optimal. Free: raw working total
@@ -1923,35 +1934,11 @@ function MyLineupTab({
                         optimal total / bench delta are optimizer outputs. */}
                     <div style={{ background: PANEL, border: `1px solid ${LINE}`, borderRadius: 'var(--card-radius-sm, 8px)', padding: '18px 20px', marginBottom: '14px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
-                    <div>
-                        <div style={{ fontSize: '0.72rem', letterSpacing: '0.08em', color: SILVER, fontWeight: 600 }}>WEEK {result.week} · GAME DAY CENTRAL</div>
-                        {pro ? (
-                            <React.Fragment>
-                                <div style={{ fontSize: '1.45rem', fontWeight: 700, color: isOptimal ? GREEN : GOLD, marginTop: '6px' }}>
-                                    {!optimizerAvailable ? 'Lineup planning · ' + formWinLabel + ' PPG' : !formComplete ? 'More game history needed' : missingPlanForm ? 'Some averages are missing' : planUnavailable ? 'Replace unavailable starters' : isOptimal ? 'Lineup is optimal' : `${benchPts.toFixed(1)} ${formWinLabel} PPG below optimal`}
-                                </div>
-                                <div style={{ color: SILVER, fontSize: '0.82rem', marginTop: '4px' }}>
-                                    Your lineup {workingTotal.toFixed(1)}{missingPlanForm ? ' (partial)' : ''} · Optimal {formComplete ? optimalTotal.toFixed(1) : '—'} {formWinLabel} PPG
-                                </div>
-                            </React.Fragment>
-                        ) : (
-                            <React.Fragment>
-                                <div style={{ fontSize: '1.45rem', fontWeight: 700, color: GOLD, marginTop: '6px' }}>
-                                    Your lineup {workingTotal.toFixed(1)} {formWinLabel} PPG
-                                </div>
-                                <div style={{ color: SILVER, fontSize: '0.82rem', marginTop: '4px' }}>
-                                    Tap a slot below to set your starters — the total updates live.
-                                </div>
-                            </React.Fragment>
-                        )}
+                    <div className="gd-plan-total">
+                        <strong>Your lineup {workingTotal.toFixed(1)} {formWinLabel} PPG{missingPlanForm ? ' · partial' : ''}</strong>
+                        {pro && <div>{!optimizerAvailable ? null : !formComplete ? 'More game history needed' : missingPlanForm ? 'Some averages are missing' : planUnavailable ? 'Replace unavailable starters' : isOptimal ? 'Lineup is optimal' : `Optimal ${optimalTotal.toFixed(1)} · ${benchPts.toFixed(1)} PPG difference`}</div>}
                     </div>
-                    <div style={{ textAlign: 'right' }}>
-                        {pro ? (
-                            <React.Fragment>
-                                <div style={{ fontSize: '0.66rem', color: SILVER, letterSpacing: '0.06em' }}>OPTIMIZING FOR</div>
-                                <div style={{ fontSize: '0.82rem', color: GOLD, fontWeight: 600, marginTop: '3px' }}>{formWinLabel} · Rolling average</div>
-                            </React.Fragment>
-                        ) : null}
+                    <div>
                         <div style={{ display: 'flex', gap: '6px', marginTop: '10px', justifyContent: 'flex-end' }}>
                             {pro ? <button className="lineup-apply" disabled={!canOptimize} onClick={applyOptimal} style={{ ...actBtn, color: GOLD, borderColor: 'var(--acc-line2, rgba(212,175,55,0.4))', background: 'var(--league-selection-fill, rgba(212,175,55,0.12))' }}>Apply Optimal</button> : null}
                             <button onClick={() => { setWorkingAssign(currentAssign); setOpenSlot(null); }} style={actBtn}>Reset</button>
@@ -1971,7 +1958,7 @@ function MyLineupTab({
             {/* Unified interactive lineup table */}
             <div id="gameday-starting-lineup" style={{ background: PANEL, border: `1px solid ${LINE}`, borderRadius: 'var(--card-radius-sm, 8px)', overflow: 'hidden' }}>
                 <div style={{ padding: '10px 14px', borderBottom: `1px solid ${LINE}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: '0.7rem', letterSpacing: '0.08em', color: SILVER, fontWeight: 600 }}>STARTING LINEUP · tap a slot to set it</span>
+                    <span style={{ fontSize: '0.7rem', letterSpacing: '0.08em', color: SILVER, fontWeight: 600 }}>Starting lineup</span>
                     <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
                         <span style={{ fontSize: fz('0.58rem'), color: SILVER, letterSpacing: '0.05em', marginRight: '2px' }}>FORM</span>
                         {[['L3', 3], ['L5', 5], ['L8', 8], ['SZN', 'season']].map(opt => (
@@ -2009,7 +1996,7 @@ function MyLineupTab({
                                             </div>
                                         ) : null;
                                     })() : null}
-                                    <div data-mobile-caption style={{ padding: '5px 14px', fontSize: fz('0.58rem'), letterSpacing: '0.05em', color: SILVER, textTransform: 'uppercase' }}>Eligible for {sl.slotName.replace('_', ' ')} — tap to start</div>
+                                    <div data-mobile-caption style={{ padding: '5px 14px', fontSize: fz('0.58rem'), letterSpacing: '0.05em', color: SILVER, textTransform: 'uppercase' }}>Eligible for {sl.slotName.replace('_', ' ')}</div>
                                     {lensReviewNote(sl)}
                                     {elig.map(epid => {
                                         const isCur = String(pid) === String(epid);

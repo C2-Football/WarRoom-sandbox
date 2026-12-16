@@ -5,6 +5,19 @@
     const isCtb = league => String(league?.league_id || league?.id) === '1356311207652360192' && String(league?.season) === '2026';
     const ctbRule = {label:'Commissioner-confirmed CTB playoff format', text:'The top six teams by overall record qualify. Total points scored break record ties. Divisions have no automatic berths.'};
     const credits = t => 2 * t.wins + t.ties;
+    const decisions = t => t.wins + t.losses + t.ties;
+    const rate = t => credits(t) / (2 * (decisions(t) || 1));
+    // Equal win counts prove clinches only when each team plays an
+    // equal number of games. A bye also changes the remaining ceiling.
+    function balanced(race, schedule) {
+        if (new Set(race.rows.map(decisions)).size !== 1) return false;
+        if (!race.remainingWeeks) return true;
+        if (!App.PlayoffOdds?.fullSchedule?.(schedule, race)) return false;
+        for (let week=race.throughWeek+1;week<=race.throughWeek+race.remainingWeeks;week++) {
+            if (schedule[week].some(([,b])=>b===null)) return false;
+        }
+        return true;
+    }
     const cents = value => Number.isFinite(value) ? Math.round(100 * value) : null;
 
     // Sleeper league settings, Playoff Weeks per Round and Playoff Seeding
@@ -148,7 +161,7 @@
         return '';
     }
 
-    function prepare({league, race, ledger, priorSeasons = []}) {
+    function prepare({league, race, ledger, schedule, priorSeasons = []}) {
         const rows = race?.rows || [], settings = league?.settings || {}, slots = race?.slots;
         const divisions = league ? divisionsOf(league, rows) : [];
         const unavailable = note => ({available:false, mode:'unavailable', automaticBerths:null, statusById:{}, note, divisions, current:null, resolve:() => null});
@@ -183,17 +196,17 @@
         if (Number(settings.league_average_match) === 1) note += ' Each week awards a matchup result and a result against the league median.';
 
         function ranked(teams, series) {
-            return groupsBy(teams, credits).flatMap(group => group.length === 1 ? [group]
+            return groupsBy(teams, rate).flatMap(group => group.length === 1 ? [group]
                 : psycho ? seventh.rankTied(group, series) : groupsBy(group, t => t.pf).flatMap(band =>
                     mode === 'standard' && band.length > 1 && band.every(t => t.pa != null) ? groupsBy(band, t => t.pa) : [band]));
         }
 
-        const normalize = t => ({id:String(t.id), wins:t.wins, ties:t.ties, pf:cents(t.pointsFor), pa:cents(t.pointsAgainst), possible:cents(t.possiblePoints)});
+        const normalize = t => ({id:String(t.id), wins:t.wins, losses:t.losses, ties:t.ties, pf:cents(t.pointsFor), pa:cents(t.pointsAgainst), possible:cents(t.possiblePoints)});
         const unresolved = () => ({seeds:[], divisionWinners:[], unresolved:true});
         function resolveField(standings, extraGames, seedDivisions) {
             if (!Array.isArray(standings) || standings.length !== ids.size) return unresolved();
             const byId = new Map(standings.map(t => [String(t.id), normalize(t)]));
-            if (byId.size !== ids.size || [...byId.values()].some(t => !ids.has(t.id) || t.pf == null || !Number.isInteger(t.wins) || !Number.isInteger(t.ties))) return unresolved();
+            if (byId.size !== ids.size || [...byId.values()].some(t => !ids.has(t.id) || t.pf == null || ![t.wins,t.losses,t.ties].every(n=>Number.isInteger(n) && n>=0))) return unresolved();
             let series = history;
             if (psycho && extraGames.length) {
                 series = new Map(history);
@@ -207,7 +220,7 @@
             const winners = [];
             for (const division of (seedDivisions ? divisions : [])) {
                 const members = division.ids.map(id => byId.get(id));
-                const best = Math.max(...members.map(credits)), group = ranked(members.filter(t => credits(t) === best), series)[0];
+                const group = ranked(members, series)[0];
                 if (group.length > 1) return unresolved();
                 winners.push(group[0]);
             }
@@ -224,12 +237,15 @@
         const resolve = (standings, extraGames = []) => resolveField(standings, extraGames, automaticBerths);
         const rosterById = new Map(league.rosters.map(r => [String(r.roster_id), r]));
         const gamesById = new Map((ledger?.rows || []).map(t => [String(t.rosterId), t.weekly]));
+        const posted = new Map((App.LeagueLiveStandings?.posted?.(league, race.throughWeek) || []).map(t=>[String(t.rosterId), t]));
         const currentRows = rows.map(t => {
+            const official = posted.get(String(t.id));
+            if (official) t = {...t,...official};
             const totals = App.LeagueLiveScores?.standingTotals?.(league, {...t, pf:t.pointsFor}, rosterById.get(String(t.id)), race.throughWeek);
             const games = gamesById.get(String(t.id));
             const validScores = games?.length === race.throughWeek - start + 1 && games.every((g,i) => g.week === start + i && Number.isFinite(g.opponentPoints));
             const pa = totals?.pa ?? cents(t.pointsAgainst) ?? (validScores ? games.reduce((sum,g) => sum + cents(g.opponentPoints), 0) : null);
-            return {...t, pointsAgainst:pa != null ? pa / 100 : null, possiblePoints:totals?.possible != null ? totals.possible / 100 : t.possiblePoints ?? null};
+            return {...t, pointsFor:totals?.pf != null ? totals.pf/100 : t.pointsFor, pointsAgainst:pa != null ? pa / 100 : null, possiblePoints:totals?.possible != null ? totals.possible / 100 : t.possiblePoints ?? null};
         });
         const currentById = new Map(currentRows.map(t => [String(t.id), normalize(t)]));
         for (const division of divisions) {
@@ -237,7 +253,12 @@
             division.ids = groups.flat().map(t => t.id);
             if (psycho) division.rankGroups = groups.map(group => group.map(t => t.id));
         }
-        const statusById = berthStatuses(race, mode, divisions, automaticBerths);
+        const currentRace = {...race,rows:currentRows};
+        // Historical recap cutoffs omit the future schedule. Keep their
+        // equal-decision comparison separate from live schedule validation.
+        const comparable = schedule === undefined
+            ? new Set(currentRows.map(decisions)).size === 1 : balanced(currentRace, schedule);
+        const statusById = comparable ? berthStatuses(currentRace, mode, divisions, automaticBerths) : {};
         const source = psycho ? 'Psycho §5 + commissioner amendment (c74ac9a, 2026-12-12)'
             : ctb ? 'CTB commissioner ruling (ee2d3a5, 2026-12-12)' : 'Sleeper standard seeding';
         const bracket = bracketFormat(league,mode,slots);
@@ -294,7 +315,7 @@
         for (const d of plan.mode === 'psycho' ? plan.divisions : []) {
             const [leader, runner] = d.ids;
             if (!involved.has(leader) || !involved.has(runner)) continue;
-            const tied = race.rows.filter(t => d.ids.includes(t.id) && credits(t) === credits(race.rows.find(v => v.id === leader)));
+            const tied = race.rows.filter(t => d.ids.includes(t.id) && rate(t) === rate(race.rows.find(v => v.id === leader)));
             if (tied.length !== 2 || !tied.some(t => t.id === runner)) continue;
             const meetings = ledger?.rows?.find(t => String(t?.rosterId) === leader)?.weekly?.filter(g =>
                 g.week <= race.throughWeek && String(g.opponentId) === runner);
@@ -318,5 +339,5 @@
         }
         return comparison;
     }
-    App.PlayoffSeeding = root.WrWireFieldSeeding = {compareOpening, prepare, formatHold, isCtb, ctbRule, roundWeeks};
+    App.PlayoffSeeding = root.WrWireFieldSeeding = {compareOpening, prepare, formatHold, isCtb, ctbRule, roundWeeks, rate, balanced};
 })(typeof window !== 'undefined' ? window : globalThis);

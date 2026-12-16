@@ -2,7 +2,7 @@
 function WrWireStudio({ league, story = null, seasons = [], race = null, weeks = [], initialTab, onClose, returnFocus }) {
     const dialog = React.useRef(null);
     const panel = React.useRef(null);
-    const opener = React.useRef(returnFocus || document.activeElement);
+    const opener = React.useRef(returnFocus || window.WR?.Journey?.opener() || document.activeElement);
     const closeRef = React.useRef(onClose);
     closeRef.current = onClose;
     const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
@@ -71,7 +71,9 @@ function WrWireStudio({ league, story = null, seasons = [], race = null, weeks =
         const callback = closeRef.current;
         closeRef.current = null;
         if (dialog.current?.open) dialog.current.close?.();
-        callback?.();
+        if (!callback) return;
+        if (window.WR?.Journey?.current().studio) window.history.back();
+        else callback();
     };
     const keyTabs = event => {
         const direction = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;

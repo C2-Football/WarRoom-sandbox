@@ -28,11 +28,12 @@
         const monoFont = 'var(--font-mono, monospace)';
         const base = { ...cardStyle, height: '100%', padding: 'var(--card-pad, 14px 16px)', display: 'flex', flexDirection: 'column', cursor: 'pointer', boxSizing: 'border-box' };
 
-        if (!result) {
+        if (window.App?.Chopped?.spectator?.(currentLeague, myRoster)) return null;
+        if (!result || result.delta?.complete === false) {
             return (
                 <div style={base} onClick={go}>
                     <div style={{ fontSize: '0.7rem', letterSpacing: '0.07em', color: SILVER, fontWeight: 700 }}>LINEUP CHECK</div>
-                    <div style={{ marginTop: 'auto', color: SILVER, opacity: 0.7, fontSize: '0.8rem' }}>Projections pending — open to set your week.</div>
+                    <div style={{ marginTop: 'auto', color: SILVER, opacity: 0.7, fontSize: '0.8rem' }}>Incomplete lineup</div>
                 </div>
             );
         }

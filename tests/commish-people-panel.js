@@ -126,8 +126,9 @@ console.log('\nWrCommishPeoplePanel contract');
     assert.strictEqual(typeof Panel, 'function');
     assert.ok(tree && typeof tree === 'object');
   });
-  test('doctrine caption leads the Dave Alarm', () => {
-    assert.ok(text.includes('Dark in one league means bored. Dark in all of them means life happened. Different conversations.'));
+  test('activity is labeled without guessing why a manager is absent', () => {
+    assert.ok(text.includes('Manager activity'));
+    assert.ok(!text.includes('Dark in one league means bored.'));
   });
   test('DARK_ALL chip reads DARK — ALL LEAGUES', () => {
     assert.ok(text.includes('DARK — ALL LEAGUES'));
@@ -221,7 +222,7 @@ console.log('\nWrCommishPeoplePanel contract');
 
   test('no radar, no seats prop, no folders → honest empties, no crash', () => {
     const text = textOf(render(Panel({ onCopy: () => {} }))).join('|');
-    assert.ok(text.includes("The radar hasn't swept yet"));
+    assert.ok(text.includes("Waiting for activity data"));
     assert.ok(text.includes("The seat scan hasn't run yet"), 'missing seats must NOT claim all seats filled');
     assert.ok(!text.includes('Every seat is filled.'));
     assert.ok(text.includes('Generates once a seat has a shortlist to draft one for.'));

@@ -207,9 +207,7 @@
                 if (!isCurrent()) return unavailable('Account context changed. Open Empire again.');
                 const rostered = new Set(league.rosters.flatMap(item => item.players || []));
                 for (const pid of rostered) {
-                    // A trade starts in the next full NFL week. Only use a
-                    // published projection for that week in this forecast.
-                    if (!lines[pid]) continue;
+                    // Match the owning league's next-week provider → season → history order.
                     const projection = App.WeeklyProj.projectPlayer(pid, { playersData: players, statsData, priorData,
                         projectionsData, scoring: league.scoring_settings, providerProjections: lines, week: opts.week });
                     if (projection?.available) opts.projectionsByPid[pid] = projection;

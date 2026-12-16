@@ -227,7 +227,6 @@
                             <div style={{ fontSize: fs(0.6), fontWeight: 700, color: colors.accent, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '4px', flexShrink: 0, fontFamily: fonts.ui }}>
                                 {topGap ? 'Fill the ' + posLabel(topGap.pos) + ' gap' : 'Roster covered'}
                             </div>
-                            {!topGap && <div style={{ fontSize: 'var(--text-micro, 0.6875rem)', color: colors.textFaint, fontStyle: 'italic', fontFamily: fonts.ui }}>Use your surplus to stack picks or upgrade elites.</div>}
                             {topGap && sources.fas.map(p => (
                                 <div key={p.pid} role="button" tabIndex={0} title={'Plan adding ' + p.name}
                                     onClick={e => improveGap(topGap, e, p.pid)}

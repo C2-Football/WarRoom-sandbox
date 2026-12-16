@@ -1,10 +1,12 @@
-/* global module */
+/* global module, require */
 // Canonical legal waiver add/drop comparison, shared by My Roster and Waivers.
 (function (root) {
     'use strict';
     // Shared preflight used by boards, roster lenses and Home. Unknown ownership
     // can never establish a free agent. This is read-only transaction planning.
     function eligibility(league, roster, kind = 'waiver') {
+        const spectator = root.App?.Chopped?.spectator?.(league, roster);
+        if (spectator && kind !== 'ownership') return { ok:false, reason:spectator.label };
         const settings = league?.settings || {}, rosters = league?.rosters;
         const caps = root.App?.Platforms?.getForLeague?.(league)?.capabilities || {};
         const disabled = kind === 'trade'
@@ -19,22 +21,24 @@
         if (!mine || JSON.stringify([...(mine.players || [])].map(String).sort()) !== JSON.stringify([...(roster?.players || [])].map(String).sort()))
             return { ok: false, reason: 'Your roster snapshot does not match the league. Refresh league data.' };
         const owners = {}, copies = Math.max(1, Number(settings.player_copies) || 1);
-        rosters.forEach(r => new Set([...(r.players || []), ...(r.reserve || []), ...(r.taxi || [])].map(String)).forEach(pid => owners[pid] = (owners[pid] || 0) + 1));
+        rosters.forEach(r => new Set([...(r.players || []), ...(r.reserve || []), ...(r.ir || []), ...(r.taxi || [])].map(String)).forEach(pid => owners[pid] = (owners[pid] || 0) + 1));
         if (Object.values(owners).some(count => count > copies)) return { ok: false, reason: 'Player ownership conflicts across league rosters.' };
         if (kind === 'ownership') return { ok: true, owners, copies };
         const SS = root.App?.StartSit;
-        const slots = (league.roster_positions || []).map(x => SS?.normSlot?.(x) || x);
-        if (!slots.length || slots.some(x => !['BN','BE','BENCH','IR','TAXI','RES','RES'].includes(x) && !(SS?.BASE_POSITIONS?.has(x) || SS?.FLEX_ALLOWED?.[x] || ['QB','RB','WR','TE','FLEX','SUPER_FLEX','K','DEF','DL','LB','DB','IDP_FLEX'].includes(x))))
+        const slots = (league.roster_positions || []).map(x => SS?.normSlot?.(x)).filter(x => !SS?.BENCH_SLOTS?.has(x));
+        if (!slots.length || slots.some(x => !SS?.slotEligibility?.(x)))
             return { ok: false, reason: 'Legal roster slots are unavailable or unsupported.' };
         if (!league.scoring_settings || !Object.keys(league.scoring_settings).length) return { ok: false, reason: 'League scoring rules have not loaded.' };
         const scoringSupport = root.calcFantasyPts?.detailed?.({}, league.scoring_settings);
         if (scoringSupport?.supported === false) return { ok: false, reason: 'Unsupported scoring rules: ' + scoringSupport.unsupported.join(', ') + '. Recommendation paused.' };
         if (kind === 'trade' && Number(settings.trade_deadline) > 0 && (root.App?.WeeklyProj?.currentWeek?.() || 0) > Number(settings.trade_deadline)) return { ok: false, reason: 'The trade deadline has passed.' };
-        if (kind === 'waiver' && Number(settings.waiver_budget) > 0) {
-            if (mine.settings?.waiver_budget_used == null) return { ok: false, reason: 'Remaining FAAB has not been verified.' };
-            const left = Math.max(0, Number(settings.waiver_budget) - Number(mine.settings.waiver_budget_used));
-            const min = settings.waiver_budget_min == null ? 1 : Math.max(0, Number(settings.waiver_budget_min));
-            if (!Number.isFinite(left) || left < min) return { ok: false, reason: 'Remaining FAAB is below the league minimum bid.' };
+        if (kind === 'waiver' && (Number(settings.waiver_type) === 2 || settings.waiver_budget != null || mine.settings?.waiver_budget != null)) {
+            const policy = root.App?.FaabPolicy || (typeof require === 'function' ? require('./faab-policy.js') : null);
+            const balance = policy?.read(league,roster);
+            if (!balance || balance.budget == null || balance.isFAAB && balance.remaining == null)
+                return { ok:false, reason:'Remaining FAAB has not been verified.' };
+            if (balance.isFAAB && !balance.bidEligible)
+                return { ok:false, reason:balance.disabled ? 'Waiver additions are disabled.' : balance.floor == null ? 'Minimum FAAB bid unavailable.' : 'Remaining FAAB is below the league minimum bid.' };
         }
         return { ok: true, owners, copies };
     }
@@ -42,13 +46,13 @@
     // not NFL depth-chart starter counts or generic dynasty quality targets.
     function buildFaRosterRead(roster, league, players, valueOf, options = {}) {
         const norm = pos => root.App?.normPos?.(pos) || root.App?.RosterLensBasis?.position?.(pos) || ({ DST: 'DEF', 'D/ST': 'DEF', DE: 'DL', DT: 'DL', NT: 'DL', IDL: 'DL', EDGE: 'DL', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB', OLB: 'LB', ILB: 'LB', MLB: 'LB' }[pos] || pos);
-        const flex = { FLEX: ['RB','WR','TE'], WRRBTE_FLEX: ['RB','WR','TE'], WRRB_FLEX: ['WR','RB'], REC_FLEX: ['WR','TE'], SUPER_FLEX: ['QB','RB','WR','TE'], QB_FLEX: ['QB','RB','WR','TE'], SFLEX: ['QB','RB','WR','TE'], OP: ['QB','RB','WR','TE'], IDP_FLEX: ['DL','LB','DB'] };
+        const SS = root.App?.StartSit;
         const type = root.App?.LeagueSkin?.build?.({league})?.type || ({0:'redraft',1:'keeper',2:'dynasty',3:'chopped'})[league?.settings?.type] || 'unknown';
         const dynasty = type === 'dynasty';
         const positions = league?.roster_positions || [];
-        const slots = positions.map(norm).filter(x => !['BN','BE','BENCH','IR','TAXI','RES'].includes(x));
-        const capacity = positions.filter(x => !['IR','TAXI','RES'].includes(x)).length;
-        const reserve = new Set([...(roster?.reserve || []), ...(roster?.taxi || [])].map(String));
+        const slots = positions.map(x => SS?.normSlot?.(x)).filter(x => x && !SS.BENCH_SLOTS.has(x));
+        const capacity = positions.filter(x => !['IR','TAXI','RES','RESERVE'].includes(x)).length;
+        const reserve = new Set([...(roster?.reserve || []), ...(roster?.ir || []), ...(roster?.taxi || [])].map(String));
         const protectedIds = new Set([...(league?.locked_players || []),...(options.protectedPids || []), ...(roster?.locked_players || []), ...(roster?.keepers || [])].map(String));
         const week = options.week ?? root.App?.WeeklyProj?.currentWeek?.() ?? root.S?.nflState?.week ?? null;
         const finite = n => n !== null && n !== undefined && Number.isFinite(Number(n)) ? Number(n) : null;
@@ -67,29 +71,20 @@
             if (injury && !unavailable && !options.conditionalPids?.has(String(pid))) projection = null; // unresolved participation is not a probability haircut
             let rosPoints = null;
             try { rosPoints = finite(options.rosProject?.(String(pid))); } catch (_) { /* unknown ROS */ }
-            return { rosPoints, pid: String(pid), pos: norm(pos || p.position || ''), name: p.full_name || p.last_name || String(pid), dhq: finite(value), projection, available: !unavailable, unavailable, injury: injury || null, depth: p.depth_chart_order ?? null, bye: bye ?? null };
+            return { rosPoints, projectionEvidence:options.projectionEvidence?.(String(pid)) ?? null, position:p.position, fantasy_positions:p.fantasy_positions, pid: String(pid), pos: norm(pos || p.position || ''), name: p.full_name || p.last_name || String(pid), dhq: finite(value), projection, available: !unavailable, unavailable, injury: injury || null, depth: p.depth_chart_order ?? null, bye: bye ?? null };
         }
         const eligibilityRead = eligibility(league, roster);
         const owned = [...new Set((roster?.players || []).map(String))].map(pid => entry(pid, null, valueOf(pid)));
         const active = owned.filter(p => !reserve.has(p.pid));
         const known = eligibilityRead.ok && !!roster && Array.isArray(roster.players) && slots.length > 0 && owned.every(p => p.pos);
-        const eligible = slot => flex[slot] || [slot];
-        // Weighted matching: greedy by value over a transversal matroid. FLEX
-        // reassignment ensures one player occupies only one legal starter slot.
+        const eligible = slot => SS.slotEligibility(slot) || [];
         function lineup(pool, metric, includeUnscored = false) {
-            const ordered = pool.slice();
-            if (metric !== 'coverage') ordered.sort((a,b) => (b[metric] ?? -Infinity) - (a[metric] ?? -Infinity));
-            const assigned = new Map();
-            const place = (i, seen) => {
-                for (let j = 0; j < slots.length; j++) {
-                    if (seen.has(j) || !eligible(slots[j]).includes(ordered[i].pos)) continue;
-                    seen.add(j);
-                    if (!assigned.has(j) || place(assigned.get(j), seen)) { assigned.set(j, i); return true; }
-                }
-                return false;
-            };
-            ordered.forEach((p,i) => { if (metric === 'coverage' || includeUnscored || p[metric] != null) place(i,new Set()); });
-            const starters = [...assigned.values()].map(i => ordered[i]);
+            // Keep the original objective (coverage, weekly, ROS or value).
+            // Unknowns only compete after scored candidates on partial reads.
+            const candidates = pool.map(p => ({ ...p, available:true,
+                pts:metric === 'coverage' ? 0 : p[metric] ?? (includeUnscored ? -Number.MAX_SAFE_INTEGER : null) }));
+            const matched = SS?.optimalLineupWeekly?.(candidates, slots);
+            const starters = pool.filter(p => matched?.used.has(p.pid));
             const scored = starters.filter(p => p[metric] != null);
             return { count: starters.length, total: scored.reduce((sum,p) => sum + p[metric],0), pids: starters.map(p => p.pid),
                 unscored: includeUnscored ? starters.filter(p => p[metric] == null).map(p => p.pid).sort() : [] };
@@ -115,11 +110,11 @@
         beforeRos.complete = active.every(p=>p.rosPoints!=null);
         const rows = [...new Set(slots.flatMap(eligible))].map(pos => {
             const group = usable.filter(p => p.pos === pos);
-            return { pos, owned: owned.filter(p => p.pos === pos), actual: group.length, required: slots.filter(x => x === pos).length, fillsStarter: known && lineup([...usable,{pos}], 'coverage').count > coverage };
+            return { pos, owned: owned.filter(p => p.pos === pos), actual: group.length, required: slots.filter(x => x === pos).length, fillsStarter: known && lineup([...usable,{pos,pid:'__coverage'}], 'coverage').count > coverage };
         });
         function fit(pos, value, candidate = {}) {
             const base = { need: null, gain: null, weeklyGain: null, seasonGain: null, dropPid: null, color: 'var(--silver)', score: 0, short: 'Hold', label: 'No measured starting-lineup improvement' };
-            if (!known || !rows.some(r => r.pos === norm(pos))) return { ...base, short: 'Unknown', label: eligibilityRead.reason || 'Roster fit unavailable' };
+            if (!known || !slots.some(s => SS.eligiblePlayer(players?.[candidate.pid] || {position: pos}, eligible(s)))) return { ...base, short: 'Unknown', label: eligibilityRead.reason || 'Roster fit unavailable' };
             const add = entry(candidate.pid || '__candidate', pos, value);
             const candidateLocked = ['live','locked','final'].includes(root.App?.WeeklyProj?.gameStatusFor?.(players?.[add.pid]?.team, week));
             if ((weeklyLocked || candidateLocked) && options.horizon !== 'season') return { ...base, label: 'Current-week games have started or finished. A remaining-week lineup with verified locks is required; no full-week gain is assumed.' };
@@ -157,7 +152,7 @@
                 if (lineup(futureAfter, 'coverage').count < futureCoverage
                     || positionFloors.some(([pos, floor]) => futureAfter.filter(p => p.pos === pos).length < floor)
                     || futureAfter.filter(p => p.pos === 'QB').length < qbFloor) continue;
-                const next = { conditional: !add.available || weeklyGain == null || !options.locksVerified, beforeWeekly: comparable ? beforeWeekly.total : null, afterWeekly: comparable ? afterWeekly.total : null, availabilityNote: !add.available ? add.unavailable + ': season upside assumes availability; return timing is not established.' : null, rosGain, candidateRosPoints: add.rosPoints, weeklyGain, seasonGain, benchGain, dropPid: drop?.pid || null, dropName: drop?.name || null, candidateProjection: add.projection, dropProjection: drop?.projection ?? null, dropValue: drop?.dhq ?? null, requiresLockCheck: true };
+                const next = { conditional: !add.available || weeklyGain == null || !options.locksVerified, beforeWeekly: comparable ? beforeWeekly.total : null, afterWeekly: comparable ? afterWeekly.total : null, availabilityNote: !add.available ? add.unavailable + ': season upside assumes availability; return timing is not established.' : null, rosGain, candidateRosPoints: add.rosPoints, weeklyGain, seasonGain, benchGain, dropPid: drop?.pid || null, dropName: drop?.name || null, candidateProjection: add.projection, projectionEvidence:add.projectionEvidence, dropProjection: drop?.projection ?? null, dropValue: drop?.dhq ?? null, requiresLockCheck: true };
                 // Equal lineup improvements replace the same position first, then
                 // a shared FLEX alternative, before sacrificing another position's depth.
                 const replacement = !drop || drop.pos === add.pos ? 2

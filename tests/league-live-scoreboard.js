@@ -18,6 +18,7 @@ const scope = { React, window: { App, S: { nflState: { season: 2026 } } } };
 vm.createContext(scope);
 const scoreStubs = App.LeagueLiveScores;
 vm.runInContext(fs.readFileSync(require('path').join(__dirname, '../js/shared/league-live-scores.js'), 'utf8'), scope);
+vm.runInContext(fs.readFileSync('js/components/sports-score.js', 'utf8'), scope);
 Object.assign(App.LeagueLiveScores, scoreStubs);
 vm.runInContext(Babel.transform(fs.readFileSync(require('path').join(__dirname, '../js/components/league-live-scoreboard.js'), 'utf8'), { presets: ['react'] }).code, scope);
 const rows = [
@@ -78,6 +79,24 @@ assert(rival && text(rival).includes('0.00') && text(rival).includes('-2.00'), '
 rival.props.onClick();
 assert.equal(tab, 'lineup');
 assert.deepEqual(JSON.parse(JSON.stringify(tabOptions)), { view: 'matchup', matchup: { leagueId: 'A', season: '2026', week: 2, rosterIds: ['1', '2'] } }, 'Rival entry carries the exact displayed pair and scoring context');
+// A featured game moves to the overview only if both teams can receive
+// projected finish and starter progress. Week browsing must restore both rows.
+{
+    const logos = { 1: {}, 2: {} };
+    const moves = [];
+    scope.ReactDOM = { createPortal(body, target) { moves.push(target); return body; } };
+    const hero = { fullBoard: true, overview: true, standardLeague: true, myRoster: rows[0], featured: { week: 2, teams: logos } };
+    const list = extra => nodes(render({ ...hero, ...extra })).filter(n => n.type === 'article');
+    const current = list();
+    assert.deepEqual(moves, [logos[1], logos[2]], 'Both readings stay on the matching hero teams');
+    assert.equal(current.length, 1, 'The hero game appears only once');
+    assert(text(current[0]).includes('Owner 3'), 'The rest of the league remains visible');
+    assert.equal(list({selectedWeek: 1}).length, 2, 'An earlier week restores the whole board');
+    assert.equal(list({featured:{week:2,teams:{1:logos[1]}}}).length, 2, 'A missing destination must never drop a game');
+    assert.equal(list({overview:false}).length, 2, 'League Scores always shows the entire slate');
+    assert.equal(moves.length, 2, 'Different weeks and destinations cannot change the hero');
+    delete scope.ReactDOM;
+}
 const namedTeams = render({ fullBoard: true, standardLeague: true, currentLeague: { ...props.currentLeague,
     rosters: [{ ...rows[0], metadata: { team_name: 'GasMan612' } }, { ...rows[1], owner_id: 'second' }, rows[2]],
     users: [{ user_id: 'second', metadata: { team_name: 'Living on a Prayer' } }]
@@ -274,7 +293,9 @@ assert(raceBodyRows(tree).every(row => text(nodes(row).filter(n => n.type === 't
 tree = render({ ...raceProps, selectedWeek: 3 });
 assert.equal(raceBodyRows(tree).length, 3, 'Later fields exclude both completed eliminations');
 tree = render({ ...raceProps, myRoster: raceRosters[3] });
-assert(text(raceSummary(tree)).includes('Not in this week’s field'), 'Eliminated manager is not assigned a survival margin');
+assert.equal(raceSummary(tree),undefined,'An eliminated manager sees the field without a personal score placeholder');
+assert(raceTable(tree));
+assert(raceSummary(render({ ...raceProps, selectedWeek:1, myRoster:raceRosters[3] })), 'Historical score remains visible through the last active week');
 const missingRoster = { roster_id: 6, settings: {} };
 tree = render({ ...raceProps, currentLeague: { ...raceProps.currentLeague, rosters: [...raceRosters, missingRoster] } });
 assert.equal(raceBodyRows(tree).length, 5, 'Every alive roster remains visible when its weekly row is missing');

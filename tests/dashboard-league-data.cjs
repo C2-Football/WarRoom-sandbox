@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const Cup = require('../js/shared/woeppel-cup.js');
+require('./helpers/production-scorer.cjs')();
 require('../js/shared/league-stats.js');
 require('../js/shared/dashboard-league-data.js');
 const D = globalThis.App.DashboardLeagueData;

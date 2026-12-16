@@ -1,27 +1,19 @@
+/* global module, require */
 (function (root) {
     'use strict';
+    if (typeof module !== 'undefined' && module.exports) require('./luck-engine');
     // Build only from weeks visible in this edition, including archived editions.
     function ledger(league, weeks, through) {
         const start = Number(league.settings?.start_week) || 1;
-        const rows = league.rosters.map(r => ({ rosterId: String(r.roster_id), wins: 0, losses: 0, ties: 0, pf: 0, weekly: [] }));
-        const byId = new Map(rows.map(row => [row.rosterId, row]));
+        const weeklyScores = {};
         for (let week = start; week <= through; week++) {
-            const raw = weeks.find(w => Number(w.week) === week)?.rows;
-            const pairs = root.WrWireStories.inspect(raw, league);
-            if (!pairs || pairs.length * 2 !== rows.length) return null;
-            const points = root.App.LeagueLiveScores.rosterPoints;
-            const sorted = raw.map(r => points(r)).sort((a,b) => a-b);
-            const median = (sorted[Math.floor((sorted.length-1)/2)] + sorted[Math.floor(sorted.length/2)]) / 2;
-            for (const pair of pairs) {
-                pair.forEach((r,i) => {
-                    const t = byId.get(String(r.roster_id)), pts = points(r), opp = points(pair[1-i]);
-                    t[pts > opp ? 'wins' : pts < opp ? 'losses' : 'ties']++;
-                    t.pf += pts;
-                    t.weekly.push({week, pts, median, opponentId: String(pair[1-i].roster_id), opponentPoints: opp});
-                });
-            }
+            const matches = weeks.filter(w => Number(w.week) === week);
+            if (matches.length !== 1) return null;
+            weeklyScores[week] = matches[0].rows;
         }
-        return { scope:{league_id:league.league_id || league.id, season:league.season}, rows };
+        const result = root.App?.Luck?.buildLedger({league, weeklyScores, throughWeek:through});
+        if (!result || result.weeks.length !== through - start + 1) return null;
+        return {...result, rows:result.rows.map(row => ({...row, rosterId:String(row.rosterId)}))};
     }
     function fullSchedule(pairs, race) {
         return root.App?.PlayoffOdds?.fullSchedule(pairs, race) === true;
@@ -102,6 +94,7 @@
         if (!race.remainingWeeks || !fullSchedule(schedule, { ...race, remainingWeeks: 1 })) return opponents;
         const teams = new Map(race.rows.map(t => [t.id, t]));
         for (const [a, b] of schedule[race.throughWeek + 1]) {
+            if (b === null) continue;
             opponents.set(String(a), teams.get(String(b)));
             opponents.set(String(b), teams.get(String(a)));
         }

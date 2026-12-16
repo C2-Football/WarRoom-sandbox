@@ -114,13 +114,8 @@
         const dealCol = dealCount >= 3 ? colors.positive : dealCount >= 1 ? colors.accent : colors.textMuted;
 
         // FAAB
-        const faab = React.useMemo(() => {
-            const budget = currentLeague?.settings?.waiver_budget ?? null;
-            const used = myRoster?.settings?.waiver_budget_used ?? null;
-            const remaining = budget == null || used == null ? null : Math.max(0, budget - used);
-            const pct = (remaining / Math.max(budget, 1)) * 100;
-            return { remaining, budget, pct };
-        }, [currentLeague, myRoster]);
+        const {budget, remaining} = window.App?.FaabPolicy?.read(currentLeague,myRoster) || {};
+        const faab = {budget, remaining, pct:remaining != null && budget > 0 ? remaining/budget*100 : null};
 
         // Waiver targets (un-rostered, DHQ > threshold)
         // GM faFilters (minDhq/maxAge/requirePrimeYears/excludePositions) are applied
@@ -216,10 +211,8 @@
                         <span aria-hidden="true" style={{ fontSize: '1rem' }}>🪓</span>
                         <span style={{ fontFamily: fonts.display, fontSize: fs(size === 'xxl' ? 1.05 : 0.9), fontWeight: 700, color: accent, letterSpacing: '0.07em', textTransform: 'uppercase' }}>Waiver Pool Radar</span>
                         <span style={{ flex: 1 }} />
-                        <span style={{ fontSize: fs(0.62), color: colors.textMuted, fontFamily: fonts.ui }}>${faab.remaining} FAAB</span>
                         {!compact && <button onClick={openFreeAgency} style={{ padding: '3px 8px', background: wrAlpha(accent, '1A'), color: accent, border: '1px solid ' + wrAlpha(accent, '47'), borderRadius: 'var(--card-radius-xs, 5px)', cursor: 'pointer', fontSize: fs(0.56), fontFamily: fonts.ui, fontWeight: 700 }}>Open FA</button>}
                     </div>
-                    {!compact && <div style={{ fontSize: fs(0.62), color: colors.textMuted, marginBottom: '8px', lineHeight: 1.4 }}>Chopped rosters refill the pool. Favor weekly scoring floor, then spend before your survival runway closes.</div>}
                     <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'grid', gridTemplateColumns: compact ? '1fr' : (size === 'xxl' ? 'repeat(2, minmax(0, 1fr))' : '1fr'), gap: compact ? '3px' : '4px 12px' }}>
                         {shown.length ? shown.map((p, i) => (
                             <div key={p.pid || i} role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); openCard(p.pid); }} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCard(p.pid); } }} style={{ display: 'flex', alignItems: 'center', gap: '6px', minHeight: '30px', padding: '3px 5px', borderBottom: '1px solid var(--ov-2, rgba(255,255,255,0.03))', cursor: 'pointer' }}>
@@ -229,10 +222,7 @@
                             </div>
                         )) : <div style={{ fontSize: fs(0.66), color: colors.textFaint, fontStyle: 'italic' }}>No unrostered targets have cleared the current value threshold.</div>}
                     </div>
-                    <div style={{ marginTop: '8px', flexShrink: 0 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: fs(0.58), color: colors.textMuted, marginBottom: '2px' }}><span>FAAB runway</span><span>${faab.remaining} / ${faab.budget}</span></div>
-                        <div style={{ height: 6, background: 'var(--ov-4, rgba(255,255,255,0.06))', borderRadius: 3, overflow: 'hidden' }}><div style={{ width: faab.pct + '%', height: '100%', background: faab.pct > 50 ? colors.positive : faab.pct > 25 ? colors.warn : accent }} /></div>
-                    </div>
+                    {renderFaab()}
                 </div>
             );
         }
@@ -419,6 +409,7 @@
 
         // ── Reusable FAAB bar ──
         function renderFaab(opts = {}) {
+            if (faab.remaining == null) return null;
             return (
                 <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: fs(0.6), color: colors.textMuted, marginBottom: '2px', fontFamily: fonts.ui }}>
@@ -443,7 +434,7 @@
                         <span title={'GM Strategy posture frames partner selection'} style={{ fontSize: fs(0.5), fontWeight: 700, color: colors.gold || 'var(--gold, #d4af37)', fontFamily: fonts.ui, letterSpacing: '0.06em', textTransform: 'uppercase', padding: '1px 6px', borderRadius: 3, border: '1px solid ' + wrAlpha(colors.gold || 'var(--gold, #d4af37)', '40'), background: wrAlpha(colors.gold || 'var(--gold, #d4af37)', '12'), whiteSpace: 'nowrap' }}>{postureLabel}</span>
                     )}
                     <span style={{ flex: 1 }} />
-                    <span style={{ fontSize: fs(0.62), color: colors.textMuted, fontFamily: fonts.ui }}>{dealCount} targets · ${faab.remaining}</span>
+                    <span style={{ fontSize: fs(0.62), color: colors.textMuted, fontFamily: fonts.ui }}>{dealCount} targets{faab.remaining == null ? '' : ' · $' + faab.remaining}</span>
                     <button onClick={openTrades} title="Open Trade Center" style={{ padding: '3px 8px', background: wrAlpha(colors.purple || 'var(--k-7c6bf8, #7c6bf8)', '1A'), color: colors.purple || 'var(--k-7c6bf8, #7c6bf8)', border: '1px solid ' + wrAlpha(colors.purple || 'var(--k-7c6bf8, #7c6bf8)', '47'), borderRadius: 'var(--card-radius-xs, 5px)', cursor: 'pointer', fontSize: fs(0.56), fontFamily: fonts.ui, fontWeight: 700, whiteSpace: 'nowrap' }}>Trades</button>
                     <button onClick={openFreeAgency} title="Open Free Agency" style={{ padding: '3px 8px', background: wrAlpha(colors.info || 'var(--k-3498db, #3498db)', '1A'), color: colors.info || 'var(--k-3498db, #3498db)', border: '1px solid ' + wrAlpha(colors.info || 'var(--k-3498db, #3498db)', '47'), borderRadius: 'var(--card-radius-xs, 5px)', cursor: 'pointer', fontSize: fs(0.56), fontFamily: fonts.ui, fontWeight: 700, whiteSpace: 'nowrap' }}>FA</button>
                 </div>
@@ -551,9 +542,9 @@
 
             // FAAB context: average remaining FAAB across league
             const faabContext = (() => {
-                const budget = currentLeague?.settings?.waiver_budget || 0;
-                if (!budget) return null;
-                const allRemaining = (currentLeague?.rosters || []).map(r => Math.max(0, budget - (r.settings?.waiver_budget_used || 0)));
+                if (faab.remaining == null) return null;
+                const allRemaining = (currentLeague.rosters || []).map(r => window.App.FaabPolicy.read(currentLeague,r).remaining);
+                if (!allRemaining.length || !allRemaining.every(Number.isFinite)) return null;
                 const avg = allRemaining.reduce((s, v) => s + v, 0) / Math.max(allRemaining.length, 1);
                 const sorted = [...allRemaining].sort((a, b) => b - a);
                 const myRank = sorted.indexOf(faab.remaining) + 1;

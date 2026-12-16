@@ -70,9 +70,9 @@
             results.push({
                 winnerName: nameById[String(w.rosterId)],
                 loserName: nameById[String(l.rosterId)],
-                wPts: r1(wp),
-                lPts: r1(lp),
-                margin: r1(wp - lp),
+                wPts: wp,
+                lPts: lp,
+                margin: Math.round((wp - lp)*1e8)/1e8,
                 tie: wp === lp,
             });
         }
@@ -151,6 +151,9 @@
         const lname = leagueNameOf(league);
         const nowMs = opts && opts.nowMs != null ? opts.nowMs : null;
 
+        if (ledger.coverage && ledger.coverage.status !== 'ready') {
+            return { empty:true, leagueId:lid, leagueName:lname, reason:ledger.coverage.status, missingWeeks:ledger.coverage.missingWeeks };
+        }
         const weeks = (ledger.weeks || []).filter(w => w > 0);
         if (!weeks.length) return { empty: true, leagueId: lid, leagueName: lname, reason: 'no_counted_weeks' };
 
@@ -166,11 +169,25 @@
         const scoreRows = (weeklyScores[W] || []).filter(r => nameById[String(r.rosterId)] != null);
         if (!scoreRows.length) return { empty: true, leagueId: lid, leagueName: lname, reason: 'no_scores' };
 
+        if (scoreRows.some(r => !Number.isFinite(r.points))) return {empty:true, leagueId:lid, leagueName:lname, reason:'partial'};
+        // An older recap must not borrow results from later weeks.
+        const posted = App.LeagueLiveStandings?.posted?.(league, W);
+        const current = W === Math.max(...weeks);
+        const standings = App.Chopped?.isChopped?.(league) ? [] : posted ? posted.map(r => ({...r,name:nameById[String(r.rosterId)],pf:r.pointsFor}))
+            : current ? (ledger.rows || []).map(r => {
+                const row = {...r};
+                if (Number(league.settings?.league_average_match) === 1) for (const game of r.weekly || []) {
+                    row[game.pts > game.median ? 'wins' : game.pts < game.median ? 'losses' : 'ties']++;
+                }
+                return row;
+            }) : [];
+        const pct = r => (r.wins + r.ties / 2) / (r.wins + r.losses + r.ties || 1);
+        standings.sort((a,b) => pct(b) - pct(a) || b.pf - a.pf);
         const seed = 'programme:' + lid + ':' + W;
         const results = pairResults(scoreRows, nameById);
 
         const topRow = scoreRows.reduce((m, r) => ((Number(r.points) || 0) > (Number(m.points) || 0) ? r : m), scoreRows[0]);
-        const topScore = { name: nameById[String(topRow.rosterId)], pts: r1(topRow.points) };
+        const topScore = { name: nameById[String(topRow.rosterId)], pts: topRow.points };
 
         return {
             leagueId: lid,
@@ -179,8 +196,8 @@
             headline: composeHeadline(seed, results, topScore),
             results,
             topScore,
-            luckNote: composeLuckNote(seed, ledger.rows || []),
-            standingsTop3: (ledger.rows || []).slice(0, 3).map(r => ({
+            luckNote: current ? composeLuckNote(seed, ledger.rows || []) : null,
+            standingsTop3: standings.slice(0, 3).map(r => ({
                 rosterId: r.rosterId, name: r.name, wins: r.wins, losses: r.losses, ties: r.ties, pf: r.pf,
             })),
             generatedAtMs: nowMs,

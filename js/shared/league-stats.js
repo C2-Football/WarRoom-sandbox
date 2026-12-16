@@ -120,29 +120,13 @@
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
         return Object.fromEntries(Object.entries(raw).filter(([, v]) => finite(v) !== null));
     }
-    function score(raw, scoring, position) {
-        if (!raw || !Object.keys(raw).length || !scoring || typeof scoring !== 'object') return null;
-        position = normalizePosition(position);
-        const rules = Object.entries(scoring).filter(([, weight]) => finite(weight) !== null);
-        if (!rules.length) return null;
-        let total = 0;
-        rules.forEach(([key, weight]) => {
-            const individualDefense = ['DL', 'LB', 'DB'].includes(normalizePosition(position));
-            const teamDefenseRule = /^(sack(?:_|$)|int(?:_|$)|ff$|fum_rec$|def_td$|def_st_|safe$|blk_kick$|pass_def$|tkl_|qb_hit$|pts_allow|yds_allow)/.test(key);
-            // Sleeper leagues can score D/ST and IDP simultaneously. Matching
-            // unprefixed stat aliases must not apply both scoring namespaces.
-            if (key.startsWith('idp_') && !individualDefense) return;
-            if (teamDefenseRule && normalizePosition(position) !== 'DEF') return;
-            // Provider bonus counters preserve the number of qualifying games
-            // across a season. Never derive threshold bonuses from season totals.
-            let amount = finite(raw[key]);
-            if (amount === null && key.startsWith('idp_')) amount = finite(raw[key.slice(4)]);
-            const receptionBonus = /^bonus_rec_(te|wr|rb|qb)$/.exec(key);
-            if (receptionBonus && position !== receptionBonus[1].toUpperCase()) return;
-            if (amount === null && receptionBonus && position === receptionBonus[1].toUpperCase()) amount = finite(raw.rec);
-            if (amount !== null) total += amount * weight;
-        });
-        return Math.round(total * 1000000) / 1000000;
+    function nativeOnly(league) {
+        return !!league?._mfl || String(league?._platform || league?._source || league?.platform || '').toLowerCase() === 'mfl'
+            || /^mfl_/i.test(String(league?.league_id || league?.id || ''));
+    }
+    function score(raw, scoring, position, context) {
+        if (!scoring) return null;
+        return root.calcFantasyPts?.observed?.(raw, scoring, normalizePosition(position), context)?.points ?? null;
     }
     function buildRows(opts) {
         const { statsByPid = {}, playersData = {}, league = {} } = opts || {};
@@ -163,12 +147,18 @@
             const p = playersData[pid] || {}, raw = cleanRaw(statsByPid[pid]);
             const owners = ownership.get(pid) || [];
             const position = normalizePosition(p.position || (/^[A-Z]{2,3}$/.test(pid) ? 'DEF' : ''));
-            const fantasyPoints = score(raw, league.scoring_settings, position);
+            const observed = root.calcFantasyPts?.observed?.(statsByPid[pid], league.scoring_settings || {}, position, {
+                period: opts.period || 'season', season: opts.season ?? league.season, week: opts.week,
+                nativeOnly: nativeOnly(league),
+            });
+            const fantasyPoints = observed?.points ?? null;
             return {
                 pid, name: p.full_name || [p.first_name, p.last_name].filter(Boolean).join(' ') || pid,
                 position, team: p.team || (position === 'DEF' ? pid : ''),
                 rostered: owners.length > 0, ownerIds: owners.map(o => o.id), rosterIds: owners.map(o => o.id), ownerNames: owners.map(o => o.name),
-                raw, fantasyPoints, points: fantasyPoints, gp: finite(raw?.gp)
+                raw, fantasyPoints, points: fantasyPoints, gp: finite(raw?.gp ?? raw?.games_played ?? observed?.games),
+                nativeAverage: statsByPid[pid]?._mflScoring ? observed?.ppg ?? null : undefined,
+                incompleteScoring: !!observed?.missing?.length, unsupportedScoring: !!observed?.unsupported?.length
             };
         });
     }
@@ -193,7 +183,10 @@
     function value(row, metric, opts) {
         const key = typeof metric === 'string' ? metric : metric?.key;
         let result = null, rate = false;
-        if (key === 'fantasyPoints' || key === 'points') result = finite(row?.fantasyPoints);
+        if (key === 'fantasyPoints' || key === 'points') {
+            if (opts?.perGame && row?.nativeAverage !== undefined) return finite(row.nativeAverage);
+            result = finite(row?.fantasyPoints);
+        }
         else if (key === 'gp') { result = finite(row?.gp); rate = true; }
         else if (key?.startsWith('raw:')) { const rawKey = key.slice(4); result = finite(row?.raw?.[rawKey]); rate = rawRate(rawKey); }
         else if (key?.startsWith('catalog:')) {
@@ -259,5 +252,5 @@
         return { load, loadGameLog };
     }
     const client = createClient();
-    App.LeagueStats = { GROUPS, PRESETS, metrics, filterMetrics, buildRows, value, format, score, normalizePosition, createClient, load: client.load, loadGameLog: client.loadGameLog };
+    App.LeagueStats = { GROUPS, PRESETS, metrics, filterMetrics, buildRows, value, format, score, nativeOnly, normalizePosition, createClient, load: client.load, loadGameLog: client.loadGameLog };
 })(typeof window !== 'undefined' ? window : globalThis);

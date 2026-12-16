@@ -5,13 +5,13 @@
     'use strict';
     const App = root.App = root.App || {};
     const VERSION = 'roster-trade-lens-v1';
-    const BENCH = new Set(['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'RES']);
+    const BENCH = new Set(['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'RES', 'RESERVE']);
     const OUT = new Set(['OUT', 'IR', 'PUP', 'SUS', 'NA', 'DNP', 'BYE', 'COV', 'FA']);
     const str = x => String(x == null ? '' : x);
     const num = x => x == null || typeof x === 'string' && !x.trim() || typeof x === 'boolean' || !Number.isFinite(Number(x)) ? null : Number(x);
     const round = x => Number.isFinite(x) ? Math.round(x * 10) / 10 : null;
     const ids = r => (Array.isArray(r?.players) ? r.players : []).map(str);
-    const active = r => { const excluded = new Set([...(r?.reserve || []), ...(r?.taxi || [])].map(str)); return ids(r).filter(id => !excluded.has(id)); };
+    const active = r => { const excluded = new Set([...(r?.reserve || []), ...(r?.ir || []), ...(r?.taxi || [])].map(str)); return ids(r).filter(id => !excluded.has(id)); };
     const set = x => new Set(x && typeof x !== 'string' && typeof x[Symbol.iterator] === 'function' ? Array.from(x, str) : []);
     const unavailable = reason => ({ status: 'unavailable', reason, before: null, after: null, delta: null });
     const hash = value => { let h = 2166136261; for (const c of value) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0).toString(36); };
@@ -26,7 +26,7 @@
     function contextFor(opts) {
         const league = opts.league || {}, rosters = opts.rosters || league.rosters || [];
         const revision = hash(JSON.stringify(rosters.map(r => [str(r.roster_id), str(r.owner_id), ids(r).sort(),
-            (r.reserve || []).map(str).sort(), (r.taxi || []).map(str).sort(), (r.keepers || []).map(str).sort(),
+            (r.reserve || []).map(str).sort(), (r.ir || []).map(str).sort(), (r.taxi || []).map(str).sort(), (r.keepers || []).map(str).sort(),
             (r.locked_players || []).map(str).sort(), (r.protected_players || []).map(str).sort()]).sort((a, b) => a[0].localeCompare(b[0]))));
         return { accountKey: str(opts.accountKey || opts.userId), platform: str(opts.platform || league._platform ||
             (league._mfl ? 'mfl' : league._espn ? 'espn' : league._yahoo ? 'yahoo' : 'sleeper')),
@@ -52,7 +52,7 @@
     function protectedFor(roster, opts, strategy) {
         const own = str(roster.roster_id) === str(opts.roster?.roster_id);
         const protectedIds = set([...(roster.keepers || []), ...(roster.locked_players || []), ...(roster.protected_players || []),
-            ...(roster.reserve || []), ...(roster.taxi || []), ...(opts.protectedByRosterId?.[str(roster.roster_id)] || []),
+            ...(roster.reserve || []), ...(roster.ir || []), ...(roster.taxi || []), ...(opts.protectedByRosterId?.[str(roster.roster_id)] || []),
             ...(own ? [...(strategy?.untouchable || []), ...(opts.protectedPids || [])] : [])]);
         const tags = opts.playerTags || (str(root.S?.currentLeagueId) === str(opts.league?.league_id || opts.league?.id) ? root._playerTags : {}) || {};
         if (own) ids(roster).forEach(pid => { if (['untouchable', 'protected', 'keeper', 'locked', 'taxi'].includes(str(tags[pid]).toLowerCase())) protectedIds.add(pid); });
@@ -84,16 +84,16 @@
         const SS = App.StartSit, raw = league.roster_positions;
         if (!SS?.optimalLineupWeekly || !SS.BASE_POSITIONS || !Array.isArray(raw) || !raw.length) return { reason: 'The legal lineup rules have not loaded.' };
         const normalized = raw.map(SS.normSlot);
-        if (normalized.some(slot => !BENCH.has(slot) && !SS.BASE_POSITIONS.has(slot) && !SS.FLEX_ALLOWED?.[slot])) return { reason: 'The league has a starting slot this preview cannot evaluate.' };
+        if (normalized.some(slot => !BENCH.has(slot) && !SS.slotEligibility(slot))) return { reason: 'The league has a starting slot this preview cannot evaluate.' };
         if (!normalized.some(slot => !BENCH.has(slot))) return { reason: 'The league has no verified starting slots.' };
-        return { capacity: normalized.filter(slot => !['IR', 'TAXI', 'RES'].includes(slot)).length };
+        return { capacity: normalized.filter(slot => !['IR', 'TAXI', 'RES', 'RESERVE'].includes(slot)).length };
     }
     function projectLineup(roster, projections, players, league) {
         const missing = [], pool = active(roster).map(pid => {
             const p = projections?.[pid], pos = position(players[pid]), points = num(p?.points?.median);
             const knownOut = OUT.has(str(p?.injuryStatus).toUpperCase());
             if (!players[pid] || !App.StartSit.BASE_POSITIONS.has(pos) || !p || !knownOut && (points == null || !p.statLine?.median)) missing.push(pid);
-            return { pid, pos, available: p?.available === true, pts: points };
+            return { pid, pos, position: players[pid]?.position, fantasy_positions: players[pid]?.fantasy_positions, available: p?.available === true, pts: points };
         });
         if (missing.length) return { ...unavailable('Some active players have no usable league-scored projection.'), missingPlayerIds: missing };
         const optimal = App.StartSit.optimalLineupWeekly(pool, league.roster_positions);
@@ -101,7 +101,7 @@
     }
     function move(roster, outgoing, incoming) {
         return { ...roster, players: ids(roster).filter(id => !outgoing.includes(id)).concat(incoming),
-            reserve: (roster.reserve || []).map(str).filter(id => !outgoing.includes(id)), taxi: (roster.taxi || []).map(str).filter(id => !outgoing.includes(id)) };
+            ir: (roster.ir || []).map(str).filter(id => !outgoing.includes(id)), reserve: (roster.reserve || []).map(str).filter(id => !outgoing.includes(id)), taxi: (roster.taxi || []).map(str).filter(id => !outgoing.includes(id)) };
     }
     function assessmentFor(roster, opts) {
         const supplied = opts.assessmentsByRosterId?.[str(roster.roster_id)] || (opts.assessments || []).find?.(a => str(a.rosterId) === str(roster.roster_id));
@@ -268,7 +268,7 @@
             }));
         });
         const seenTargets = new Set(), ranked = rank(suggestions, strategy).filter(c => { const pid = c.incoming[0].pid; if (seenTargets.has(pid)) return false; seenTargets.add(pid); return true; }).slice(0, Math.max(1, Math.min(8, num(opts.limit) || 5)));
-        return { ...base, status: ranked.length ? 'ready' : pricedTargets ? 'empty' : 'unavailable', reason: ranked.length ? null : pricedTargets ? 'No verified package meets your ' + strategy.acceptanceFloor + '% acceptance floor, protected core and GM plan.' : 'Other teams’ player prices are unavailable for this league.',
+        return { ...base, status: ranked.length ? 'ready' : pricedTargets ? 'empty' : 'unavailable', reason: ranked.length ? null : pricedTargets ? 'No verified package meets your ' + strategy.acceptanceFloor + '/100 negotiation minimum, protected core and GM plan.' : 'Other teams’ player prices are unavailable for this league.',
             before, candidates: ranked, readiness: { pricing: true, weekly: true, season: false } };
     }
     async function load(opts, inspectInputs) {
@@ -370,7 +370,7 @@
         if (opts.players || opts.playersData) {
             const players = opts.players || opts.playersData;
             const coverage = r => {
-                const pool = active(r).map(pid => ({ pid, pos: position(players[pid]), pts: 0, available: true }));
+                const pool = active(r).map(pid => ({ pid, pos: position(players[pid]), position: players[pid]?.position, fantasy_positions: players[pid]?.fantasy_positions, pts: 0, available: true }));
                 if (pool.some(p => !players[p.pid] || !App.StartSit.BASE_POSITIONS.has(p.pos))) return null;
                 return App.StartSit.optimalLineupWeekly(pool, league.roster_positions).slots.filter(slot => !slot.pid).length;
             };

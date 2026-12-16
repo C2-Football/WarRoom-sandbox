@@ -202,7 +202,7 @@ test('unknown and empty readiness remain honest and never announce success', () 
     const tree = harness({ readiness }).render();
     assert.strictEqual(findAll(tree, node => node.props.role === 'status').length, 0);
     assert.strictEqual(findAll(tree, node => node.type === 'button').length, 0);
-    assert.match(text(tree), readiness ? /No commissioned leagues/ : /hasn't run yet/);
+    assert.match(text(tree), readiness ? /No commissioner leagues connected/ : /Waiting for league data/);
   }
 });
 

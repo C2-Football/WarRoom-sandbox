@@ -33,7 +33,7 @@
             <ol className="wr-field-list" aria-label={byOdds ? 'Teams by playoff odds, highest first' : undefined}>{orderedIds.map((id,index)=>{
                 const team=teams.get(id);
                 if (!team) return null;
-                const status=statusById?.[id] || team.status;
+                const status=statusById?.[id];
                 const seed=seeds.indexOf(id)+1;
                 const rank=division ? index+1 : seed;
                 return <li key={id}>
@@ -49,6 +49,21 @@
             })}</ol>
         </section>;
     }
+    function SeedMatrix({rows,teams,slots,onTeam,highlight}) {
+        const seeds=Array.from({length:slots},(_,i)=>i);
+        const ordered=highlight ? [...rows].sort((a,b)=>Number(b.id===highlight)-Number(a.id===highlight)) : rows;
+        return <details className="sports-seed-matrix">
+            <summary>All seed probabilities</summary>
+            <div role="region" aria-label="Seed probabilities" tabIndex={0}>
+                <table><thead><tr><th scope="col">Team</th>{seeds.map(i=><th key={i} scope="col">#{i+1}</th>)}</tr></thead>
+                <tbody>{ordered.map(row=><tr key={row.id} className={row.id===highlight?'wr-field-highlight':undefined}>
+                    <th scope="row"><button type="button" className="wr-field-link" onClick={()=>onTeam(row.id)}>{nameOf(teams,row.id)}</button></th>
+                    {seeds.map(i=><td key={i}>{pct(row.seedPcts[i])}</td>)}
+                </tr>)}</tbody></table>
+            </div>
+        </details>;
+    }
+
     function SeedBoard({rows,teams,slots,onTeam,highlight}) {
         return <div className="wr-field-seeds">{Array.from({length:slots},(_,i)=>{
             const odds=rows.filter(row=>row.seedPcts[i]>0).sort((a,b)=>b.seedPcts[i]-a.seedPcts[i]);
@@ -111,8 +126,10 @@
                     </select>}
                     <ul className="wr-field-conditions"><li key={g.key}>
                     <span>{row.games.length===1 && 'Week '+g.week+' · '}{nameOf(teams,g.opponentId)}</span>
-                    <div>{Number.isFinite(g.ifWin) && <span>With a win <b>{pct(g.ifWin)}</b></span>}{Number.isFinite(g.ifLoss) && <span>With a loss <b>{pct(g.ifLoss)}</b></span>}
-                    {g.ifWin==null && g.ifLoss==null && <span>Conditional odds unavailable.</span>}</div>
+                    <div>{Number.isFinite(g.ifWin) && g.ifWin===g.ifLoss ? <span>Either result <b>{pct(g.ifWin)}</b></span> : <>
+                        {Number.isFinite(g.ifWin) && <span>With a win <b>{pct(g.ifWin)}</b></span>}{Number.isFinite(g.ifLoss) && <span>With a loss <b>{pct(g.ifLoss)}</b></span>}
+                        {g.ifWin==null && g.ifLoss==null && <span>Conditional odds unavailable.</span>}
+                    </>}</div>
                     <button type="button" className="wr-field-link" onClick={()=>onPredict(g.week)}>Predict Week {g.week} →</button>
                 </li></ul>
                     {!row.status && [g.ifWin,g.ifLoss].some(p=>p===0 || p===100) && <p>0% and 100% reflect {forecast.simCount.toLocaleString('en-US')} simulations. Only a confirmed clinch or elimination settles a berth.</p>}
@@ -160,7 +177,6 @@
             ? forecast.rows.map(row=>({row,base:baseline.rows.find(t=>t.id===row.id)})).filter(x=>x.base).map(({row,base})=>({id:row.id,from:base.playoffPct,to:row.playoffPct,diff:row.playoffPct-base.playoffPct})).filter(t=>Math.abs(t.diff)>=0.05).sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)) : [];
         // Individual qualification chances cannot identify a legal joint field.
         return <div className="wr-field-predict">
-            <CompareTeams league={league} rows={rows} ledger={ledger} defaultId={defaultId}/>
             {games.length>0 && <>
                 <div className="wr-field-matchweek">{weeks.length>1 ? <label className="wr-field-select"><span>Matchup week</span><select value={active} onChange={e=>onWeek(Number(e.target.value))}>{weeks.map(w=><option key={w} value={w}>Week {w}</option>)}</select></label> : <h5>Week {active}</h5>}</div>
                 <div className="wr-field-games">{games.filter(g=>g.week===active).map(g=><div key={g.key} className="wr-field-game" role="group" aria-label={nameOf(teams,g.a)+' versus '+nameOf(teams,g.b)}>
@@ -176,6 +192,7 @@
                 </tbody></table>
             </details>}
             {rates.size>0 && <Group title="Chance to qualify" ids={rows.map(t=>t.id)} teams={teams} league={league} rates={rates} seeds={[]} order="odds" openTeam={openTeam} statusById={statusById} withPicks={Object.keys(picks).length>0}/>}
+            <CompareTeams league={league} rows={rows} ledger={ledger} defaultId={defaultId}/>
         </div>;
     }
     function RemainingSchedule({rows=[]}) {
@@ -223,7 +240,7 @@
         const titleRef=React.useRef(null);
         const rows=race.rows;
         const teams=React.useMemo(()=>new Map(rows.map(t=>[t.id,t])),[rows]);
-        const model=React.useMemo(()=>root.WrWireFieldSeeding.prepare({league,race,ledger,priorSeasons}),[league,race,ledger,priorSeasons]);
+        const model=React.useMemo(()=>root.WrWireFieldSeeding.prepare({league,race,ledger,schedule,priorSeasons}),[league,race,ledger,schedule,priorSeasons]);
         const opts=React.useMemo(()=>({league,race,ledger,schedule,model}),[league,race,ledger,schedule,model]);
         const baseline=React.useMemo(()=>root.WrWireFieldForecast.build(opts),[opts]);
         const version=baseline?.snapshot?.version;
@@ -273,7 +290,7 @@
             {tab==='field' && forecast?.available && race.remainingWeeks>0 && <RemainingSchedule rows={forecast.rows}/>}
             {tab==='field' && root.WrWireAccuracy && <root.WrWireAccuracy league={league} sim={count ? null : baseline}/>}
             {tab==='divisions' && <div className="wr-field-standings">{divisions.map(d=>group(d.name,d.ids,'division'))}</div>}
-            {tab==='seeds' && forecast?.available && <><div className="wr-field-seed-heading"><h5>Chance to finish at each seed</h5><TeamSelect label="Highlight a team" teams={rows} value={highlight} onChange={setHighlight} allowAll/></div><SeedBoard slots={race.slots} rows={forecast.rows} teams={teams} onTeam={openTeam} highlight={highlight}/></>}
+            {tab==='seeds' && forecast?.available && <><div className="wr-field-seed-heading"><h5>Chance to finish at each seed</h5><TeamSelect label="Highlight a team" teams={rows} value={highlight} onChange={setHighlight} allowAll/></div><SeedBoard slots={race.slots} rows={forecast.rows} teams={teams} onTeam={openTeam} highlight={highlight}/><SeedMatrix slots={race.slots} rows={forecast.rows} teams={teams} onTeam={openTeam} highlight={highlight}/></>}
             {tab==='paths' && <TeamPaths opts={opts} forecast={forecast} team={selected} row={rates.get(selected.id)}
                 picker={<TeamSelect label="Explore a team" teams={rows} value={selected.id} onChange={setFocused}/>}
                 baseline={count?baseline?.rows.find(r=>r.id===selected.id):null} teams={teams} onPredict={w=>{setWeek(w);openTab('predict');}}/>}

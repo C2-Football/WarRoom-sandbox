@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const ctx = { console };
 ctx.window = ctx;
 vm.createContext(ctx);
-for (const key of ['league-live-scores', 'league-live-table', 'league-wire-journal', 'league-wire-playoffs', 'wire-hunt', 'wire-field-seeding']) {
+for (const key of ['luck-engine', 'league-live-scores', 'league-live-table', 'league-wire-journal', 'league-wire-playoffs', 'wire-hunt', 'wire-field-seeding']) {
     vm.runInContext(fs.readFileSync('js/shared/' + key + '.js', 'utf8'), ctx);
 }
 const journal = ctx.WrWireStories;

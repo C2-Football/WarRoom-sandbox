@@ -16,6 +16,7 @@ const context = { window: root, React, console, AbortController, Date: class ext
 vm.createContext(context);
 vm.runInContext(fs.readFileSync('js/shared/league-live-standings.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('js/components/mobile-live-standings.js', 'utf8'), context);
+vm.runInContext(fs.readFileSync('js/components/sports-score.js', 'utf8'), context);
 vm.runInContext(Babel.transform(fs.readFileSync('js/tabs/league-central.js', 'utf8'), { presets: ['react'] }).code, context);
 const league = { league_id: '1234567890123456', season: 2026, name: 'League', settings: { playoff_week_start: 15 }, rosters: [
     { roster_id: 1, settings: { wins: 5, losses: 0, ties: 0, fpts: 500 } }, { roster_id: 2, settings: { wins: 0, losses: 5, ties: 0, fpts: 400 } },
@@ -49,10 +50,10 @@ reset({ rows: [{ roster_id: 1, matchup_id: 1, points: 0 }, { roster_id: 2, match
 let tree = render();
 assert(text(tree).includes('Entering Week 2'));
 assert.equal(table(tree).props['aria-label'], 'Week 2 live standings');
-assert(teamRows(tree).some(row => text(row).includes('1-0-0')));
+assert(teamRows(tree).some(row => text(row).includes('1–0')));
 assert(teamRows(tree).every(row => !text(row).includes('Tied')), 'Pregame zero scores do not create phantom ties');
 reset({ rows: [{ roster_id: 1, matchup_id: 1, points: 20 }, { roster_id: 2, matchup_id: 1, points: 10 }], started: ['1', '2'] });
-tree = render(); assert(text(tree).includes('As it stands · Week 2')); assert(text(teamRows(tree)[0]).includes('Alpha')); assert(text(teamRows(tree)[0]).includes('2-0-0'), 'Live record reconstructs Week 1 plus current result without double-counting official totals');
+tree = render(); assert(text(tree).includes('As it stands · Week 2')); assert(text(teamRows(tree)[0]).includes('Alpha')); assert(text(teamRows(tree)[0]).includes('2–0'), 'Live record reconstructs Week 1 plus current result without double-counting official totals');
 assert(text(tree).includes('Leading') && text(tree).includes('Trailing'));
 let completedForm = find(teamRows(tree)[0], n => n.props.className === 'mc-league-form');
 assert(completedForm && /Last 1 completed head-to-head games/.test(completedForm.props['aria-label']));
@@ -66,13 +67,13 @@ assert(find(tree, n => n.props.className === 'lct-note mc-league-notice is-warni
 board = completeBoard; tree = render();
 const source = find(tree, n => n.props['aria-label'] === 'Standings source');
 find(source, n => n.type === 'button' && text(n) === 'Official').props.onClick(); tree = render();
-assert.equal(table(tree).props['aria-label'], 'Official standings'); assert(text(teamRows(tree)[0]).includes('5-0-0'));
+assert.equal(table(tree).props['aria-label'], 'Official standings'); assert(text(teamRows(tree)[0]).includes('5–0'));
 league.platform='mfl';tree=render();assert(text(tree).includes('Posted by MFL'),'Official phone source copy reflects the league provider');delete league.platform;tree=render();
 find(tree, n => n.type === 'button' && text(n) === 'Live').props.onClick(); tree = render();
 assert.equal(table(tree).props['aria-label'], 'Week 2 live standings');
 board = { ...board, rows: [{ roster_id: 1, matchup_id: 1, points: 5 }, { roster_id: 2, matchup_id: 1, points: 200 }], updatedAt: 2000 };
 tree = render(); assert(text(teamRows(tree)[0]).includes('Beta'), 'Changed live results reorder the visible table');
-assert(text(teamRows(tree)[0]).includes('1-1-0'));
+assert(text(teamRows(tree)[0]).includes('1–1'));
 completedForm = find(teamRows(tree)[0], n => n.props.className === 'mc-league-form');
 assert.equal(find(completedForm, n => n.props.className === 'mc-league-form-pill').props['data-result'], 'L', 'Live reversal does not rewrite the completed form baseline');
 find(tree, n => n.type === 'button' && text(n) === 'Scores').props.onClick(); tree = render();
@@ -85,7 +86,7 @@ reset({ historical: true, rows: [{ roster_id: 1, matchup_id: 1, points: 5 }, { r
 tree = render(); assert(text(tree).includes('Through Week 2')); assert(!text(tree).includes('Leading'), 'Historical results render W/L rather than current lead language');
 reset({ rows: [{ roster_id: 1, matchup_id: 1, points: 0 }, { roster_id: 2, matchup_id: 1, points: 0 }] });
 board.week = 1; liveContext.history.priorWeeks = []; liveContext.currentWeek = 1;
-tree = render(); assert(text(tree).includes('Entering Week 1')); assert(teamRows(tree).every(row => text(row).includes('0-0-0')));
+tree = render(); assert(text(tree).includes('Entering Week 1')); assert(teamRows(tree).every(row => text(row).includes('0–0')));
 const cupTab = find(tree, n => n.type === 'button' && text(n) === 'Cup');
 assert(cupTab, 'Cup starts as an optional League view');
 assert(!find(tree, n => n.props.className === 'mc-league-leaders'), 'Mobile omits the extra stat leaders panel');
@@ -305,9 +306,19 @@ assert(profileLinks.length, 'Wide standings provide a keyboard control for team 
 profileLinks[0].props.onClick();
 assert.equal(teamDrills[0][0], teamDrills[0][1], 'The selected standings team opens its own roster');
 assert.match(text(tree), /Posted by ESPN/);
+assert.match(text(tree), /Official record/);
 assert.equal(text(tree).split('ESPN').length, 2, 'The official provider appears once');
+assert.doesNotMatch(text(tree), /Official record from ESPN/);
 assert.doesNotMatch(text(tree), /Sleeper/);
 console.log('PASS wide official standings preserve the source provider and direct team profile drill-in');
+
+assert(!find(tree, node => node.type === boundary), 'Standings does not repeat the score strip');
+find(tree, node => node.type === 'button' && text(node) === 'Scores').props.onClick();
+tree = render();
+assert(find(tree, node => node.type === boundary)?.props.fullBoard, 'Wide Scores reaches every matchup');
+assert(!table(tree), 'Scores replaces the table');
+find(tree, node => node.type === 'button' && text(node) === 'Standings').props.onClick();
+assert(table(render()), 'Standings keyboard user can return from Scores');
 
 // A closed regular season switches to the same published draw as The Wire.
 // These rows deliberately put the first game out of standings order.
@@ -347,12 +358,21 @@ async function checkPlayoffPicture() {
         else find(start, n => n.type === 'button' && text(n) === 'Playoff Picture').props.onClick();
         return render();
     };
-    root.App.PlayoffOdds = { load: async () => ({ sim: { available: true,
+    root.App.PlayoffOdds = { load: async () => ({ sim: { available: true, simCount: 500, snapshot: { throughWeek: 1 },
         rows: rows.map(t => ({ ...t, playoffPct: 50, byePct: 12, titlePct: 5 })) } }) };
     open(true);
     tree = await refresh('service.load');
     assert(find(tree, n => n.type === 'th' && n.props['aria-label'] === 'First-round bye'));
     assert.match(text(assertRefreshKeepsComponentTypes()), /12%/);
+    for (const phone of [true, false]) {
+        if (!phone) { open(false); tree = await refresh('service.load'); }
+        assert.equal(text(tree).split('12%').length - 1, rows.length, 'Each team’s bye chance is shown once');
+        assert.equal(text(tree).split('500 simulations · Through Week 1').length, 2, 'The forecast cutoff is shown once');
+        const ranking = find(tree, n => n.type === 'table' && n.props['aria-label'] === 'Playoff picture');
+        const body = find(ranking, n => n.type === 'tbody');
+        const ranks = walk(body).filter(n => n.type === 'tr').map(row => text(find(row, n => n.type === 'td')));
+        assert.deepEqual(ranks, rows.map(() => '1'), 'Tied chances share a rank');
+    }
     assert(!effect('WrWirePlayoffs.load'));
     root.App.LeagueLiveScores.currentWeek = () => 15;
     root.App.PlayoffOdds = { load: async () => ({ ended: true, ledger: { rows: [] }, lastReg: 14 }) };

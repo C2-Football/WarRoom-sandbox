@@ -1,0 +1,80 @@
+/* global module */
+// One exchange assumption for DHQ package estimates. The balance remains in FAAB.
+(function(root) {
+    'use strict';
+    const rate = 2;
+    const amount = x => (typeof x === 'number' || typeof x === 'string' && /^\d+$/.test(x.trim())) &&
+        Number.isSafeInteger(Number(x) * rate) && Number.isInteger(Number(x)) && Number(x) >= 0 ? Number(x) : null;
+    const toDhq = units => amount(units) == null ? null : Math.round(Number(units) * rate);
+    function read(league, roster, options = {}) {
+        const st = league?.settings || {};
+        const leagueId = league?.league_id ?? league?.id;
+        const same = (a,b) => a == null || b == null || String(a) === String(b);
+        const match = r => same(r?.league_id,leagueId) && same(r?.season,league?.season) && same(r?.owner_id,roster?.owner_id);
+        const scoped = roster?.roster_id != null && Array.isArray(league?.rosters) && league.rosters.length
+            ? league.rosters.filter(r => String(r.roster_id) === String(roster.roster_id))
+            : [roster];
+        const owned = r => r?.owner_id != null && String(r.owner_id).trim() !== '';
+        const source = owned(roster) && scoped.length === 1 && owned(scoped[0]) && match(roster) && match(scoped[0]) ? scoped[0] : null;
+        const budget = amount(st.waiver_budget ?? source?.settings?.waiver_budget);
+        const isFAAB = Number(st.waiver_type) === 2 || budget > 0;
+        const used = amount(source?.settings?.waiver_budget_used);
+        const spent = budget != null && used > budget ? null : used;
+        const remaining = budget != null && spent != null && isFAAB ? budget-spent : null;
+        const configured = amount(st.waiver_budget_min);
+        const gm = amount(options.minBidOverride ?? (leagueId != null ? root.WR?.GmMode?.effects?.(leagueId)?.faabMinBid : null));
+        // An unspecified floor keeps the previous conservative $1 planning rule.
+        // Never publish that assumption as a league setting.
+        const strategy = gm > (configured ?? 0) && (configured != null || st.waiver_budget_min == null);
+        const minBid = strategy ? gm : configured;
+        const floor = minBid ?? (st.waiver_budget_min == null ? 1 : null);
+        const caps = root.App?.Platforms?.getForLeague?.(league)?.capabilities;
+        const disabled = caps?.hasWaivers === false || caps?.supportsWaivers === false ||
+            league?.status === 'complete' || st.waivers_enabled === false || st.waivers_enabled === 0 || st.waivers_enabled === '0' ||
+            st.waiversEnabled === false || Number(st.disable_waivers) === 1 || Number(st.disable_adds) === 1 ||
+            !!root.App?.Chopped?.spectator?.(league,source);
+        const bidEligible = !disabled && budget > 0 && remaining != null && floor != null && remaining >= floor;
+        return { leagueId, season:league?.season, rosterId:source?.roster_id, isFAAB, budget, spent, remaining, minBid, floor,
+            disabled, minimumSource:strategy ? 'strategy' : configured != null ? 'league' : floor == null ? 'invalid' : 'assumed',
+            bidEligible, rate };
+    }
+    function transfer(units,budget) {
+        const value = toDhq(units);
+        if (value == null) return null;
+        const share = amount(budget) > 0 ? Math.round(units * 1000 / budget) / 10 : null;
+        return { units:Number(units), value, rate, share, label:(share == null ? '' : share + '% of budget · ') +
+            value.toLocaleString() + ' DHQ at ' + rate + '/FAAB' };
+    }
+    function isComplete(txn,league) {
+        return txn?.status === 'complete' &&
+            (txn.league_id == null || !league || String(txn.league_id) === String(league.league_id ?? league.id)) &&
+            (txn.season == null || league?.season == null || String(txn.season) === String(league.season));
+    }
+    function completed(txns, league, budget) {
+        if (!(budget > 0)) return [];
+        const seen = new Set(), rows = [];
+        for (const t of txns || []) {
+            if (t?.type !== 'waiver' || !isComplete(t,league)) continue;
+            const ids = Object.keys(t.adds || {}), bid = amount(t.settings?.waiver_bid);
+            if (ids.length !== 1 || bid == null || bid > budget) continue;
+            const pid = ids[0], rosterId = t.adds[pid] ?? t.roster_ids?.[0];
+            const key = t.transaction_id ?? JSON.stringify([pid,rosterId,t.created,t.leg,bid]);
+            if (seen.has(String(key))) continue;
+            seen.add(String(key));
+            rows.push({week:Number(t.leg)||null,created:t.created,pid,bid,pct:bid/budget*100,rosterId,won:true});
+        }
+        return rows.sort((a,b)=>(b.week||0)-(a.week||0) || (b.created||0)-(a.created||0));
+    }
+    function summarize(amounts) {
+        const bids = amounts.map(amount).filter(x=>x != null).sort((a,b)=>a-b);
+        const quantile = q => {
+            const x=(bids.length-1)*q, i=Math.floor(x);
+            return bids[i]+(bids[Math.ceil(x)]-bids[i])*(x-i);
+        };
+        return { sampleSize:bids.length, low:bids.length>=5 ? Math.floor(quantile(.25)) : null,
+            median:bids.length>=5 ? Math.round(quantile(.5)) : null, high:bids.length>=5 ? Math.ceil(quantile(.75)) : null };
+    }
+    const api = Object.freeze({ amount, read, rate, toDhq, transfer, isComplete, completed, summarize });
+    (root.App = root.App || {}).FaabPolicy = api;
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

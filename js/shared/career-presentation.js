@@ -18,7 +18,8 @@
         // Sparse providers may use scorer-specific aliases. Retain their
         // canonical result unless the entire record is known activity metadata.
         const activityOnly = /^(?:gp|games_played|gms_active|player_id|season|week|penalty|penalty_yd|(?:pos_)?rank_.+|(?:tm_)?(?:off|def|st)_snp)$/;
-        const hasScore = row => !weights.length || measured(row) || Object.keys(row || {}).some(key => present(row[key]) && !activityOnly.test(key));
+        const hasScore = row => Number.isFinite(window.fwCalcPts(row, sc, pos, row?.season)) &&
+            (!weights.length || measured(row) || Object.keys(row || {}).some(key => present(row[key]) && !activityOnly.test(key)));
         const headers = [...rows[0].children].map(cell => cell.textContent.trim());
         const scoreColumns = ['PPG', 'FPTS'].map(key => headers.indexOf(key));
         const seasonRows = rows.slice(1).filter(row => Object.hasOwn(seasons, row.firstElementChild.textContent.trim()));

@@ -103,7 +103,8 @@ function harness({ canManage = false, saved = null, deny = false, saveError = ''
     for (const format of Cup.tournament.formats) {
         const app = harness({ deny: true }); await app.flush();
         assert.equal(walk(app.tree).filter(node => node.props?.role === 'radio').length, Cup.tournament.formats.length);
-        assert(text(app.tree).includes('Explore now. Connect to save.'));
+        assert(text(app.tree).includes('Cup connection unavailable.'));
+        assert.equal(text(app.tree).split('Open sign-in').length, 2, 'a single sign-in action');
         assert(text(app.tree).includes('A member sign-in is required.'));
         assert.equal(find(app.tree, node => node.type === 'a' && text(node) === 'Open sign-in').props.href, '../login.html?reauth=1');
         assertSaveBlocked(app.tree, 'Failed connection');

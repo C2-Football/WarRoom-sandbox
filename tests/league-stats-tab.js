@@ -27,18 +27,32 @@ function find(tree, predicate) { return walk(tree).find(n => typeof n === 'objec
 function render() { hookIndex = 0; return context.window.LeagueStatsTab({ currentLeague: { league_id: 'L', season: '2025', rosters: [{ roster_id: 1 }] }, playersData: {}, getOwnerName: () => 'Owner' }); }
 (async () => {
     let tree = render(); effects.splice(0).forEach(fn => fn()); await new Promise(resolve => setImmediate(resolve)); tree = render();
+    for (const [label, id] of [['Filters', 'dhs-player-filters'], ['Stat view', 'dhs-stat-options']]) {
+        const control = () => find(tree, n => n.type === 'button' && text(n) === label);
+        const panel = () => find(tree, n => n.props?.id === id);
+        assert.equal(control().props['aria-controls'], id);
+        for (const visible of [false, true, false]) {
+            assert.strictEqual(panel().props.hidden, !visible);
+            assert.strictEqual(control().props['aria-expanded'], visible);
+            control().props.onClick();
+            tree = render();
+        }
+    }
+    const identity = walk(tree).filter(n => n?.props?.['data-research-pid'] === '0');
+    assert.equal(identity.length, 1, 'One game log action per player');
+    assert(find(tree, n => n.props?.id === identity[0].props['aria-describedby']), 'Player metadata is associated with the action');
     assert.equal(walk(tree).filter(n => n.type === 'tbody')[0].children[0].length, 50, 'First page includes 50 players');
     find(tree, n => n.type === 'button' && text(n) === 'Next').props.onClick(); tree = render();
     assert(text(tree).includes('51–62 of 62 players'), 'All players reachable after first page');
     find(tree, n => n.type === 'input' && n.props.placeholder?.startsWith('Search players')).props.onChange({ target: { value: '=Example' } }); tree = render();
-    assert(text(tree).includes('1 players'), 'Player search applies');
+    assert(text(tree).includes('1 player'), 'Player search applies');
     find(tree, n => n.type === 'select' && n.props['aria-label'] === 'Stat view preset').props.onChange({ target: { value: 'passing' } }); tree = render();
     assert(text(tree).includes('Completion %'), 'Stat preset selects rates');
     find(tree, n => n.type === 'button' && text(n) === 'Export CSV').props.onClick();
     assert(blobs[0].includes("'=Example"), 'CSV treats formula-like names as text');
     assert(blobs[0].includes('"60"'), 'CSV percentage uses human percentage units');
     assert(!blobs[0].includes('Player 1'), 'CSV exports filtered rows');
-    find(tree, n => n.type === 'button' && text(n) === 'Stats & game log').props.onClick(); tree = render();
+    find(tree, n => n.type === 'button' && n.props['data-research-pid'] === '0' && text(n) === '=Example').props.onClick(); tree = render();
     assert(find(tree, n => n.type === 'aside'), 'Player detail works without global player card');
     console.log('Stats tab render checks passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

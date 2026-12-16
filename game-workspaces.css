@@ -46,3 +46,25 @@
     .duat-game .duat-phone-realm-art { height: 54px; background-position: center 44%; background-size: cover; }
     .duat-game :is(.duat-library-tabs,.duat-heptad-nav,.duat-identity-tabs) button { min-height: 44px; }
 }
+
+/* Both games keep their own artwork and typography. */
+:is(.tl-root.tl-play .tl-entry, .duat-game .duat-setup-grid) :is(button, input:not([type=checkbox],[type=radio]), select, summary) {
+    min-height:44px;
+}
+:is(.tl-root.tl-play .tl-entry, .duat-game .duat-setup-grid) :is(button, select, summary, input, a):focus-visible {
+    outline:2px solid #ffe0a3; outline-offset:-3px;
+}
+.duat-game .duat-main > .duat-intro {
+    min-height:clamp(88px, 14vw, 164px);
+    padding:clamp(16px,3.5vw,36px);
+    margin:0 0 16px;
+    background-position:center 44%;
+    display:flex; align-items:center;
+}
+.duat-game .duat-main > .duat-intro h1 { font-size:clamp(1.625rem,3.6vw,2.5rem); line-height:1.13; margin:0; }
+.duat-game .duat-setup-grid .duat-first-expedition p { margin:0; line-height:1.4; }
+.duat-game .duat-creation-panel .duat-choice-row .duat-choice { padding:14px; }
+.duat-game .duat-creation-panel .duat-choice-row .duat-choice span { font-size:max(13px,.8125rem); }
+@media(max-width:520px) {
+    .duat-game .duat-creation-panel .duat-choice-row .duat-choice { padding:10px; }
+}

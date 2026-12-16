@@ -389,10 +389,10 @@
         if (!service?.prepare || !root.WrWireHunt?.ledger || !root.WrWirePlayoffs?.race || end <= start) return;
         const at = (through, standings) => {
             if (cutoffs.has(through)) return cutoffs.get(through);
-            const race = root.WrWirePlayoffs.race({ league, edition: { completedThrough: through, table: standings, seedingRule } });
-            if (!race.rows?.length || race.forecastHold) return null;
             const ledger = root.WrWireHunt.ledger(league, weeks, through);
             if (!ledger) return null;
+            const race = root.WrWirePlayoffs.race({ league, ledger, edition: { completedThrough: through, table: standings, seedingRule } });
+            if (!race.rows?.length || race.forecastHold) return null;
             const model = service.prepare({ league, race, ledger, priorSeasons });
             const state = model.available ? { race, ledger, model } : null;
             cutoffs.set(through, state);
@@ -522,6 +522,18 @@
         for (const char of String(editionKey)) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
         return archive[hash % archive.length];
     }
+    function qualificationSource({ league, priorSeasons = [], documents = [], latest = true }) {
+        const bylaws = root.WrWireBylaws;
+        const activeDocs = latest ? documents : documents.filter(d => !d.imported || d.category === 'bylaws');
+        const clauses = bylaws?.clausesOf(activeDocs) || [];
+        const psycho = root.WrWireSeventhSeed?.applies(league, priorSeasons);
+        const ruling = activeDocs.find(d => d.imported && d.category === 'playoff_ruling');
+        const playoffReference = bylaws?.playoffClause(clauses);
+        const ctbRule = root.WrWireFieldSeeding?.isCtb?.(league) ? root.WrWireFieldSeeding.ctbRule : null;
+        const seedingRule = ruling ? { label: ruling.name, text: ruling.text } : psycho ? { label: root.WrWireSeventhSeed.source, text: root.WrWireSeventhSeed.rule } : ctbRule || playoffReference;
+        return { bylaws, activeDocs, clauses, psycho, ruling, playoffReference, ctbRule, seedingRule };
+    }
+
     function build({ weeks = [], start = 1, end = 0, nameFor = rid => `Team ${rid}`, playerName = pid => `Player ${pid}`, headToHead = true, league = {}, priorSeasons = [], archiveComplete = false, board = null, rivalries = [], documents = [], latest = true, forecastHold = '', ruleRevision = '' }) {
         headToHead = headToHead && isH2H(league);
         forecastHold = forecastHold || root.App?.PlayoffSeeding?.formatHold?.(league, priorSeasons) || '';
@@ -635,14 +647,7 @@
         const streakScope = Number(league.settings?.league_average_match) === 1 ? 'head-to-head ' : '';
         const seats = Number(league.settings?.playoff_teams) || 0;
         const lastReg = bounds(league).end;
-        const bylaws = root.WrWireBylaws;
-        const activeDocs = latest ? documents : documents.filter(d => !d.imported || d.category === 'bylaws');
-        const clauses = bylaws?.clausesOf(activeDocs) || [];
-        const psycho = root.WrWireSeventhSeed?.applies(league, priorSeasons);
-        const ruling = activeDocs.find(d => d.imported && d.category === 'playoff_ruling');
-        const playoffReference = bylaws?.playoffClause(clauses);
-        const ctbRule = root.WrWireFieldSeeding?.isCtb?.(league) ? root.WrWireFieldSeeding.ctbRule : null;
-        const seedingRule = ruling ? { label: ruling.name, text: ruling.text } : psycho ? { label: root.WrWireSeventhSeed.source, text: root.WrWireSeventhSeed.rule } : ctbRule || playoffReference;
+        const { bylaws, activeDocs, clauses, psycho, ruling, playoffReference, ctbRule, seedingRule } = qualificationSource({ league, priorSeasons, documents, latest });
         const simpleRace = !forecastHold && !seedingRule && headToHead && seats > 0 && Number(league.settings?.divisions || 0) === 0 && [0, 1].includes(league.settings?.playoff_seed_type);
         const briefCategories = new Set(['Record book', 'History made', 'Scoring crown', 'Milestone', 'Career milestone', 'Streak snapped', 'Back in business', 'On a roll', 'Hard luck', 'Power shift']);
         for (let week = start; week <= end; week++) {
@@ -1037,5 +1042,5 @@
         const withPeople = { ...features, forecastHold, ruleRevision, seedingRule: forecastHold ? null : seedingRule, seedReport, stories: storiesWithRules.map(withContext), previews: features.previews.map(withContext) };
         return root.WrWireGraphics?.enrich(withPeople, { league, games, weeks, start, end, priorSeasons, archiveComplete, nameFor }) || withPeople;
     }
-    root.WrWireStories = { owner, meetings, build, loadArchive, signature, inspect, bounds, oldName, frontPage, rank, moves, eventKey, gameKey, weeklyLookback, standingTotals };
+    root.WrWireStories = { owner, meetings, build, qualificationSource, loadArchive, signature, inspect, bounds, oldName, frontPage, rank, moves, eventKey, gameKey, weeklyLookback, standingTotals };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -3,6 +3,7 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 function fixture() {
     const window = { App: { NFLByes: { weekForPlayer: p => p?.bye } }, S: { currentLeagueId: 'one', currentWeek: 6, season: 2026, nflState: { season: 2026 }, user: { user_id: 'u1' } }, _playerTags: {} };
     const sandbox = { window, console, Set, Map, Promise, Math, Date, JSON }; vm.createContext(sandbox);
+    require('./helpers/production-scorer.cjs')(window);
     for (const file of ['league-stats.js', 'startsit-engine.js', 'roster-lens-basis.js', 'waiver-roster-read.js', 'roster-waiver-lens.js', 'roster-trade-lens.js'])
         vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/shared', file), 'utf8'), sandbox, { filename: file });
     const roster = { roster_id: 1, owner_id: 'u1', players: ['old', 'bench'] }, other = { roster_id: 2, owner_id: 'u2', players: ['target'] };

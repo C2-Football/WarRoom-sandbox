@@ -120,26 +120,7 @@
                     )}
                 </div>
 
-                {/* Empty state */}
-                {!persona && (
-                    <div style={{
-                        flex: 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexDirection: 'column',
-                        gap: '6px',
-                        color: 'var(--silver)',
-                        opacity: 0.4,
-                        fontSize: 'var(--text-label, 0.75rem)',
-                        textAlign: 'center',
-                        padding: '20px',
-                        fontFamily: FONT_UI,
-                    }}>
-                        <div style={{ fontSize: '2rem', opacity: 0.3 }}>◯</div>
-                        <div>Click any team in the grid<br />to see their persona</div>
-                    </div>
-                )}
+                {!persona && targetId && <div role="status">No manager history available.</div>}
 
                 {/* Persona card */}
                 {persona && (

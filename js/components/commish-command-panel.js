@@ -396,7 +396,7 @@ function WrCommishCommandPanel({ queue, kpis, grid, desks, onOpenHub, onFilter, 
         <section className="co-league-matrix" ref={gridRef} tabIndex={-1}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
                 <h2>Across your leagues</h2>
-                <span style={T.label}>Select a count to filter tasks, or a heading to open its workspace.</span>
+
             </div>
             {matrixNarrow ? <div data-testid="commish-league-grid-scroll-hint" style={{ ...T.label, marginBottom: '8px' }}>Scroll sideways for all {gDomains.length} workspaces. League names stay in view.</div> : null}
             <div data-testid="commish-league-grid-scroll" role={matrixNarrow ? 'region' : undefined}

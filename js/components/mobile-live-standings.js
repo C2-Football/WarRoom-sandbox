@@ -6,11 +6,11 @@
     const finite = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
     const validRank = value => Number.isInteger(value) && value > 0 ? value : null;
     const sameId = (left, right) => left != null && right != null && String(left) === String(right);
-    const points = value => finite(value) === null ? '—' : value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const points = value => root.App.SportsScore.points(finite(value));
     const record = team => {
         const wins = finite(team.wins), losses = finite(team.losses), ties = finite(team.ties);
         if (wins === null || losses === null || wins < 0 || losses < 0 || (ties !== null && ties < 0)) return '—';
-        return [wins, losses, ...(ties !== null && ties > 0 ? [ties] : [])].join('–');
+        return root.App.SportsScore.record({ wins, losses, ties });
     };
     const result = value => ({ W: 'Leading', L: 'Trailing', T: 'Tied', WIN: 'Leading', LOSS: 'Trailing', TIE: 'Tied', LEADING: 'Leading', TRAILING: 'Trailing', TIED: 'Tied' })[String(value || '').toUpperCase()] || null;
     const completedResult = value => typeof value === 'string' && /^[WLT]$/.test(value) ? value : null;
@@ -37,7 +37,7 @@
         const weekLabel = validWeek ? 'Week ' + week : 'This week';
         const nameFor = team => team.teamName || team.displayName || (team.rosterId == null ? 'Team unavailable' : 'Team ' + team.rosterId);
         const timestamp = finite(updatedAt) !== null && updatedAt > 0 ? new Date(updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
-        const stateLabel = live ? (stale ? 'Last available · Provisional' : 'As it stands · Provisional') : official ? 'Official standings' : loading ? 'Updating standings…' : 'Entering ' + weekLabel.toLowerCase() + ' · Live results pending';
+        const stateLabel = live ? (stale ? 'Last available · Provisional' : 'Provisional') : official ? 'Official standings' : loading ? 'Updating standings…' : 'Entering ' + weekLabel.toLowerCase() + ' · Live results pending';
         const refreshLabel = loading ? 'Updating standings' : 'Refresh standings';
         const renderTeam = (team, index) => {
             const own = sameId(team.rosterId, myRosterId);

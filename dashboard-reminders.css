@@ -1,8 +1,6 @@
 .dashboard-reminders { margin:16px 8px; min-width:0; border:1px solid var(--border,rgba(189,184,173,.22)); border-radius:var(--card-radius-sm,8px); background:var(--off-black,#17191e); color:var(--white,#f5f2ea); }
 .dashboard-reminders-toggle { appearance:none; display:flex; justify-content:space-between; align-items:center; gap:12px; width:100%; min-height:60px; padding:14px; border:0; border-radius:inherit; background:transparent; color:inherit; text-align:left; font:inherit; cursor:pointer; }
-.dashboard-reminders-toggle>span:first-child { min-width:0; }
 .dashboard-reminders-toggle strong { display:block; font-size:.92rem; line-height:1.4; }
-.dashboard-reminders-toggle span span { display:block; margin-top:3px; color:var(--silver,#bdb8ad); font-size:.76rem; line-height:1.5; }
 .dashboard-reminders-toggle>span:last-child { font-size:1.3rem; }
 .dashboard-reminders-body { min-width:0; padding:0 14px 14px; }
 .dashboard-reminders-note,.dashboard-reminders-list p { margin:0 0 10px; font-size:.77rem; line-height:1.55; color:var(--silver,#bdb8ad); overflow-wrap:anywhere; }

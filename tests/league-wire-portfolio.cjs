@@ -226,7 +226,7 @@ const fetcher = async url => { calls.push(url); if (url.includes('/state/')) ret
     assert.equal(root.S.players, undefined, 'the reader does not write to the active league');
     delete root.WrWireAnalyst;
     const ui = fs.readFileSync('js/components/league-wire-portfolio.js', 'utf8');
-    assert(ui.includes('showModal()') && ui.includes('onCancel={onClose}') && ui.includes('opener.current?.isConnected'));
-    assert(fs.readFileSync('js/app.js', 'utf8').includes('onOpenAllWire={() => setAllWireOpen(true)}'));
+    assert(ui.includes('showModal()') && ui.includes('onCancel={event => { event.preventDefault(); onClose(); }}') && ui.includes('opener.current?.isConnected'));
+    assert(fs.readFileSync('js/app.js', 'utf8').includes('onOpenAllWire={() => openPortfolio()}'));
     console.log('PASS all-league Wire: progressive current editions, fair league coverage, filters, account scope, cache reuse, freshness, source-specific failures, full Stories access and cancellation');
 })().catch(error => { console.error(error); process.exitCode = 1; });

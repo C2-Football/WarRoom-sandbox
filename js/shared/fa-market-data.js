@@ -29,17 +29,16 @@
         const text = numeric === null ? '—' : stat.format === 'pct' ? (numeric * 100).toFixed(1) + '%' : numeric.toFixed(1);
         return { key: stat.key, value: numeric, text, label, short, rate };
     }
-    function ppg(raw, scoring, position) {
-        if (!raw || !finite(raw.gp) || raw.gp <= 0 || !App.LeagueStats?.score) return null;
-        const points = App.LeagueStats.score(raw, scoring, App.LeagueStats.normalizePosition(position));
-        return finite(points) ? Math.round((points / raw.gp) * 10) / 10 : null;
+    function ppg(raw, scoring, position, season, league) {
+        const value = root.calcFantasyPts?.observed?.(raw, scoring, position, { season, nativeOnly: App.LeagueStats?.nativeOnly?.(league) }).ppg;
+        return finite(value) ? +value.toFixed(1) : null;
     }
     function recentPpg(history, week, count) {
         const rows = (Array.isArray(history) ? history : [])
-            .filter(row => finite(row?.pts) && finite(row.week) && row.week > 0 && row.week < week)
+            .filter(row => finite(row?.pts) && row.played !== false && finite(row.week) && row.week > 0 && row.week < week)
             .sort((a, b) => b.week - a.week).slice(0, count);
         if (!rows.length) return null;
-        return { value: Math.round(rows.reduce((sum, row) => sum + row.pts, 0) / rows.length * 10) / 10, count: rows.length };
+        return { value: +(rows.reduce((sum, row) => sum + row.pts, 0) / rows.length).toFixed(1), count: rows.length };
     }
     // Sleeper retains old player records with an "Active" status and a former team.
     // Keep them searchable and identify the stale listing when there is no recent NFL evidence.

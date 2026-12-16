@@ -146,7 +146,9 @@
   .mc-board-tools button { background:rgba(255,255,255,.05); color:var(--white); padding:8px 11px; border:1px solid rgba(255,255,255,.14); }
   .mc-prospect-table { border:1px solid rgba(255,255,255,.13); border-radius:12px; overflow:hidden; }
   .mc-prospect { border-bottom:1px solid rgba(255,255,255,.08); }
-  .mc-prospect.is-drafted { opacity:.5; }
+  .mc-prospect.is-drafted > button[aria-expanded="false"] { opacity:.85; }
+  .la-mobile .mc-board-lanes:has(> button:nth-child(4)) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .la-mobile .mc-board-lanes > button { overflow-wrap:anywhere; white-space:normal; }
   .la-draft .mc-prospect-row { display:grid; grid-template-columns:22px minmax(0,1fr) 49px 33px; align-items:center; gap:6px; width:100%; min-height:53px!important; background:transparent; border:0; border-radius:0; padding:8px 9px; text-align:left; }
   .la-draft .mc-table-head { min-height:28px!important; padding-block:6px; background:rgba(255,255,255,.035); color:var(--silver); font:10px var(--font-mono); text-transform:uppercase; }
   .mc-prospect-row > :nth-child(n+3) { text-align:right; }

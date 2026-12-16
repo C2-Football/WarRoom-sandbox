@@ -199,10 +199,13 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
         const merged = window.WrHistory?.getChampionships?.(leagueId);
         if (merged && Object.keys(merged).length) return merged;
         const appChamps = String(window.App?.LI?.championshipLeagueId || '') === String(leagueId)
+            && window.App?.LI?.championshipHistoryScope === window.WrHistory?.historyScope?.(leagueId)
             ? window.App?.LI?.championships
             : null;
         return appChamps || {};
     }, [leagueId, historyTick]);
+    const scoreText = points => Number.isFinite(points) ? points.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) : '—';
+    const recordSummary = row => window.WrHistory.recordSummary(row);
     const owners = useMemo(() => Object.values(ownerHistory).sort((a, b) => b.championships - a.championships || b.playoffAppearances - a.playoffAppearances || b.wins - a.wins), [ownerHistory]);
 
     // ── Styles ──
@@ -344,10 +347,10 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
             React.createElement('div', { style: headerStyle }, 'ALL-TIME LEADERS'),
             React.createElement('div', _phone ? { className: 'wr-kpi-strip' } : { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' } },
                 _leaderCard('Most Titles', owners, o => o.championships, o => o.champSeasons.join(', ')),
-                _leaderCard('Most Wins', owners, o => o.wins, o => o.wins + '-' + o.losses),
+                _leaderCard('Most Wins', owners, o => o.wins, o => recordSummary(o).record),
                 _leaderCard('Most Playoffs', owners, o => o.playoffAppearances || 0, o => (o.playoffAppearances || 0) + ' runs'),
-                _leaderCard('Best Win %', owners.filter(o => (o.wins + o.losses) >= 20), o => (o.wins / Math.max(1, (o.wins + o.losses))) * 100, o => Math.round((o.wins / Math.max(1, (o.wins + o.losses))) * 100) + '%'),
-                _leaderCard('Most Points', owners, o => o.pointsFor || 0, o => Math.round(o.pointsFor || 0).toLocaleString()),
+                _leaderCard('Best Win %', owners.filter(o => recordSummary(o).games >= 20), o => recordSummary(o).rate * 100, o => recordSummary(o).percent),
+                _leaderCard('Most Points', owners, o => o.pointsFor || 0, o => scoreText(o.pointsFor)),
                 _leaderCard('Tenure', owners, o => o.tenure || 0, o => (o.tenure || 0) + ' seasons'),
             ),
         );
@@ -359,11 +362,11 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
         const ranked = [...owners].sort((a, b) =>
             (b.championships - a.championships)
             || ((b.playoffAppearances || 0) - (a.playoffAppearances || 0))
-            || ((b.wins / Math.max(1, b.wins + b.losses)) - (a.wins / Math.max(1, a.wins + a.losses)))
+            || (recordSummary(b).rate - recordSummary(a).rate)
             || (b.wins - a.wins)
         );
         if (_phone) return _renderStandingsPhone(ranked);
-        const cols = '32px 32px 1.4fr 80px 50px 50px 50px 60px 60px 60px';
+        const cols = '32px 32px minmax(120px,1.4fr) 80px 50px 50px 50px 60px 84px 84px';
         const headerCell = { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 700, opacity: 0.7 };
         return React.createElement('div', { style: cardStyle },
             React.createElement('div', { style: { ...headerStyle, display: 'flex', alignItems: 'center', gap: '6px' } },
@@ -386,8 +389,8 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
             React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } },
                 ranked.map((o, i) => {
                     const isMe = !o.isFormer && o.rosterId === myRoster?.roster_id;
-                    const total = (o.wins || 0) + (o.losses || 0);
-                    const winPct = total > 0 ? Math.round((o.wins / total) * 100) : 0;
+                    const summary = recordSummary(o);
+                    const winPct = summary.rate * 100;
                     const wpCol = winPct >= 60 ? 'var(--good)' : winPct >= 50 ? 'var(--gold)' : winPct >= 40 ? 'var(--silver)' : 'var(--bad)';
                     const avatarUrl = o.avatar ? 'https://sleepercdn.com/avatars/thumbs/' + o.avatar : null;
                     return React.createElement(o.isFormer ? 'div' : 'button', {
@@ -416,8 +419,8 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
                             ),
                             React.createElement('div', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', opacity: 0.6 } }, (o.tenure || 0) + ' season' + ((o.tenure || 0) === 1 ? '' : 's')),
                         ),
-                        React.createElement('span', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: _phone ? '14px' : '0.74rem', color: 'var(--white)', fontWeight: 600, textAlign: 'right' } }, o.wins + '-' + o.losses),
-                        React.createElement('span', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: _phone ? '14px' : '0.74rem', fontWeight: 700, color: wpCol, textAlign: 'right' } }, winPct + '%'),
+                        React.createElement('span', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: _phone ? '14px' : '0.74rem', color: 'var(--white)', fontWeight: 600, textAlign: 'right' } }, summary.record),
+                        React.createElement('span', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: _phone ? '14px' : '0.74rem', fontWeight: 700, color: wpCol, textAlign: 'right' } }, summary.percent),
                         React.createElement('span', { style: { textAlign: 'right' } },
                             o.championships > 0
                                 ? React.createElement('span', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: _phone ? '14px' : '0.74rem', color: 'var(--gold)', fontWeight: 700 } }, o.championships, '🏆')
@@ -429,8 +432,8 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
                                 : React.createElement('span', { style: { fontSize: _phone ? '14px' : '0.7rem', color: 'var(--silver)', opacity: 0.45 } }, '—'),
                         ),
                         React.createElement('span', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: _phone ? '14px' : '0.72rem', color: 'var(--silver)', textAlign: 'right' } }, o.playoffAppearances || 0),
-                        React.createElement('span', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: _phone ? '14px' : '0.72rem', color: 'var(--silver)', textAlign: 'right' } }, Math.round(o.pointsFor || 0).toLocaleString()),
-                        React.createElement('span', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: _phone ? '14px' : '0.72rem', color: 'var(--silver)', opacity: 0.65, textAlign: 'right' } }, Math.round(o.pointsAgainst || 0).toLocaleString()),
+                        React.createElement('span', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: _phone ? '14px' : '0.72rem', color: 'var(--silver)', textAlign: 'right' } }, scoreText(o.pointsFor)),
+                        React.createElement('span', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: _phone ? '14px' : '0.72rem', color: 'var(--silver)', opacity: 0.65, textAlign: 'right' } }, scoreText(o.pointsAgainst)),
                     );
                 }),
             ),
@@ -460,16 +463,9 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
         if (!o) return React.createElement('div', { style: { color: 'var(--silver)', padding: '20px', textAlign: 'center' } }, 'Team not found');
 
         const avatarUrl = o.avatar ? 'https://sleepercdn.com/avatars/thumbs/' + o.avatar : null;
-        // Phase 9 deferred: if Chronicles (imported CSV) has an all-time row for this owner,
-        // it overrides the scraped record — the user's historical data is canonical.
         const chronRow = chroniclesRowFor(o.ownerName, o.teamName);
         const wonAwards = chroniclesAwardsFor(o.ownerName, o.teamName);
-        const displayRecord = chronRow
-            ? (chronRow.wins + '-' + chronRow.losses + (chronRow.winPct ? ' (' + chronRow.winPct + ')' : ''))
-            : o.record;
-        const chronChamps = chronRow?.championships || 0;
-        const displayChamps = Math.max(o.championships, chronChamps);
-
+        const displayChamps = o.championships;
         return React.createElement('div', null,
             // Back button
             React.createElement('button', { onClick: () => setView('league'), style: { background: 'none', border: 'none', color: 'var(--gold)', fontSize: _phone ? '14px' : '0.78rem', cursor: 'pointer', padding: '0 0 10px', fontFamily: 'inherit', fontWeight: 600 } }, '\u2190 All Teams'),
@@ -479,8 +475,7 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
                 avatarUrl && React.createElement('img', { src: avatarUrl, style: { width: 48, height: 48, borderRadius: '50%', objectFit: 'cover' }, onError: e => e.target.style.display = 'none' }),
                 React.createElement('div', { style: { flex: 1 } },
                     React.createElement('h2', { style: { margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--white)' } }, o.ownerName),
-                    React.createElement('div', { style: { fontSize: _phone ? '14px' : '0.78rem', color: 'var(--silver)' } }, displayRecord, ' \u00B7 ', o.tenure, ' seasons \u00B7 ', o.pointsFor.toLocaleString(), ' PF'),
-                    chronRow && React.createElement('div', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--gold)', opacity: 0.7, marginTop: '2px' } }, 'All-time record imported from Chronicles'),
+                    React.createElement('div', { style: { fontSize: _phone ? '14px' : '0.78rem', color: 'var(--silver)' } }, o.tenure, o.tenure === 1 ? ' season' : ' seasons'),
                 ),
                 displayChamps > 0 && React.createElement('div', { style: { textAlign: 'center' } },
                     React.createElement('div', { style: { display: 'flex', gap: '2px' } }, Array.from({ length: displayChamps }, (_, i) => React.createElement('span', { key: i, style: { fontSize: '1.3rem' } }, '\uD83C\uDFC6'))),
@@ -490,10 +485,10 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
 
             // Phase 9 deferred: all-time RS record card (chronicles)
             chronRow && React.createElement('div', { style: cardStyle },
-                React.createElement('div', { style: headerStyle }, 'ALL-TIME REGULAR SEASON'),
+                React.createElement('div', { style: headerStyle }, 'Chronicles · Regular season'),
                 React.createElement('div', _phone ? { className: 'wr-kpi-strip' } : { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 'var(--space-sm, 8px)' } },
-                    _statBox('Wins', chronRow.wins || 0, chronRow.winPct || ''),
-                    _statBox('Losses', chronRow.losses || 0, ''),
+                    _statBox('Record', recordSummary(chronRow).record, recordSummary(chronRow).percent),
+
                     _statBox('Playoffs', chronRow.playoffsMade || 0, (chronRow.playoffWins || 0) + '-' + (chronRow.playoffLosses || 0)),
                     _statBox('Titles', chronRow.championships || 0, (chronRow.runnerUps || 0) + ' RU'),
                 ),
@@ -520,42 +515,28 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
             // Tiles fall back gracefully to '—' when a field is empty rather
             // than showing 0 / 0 / 'Won 0' which read as "missing data".
             (() => {
-                const totalG = (o.wins || 0) + (o.losses || 0) + (o.ties || 0);
-                const winPct = totalG > 0 ? Math.round((o.wins / totalG) * 100) : null;
+                const summary = recordSummary(o);
                 const avgPF = o.tenure > 0 ? Math.round((o.pointsFor || 0) / o.tenure) : 0;
-                // Achievement count via the shared module
-                const A = window.WrAchievements;
-                const ach = (A && o.rosterId != null && !o.isFormer) ? (() => {
-                    const targetRoster = (currentLeague?.rosters || []).find(r => r.roster_id === o.rosterId);
-                    if (!targetRoster) return null;
-                    const stats = A.computeStats({ myRoster: targetRoster, currentLeague });
-                    const evald = A.evaluate(stats);
-                    return { earned: evald.earned.length, total: evald.earned.length + evald.unearned.length };
-                })() : null;
                 const earn = earningsFor(o.ownerName);
                 return React.createElement('div', _phone ? { className: 'wr-kpi-strip', style: { marginBottom: 'var(--space-md, 12px)' } } : { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 'var(--space-sm, 8px)', marginBottom: 'var(--space-md, 12px)' } },
-                    _statBox('Record', o.record || (o.wins + '-' + o.losses), totalG + ' games'),
-                    _statBox('Win %', winPct != null ? winPct + '%' : '\u2014', totalG ? o.wins + 'W \u00B7 ' + o.losses + 'L' : 'No games yet'),
-                    _statBox('Playoffs', o.playoffAppearances || 0, o.playoffAppearances > 0 ? (o.playoffAppearances + ' run' + (o.playoffAppearances === 1 ? '' : 's')) : 'None yet'),
-                    _statBox('Titles', o.championships || 0, o.champSeasons?.length ? o.champSeasons.join(', ') : 'No titles'),
-                    _statBox('Runner-Up', o.runnerUps || 0, o.runnerUpSeasons?.length ? o.runnerUpSeasons.join(', ') : 'None'),
-                    _statBox('Total PF', Math.round(o.pointsFor || 0).toLocaleString(), 'avg ' + avgPF.toLocaleString() + '/yr'),
-                    o.bestSeason && _statBox('Best Season', formatSeasonRecord(o.bestSeason) || (o.bestSeason.wins + '-' + o.bestSeason.losses), o.bestSeason.season + (o.bestSeason.finish && o.bestSeason.finish !== '\u2014' ? ' \u00B7 ' + formatSeasonFinish(o.bestSeason.finish) : '')),
-                    ach && _statBox('Badges', ach.earned + '/' + ach.total, 'Achievements earned'),
+                    _statBox('Record', summary.record, summary.games + ' games'),
+                    _statBox('Win %', summary.percent, o.ties ? '½ win per tie' : ''),
+                    _statBox('Playoffs', o.playoffAppearances, ''),
+                    _statBox('Titles', o.championships, o.champSeasons?.join(', ') || ''),
+                    _statBox('Runner-Up', o.runnerUps, o.runnerUpSeasons?.join(', ') || ''),
+                    _statBox('Total PF', scoreText(o.pointsFor), 'avg ' + avgPF.toLocaleString() + '/yr'),
+                    o.bestSeason && _statBox('Best Season', formatSeasonRecord(o.bestSeason) || (o.bestSeason.wins + '-' + o.bestSeason.losses), o.bestSeason.season + (o.bestSeason.finish && o.bestSeason.finish !== '\u2014' && !/^\d+\s*-/.test(o.bestSeason.finish) ? ' \u00B7 ' + formatSeasonFinish(o.bestSeason.finish) : '')),
                     earn > 0 && _statBox('Earnings', '$' + earn.toLocaleString(), 'All-time'),
                 );
             })(),
 
             // 3-column: Season Timeline | Best Pick | Rivalries
             React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px', marginBottom: '12px' } },
-                // Season Timeline (filter out current unfinished year)
+                // Include the current posted record so the rows reconcile with career totals.
                 o.seasonHistory.length > 0 && React.createElement('div', { style: cardStyle },
                     React.createElement('div', { style: headerStyle }, 'SEASONS'),
                     React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } },
-                        o.seasonHistory.filter(s => {
-                            const curYear = String(currentLeague?.season || new Date().getFullYear());
-                            return s.season !== curYear || s.finish === 'Champion' || s.finish === 'Runner-Up';
-                        }).map(s => React.createElement('div', { key: s.season, style: { display: 'flex', alignItems: 'center', gap: '6px', padding: '4px 6px', borderRadius: 'var(--card-radius-xs, 5px)', background: s.finish === 'Champion' ? 'var(--acc-fill2, rgba(212,175,55,0.1))' : 'transparent' } },
+                        o.seasonHistory.map(s => React.createElement('div', { key: s.season, style: { display: 'flex', alignItems: 'center', gap: '6px', padding: '4px 6px', borderRadius: 'var(--card-radius-xs, 5px)', background: s.finish === 'Champion' ? 'var(--acc-fill2, rgba(212,175,55,0.1))' : 'transparent' } },
                             React.createElement('span', { style: { fontSize: _phone ? '14px' : '0.75rem', minWidth: '16px' } }, finishIcon(s.finish)),
                             React.createElement('span', { style: { fontSize: _phone ? '14px' : '0.72rem', fontWeight: 600, color: 'var(--white)', minWidth: '32px' } }, s.season),
                             React.createElement('span', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: s.finish === 'Champion' ? 'var(--gold)' : 'var(--silver)', flex: 1 } }, formatSeasonLine(s)),
@@ -587,7 +568,7 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
                             const opp = ownerHistory[oppRid];
                             return React.createElement('div', { key: i, style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: _phone ? '14px' : '0.75rem' } },
                                 React.createElement('span', { style: { color: 'var(--white)', fontWeight: 600, flex: 1 } }, opp?.ownerName || ('Team ' + oppRid)),
-                                React.createElement('span', { style: { color: r.wins > r.losses ? 'var(--good)' : r.wins < r.losses ? 'var(--bad)' : 'var(--silver)', fontWeight: 700, fontFamily: 'JetBrains Mono, monospace' } }, r.wins, '-', r.losses),
+                                React.createElement('span', { style: { color: r.wins > r.losses ? 'var(--good)' : r.wins < r.losses ? 'var(--bad)' : 'var(--silver)', fontWeight: 700, fontFamily: 'JetBrains Mono, monospace' } }, recordSummary(r).record),
                             );
                         }),
                     ),
@@ -678,7 +659,7 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
                 React.createElement('span', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', opacity: 0.6, textTransform: 'none', letterSpacing: 0 } }, entries.length + ' inductee' + (entries.length === 1 ? '' : 's'))
             ),
             entries.length === 0
-                ? React.createElement('div', { style: { fontSize: _phone ? '14px' : '0.74rem', color: 'var(--silver)', opacity: 0.6, marginBottom: '10px' } }, 'No inductees yet. Add a legendary player, manager move, or season below.')
+                ? null
                 : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' } },
                     entries.map(h => React.createElement('div', { key: h.id, style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 10px', background: 'var(--acc-fill1, rgba(212,175,55,0.05))', borderLeft: '3px solid var(--gold)', borderRadius: '0 6px 6px 0' } },
                         React.createElement('span', { style: { fontSize: '1rem' } }, '\uD83C\uDFF5\uFE0F'),
@@ -701,7 +682,7 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
 
     function _statBox(label, value, sub) {
         return React.createElement('div', { style: { padding: '10px', background: 'var(--acc-fill1, rgba(212,175,55,0.06))', borderRadius: 'var(--card-radius-sm, 8px)', textAlign: 'center' } },
-            React.createElement('div', { style: { fontSize: '1.1rem', fontWeight: 700, color: 'var(--white)', fontFamily: 'JetBrains Mono, monospace' } }, value || '\u2014'),
+            React.createElement('div', { style: { fontSize: '1.1rem', fontWeight: 700, color: 'var(--white)', fontFamily: 'JetBrains Mono, monospace' } }, value ?? '\u2014'),
             React.createElement('div', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--gold)', marginTop: '2px', textTransform: 'uppercase', letterSpacing: '0.04em' } }, label),
             sub && React.createElement('div', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', marginTop: '2px' } }, sub),
         );
@@ -758,7 +739,7 @@ function TrophyRoomTab({ currentLeague, leagueSkin, playersData, myRoster, sleep
 Return ONLY valid JSON with this structure (include only sections that exist in the data):
 {
   "leagueName": "string",
-  "standings": [{"team":"string","owner":"string","fromYear":2020,"toYear":null,"isDefunct":false,"wins":0,"losses":0,"winPct":"0%","playoffsMade":0,"playoffWins":0,"playoffLosses":0,"championships":0,"runnerUps":0,"prizeMoney":"$0","awards":{}}],
+  "standings": [{"team":"string","owner":"string","fromYear":2020,"toYear":null,"isDefunct":false,"wins":0,"losses":0,"ties":0,"winPct":"0%","playoffsMade":0,"playoffWins":0,"playoffLosses":0,"championships":0,"runnerUps":0,"prizeMoney":"$0","awards":{}}],
   "championshipHistory": [{"year":2024,"winner":"string","winnerScore":0,"loser":"string","loserScore":0,"hsp":{"offense":{"name":"","points":0},"defense":{"name":"","points":0}}}],
   "customAwards": [{"name":"string","winners":[{"year":2024,"winner":"string","stats":"string"}]}],
   "allTimeTeam": [{"pos":"QB","name":"string","team":"string","points":0,"year":2024}]
@@ -822,7 +803,7 @@ ${importText.substring(0, 8000)}`;
     // ══════════════════════════════════════════════════════════════
     function renderChroniclesView() {
         if (!chronicles) return React.createElement('div', { style: { color: 'var(--silver)', padding: '20px', textAlign: 'center', fontSize: _phone ? '16px' : '0.82rem' } },
-            'No chronicles imported yet. Use the Import button to add your league\'s history.');
+            'No chronicles imported.');
 
         return React.createElement('div', { className: 'la-chronicles' },
             React.createElement('button', { onClick: () => setView('league'), style: { background: 'none', border: 'none', color: 'var(--gold)', fontSize: _phone ? '14px' : '0.78rem', cursor: 'pointer', padding: '0 0 10px', fontFamily: 'inherit', fontWeight: 600 } }, '\u2190 Back'),
@@ -856,7 +837,7 @@ ${importText.substring(0, 8000)}`;
                     React.createElement('table', { style: { width: '100%', borderCollapse: 'collapse', fontSize: _phone ? '14px' : '0.72rem' } },
                         React.createElement('thead', null,
                             React.createElement('tr', null,
-                                ['Team', 'W', 'L', 'W%', 'Chmp', 'PO'].map(h =>
+                                ['Team', 'Record', 'W%', 'Chmp', 'PO'].map(h =>
                                     React.createElement('th', { key: h, style: { padding: '4px 6px', textAlign: h === 'Team' ? 'left' : 'center', color: 'var(--gold)', fontWeight: 700, borderBottom: '1px solid var(--acc-line1, rgba(212,175,55,0.2))' } }, h)
                                 )
                             ),
@@ -865,9 +846,8 @@ ${importText.substring(0, 8000)}`;
                             chronicles.standings.map((s, i) =>
                                 React.createElement('tr', { key: i, style: { opacity: s.isDefunct ? 0.4 : 1 } },
                                     React.createElement('td', { style: { padding: '4px 6px', fontWeight: 600, color: 'var(--white)', whiteSpace: 'nowrap' } }, s.team || s.owner, s.isDefunct && React.createElement('span', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', marginLeft: '4px' } }, s.fromYear + '-' + (s.toYear || ''))),
-                                    React.createElement('td', { style: { padding: '4px 6px', textAlign: 'center', color: 'var(--silver)' } }, s.wins),
-                                    React.createElement('td', { style: { padding: '4px 6px', textAlign: 'center', color: 'var(--silver)' } }, s.losses),
-                                    React.createElement('td', { style: { padding: '4px 6px', textAlign: 'center', color: 'var(--silver)' } }, s.winPct),
+                                    React.createElement('td', { style: { padding: '4px 6px', textAlign: 'center', color: 'var(--silver)' } }, recordSummary(s).record),
+                                    React.createElement('td', { style: { padding: '4px 6px', textAlign: 'center', color: 'var(--silver)' } }, recordSummary(s).percent),
                                     React.createElement('td', { style: { padding: '4px 6px', textAlign: 'center', color: s.championships > 0 ? 'var(--gold)' : 'var(--silver)', fontWeight: s.championships > 0 ? 700 : 400 } }, s.championships || 0),
                                     React.createElement('td', { style: { padding: '4px 6px', textAlign: 'center', color: 'var(--silver)' } }, s.playoffsMade || 0),
                                 )
@@ -1028,7 +1008,7 @@ ${importText.substring(0, 8000)}`;
                                 ),
                                 React.createElement('div', { style: { textAlign: 'right' } },
                                     React.createElement('div', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: '1.05rem', fontWeight: 700, color: 'var(--gold)' } }, p.appearances + '🏆'),
-                                    React.createElement('div', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)' } }, Math.round(p.totalPoints) + ' pts'),
+                                    React.createElement('div', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)' } }, scoreText(p.totalPoints) + ' pts'),
                                 ),
                             ),
                             React.createElement('div', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', opacity: 0.85, lineHeight: 1.3 } },
@@ -1099,7 +1079,7 @@ ${importText.substring(0, 8000)}`;
                                 React.createElement('span', { style: { fontSize: 'var(--text-micro, 0.6875rem)', fontWeight: 700, color: posCol, padding: '2px 5px', borderRadius: '3px', background: wrAlpha(posCol, '22'), textAlign: 'center' } }, meta.pos),
                                 React.createElement('span', { style: { color: 'var(--white)', fontWeight: p.appearances >= 2 ? 700 : 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, meta.name + (p.appearances >= 2 ? ' 🎓' : '')),
                                 React.createElement('span', { style: { textAlign: 'right', fontFamily: 'JetBrains Mono, monospace', color: 'var(--gold)', fontWeight: 700 } }, p.appearances + '🏆'),
-                                React.createElement('span', { style: { textAlign: 'right', fontFamily: 'JetBrains Mono, monospace', color: 'var(--white)' } }, Math.round(p.totalPoints)),
+                                React.createElement('span', { style: { textAlign: 'right', fontFamily: 'JetBrains Mono, monospace', color: 'var(--white)' } }, scoreText(p.totalPoints)),
                                 React.createElement('span', { style: { textAlign: 'right', fontFamily: 'JetBrains Mono, monospace', color: 'var(--silver)' } }, avg),
                                 React.createElement('span', { style: { fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } },
                                     p.championships.map(c => c.season).join(', '),
@@ -1256,9 +1236,8 @@ Make it feel like a real sports story. Give it a compelling headline. End with a
     function _renderStandingsPhone(ranked) {
         const h = React.createElement;
         return h('div', { className:'la-history-standings' }, ranked.map((owner,index) => {
-            const total = (owner.wins || 0) + (owner.losses || 0);
-            const winPct = total > 0 ? Math.round(owner.wins / total * 100) : 0;
-            const fields = [['Record',owner.wins + '-' + owner.losses],['Win rate',winPct + '%'],['Titles',owner.championships || 0],['Runner-up',owner.runnerUps || 0],['Playoffs',owner.playoffAppearances || 0],['Points for',Math.round(owner.pointsFor || 0).toLocaleString()],['Points against',Math.round(owner.pointsAgainst || 0).toLocaleString()]];
+            const summary = recordSummary(owner);
+            const fields = [['Record',summary.record],['Win rate',summary.percent],['Titles',owner.championships || 0],['Runner-up',owner.runnerUps || 0],['Playoffs',owner.playoffAppearances || 0],['Points for',scoreText(owner.pointsFor)],['Points against',scoreText(owner.pointsAgainst)]];
             return h('details',{ key:owner.rosterId ?? index, className:'la-report-row' },
                 h('summary',null,h('span',null,h('strong',null,(index + 1) + '. ' + owner.ownerName),h('small',null,(owner.tenure || 0) + ' seasons' + (owner.isFormer ? ' · Former owner' : ''))),h('span',{className:'la-main-value'},h('strong',null,owner.championships || 0),h('small',null,'Titles')),h('span',{className:'la-detail-cue','aria-hidden':true},'+')),
                 h('dl',{className:'la-fields'},fields.map(([label,value]) => h('div',{key:label},h('dt',null,label),h('dd',null,value)))),
@@ -1287,7 +1266,7 @@ Make it feel like a real sports story. Give it a compelling headline. End with a
                         tag: p.championships.map(c => c.season).join(' · '),
                         slots: [
                             { label: 'Titles', value: p.appearances, tone: 'gold' },
-                            { label: 'Pts', value: Math.round(p.totalPoints).toLocaleString() },
+                            { label: 'Pts', value: scoreText(p.totalPoints) },
                             { label: 'Avg', value: avg, tone: 'mute' },
                         ],
                         accent: p.appearances >= 2 ? 'gold' : undefined,

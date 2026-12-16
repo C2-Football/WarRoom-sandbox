@@ -13,23 +13,11 @@
     const upper = value => String(value || '').trim().toUpperCase();
     const norm = value => ({ DE: 'DL', DT: 'DL', NT: 'DL', IDL: 'DL', EDGE: 'DL', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB', OLB: 'LB', ILB: 'LB', MLB: 'LB', DST: 'DEF', 'D/ST': 'DEF', PK: 'K' })[upper(value)] || upper(value);
     const team = value => ({ WSH: 'WAS', JAC: 'JAX', LA: 'LAR' })[upper(value)] || upper(value);
-    const BENCH = new Set(['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'RES']);
-    const BASE = new Set(['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB']);
-    const FLEX = { FLEX: ['RB', 'WR', 'TE'], REC_FLEX: ['WR', 'TE'], WRRB_FLEX: ['WR', 'RB'], SUPER_FLEX: ['QB', 'RB', 'WR', 'TE'], IDP_FLEX: ['DL', 'LB', 'DB'], WILDCARD: [...BASE] };
     const OUT = new Set(['O', 'OUT', 'IR', 'PUP', 'SUS', 'SUSPENDED', 'NA', 'DNP', 'COV', 'FA', 'BYE', 'INACTIVE', 'RETIRED']);
     const QUESTIONABLE = new Set(['Q', 'QUESTIONABLE']);
-    function normSlot(value) {
-        const raw = upper(value);
-        return ({ SUPERFLEX: 'SUPER_FLEX', SFLEX: 'SUPER_FLEX', QB_FLEX: 'SUPER_FLEX', WRTQ: 'SUPER_FLEX', OP: 'SUPER_FLEX', 'Q/W/R/T': 'SUPER_FLEX',
-            WRRBTE_FLEX: 'FLEX', 'WR/RB/TE': 'FLEX', 'W/R/T': 'FLEX', 'WR/TE': 'REC_FLEX', 'W/T': 'REC_FLEX', 'WR/RB': 'WRRB_FLEX', 'W/R': 'WRRB_FLEX', IDP: 'IDP_FLEX' })[raw] || norm(raw);
-    }
-    function slotEligibility(raw) {
-        const name = normSlot(raw);
-        return FLEX[name] ? [...FLEX[name]] : BASE.has(name) ? [name] : null;
-    }
-    function eligiblePlayer(player, allowed) {
-        return Array.isArray(allowed) && ids([player?.position, ...(player?.fantasy_positions || [])]).map(norm).some(pos => allowed.includes(pos));
-    }
+    const normSlot = slot => App.StartSit.normSlot(slot);
+    const slotEligibility = slot => App.StartSit.slotEligibility(slot);
+    const eligiblePlayer = (player, allowed) => App.StartSit.eligiblePlayer(player, allowed);
     function account(args) {
         const owner = args.accountId || (App.OD || root.OD)?.getCurrentUserId?.();
         if (owner) return 'account:' + owner;
@@ -178,14 +166,14 @@
         const slots = [];
         args.league.roster_positions.forEach(raw => {
             const name = normSlot(raw);
-            if (!BENCH.has(name)) slots.push({ index: slots.length, name, eligible: slotEligibility(name) || [] });
+            if (!App.StartSit.BENCH_SLOTS.has(name)) slots.push({ index: slots.length, name, eligible: slotEligibility(name) || [] });
         });
         if (!slots.length) return result(args, 'unavailable', 'This league has no verified starting slots.');
         const starters = args.platformStarters ?? args.roster.starters;
         if (!Array.isArray(starters) || starters.length !== slots.length) return result(args, 'unavailable', 'Your submitted starting lineup is unavailable. Refresh your league.');
         const startIds = starters.map(pid => pid == null || !String(pid) || String(pid) === '0' ? null : String(pid));
         if (ids(startIds).length !== startIds.filter(Boolean).length) return result(args, 'unavailable', 'The submitted lineup contains duplicate players. Refresh your league.');
-        const owned = new Set(ids(args.roster.players)), reserved = new Set(ids([...(args.roster.reserve || []), ...(args.roster.taxi || [])]));
+        const owned = new Set(ids(args.roster.players)), reserved = new Set(ids([...(args.roster.reserve || []), ...(args.roster.ir || []), ...(args.roster.taxi || [])]));
         const used = new Set(ids(startIds)), locked = new Set(ids([...(args.roster.locked_players || []), ...(args.lockedPids || [])]));
         const candidates = [], diagnostics = { missing: 0, unknownLocks: 0, locked: 0, unsupportedSlots: 0, compared: 0 };
         const stateOf = pid => gameStatus(args.games.find(game => team(game.home) === team(args.players[pid]?.team) || team(game.away) === team(args.players[pid]?.team)), now);

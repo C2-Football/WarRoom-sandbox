@@ -84,7 +84,11 @@ test('negative feedback can be changed, removed and cleared without a league mut
     chat.vote(id, 'down'); assert.equal(chat.state.feedback[0].vote, 'down');
     chat.vote(id, 'up'); assert.equal(chat.state.feedback.length, 1); assert.equal(chat.state.feedback[0].vote, 'up');
     chat.vote(id, 'up'); assert.equal(chat.state.feedback.length, 0);
+    assert.match(chat.state.notice, /Preference removed/);
+    chat.setDraft('Next question'); await chat.send();
+    assert.equal(chat.state.notice, '');
     chat.vote(id, 'down'); chat.forget(); assert.equal(h.conversation().state.feedback.length, 0);
+    chat.clear(); assert.equal(chat.state.notice, '');
     assert.equal(JSON.stringify(h.props()), before);
 });
 
@@ -96,6 +100,8 @@ test('storage failure and provider-local identity use session feedback truthfull
     h.root.localStorage.setItem = () => { throw new Error('blocked'); }; h.setAccount('account-a');
     const signed = h.conversation(); signed.setDraft('Help'); await signed.send(); signed.vote(signed.state.messages[1].id, 'up');
     assert.equal(signed.state.feedback.length, 1); assert.match(signed.state.notice, /for this visit/);
+    signed.vote(signed.state.messages[1].id, 'up');
+    assert.match(signed.state.notice, /removed for this visit/);
 });
 
 test('late replies cannot cross an account or league change or component disposal', async () => {

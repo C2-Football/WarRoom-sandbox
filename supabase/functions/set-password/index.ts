@@ -5,7 +5,7 @@
 // legacy user rotate their own password. Gift creation requires an active
 // administrator session and never overwrites an existing password.
 //
-// POST body: { username: string, password: string, displayName?: string }
+// Admin gifts require the string sleeperUserId verified in the recipient form.
 //
 // DEPLOY:
 //   supabase functions deploy set-password
@@ -32,7 +32,7 @@ Deno.serve(async (req) => {
     if (req.method !== 'POST') return json(req, { error: 'POST required' }, 405);
 
     try {
-        const { username, password, displayName } = await req.json();
+        const { username, password, displayName, sleeperUserId } = await req.json();
         const normalizedUsername = String(username || '').trim();
 
         if (!normalizedUsername || !password) {
@@ -65,12 +65,16 @@ Deno.serve(async (req) => {
             return json(req, { error: 'Too many password setup attempts. Try again later.' }, 429);
         }
 
-        const { data: existingUser } = await admin
+        if (appSession && (typeof sleeperUserId !== 'string' || !sleeperUserId.trim() || sleeperUserId.trim() !== sleeperUserId)) {
+            return json(req, { error: 'Verify the recipient again.' }, 400);
+        }
+        const { data: existingUser, error: userError } = await admin
             .from('users')
-            .select('sleeper_username, password_hash')
+            .select('sleeper_username, password_hash, gift_sleeper_id')
             .eq('sleeper_username', normalizedUsername)
             .maybeSingle();
 
+        if (userError) throw userError;
         const isSelfPasswordChange = !!sleeperSession && sleeperSession.username.toLowerCase() === normalizedUsername.toLowerCase();
         if (sleeperSession && !isSelfPasswordChange) {
             await auditEvent(admin, req, 'set_password', 'blocked', { username: sleeperSession.username }, { targetUsername: normalizedUsername, reason: 'target_mismatch' });
@@ -91,12 +95,17 @@ Deno.serve(async (req) => {
         try {
             const resp = await fetch(
                 `https://api.sleeper.app/v1/user/${encodeURIComponent(normalizedUsername)}`,
-                { signal: AbortSignal.timeout(5000) }
+                { cache: 'no-store', signal: AbortSignal.timeout(5000) }
             );
             const sleeperUser = resp.ok ? await resp.json() : null;
             if (!sleeperUser?.user_id) {
                 await auditEvent(admin, req, 'set_password', 'failure', { userId: appSession?.userId || null, username: sleeperSession?.username || null }, { targetUsername: normalizedUsername, reason: 'target_not_found' });
                 return json(req, { error: 'Target Sleeper username not found' }, 404);
+            }
+            const expectedId = appSession ? sleeperUserId : existingUser?.gift_sleeper_id;
+            if (expectedId != null && (sleeperUser.user_id !== expectedId || sleeperUser.username !== normalizedUsername)) {
+                await auditEvent(admin, req, 'set_password', 'blocked', { userId: appSession?.userId || null }, { reason: 'recipient_changed' });
+                return json(req, { error: 'Sleeper account changed. Verify the recipient again.' }, 409);
             }
         } catch {
             return json(req, { error: 'Could not verify target Sleeper username' }, 503);
@@ -109,11 +118,11 @@ Deno.serve(async (req) => {
             // The RPC rechecks the administrator role and claims the empty
             // password atomically, including when two requests race to create it.
             const { data: created, error } = await admin.rpc('provision_gift_password', {
-                p_actor: appSession.userId, p_username: normalizedUsername,
+                p_actor: appSession.userId, p_username: normalizedUsername, p_sleeper_user_id: sleeperUserId,
                 p_password_hash: passwordHash, p_display_name: String(displayName || '').slice(0, 100) || null,
             });
             if (error) throw error;
-            if (!created) return json(req, { error: 'This Sleeper account already has a password-backed login.' }, 409);
+            if (!created) return json(req, { error: 'This account is already claimed. Check the recipient.' }, 409);
         } else {
             if (!existingUser?.password_hash) return json(req, { error: 'Sign in again.' }, 401);
             const { data: changed, error } = await admin.from('users')
@@ -126,7 +135,7 @@ Deno.serve(async (req) => {
         }
 
         await auditEvent(admin, req, 'set_password', 'success', { userId: appSession?.userId || null, email: appSession?.email || null, username: sleeperSession?.username || null }, { targetUsername: normalizedUsername, mode: appSession ? 'gift_create' : 'self_update' });
-        return json(req, { success: true });
+        return json(req, appSession ? { success: true, username: normalizedUsername, sleeperUserId } : { success: true });
 
     } catch (err: any) {
         console.error('[set-password] error:', err);

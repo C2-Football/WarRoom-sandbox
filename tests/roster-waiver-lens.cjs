@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm');
 const window={App:{NFLByes:{weekForPlayer:p=>p.bye}},S:{currentLeagueId:'league-a',season:2026,nflState:{season:2026},user:{user_id:'owner'}},_playerTags:{}};
 const ctx=vm.createContext({window,Promise,console});
-for (const path of ['js/shared/chopped.js','js/shared/roster-lens-basis.js','js/shared/waiver-roster-read.js','js/shared/roster-waiver-lens.js']) vm.runInContext(fs.readFileSync(path,'utf8'),ctx,{filename:path});
+for (const path of ['js/shared/chopped.js','js/shared/startsit-engine.js','js/shared/roster-lens-basis.js','js/shared/faab-policy.js','js/shared/waiver-roster-read.js','js/shared/roster-waiver-lens.js']) vm.runInContext(fs.readFileSync(path,'utf8'),ctx,{filename:path});
 const Lens=window.App.RosterWaiverLens;
 const player=(name,position,more={})=>({full_name:name,position,team:'KC',...more});
 const players={w:player('Starter WR','WR'),r:player('Starter RB','RB'),b:player('Bench RB','RB'),add:player('Available RB','RB'),held:player('Other roster RB','RB'),backup:player('Backup QB','QB',{depth_chart_order:2})};

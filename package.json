@@ -5,6 +5,12 @@
   "main": "index.html",
   "scripts": {
     "test": "node scripts/run-tests.cjs",
+    "test:gold-master-x": "node tests/gold-master-remediation.cjs",
+    "test:gold-master-e": "node tests/gold-master-loading.cjs && node tests/gold-master-decisions.cjs && node tests/gold-master-portfolio.cjs",
+    "test:gold-master-d": "node tests/gold-master-sports.cjs",
+    "test:gold-master-c": "node tests/gold-master-routes.cjs && node tests/gold-master-selection.cjs && node tests/gold-master-entry.cjs",
+    "test:gold-master-b": "node tests/gold-master-assets.cjs && node tests/gold-master-identity.cjs && node tests/gold-master-values.cjs && node tests/gold-master-budgets.cjs",
+    "test:gold-master-a": "node tests/gold-master-competition.cjs && node tests/season-forecast.cjs && node tests/gold-master-scoring.cjs && node tests/gold-master-eligibility.cjs",
     "test:core": "node tests/run.js",
     "test:game-guests": "node tests/game-guest-client.cjs && node tests/game-guest-backend.cjs",
     "test:game-draft-table": "node tests/game-draft-table.cjs && node tests/game-room-status.cjs",

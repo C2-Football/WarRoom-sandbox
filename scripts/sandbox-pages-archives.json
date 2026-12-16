@@ -1,0 +1,19 @@
+{
+  "data/duat/README.md": "d2fc40685cde543e5ffb3cc9e77fc63e95edcc5373a424a8d96f6a5643d86147",
+  "data/duat/identity-library.json": "ef25b83095613b4694e3ea4bef320c73f03999a932c9e71b24a64344f6a209fa",
+  "data/duat/land.svg": "252f56c283b1f0663e22f0c26e0c8a6c37737c11ba65edbaa8589f4ed0ef5fb8",
+  "data/duat/lore-catalog.json": "fc603128043633b88f55f2089e256788608199cc73623da429c9805237db44a6",
+  "data/duat/manifest.json": "9e46d54462e90a627b49bf4aa284034112c0c62cac82b4e7bf5966549eea66aa",
+  "data/duat/nflverse-game-logs.csv": "c3e2cf1ab4990fa7c73a00907113b1e496c34c5fa1b062fa4a8c64cc06583584",
+  "data/duat/player-cards.json": "c1654b444e385db8a9faac4c213cb5cf4ccf93b5e78a94bb72c38c209c43753c",
+  "data/duat/province-geography.md": "c333a5f487db0b1bca1c756b68d4525f79144d9c28090572ed58e9fc5a5138cf",
+  "data/duat/research-week18.json": "26507c5d444fa4ff4aede5a2bb7817dc8a0a203ad7b0e306368a226613ccc7b4",
+  "data/time-league/REGULAR-SEASON-DATA.md": "27cfd5e9340c453c3927488263396eb09ae5c975dee63997120dae9158c85bef",
+  "data/time-league/era-factors.json": "f970630eea9fe943f59a181309bff335e8361ca4290807ffac8b7e1ca3adb7c7",
+  "data/time-league/legacy-player-cards.json": "e085e014140cd98ad6ed89cef991b27f289bbeb205349cedb7a7ba956852c537",
+  "data/time-league/nflverse-game-logs.csv": "ef44cb85bde16f72a53f4d7c979b981048e912996bcc4c5c08511a95f8142be5",
+  "data/time-league/player-cards.json": "1308f90fb38c6dd237d64cf78b3d23a3d1f7e2351d2b87efb7bf16b0979da789",
+  "data/time-league/regular-season-era-factors.json": "52bfde5f4e96aaad2da9e78200a7a1afdbaae88e7ab5ac264e453021840f5d7a",
+  "data/time-league/regular-season-game-logs.csv": "ae01a348bb1d1cc696b83edd964368b4b9fec68b6c0b77a0882ba6bcda762cca",
+  "data/time-league/regular-season-manifest.json": "b72f398b60fc181cc8311f78819578724ac29b30a2eee77deddec051d9cb3a96"
+}

@@ -157,7 +157,7 @@
                     <div style={{ fontSize: 'var(--text-label)', color: 'var(--silver)', marginBottom: '10px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                         <span style={{ color: gradeCol, fontWeight: 700 }}>{offer.grade?.grade || '—'} · {offer.grade?.label || ''}</span>
                         <span>·</span>
-                        <span>Likelihood: <strong style={{ color: 'var(--gold)' }}>{offer.likelihood}%</strong></span>
+                        <span>Negotiation score <strong style={{ color: 'var(--gold)' }}>{Number.isFinite(offer.likelihood) ? offer.likelihood + '/100' : '—'}</strong></span>
                     </div>
 
                     {/* Asset swap */}
@@ -176,7 +176,7 @@
                             textAlign: 'center',
                         }}>
                             <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--bad)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '5px' }}>You give →</div>
-                            <AssetStack picks={offer.myGive} playerIds={offer.myGivePlayers} faab={offer.myGiveFaab} />
+                            <AssetStack picks={offer.myGive} playerIds={offer.myGivePlayers} faab={offer.myGiveFaab} budget={window.DraftCC?.tradeSimulator?.draftBudget?.(state,state.userRosterId)?.budget} />
                             <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', marginTop: '3px', fontFamily: FONT_MONO, fontWeight: 700 }}>
                                 {offer.myGiveDHQ?.toLocaleString()} DHQ
                             </div>
@@ -190,7 +190,7 @@
                             textAlign: 'center',
                         }}>
                             <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--good)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '5px' }}>← You get</div>
-                            <AssetStack picks={offer.theirGive} playerIds={offer.theirGivePlayers} faab={offer.theirGiveFaab} />
+                            <AssetStack picks={offer.theirGive} playerIds={offer.theirGivePlayers} faab={offer.theirGiveFaab} budget={window.DraftCC?.tradeSimulator?.draftBudget?.(state,offer.fromRosterId)?.budget} />
                             <div style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', marginTop: '3px', fontFamily: FONT_MONO, fontWeight: 700 }}>
                                 {offer.myGainDHQ?.toLocaleString()} DHQ
                             </div>
@@ -294,7 +294,8 @@
 	            proposal.myGive = proposal.myGive.filter(p => key(p) !== removeKey);
 	            return proposal;
 	        }
-	        proposal.theirGiveFaab = Math.max(Number(proposal.theirGiveFaab || 0) + 25, 25);
+	        const cap = sim?.draftBudget?.(state,targetRosterId)?.remaining ?? 0;
+            if (cap > (proposal.theirGiveFaab || 0)) proposal.theirGiveFaab = Math.min(cap,Number(proposal.theirGiveFaab || 0) + 25);
 	        return proposal;
 	    }
 
@@ -305,7 +306,7 @@
 	        return "Come on, that's light. I need more than that to move off my board.";
 	    }
 
-	    function AssetStack({ picks, playerIds, faab }) {
+	    function AssetStack({ picks, playerIds, faab, budget }) {
         const pdata = window.S?.players || {};
         const playerName = pid => {
             const p = pdata[pid] || {};
@@ -329,7 +330,7 @@
                     </div>
                 ))}
                 {Number(faab || 0) > 0 && (
-                    <div style={{ fontSize: 'var(--text-label)', color: 'var(--good)', fontFamily: FONT_MONO }}>${faab} FAAB</div>
+                    <div style={{ fontSize: 'var(--text-label)', color: 'var(--good)', fontFamily: FONT_MONO }}>${faab} FAAB · {window.App?.FaabPolicy?.transfer(faab,budget)?.label}</div>
                 )}
             </div>
         );

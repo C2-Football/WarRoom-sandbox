@@ -120,8 +120,8 @@
     // ── Data: as-played lineups (impure) ─────────────────────────────
     // Who each roster actually STARTED, week by week. fetchMatchups is the
     // globally cached Sleeper fetcher, so no extra cache layer here. The
-    // recorded `points` are kept ONLY for the played-week gate (≥2 rosters
-    // with real points) — the rescoring pipeline never reads them.
+    // recorded points only gate played weeks. Corrections, including a zero,
+    // are evidence of a score. Unconfirmed zero placeholders are not.
     async function loadSeasonLineups(leagueId, weeks) {
         const lid = leagueId != null ? String(leagueId) : '';
         const out = {};
@@ -140,7 +140,8 @@
             const mapped = rows.map(r => ({
                 rosterId: r.roster_id,
                 matchupId: r.matchup_id != null ? r.matchup_id : null,
-                points: Number(r.points) || 0,
+                points: App.LeagueLiveScores?.rosterPoints ? App.LeagueLiveScores.rosterPoints(r)
+                    : Number.isFinite(r.custom_points) ? r.custom_points : Number.isFinite(r.points) ? r.points : null,
                 starters: Array.isArray(r.starters) ? r.starters.slice() : [],
                 // Full roster kept for best-lineup replay: structure
                 // proposals (superflex, extra FLEX) can only be answered by
@@ -149,25 +150,21 @@
                 // slots that didn't exist yet.
                 players: Array.isArray(r.players) ? r.players.slice() : [],
             }));
-            if (mapped.filter(x => x.points > 0).length >= 2) out[w] = mapped;
+            if (mapped.some(x => x.points == null)) throw new Error('Week ' + w + ' scores are incomplete.');
+            if (mapped.filter((x,i) => x.points !== 0 || Number.isFinite(rows[i].custom_points)).length >= 2) out[w] = mapped;
         }));
         return out;
     }
 
     // ── Pure: score one player-week ──────────────────────────────────
-    // calcFantasyPts is position-blind, so true TE premium (bonus_rec_te =
-    // extra points per TE reception, on top of `rec`) can only be honored
-    // here, where the caller supplies the position — the same seam
-    // startsit-engine scoreProjection uses. calcFn is injectable for Node.
+    // The production scorer owns position premiums and defensive aliases.
     function scorePlayerWeek(statLine, scoring, position, calcFn) {
         const score = calcFn || root.calcFantasyPts || (App.Sleeper && App.Sleeper.calcFantasyPts);
         if (typeof score !== 'function') throw new Error('rulelab: no calcFantasyPts available — pass calcFn');
         if (!statLine) return 0; // missing from that week's stats = 0, honestly
-        let pts = Number(score(statLine, scoring || {})) || 0;
-        const teBonus = (String(position || '').toUpperCase() === 'TE' && scoring && Number(scoring.bonus_rec_te))
-            ? Number(scoring.bonus_rec_te) : 0;
-        if (teBonus) pts += teBonus * (Number(statLine.rec) || 0);
-        return pts;
+        const points = score(statLine, scoring || {}, position, 'week');
+        if (!Number.isFinite(points)) throw new Error('Scoring unavailable for this rule set.');
+        return points;
     }
 
     function playerPos(p) {
@@ -228,11 +225,15 @@
                             return {
                                 pid,
                                 pos: String(playerPos(playersData[pid]) || '').toUpperCase(),
+                                position: playersData[pid]?.position, fantasy_positions: playersData[pid]?.fantasy_positions,
                                 available: true,
                                 pts: scorePlayerWeek(stats[pid], scoring, playerPos(playersData[pid]), calcFn),
                             };
                         });
-                    const opt = startSit.optimalLineupWeekly(pool, rosterPositions);
+                    const opt = startSit.optimalLineupWeekly(pool, rosterPositions, r);
+                    if (opt.unknownSlots?.length || opt.invalidLock) {
+                        throw new Error('Week ' + w + ' lineup has an unsupported slot or invalid lock.');
+                    }
                     total = opt.total;
                     // Credit the counterfactual starters — under these rules,
                     // these are the players who matter.

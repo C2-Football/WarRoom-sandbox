@@ -36,7 +36,7 @@ function WrCommishGenesisSection({ meta, children }) {
     return (
         <div style={{ background: 'var(--panel, #15151b)', border: '1px solid var(--ov-4, rgba(255,255,255,0.08))', borderRadius: 'var(--card-radius-sm, 8px)', padding: '14px 16px' }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' }}>
-                <h2 className="co-section-title">Season Setup</h2>
+                <h2 className="co-section-title">Readiness</h2>
                 {meta ? <span style={{ font: '600 var(--co-readable-small, 0.6875rem) var(--font-mono, "JetBrains Mono", monospace)', color: 'var(--text-muted, #8D887E)' }}>{meta}</span> : null}
             </div>
             {children}
@@ -97,16 +97,13 @@ function WrCommishGenesisPanel({ readiness, onToggle, onOpen }) {
 
     return (
         <WrCommishGenesisSection meta={meta}>
-            <div style={{ color: TEXT, fontSize: 'var(--co-readable-small, 0.76rem)', fontStyle: 'italic', lineHeight: 1.5, marginBottom: '10px' }}>
-                Opening-Day readiness — the six weeks before the draft, on one wall.
-            </div>
             {!list ? (
-                <div style={{ color: TEXT, fontSize: 'var(--co-readable-body, 0.78rem)' }}>The readiness scan hasn't run yet — it fills in once your commissioned leagues sync.</div>
+                <div style={{ color: TEXT, fontSize: 'var(--co-readable-body, 0.78rem)' }}>Waiting for league data…</div>
             ) : !list.length ? (
-                <div style={{ color: TEXT, fontSize: 'var(--co-readable-body, 0.78rem)' }}>No commissioned leagues to score — connect a league you run and the wall lights up.</div>
+                <div style={{ color: TEXT, fontSize: 'var(--co-readable-body, 0.78rem)' }}>No commissioner leagues connected.</div>
             ) : <React.Fragment>
                 {allReady && <div role="status" style={{ background: 'rgba(46,204,113,0.08)', border: '1px solid rgba(46,204,113,0.3)', borderRadius: 'var(--card-radius-sm, 8px)', padding: '9px 12px', marginBottom: '10px', color: GREEN, fontSize: 'var(--co-readable-body, 0.78rem)', lineHeight: 1.5 }}>
-                    Every league is opening-day ready. You can still review or update each checklist below.
+                    Every league is opening-day ready.
                 </div>}
                 {list.map((r, i) => {
                 const isOpen = !!open[r.leagueId];

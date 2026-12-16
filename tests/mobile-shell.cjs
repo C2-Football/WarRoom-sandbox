@@ -41,7 +41,7 @@ const installed = fixture({ options: { isInstalledApp: true } });
 assert.deepEqual(installed.nodes.filter(n => n.type === 'button' && n.props.className?.includes('wr-dock-chip')).map(installed.text), ['Overview', 'Roster', 'League', 'Game Day'], 'Installed app keeps the Overview dock default');
 
 const expanded = fixture({ open: true, activeTab: 'stats' });
-assert.deepEqual(expanded.nodes.filter(n => n.type === 'h2').map(expanded.text), ['Your team', 'Market & draft', 'League & research', 'Alex & tools']);
+assert.deepEqual(expanded.nodes.filter(n => n.type === 'h2').map(expanded.text), ['Your team', 'Market & draft', 'League & research', 'Tools']);
 const menuDestinations = expanded.nodes.filter(n => n.type === 'button' && expanded.text(n).endsWith('›')).map(expanded.text);
 assert.equal(new Set(menuDestinations).size, menuDestinations.length, 'Every destination appears once in the grouped menu');
 for (const tab of ['fa', 'trades', 'draft', 'mock-draft', 'draft-review', 'wire', 'stats', 'compare', 'lenses', 'settings', 'gm-settings', 'legend']) {
@@ -67,19 +67,23 @@ for (const opts of [{ phone: false }, { keyboard: true }]) {
 console.log('PASS mobile shell: four destinations, retained routes, capability gates, and phone/keyboard visibility');
 
 const headerSource = source.slice(source.indexOf('<div className="wr-mobile-workspace">'), source.indexOf('<div className="wr-workspace-heading">')).trim();
-for (const activeTab of ['myteam', 'alex']) {
+const headingSource = source.slice(source.indexOf('const workspaceHeading ='), source.indexOf('const viewTab = workspaceRoute.tab;'));
+for (const activeTab of ['myteam', 'alex', 'targets']) {
     const f = fixture({ activeTab });
     Object.assign(f.context, {
+        standardLeague: true, workspaceOptions: {}, window: { WR: { LeagueWorkspaces: workspaces } },
         workspaceRoute: workspaces.resolve(activeTab),
         workspace: workspaces.workspace(activeTab),
         workspaceViews: workspaces.views('team'),
         viewTab: activeTab,
         setActiveTab: tab => f.selections.push(tab),
     });
+    vm.runInContext(headingSource, f.context);
     const header = vm.runInContext(babel.transform('(' + headerSource + ')', { presets: ['react'] }).code, f.context);
     const title = header.children[0];
     assert.equal(title.type, 'h1');
-    assert.equal(f.text(title), workspaces.resolve(activeTab).label);
+    assert.equal(f.text(title), workspaces.resolve(activeTab === 'targets' ? 'fa' : activeTab).label);
+    if (activeTab === 'targets') assert.equal(header.children[1].props['aria-label'], 'Help with Watchlist');
     assert.ok(!title.children.some(node => node?.type === 'select'), 'Mobile shows a stable workspace title instead of a route selector');
 }
 assert.match(source, /!\['dashboard', 'lenses'\]\.includes\(viewTab\) && \(!alexPhone \|\| viewTab === 'wire'\)/, 'Overview and Lenses stay clear of the Wire; phones open it from its menu destination');
@@ -111,7 +115,7 @@ for (const isInstalledApp of [false, true]) for (const proMode of [false, true])
     let allowed = true;
     const selectedLeague = { id: 'league-123' };
     const defaultTab = workspaces.defaultTab({ isInstalledApp });
-    const navigationContext = vm.createContext({ window: { App: { NavigationGuard: { canNavigate: () => allowed } } }, proMode, defaultTab,
+    const navigationContext = vm.createContext({ window: { WR: { Journey: { push: state => routes.push(state.view) } }, App: { NavigationGuard: { canNavigate: () => allowed } } }, proMode, defaultTab,
         selectedLeague, rememberEmpirePrices: league => actions.push(['prices', league]),
         cancelLinkedLeagueRoute: () => actions.push('cancel'), setSelectedLeague: league => actions.push(['league', league]),
         setActiveTab: tab => actions.push(['tab', tab]), setProMode: value => actions.push(['pro', value]),

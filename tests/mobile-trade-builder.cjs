@@ -6,7 +6,7 @@ const analysisComponents=new Map();
 Babel.packages.traverse.default(ast,{FunctionDeclaration(p){if(p.node.id?.name==='TcTradeSide')node=p.node;if(['TcSeasonImpact','TcBuilderSummary','TcMobileTradeAnalysis','TcVerdictPanel'].includes(p.node.id?.name))analysisComponents.set(p.node.id.name,p.node);}});
 const h=(type,props,...children)=>({type,props:props||{},children});
 const context={React:{createElement:h},window:{}};
-vm.createContext(context);vm.runInContext(Babel.transform(source.slice(node.start,node.end),{presets:['react']}).code,context);
+vm.createContext(context);vm.runInContext(fs.readFileSync('js/shared/faab-policy.js','utf8'),context);vm.runInContext(Babel.transform(source.slice(node.start,node.end),{presets:['react']}).code,context);
 const walk=n=>n==null||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(walk):[n,...walk(n.children)];
 const actions=[];
 const props={side:'A',color:'gold',label:'YOU SEND',tradeIds:{A:[],B:[]},tradePickIds:{A:[],B:[]},tradeFaab:{A:0,B:0},getPlayerValue:()=>({value:1000}),pickValueForParts:()=>500,FAAB_RATE:1,rosterPlayersFor:()=>[{id:'p',name:'Complete Long Player Name',pos:'QB',team:'KC',value:1000}],tradeOwner:{A:'owner',B:null},picksByOwner:{owner:[{year:2027,round:1,fromRosterId:1,slot:1}]},comparePicksByDraftOrder:()=>0,setTradeOwner:fn=>{props.tradeOwner=fn(props.tradeOwner)},setSearchText:fn=>{props.searchText=fn(props.searchText)},ownerOptions:[{id:null,label:'None'},{id:'owner',label:'Complete Team Name'}],playersData:{p:{full_name:'Complete Long Player Name',first_name:'Complete Long',last_name:'Player Name',position:'QB'}},MAX_VALUE:10000,removePlayer:(...args)=>actions.push(['remove',...args]),posColor:()=> 'gold',normPos:x=>x,PICK_COLORS:{1:'gold'},ownerNameForRosterId:()=> 'Complete Team Name',allRosters:[{owner_id:'owner',roster_id:1}],removePick:(...args)=>actions.push(['removePick',...args]),pickLabel:()=> '2027 first round · Complete Team Name',searchText:{A:'',B:''},TC_POS_ORDER:{QB:0},addPlayer:(...args)=>actions.push(['player',...args]),makePickId:()=> 'pick-2027-1-1',addPick:(...args)=>actions.push(['pick',...args]),setTradeFaab:fn=>{props.tradeFaab=fn(props.tradeFaab)}};
@@ -21,6 +21,7 @@ assert.equal(find('Add Complete Long Player Name to you send').props['aria-disab
 find('Add Complete Long Player Name to you send').props.onKeyDown({key:'Enter',preventDefault(){}});
 assert.equal(actions.length,2,'a selected player cannot be added twice');
 find('Remove Complete Long Player Name').props.onClick();assert.deepEqual(actions.at(-1),['remove','A','p']);
+assert.equal(find('YOU SEND FAAB amount').props.disabled,true,'Unknown spend blocks manual FAAB');
 find('YOU SEND FAAB amount').props.onChange({target:{value:'-10'}});assert.equal(props.tradeFaab.A,0);
 const partner=context.TcTradeSide({...props,side:'B',label:'YOU GET'});
 assert.ok(walk(partner).find(n=>n.props['aria-label']==='YOU GET team'));
@@ -32,8 +33,14 @@ Babel.packages.traverse.default(ast,{VariableDeclarator(p){
     if(p.node.id.name==='playerReturnButton')returnNode=p.node.init;
 }});
 assert.ok(builderNode);
+props.allRosters=[{owner_id:'owner',roster_id:1,settings:{waiver_budget_used:0}},{owner_id:'partner',roster_id:2,settings:{waiver_budget_used:0}}];
+props.currentLeague={settings:{waiver_budget:100},rosters:props.allRosters};
 props.tradeOwner.B='partner';props.tradeFaab.B=5;
 props.rosterPlayersFor=side=>side==='A'?[{id:'p',name:'Complete Long Player Name',pos:'QB',team:'KC',value:1000}]:[{id:'q',name:'Partner Running Back',pos:'RB',team:'DET',value:2000}];
+const mobileMetrics=context.TcTradeSide({...props,compact:true,playerMetrics:()=>[{key:'dhq',label:'VALUE',value:'1,000'}]});
+assert.equal(walk(mobileMetrics).filter(n=>n.props.className==='mc-builder-head').length,1);
+assert.equal(walk(mobileMetrics).find(n=>n.props.className==='mc-builder-team').children[0],'KC');
+assert.equal(walk(mobileMetrics).find(n=>n.props['aria-label']==='Add Complete Long Player Name to you send').props['aria-description'],'KC, VALUE 1,000');
 props.ownerOptions.push({id:'partner',label:'Partner Team'});
 const sideDeps={...props};delete sideDeps.side;delete sideDeps.label;delete sideDeps.color;
 for(const name of ['TcSeasonImpact','TcBuilderSummary','TcMobileTradeAnalysis','TcVerdictPanel']){
@@ -43,6 +50,7 @@ for(const name of ['TcSeasonImpact','TcBuilderSummary','TcMobileTradeAnalysis','
 Object.assign(context,{resolvedLeagueSkin:{type:'dynasty'},builderPlayerContext:null,tradeIds:props.tradeIds,tradePickIds:props.tradePickIds,tradeFaab:props.tradeFaab,playersData:props.playersData,_tsDeps:sideDeps,_verdict:{totalA:1000,totalB:5,hasTrade:false},skinVocabulary:{valueShortLabel:'DHQ'},valueSourceLabel:'format-adjusted values',metricPreference:{},FAAB_RATE:1,renderAlexVerdict:()=>h('p',{},'Alex second opinion fixture'),saveManualTrade(){},Tip:()=>null});
 const buildReturn = () => vm.runInContext(Babel.transform('var playerReturnButton = '+source.slice(returnNode.start,returnNode.end),{presets:['react']}).code,context);
 const routeActions = [];
+context.journey = { current: () => ({}) };
 context.window.wrNavigateTab = tab => routeActions.push(tab);
 context.window.setTimeout = callback => callback();
 context.window.openPlayerModal = pid => routeActions.push(pid);
@@ -53,23 +61,30 @@ delete context.builderPlayerContext.rosterScope;
 buildReturn(); context.playerReturnButton.props.onClick();
 assert.deepEqual(routeActions,['myteam','myteam','p'],'A player-card entry returns to its original modal');
 context.builderPlayerContext=null; buildReturn();
-vm.runInContext(Babel.transform('var simultaneousBuilder = '+source.slice(builderNode.start,builderNode.end),{presets:['react']}).code,context);
-tree=context.simultaneousBuilder;
-assert.ok(find('Assets you send'));assert.ok(find('Assets you receive'));
-assert.equal(walk(tree).filter(n=>n.type==='select').length,2,'Both owner controls are rendered together');
-assert.ok(find('YOU SEND team'));assert.ok(find('YOU GET team'));
-assert.ok(find('Filter you send players and picks'));assert.ok(find('Filter you get players and picks'));
+context.builderSide='A';context.setBuilderSide=side=>{context.builderSide=side};
+vm.runInContext(Babel.transform('function renderSide(){return '+source.slice(builderNode.start,builderNode.end)+'}',{presets:['react']}).code,context);
+tree=context.renderSide();
+const switchSide=index=>{
+ const picker=walk(tree).filter(n=>n.props['aria-controls']==='mc-builder-assets');
+ assert.equal(picker.length,2); picker[index].props.onClick(); tree=context.renderSide();
+ assert.equal(walk(tree).filter(n=>n.type==='select').length,1,'Only the active owner is visible');
+ assert.equal(walk(tree).filter(n=>n.props['aria-controls']==='mc-builder-assets')[index].props['aria-pressed'],true);
+};
+switchSide(0);
+assert.ok(find('Assets you send'));assert.ok(find('YOU SEND team'));
+find('Filter you send players and picks').props.onChange({target:{value:'Quarterback'}});
+find('YOU SEND FAAB amount').props.onChange({target:{value:'10'}});
+switchSide(1);
+assert.ok(find('Assets you receive'));assert.ok(find('YOU GET team'));
 find('Add Partner Running Back to you get').props.onKeyDown({key:'Enter',preventDefault(){}});
 assert.deepEqual(actions.at(-1),['player','B','q'],'Partner assets go into the receive package');
-find('Filter you send players and picks').props.onChange({target:{value:'Quarterback'}});
 find('Filter you get players and picks').props.onChange({target:{value:'Running back'}});
-assert.equal(props.searchText.A,'Quarterback');assert.equal(props.searchText.B,'Running back','Each visible roster keeps its own filter');
-find('YOU SEND FAAB amount').props.onChange({target:{value:'10'}});
+assert.equal(props.searchText.A,'Quarterback');assert.equal(props.searchText.B,'Running back','Each roster keeps its own filter');
 find('YOU GET FAAB amount').props.onChange({target:{value:'20'}});
 assert.equal(props.tradeFaab.A,10);assert.equal(props.tradeFaab.B,20);
 find('Remove FAAB from you get').props.onClick();assert.equal(props.tradeFaab.B,0);assert.equal(props.tradeFaab.A,10,'Clearing received FAAB keeps sent FAAB');
 assert.deepEqual(props.tradeIds.A,['p'],'Working in the receive column retains sent assets');
-console.log('PASS mobile trade builder: simultaneous sides, independent roster filters and FAAB, complete names, keyboard selection, duplicate guard and retained packages');
+console.log('PASS mobile trade builder: switchable sides, independent roster filters and FAAB, complete names, keyboard selection, duplicate guard and retained packages');
 
 // Execute the populated phone composition and its real analysis components.
 // Each component instance has independent hooks so summary/detail composition
@@ -121,9 +136,9 @@ const readyController=(analyze,key='league-2026')=>({enabled:true,status:'ready'
 const byClass=(root,name)=>walk(root).find(n=>(n.props.className||'').split(' ').includes(name));
 function assertBuilderOrder(rendered){
     const all=walk(rendered),summary=byClass(rendered,'mc-trade-builder-summary'),packages=byClass(rendered,'mc-trade-packages'),sides=byClass(rendered,'mc-trade-builder-sides'),analysis=walk(rendered).find(n=>n.props.id==='wr-export-trade');
-    assert(summary&&packages&&sides&&analysis,'Populated builder keeps summary, packages, simultaneous pickers and detailed analysis');
+    assert(summary&&packages&&sides&&analysis,'Populated builder keeps summary, packages, active picker and detailed analysis');
     assert(all.indexOf(summary)<all.indexOf(packages),'Trade grade, acceptance and season help appear before the selected packages');
-    assert(all.indexOf(packages)<all.indexOf(sides),'Selected packages stay above the two live asset pickers');
+    assert(all.indexOf(packages)<all.indexOf(sides),'Selected packages stay above the active asset picker');
     assert(all.indexOf(sides)<all.indexOf(analysis),'The deeper analysis stays below the asset pickers');
     assert.equal(all.filter(n=>n.props.id==='wr-export-trade').length,1,'Only the detailed analysis owns the snapshot export id');
     return summary;

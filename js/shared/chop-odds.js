@@ -12,8 +12,9 @@
 //  · Each LIVING team's weekly score ~ Normal(mean, sd), fitted from its own
 //    actual weekly scores (recent weeks weighted heavier), exactly as the
 //    playoff simulator does. Teams with no played weeks fall back to a caller-
-//    supplied projected mean (seedMeans) — in the preseason that is the ONLY
-//    signal there is, and pretending otherwise would make every team identical.
+//    supplied projected mean (seedMeans), or the league average. Without
+//    either scores or projections every living team has the same distribution.
+//    That case uses exact probabilities and reports zero simulations.
 //  · Each simulated week: draw a score for every living team, the LOWEST is
 //    chopped. Repeat to finalChopWeek (or until one team remains).
 //  · Nothing else. No schedule, no matchups — there are none in this format.
@@ -137,7 +138,10 @@
 
         const ids = living.map(r => String(r.roster_id));
         const n = ids.length;
-        const sims = Math.max(1, Number(opts.sims) || DEFAULT_SIMS);
+        // Symmetry gives one equally likely elimination rank per living team.
+        // Each rank contributes once to the same tallies used by the simulation.
+        const equal = n > 0 && ids.every(id => dists[id].basis === 'league-average');
+        const sims = equal ? n : Math.max(1, Number(opts.sims) || DEFAULT_SIMS);
         const rand = rng(Number(opts.seed) || 20260805);
 
         // Tallies
@@ -147,8 +151,20 @@
             aliveAt[id] = weeks.map(() => 0);
         });
 
-        // Already down to one? Nothing left to simulate.
-        if (n <= 1) {
+        if (equal) {
+            const cuts = Math.min(n - 1, weeks.length);
+            const active = weeks.map((_, i) => n - Math.min(i, cuts));
+            const totalWeeks = active.reduce((sum, count) => sum + count, 0);
+            const cutWeeks = weeks.slice(0, cuts).reduce((sum, week) => sum + week, 0);
+            for (const id of ids) {
+                chopThisWeek[id] = cuts ? 1 : 0;
+                chopped[id] = cuts;
+                wins[id] = cuts === n - 1 ? 1 : 0;
+                sumChopWeek[id] = cutWeeks;
+                aliveAt[id] = active;
+                sumWeeksLeft[id] = totalWeeks;
+            }
+        } else if (n <= 1) {
             const only = ids[0];
             if (only) { wins[only] = sims; aliveAt[only] = weeks.map(() => sims); sumWeeksLeft[only] = sims * weeks.length; }
         } else {
@@ -224,9 +240,8 @@
             lastChoppedLeg: Chopped.lastChoppedLeg(league),
             finalChopWeek: lastLeg,
             weeks,
-            simCount: sims,
-            // 'played' once anybody has real scores; 'projected' preseason.
-            basis: rows.some(r => (r.weekly || []).length) ? 'played' : 'projected',
+            simCount: equal ? 0 : sims,
+            basis: equal ? 'equal' : rows.some(r => (r.weekly || []).length) ? 'played' : 'projected',
         };
         // Cache per league so the value model and the FAAB engine can read the
         // horizon synchronously (they can't await a simulation mid-render).

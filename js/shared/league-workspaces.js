@@ -12,12 +12,12 @@
         { tab: 'patterns', workspace: 'team', label: 'Patterns', alex: 'patterns', capability: 'patterns' },
         { tab: 'fa', workspace: 'market', label: 'Waivers' },
         { tab: 'trades', workspace: 'market', label: 'Trade Desk', capability: 'trades' },
-        { tab: 'targets', workspace: 'market', label: 'Saved targets' },
+        { tab: 'targets', workspace: 'market', label: 'Watchlist' },
         { tab: 'market-review', workspace: 'market', label: 'Market review', analysis: 'trades', phoneHidden: true },
         { tab: 'draft', workspace: 'draft', label: 'Draft room' },
         { tab: 'mock-draft', workspace: 'draft', label: 'Mock draft', phoneOnly: true },
         { tab: 'draft-review', workspace: 'draft', label: 'Draft analysis', analysis: 'draft' },
-        { tab: 'central', workspace: 'league', label: 'Standings & matchups' },
+        { tab: 'central', workspace: 'league', label: 'League' },
         { tab: 'league-team', workspace: 'league', label: 'Team profile', legacy: true },
         { tab: 'wire', workspace: 'league', label: 'The Wire', phoneMenuOnly: true },
         { tab: 'calendar', workspace: 'league', label: 'Calendar' },
@@ -34,7 +34,7 @@
         { tab: 'alex', workspace: 'team', label: "GM's Office", alex: null, legacy: true, capability: 'gm' },
     ];
     const workspaces = [
-        { id: 'home', label: 'Overview', tab: 'dashboard', iconKey: 'home', description: 'Your next decisions and this week at a glance.' },
+        { id: 'home', label: 'Overview', tab: 'dashboard', iconKey: 'home', description: '' },
         { id: 'team', label: 'Roster', tab: 'myteam', iconKey: 'roster', description: 'Your roster, weekly lineup, and plan for the team.' },
         { id: 'market', label: 'Market', tab: 'fa', iconKey: 'fa', description: 'Find an upgrade, compare options, and plan your next move.' },
         { id: 'draft', label: 'Draft', tab: 'draft', iconKey: 'draft', description: 'Prepare your board, follow the draft, and review your picks.' },
@@ -64,6 +64,7 @@
     }
     function allowed(route, options) {
         const opts = options || {};
+        if (opts.spectator && (route.workspace === 'team' || route.workspace === 'market')) return false;
         if (opts.isPhone && opts.standardLeague === false && route.phoneHidden) return false;
         if (!opts.isPhone && opts.standardLeague === false && route.phoneOnly) return false;
         if (route.capability === 'trades') return opts.showTrades !== false;
@@ -76,9 +77,11 @@
         const opts = options || {};
         let key = tab || defaultTab(opts);
         if (key === 'analytics') key = analysisRoutes[opts.legacyAnalyticsView] || 'team-outlook';
+        if (key === 'watchlist') key = 'targets';
         if (key === 'league') key = 'research-players';
         const route = routes.find(r => r.tab === key) || routes[0];
         if (allowed(route, opts)) return present(route, opts);
+        if (opts.spectator) return present(routes.find(r => r.tab === 'central'), opts);
         const fallback = route.phoneHidden || route.phoneOnly ? workspaces.find(w => w.id === route.workspace)?.tab : route.capability === 'trades' ? 'fa' : route.workspace === 'team' ? 'myteam' : 'dashboard';
         return present(routes.find(r => r.tab === fallback) || routes[0], opts);
     }
@@ -89,8 +92,22 @@
     function views(workspace, options) {
         return routes.filter(r => r.workspace === workspace && !r.legacy && allowed(r, options)).map(r => present(r, options));
     }
+    function groups(workspaceOptions, items) {
+        const navigation = items || api.navigation(workspaceOptions);
+        const definitions = [
+            { label: 'Your team', ids: workspaceOptions?.standardLeague === false ? ['lenses', 'home', 'team'] : ['home', 'team', 'lenses'] },
+            { label: 'Market & draft', ids: ['market', 'draft'] },
+            { label: 'League & research', ids: ['league', 'research'] },
+            { label: 'Tools', ids: ['settings', 'help'] },
+        ];
+        const grouped = new Set(definitions.flatMap(group => group.ids));
+        const groups = definitions.map(group => ({ label: group.label, items: group.ids.map(id => navigation.find(item => item.workspace === id)).filter(Boolean) }));
+        groups[groups.length - 1].items.push(...navigation.filter(item => !grouped.has(item.workspace)));
+        return groups.filter(group => group.items.length);
+    }
     function navigation(options) {
-        return workspaces.map(w => ({ ...present(w, options), workspace: w.id }));
+        return workspaces.filter(w => !options?.spectator || views(w.id, options).length)
+            .map(w => ({ ...present(w, options), workspace: w.id }));
     }
     function workspace(tab, options) {
         const current = resolve(tab, options);
@@ -120,7 +137,7 @@
         const valid = new Set(dockChoices(options).map(r => r.tab));
         return [...new Set(Array.isArray(saved) ? saved : dockDefaults(options))].filter(tab => valid.has(tab)).slice(0, 4);
     }
-    const api = { isInstalledApp, defaultTab, saveStartTab, dockChoices, dockDefaults, dockSelection, resolve, views, navigation, workspace, analysisRoutes, upgradeStarter };
+    const api = { isInstalledApp, defaultTab, saveStartTab, dockChoices, dockDefaults, dockSelection, resolve, views, groups, navigation, workspace, analysisRoutes, upgradeStarter };
     root.WR = root.WR || {};
     root.WR.LeagueWorkspaces = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

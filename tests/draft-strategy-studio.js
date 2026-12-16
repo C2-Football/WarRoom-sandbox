@@ -201,6 +201,77 @@ test('Sleeper draft variant detection respects redraft all-player drafts', () =>
   );
 });
 
+test('Draft room defaults yield to explicit dynasty player pools', () => {
+  const room = settings => state.detectDraftVariant({
+    currentLeague: { settings: { type: 2 } }, draft: { settings, type: 'snake' }, fallback: 'rookie',
+  });
+  eq(room({ player_type: 0, rounds: 4 }), 'startup', 'all players with a rookie fallback');
+  eq(room({ player_type: '0' }), 'startup', 'string player type');
+  eq(room({ player_type: 1 }), 'rookie', 'explicit rookie pool');
+  eq(room({}), 'rookie', 'unreported player type keeps the default');
+});
+
+test('Explicit keeper player pools override a rookie room default', () => {
+  const room = (type, settings) => state.detectDraftVariant({
+    currentLeague: { settings: { type } }, draft: { settings, type: 'snake' }, fallback: 'rookie',
+  });
+  eq(room(1, { player_type: 0 }), 'startup', 'keeper all players');
+  eq(room('keeper', { player_type: '0' }), 'startup', 'keeper string all players');
+  eq(room('1', { player_type: 1 }), 'rookie', 'rookie-only keeper pool');
+  eq(room(1, {}), 'rookie', 'keeper with no player type');
+  eq(room(1, { player_type: null }), 'rookie', 'null type is not all players');
+});
+
+test('Board projections rank once per build and refresh without changing ties', () => {
+  const env = buildCtx();
+  load(env, 'js/draft/context.js');
+  const order = env.DraftCC.context.buildAiRecommendedOrder;
+  const pool = ['a', 'b', 'c', 'd'].map(pid => ({ pid, dhq: 4000, age: 25, pos: 'WR' }));
+  const input = { formatAdapter: { id: 'keeper', projectionYears: 2 } };
+  let snapshots = 0, calls = 0, leader = 'd';
+  env.App.createElitePlayerSnapshot = () => {
+    snapshots++;
+    const elite = leader;
+    return pid => pid === elite;
+  };
+  env.App.PlayerValue.projectPlayerValue = (pid, base, age, pos, years, meta) => {
+    calls++;
+    return base + ((meta?.elite ?? (pid === leader)) ? 100 : 0);
+  };
+  eq(order(pool, input).join(), 'd,a,b,c', 'stable ties');
+  eq(snapshots, 1, 'one rank snapshot');
+  eq(calls, 4, 'one projection per player');
+  leader = 'b';
+  eq(order(pool, input).join(), 'b,a,c,d', 'refresh rankings');
+  eq(snapshots, 2, 'fresh snapshot');
+  eq(order(pool, { formatAdapter: { id: 'redraft', projectionYears: 0 } }).join(), 'a,b,c,d', 'seasonal order');
+  eq(snapshots, 2, 'no seasonal snapshot');
+  eq(calls, 8, 'no seasonal projection');
+  env.App.createElitePlayerSnapshot = () => { throw new Error('partial scores'); };
+  eq(order(pool, input).join(), 'b,a,c,d', 'fallback to live projections');
+  eq(pool.map(p => p.pid).join(), 'a,b,c,d', 'caller pool preserved');
+});
+
+test('Startup pools cannot borrow an unpriced veteran’s namesake rookie grade', () => {
+  const env = buildCtx();
+  load(env, 'js/draft/state.js');
+  const draft = env.DraftCC.state;
+  env.S = { currentLeagueId: 'own' };
+  env.App.PlayerValue.quote = pid => ({
+    leagueId: 'own', value: ({ new: 1499, zero: 0 })[pid] ?? null,
+  });
+  const veteran = { full_name: 'Fallback Rookie', position: 'WR', years_exp: 8 };
+  const playersData = { old: veteran, new: { ...veteran, years_exp: 0 }, zero: veteran };
+  eq(draft.resolvePlayerDhq({ pid: 'old', name: veteran.full_name, dhq: 902 }).value, null, 'missing quote');
+  eq(draft.resolvePlayerDhq({ pid: 'zero', name: veteran.full_name }).value, 0, 'real zero');
+  eq(draft.resolvePlayerDhq({ name: veteran.full_name, csv: { dynastyValue: 1499 } }).value, null, 'no id');
+  const pool = draft.buildPool({ variant: 'startup', playersData });
+  eq(pool.map(p => p.pid).join(), 'new', 'only quoted positive ID is ranked');
+  eq(pool[0].dhq, 1499, 'canonical quote');
+  env.App.PlayerValue.quote = () => null;
+  eq(draft.resolvePlayerDhq({ pid: 'old', name: veteran.full_name }).value, null, 'reader pending');
+});
+
 test('redraft pool includes veterans and rookies from the all-player pool', () => {
   const pool = state.buildPool({
     variant: 'redraft',

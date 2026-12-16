@@ -527,11 +527,22 @@
         // attached dynasty numbers — a 0 here means "no projected role this
         // season" and the position-baseline fallback fills the deep pool.
         const PV = window.App?.PlayerValue;
+        if (window.App?.LeagueSkin?.getCurrent?.()?.type === 'keeper') {
+            const blend = pid != null ? PV?.getKeeperValue?.(pid) : null;
+            return blend == null ? {value:null, source:'keeper-unavailable'} : {value:blend, source:'PlayerValue.keeper'};
+        }
         if (pid != null && PV?.isRedraftActive?.()) {
             const ros = PV.getValue(pid);
             return ros == null ? { value: null, source: 'ros-unavailable' } : { value: Math.round(ros), source: 'PlayerValue.ros' };
         }
-        if (pid != null) {
+        if (PV?.quote && window.S?.currentLeagueId) {
+            // A league quote is authoritative even when absent. A namesake's
+            // scouting grade and a saved estimate are not that player's price.
+            const price = pid != null ? PV.quote(pid) : null;
+            return price?.value == null
+                ? { value: null, source: 'dhq-unavailable' }
+                : { value: price.value, source: 'App.LI.playerScores' };
+        } else if (pid != null) {
             const engine = Number(window.App?.LI?.playerScores?.[pid] || 0);
             if (engine > 0) return { value: Math.round(engine), source: 'App.LI.playerScores' };
         }
@@ -611,6 +622,8 @@
         const explicitAllPlayers = hasPlayerType && playerType === 0;
         if (!explicitAllPlayers && /\brookie\b/.test(draftText)) return 'rookie';
         if (leagueType === 'redraft') return 'redraft';
+        // An explicit all-player dynasty or keeper pool takes precedence over a caller's default.
+        if (explicitAllPlayers && (leagueType === 'dynasty' || leagueType === 'keeper')) return 'startup';
         return opts.fallback || 'startup';
     }
 
@@ -668,14 +681,9 @@
     }
 
     // ── Future (next-season) pick pool — SANDBOX ONLY ──────────────────────
-    // The draft sim has no concept of next-season picks. Trading them stays entirely
-    // inside the simulation — never written to Sleeper or window.S.tradedPicks. We
-    // synthesize a clean 1-pick-per-round-per-team pool for the next N seasons;
-    // in-sim ownership changes are recorded in state.futurePicksLedger and reflected
-    // back onto the pool here. Values use resolveDraftPickValue with the future season,
-    // which already applies the dynasty future discount (~12%/yr) via getPickValue.
+    // Seed the simulation with actual holdings. Overrides stay in the local ledger.
     function futurePickKey(p) {
-        return 'FUT:' + p.year + ':' + p.round + ':' + p.fromRosterId;
+        return 'FUT:' + p.year + ':' + p.round + ':' + p.fromRosterId + (p.nativePickId ? ':' + p.nativePickId : '');
     }
 
     function futurePickValueFor(state, p) {
@@ -695,6 +703,24 @@
         const horizon = Math.max(1, Math.min(3, opts.horizon || 2)); // next 1–2 seasons by default
         const rounds = Math.max(1, Number(state?.rounds) || (window.App?.PlayerValue?.DRAFT_ROUNDS) || 5);
         const ledger = state?.futurePicksLedger || {};
+        const key = String(state?.leagueId || window.S?.currentLeagueId || '');
+        const league = (window.S?.leagues || []).find(l => key && String(l.league_id || l.id) === key);
+        if (league && window.App?.TeamComparison?.picksByOwner) {
+            if (Number(league.season) !== baseSeason) return [];
+            const active = String(window.S?.currentLeagueId) === key;
+            const holdings = window.App.TeamComparison.picksByOwner({
+                ...league, rosters:league.rosters || (active ? rosters : []),
+                tradedPicks:league.tradedPicks || (active ? window.S?.tradedPicks : null),
+            }, {byRoster:true});
+            return Object.values(holdings).flat()
+                .filter(p => p.year > baseSeason && p.year <= baseSeason + horizon && p.value != null)
+                .map(p => ({
+                    ...p, type:'pick', future:true, ownerRosterId:String(ledger[futurePickKey(p)] ?? p.ownerRosterId),
+                    id:'FPICK-' + p.year + '-' + p.round + '-' + p.fromRosterId + (p.nativePickId ? '-' + p.nativePickId : ''),
+                    label:p.year + ' R' + p.round,
+                }));
+        }
+        // Detached mock drafts have no provider rights. Generate a hypothetical pool.
         const pool = [];
         for (let y = baseSeason + 1; y <= baseSeason + horizon; y++) {
             for (const roster of rosters) {
@@ -781,16 +807,16 @@
             // Fall through to startup if CSV missing
         }
 
-        // Startup/redraft variants — pull from Sleeper DHQ scores, with
-        // rookie-data fallback for first-year players not yet scored by LI.
+        // Startup and redraft pools use the active league price for each ID.
         // In a REDRAFT league the ROS value map is the only board currency:
         // build it from the hydrate bridge if no tab has yet, and let
         // resolvePlayerDhq route every lookup through it (window.dynastyValue
         // is exactly the dynasty bypass this board must not use).
         try { window.App?.PlayerValue?.ensureRosFromState?.(); } catch (e) { /* dynasty league or data not hydrated */ }
         const redraftBoard = !!window.App?.PlayerValue?.isRedraftActive?.();
+        const scopedBoard = !!(window.S?.currentLeagueId && window.App?.PlayerValue?.quote) || redraftBoard || window.App?.LeagueSkin?.getCurrent?.()?.type === 'keeper';
         const getDHQ = (pid, player, name) => {
-            if (!redraftBoard && typeof window.dynastyValue === 'function') {
+            if (!scopedBoard && typeof window.dynastyValue === 'function') {
                 const v = window.dynastyValue(pid);
                 if (v > 0) return { value: Math.round(v), source: 'window.dynastyValue' };
             }
@@ -809,7 +835,7 @@
                 const yearsExpRaw = p.years_exp ?? p.yearsExp;
                 const yearsExp = Number.isFinite(Number(yearsExpRaw)) ? Number(yearsExpRaw) : null;
                 const fallbackValue = redraftPositionBaseline(pos, variant);
-                const dhq = resolved.value || fallbackValue;
+                const dhq = scopedBoard ? resolved.value : resolved.value || fallbackValue;
                 return {
                     pid,
                     name,
@@ -824,7 +850,7 @@
                     isRookie: yearsExp === 0,
                     dhq,
                     val: dhq,
-                    source: resolved.value ? resolved.source : (fallbackValue ? 'redraft-position-baseline' : resolved.source),
+                    source: scopedBoard || resolved.value ? resolved.source : (fallbackValue ? 'redraft-position-baseline' : resolved.source),
                     csv: null,
                     photoUrl: 'https://sleepercdn.com/content/nfl/players/thumb/' + pid + '.jpg',
                 };

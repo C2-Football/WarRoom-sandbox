@@ -41,7 +41,7 @@
     // Per-ledger week context, computed once per league and shared by every
     // person seated there: the latest counted week (the one delta excludes)
     // plus how many rosters actually posted a score each week. Weekly rows
-    // carry allPlayW/allPlayL but NOT ties — ties are reconstructed as
+    // include ties. For older snapshots reconstruct missing ties as
     // opponents − W − L, where opponents = (rosters scoring that week) − 1.
     // That inversion is exact against luck-engine's buildLedger math because
     // every roster counted in a week gets exactly one weekly entry for it.
@@ -100,13 +100,13 @@
                     if (e.week >= info.maxWeek) continue;
                     const opp = Math.max(0, (info.counts[e.week] || 1) - 1);
                     pW += e.allPlayW; pL += e.allPlayL;
-                    pT += Math.max(0, opp - e.allPlayW - e.allPlayL);
+                    pT += e.allPlayT ?? Math.max(0, opp - e.allPlayW - e.allPlayL);
                 }
                 perLeague.push({
                     leagueId: team.leagueId, leagueName: team.leagueName,
                     rating: pctToRating(row.allPlayW, row.allPlayL, rT),
                     apRecord: apRecord(row.allPlayW, row.allPlayL, rT),
-                    record: team.record,
+                    record: row.wins + row.losses + row.ties > 0 ? {w:row.wins, l:row.losses, t:row.ties} : team.record,
                 });
             }
 

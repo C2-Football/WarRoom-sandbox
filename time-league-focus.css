@@ -390,20 +390,25 @@
 
 /* The Vault opens with four destinations; creation is one decision page at a time. */
 .tl-root.tl-play .tl-entry [hidden] { display:none!important; }
-.tl-root.tl-play .tl-entry { max-width:1120px; margin:0 auto; overflow-anchor:none; }
-.tl-root.tl-play .tl-entry-menu { display:grid; grid-template-columns:1fr 1fr; gap:48px; align-items:center; min-height:560px; padding:40px; border:1px solid #53614c; border-radius:22px; background:linear-gradient(135deg,#1d2d24,#121d17); }
-.tl-root.tl-play .tl-entry-intro .tl-eyebrow { color:#d4be80; letter-spacing:.16em; }
-.tl-root.tl-play .tl-entry-intro h1 { margin:18px 0; font:600 clamp(34px,4vw,54px)/1.04 var(--font-title); letter-spacing:-.025em; color:#f2efdf; }
-.tl-root.tl-play .tl-entry-intro h1 em { color:#b1bd92; font-style:normal; }
-.tl-root.tl-play .tl-entry-intro p { color:#b7c3ad; max-width:290px; line-height:1.6; }
-.tl-root.tl-play .tl-entry-options { display:grid; gap:10px; }
-.tl-root.tl-play .tl-entry-option { display:grid; grid-template-columns:28px minmax(0,1fr) 26px; align-items:center; gap:14px; min-height:92px; padding:18px; text-align:left; color:#f1efdf; background:#243127; border:1px solid #54624a; border-radius:14px; cursor:pointer; }
-.tl-root.tl-play .tl-entry-option.primary { border-color:#d8bd7b; background:#35412d; }
-.tl-root.tl-play .tl-entry-option:hover { background:#3b4935; border-color:#e2cd98; }
-.tl-root.tl-play .tl-entry-option strong { display:block; font:600 25px/1.15 var(--font-title); }
-.tl-root.tl-play .tl-entry-option small { display:block; color:#b7c3ae; margin-top:5px; font-size:12px; line-height:1.4; }
-.tl-root.tl-play .tl-entry-number { color:#9eaf8e; font:12px var(--font-mono); }
-.tl-root.tl-play .tl-entry-go { color:#dfc78e; font-size:24px; justify-self:end; }
+.tl-root.tl-play .tl-entry { width:100%; max-width:1120px; margin:0 auto; overflow-anchor:none; }
+.tl-root.tl-play .tl-entry-menu { width:100%; max-width:40rem; margin:clamp(12px,6vh,64px) auto; }
+.tl-root.tl-play .tl-entry-options:focus { outline:none; }
+.tl-root.tl-play .tl-entry-options { display:grid; border:1px solid #506151; border-radius:18px; background:#1c2a21; }
+.tl-root.tl-play .tl-entry-option {
+    display:grid; grid-template-columns:28px minmax(0,1fr) auto; align-items:center;
+    gap:16px; min-height:72px; padding:14px 22px; text-align:left; color:#f1efdf;
+    background:transparent; border:none; cursor:pointer;
+}
+.tl-root.tl-play .tl-entry-option:first-child { border-radius:17px 17px 0 0; }
+.tl-root.tl-play .tl-entry-option:last-child { border-radius:0 0 17px 17px; }
+.tl-root.tl-play .tl-entry-option + .tl-entry-option { border-top:1px solid #435449; }
+.tl-root.tl-play .tl-entry-option.primary { background:#314631; color:#ffe5a3; }
+.tl-root.tl-play .tl-entry-option:hover { background:#354835; }
+.tl-root.tl-play .tl-entry-option:focus-visible { outline:2px solid #ffe5a3; outline-offset:-3px; }
+.tl-root.tl-play .tl-entry-option strong { display:block; font:600 clamp(1.125rem,2.5vw,1.375rem)/1.2 var(--font-title); }
+.tl-root.tl-play .tl-entry-option small { display:block; color:#cfdbc8; margin-top:5px; font-size:max(13px,.8125rem); line-height:1.35; }
+.tl-root.tl-play .tl-entry-option svg { color:#e5c989; }
+.tl-root.tl-play .tl-entry-go { color:#cfdbc8; font:500 26px/1 system-ui; }
 .tl-root.tl-play .tl-entry-page-head { display:flex; align-items:center; gap:20px; padding:8px 0 20px; }
 .tl-root.tl-play .tl-entry-page-head h1 { margin:0; font:600 32px var(--font-title); }
 .tl-root.tl-play .tl-entry-page { max-width:900px; margin:0 auto; }
@@ -432,7 +437,6 @@
 .tl-root.tl-play .tl-wizard .tl-launch-bar > div { display:none; }
 .tl-root.tl-play .tl-wizard .tl-launch-btn { width:100%; min-height:48px; }
 .tl-root.tl-play .tl-wizard-nav { flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 24px; border-top:1px solid #3d4c37; background:#19241b; }
-.tl-root.tl-play .tl-wizard-nav small { color:#adbc9f; font-variant-numeric:tabular-nums; }
 .tl-root.tl-play .tl-wizard-nav .tl-btn { min-height:44px; }
 .tl-root.tl-play .tl-setup-receipt { display:grid; grid-template-columns:1fr 1fr; gap:14px 24px; margin:0; }
 .tl-root.tl-play .tl-setup-receipt > div { min-width:0; padding-bottom:12px; border-bottom:1px solid #48543e; }
@@ -440,22 +444,17 @@
 .tl-root.tl-play .tl-setup-receipt dd { margin:0; font-size:16px; overflow-wrap:anywhere; }
 .tl-root.tl-play .tl-wizard .tl-create-error { flex:none; margin:0 20px 10px; }
 @media(max-width:767px) {
- .tl-root.tl-play .tl-entry-menu { grid-template-columns:1fr; gap:24px; min-height:0; padding:24px 18px; border-radius:16px; }
- .tl-root.tl-play .tl-entry-intro h1 { font-size:36px; margin:12px 0; max-width:380px; }
- .tl-root.tl-play .tl-entry-intro p { margin:0; max-width:none; }
- .tl-root.tl-play .tl-entry-options { gap:8px; }
- .tl-root.tl-play .tl-entry-option { min-height:80px; padding:12px; gap:10px; grid-template-columns:22px minmax(0,1fr) 24px; }
- .tl-root.tl-play .tl-entry-option strong { font-size:24px; }
- .tl-root.tl-play .tl-entry-option small { font-size:12px!important; }
+ .tl-root.tl-play .tl-entry-menu { margin:12px auto; }
+ .tl-root.tl-play .tl-entry-option { min-height:64px; padding:14px 16px; gap:10px; }
  .tl-root.tl-play .tl-entry-page-head { padding:0 0 16px; gap:14px; }
  .tl-root.tl-play .tl-entry-page-head h1 { font-size:28px; }
  .tl-root.tl-play .tl-join-form { grid-template-columns:1fr; padding:16px; }
  .tl-root.tl-play .tl-wizard { height:calc(100dvh - 130px - env(safe-area-inset-top,0px)); min-height:430px; }
  .tl-root.tl-play .tl-wizard .tl-builder-head { padding:16px 16px 12px; gap:12px; }
  .tl-root.tl-play .tl-wizard .tl-builder-head h2 { font-size:25px; }
- .tl-root.tl-play .tl-wizard-progress button { gap:4px; min-height:44px; padding:4px; font-size:11px!important; }
- .tl-root.tl-play .tl-wizard-progress b { font-size:11px; }
- .tl-root.tl-play .tl-wizard-progress span { font-size:11px; }
+ .tl-root.tl-play .tl-wizard-progress button { flex-direction:column; gap:3px; min-height:48px; padding:4px 1px; min-width:44px; font-size:12px!important; }
+ .tl-root.tl-play .tl-wizard-progress b { font-size:13px; }
+ .tl-root.tl-play .tl-wizard-progress span { font-size:12px; }
  .tl-root.tl-play .tl-wizard .tl-draft-premise { padding:12px 16px 0; }
  .tl-root.tl-play .tl-wizard-step { padding:16px; gap:16px; }
  .tl-root.tl-play .tl-wizard .tl-launch-bar { padding:12px 16px 0; border-top:0; }

@@ -138,14 +138,14 @@
             ts: Date.now(),
         };
     }
-    function navigate(tab) {
-        if (typeof window.wrNavigateTab === 'function') window.wrNavigateTab(tab);
-        else if (typeof window.setActiveTab === 'function') window.setActiveTab(tab);
+    function navigate(tab, options) {
+        if (typeof window.wrNavigateTab === 'function') window.wrNavigateTab(tab, options);
+        else if (typeof window.setActiveTab === 'function') window.setActiveTab(tab, options);
     }
     WR.openAcquisition = function (context) {
         const next = normalizeContext(context);
         WR.acquisitionContext = next;
-        navigate('fa');
+        navigate('fa', { view: 'claims' });
         window.dispatchEvent(new CustomEvent('wr:acquisition-context', { detail: next }));
         return next;
     };

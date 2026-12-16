@@ -21,7 +21,7 @@ const window = {
     addEventListener: (type, fn) => { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(fn); },
     removeEventListener: (type, fn) => listeners.get(type)?.delete(fn),
     dispatchEvent: event => { events.push(event); for (const listener of listeners.get(event.type) || []) listener(event); },
-    wrNavigateTab: tab => navigations.push(tab),
+    wrNavigateTab: (tab, options) => { navigations.push(tab); window.lastView = options?.view; },
 };
 const React = {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity) }),
@@ -105,6 +105,7 @@ assert.equal(act('fa', { rosters: [{ roster_id: 1 }] }).kind, 'watch', 'incomple
 assert.equal(act('fa', { context: 'draft-board' }).kind, 'draft');
 const pending = window.WR.openAcquisition({ pid: 123, position: 'TE', week: 7, dropPid: 'mine', reason: 'Cover the bye', source: 'game-day-bye-watch' });
 assert.equal(navigations.at(-1), 'fa');
+assert.equal(window.lastView, 'claims');
 assert.equal(events.at(-1).type, 'wr:acquisition-context');
 assert.equal(N.contextFor(pending, '10').pid, '123');
 assert.equal(N.contextFor(pending, '11'), null);
@@ -185,27 +186,33 @@ context.Tip = () => null;
 league.rosters = rosters;
 league.settings.waiver_budget = 100;
 N.update('fa', { watch: true });
+load('js/shared/startsit-engine.js');
+load('js/shared/faab-policy.js');
 load('js/shared/waiver-roster-read.js');
 load('js/free-agency.js', true);
 function faRender(initialView) {
     stateCursor = 0; effectCursor = 0;
     const result = context.FreeAgencyTab({ playersData, statsData: {}, prevStatsData: {}, myRoster: rosters[0], currentLeague: league, initialView, viewMode: 'analyst' });
     for (const fn of effectQueue.splice(0)) {
-        if (fn.toString().includes('setFaSection')) fn();
+        if (fn.toString().includes('setLocalSection')) fn();
     }
     return result;
 }
 faRender('targets');
 tree = faRender('targets');
-assert.ok(flatten(tree).some(node => node.type === 'h2' && node.children.includes('Saved targets')));
+assert.ok(flatten(tree).some(node => node.type === 'section' && node.props['aria-label'] === 'Watchlist'));
 window.WR.openAcquisition({ pid: 'fa', position: 'TE', week: 7, dropPid: 'mine', source: 'saved-targets' });
-faRender(null);
-tree = faRender(null);
+faRender('claims');
+tree = faRender('claims');
 assert.ok(flatten(tree).some(node => String(node.props?.className || '').split(/\s+/).includes('fa-acquisition-plan')), 'context survives a targets-to-waivers route change');
 assert.ok(flatten(tree).some(node => node.props?.className === 'mc-waiver-claims'), 'planned additions open the Claims workspace after the route prop effect');
-assert.ok(flatten(tree).some(node => node.type === 'button' && node.children.includes('Claims') && node.props['aria-pressed'] === true), 'Claims remains selected while the plan is open');
+assert.ok(flatten(tree).some(node => node.type === 'button' && node.children.includes('Claim plans') && node.props['aria-pressed'] === true), 'Claims remains selected while the plan is open');
 assert.equal(window.WR.acquisitionContext.dropPid, 'mine');
 faRender('targets');
 tree = faRender('targets');
-assert.ok(flatten(tree).some(node => node.type === 'h2' && node.children.includes('Saved targets')), 'explicit target navigation wins over a retained plan');
+assert.ok(flatten(tree).some(node => node.type === 'section' && node.props['aria-label'] === 'Watchlist'), 'explicit target navigation wins over a retained plan');
+assert(!flatten(tree).some(node => node.props?.className === 'mc-waiver-claims'));
+faRender('market');
+tree = faRender('market');
+assert(flatten(tree).some(node => node.type === 'button' && node.children.includes('Available') && node.props['aria-pressed'] === true));
 console.log('PASS saved-targets to waiver-plan mount reuse and view-prop effect ordering');

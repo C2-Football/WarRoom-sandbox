@@ -50,7 +50,20 @@
   .tc-phone-filters > button { min-width: 0; white-space: normal !important; text-align: left; }
   .tc-trade-root button, .tc-trade-root select { min-height: 44px !important; }
   .tc-trade-root .wr-asset-row button { min-width: 44px !important; }
-  .wr-strategy-editor { padding-top: 0 !important; padding-bottom: 100px !important; }
+  .wr-strategy-editor { padding-top: 0 !important; padding-bottom: 12px !important; }
+  /* Keep the save bar in document flow. A fixed child of the animated
+     workspace can cover the last row even at the end of the page. */
+  .wr-strategy-editor > .wr-phone-actionbar {
+    position: sticky;
+    inset: auto 0 calc(var(--sport-edge-bottom, var(--wr-bottom-inset)) + 8px);
+    margin-top: 12px;
+    flex-wrap: wrap;
+    padding: 4px 10px;
+    row-gap: 0;
+  }
+  .wr-strategy-editor:has(.wr-phone-actionbar) .wr-mobile-section :focus {
+    scroll-margin-bottom: calc(var(--sport-edge-bottom, var(--wr-bottom-inset)) + 88px);
+  }
   .wr-strategy-editor > div:first-child { margin-bottom: 14px !important; }
   .wr-strategy-editor > div:first-child > div:first-child { display: none; }
   .wr-strategy-mode-picker { display: grid; gap: 10px; font-size: 14px; color: var(--silver); }
@@ -113,4 +126,33 @@
 @media(max-width:767px) {
   .fa-hq-command-head { align-items:flex-start; flex-wrap:wrap; gap:6px 12px; }
   .fa-hq-command-head > b, .fa-hq-command-head > span, .tc-phone-builder-side .tc-ta-total-label, .wr-sheet .tc-dhq-empty { font-size:14px!important; line-height:1.45; }
+}
+
+/* The roster review puts a single price and action in a three-stat grid.
+   Give each the full column and allow reflow at larger text sizes. */
+@media (max-width:767px) {
+  .wr-mission-v8 .wr-review-roster .wr-asset-head,
+  .wr-review-roster .wr-asset-head {
+    grid-template-columns: 30px minmax(0, 1fr) minmax(6.5rem, 36%) !important;
+    gap: 8px !important;
+  }
+  .wr-mission-v8 .wr-review-roster .wr-asset-slots,
+  .wr-review-roster .wr-asset-slots {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    text-align: right;
+    justify-items: end;
+    gap: 4px !important;
+    min-width: 0;
+  }
+  .wr-review-roster .wr-asset-slots > div {
+    max-width: 100% !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+  .wr-review-roster .wr-asset-slots > span[aria-hidden=true] { display:none; }
+  .wr-review-roster .wr-asset-slot { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:baseline; gap:4px; }
+  .wr-review-roster .wr-asset-slot .wr-asset-label { font-size:.75rem !important; }
+  .wr-review-roster .wr-asset-slot .wr-asset-value { font-size:.9375rem !important; }
+  .wr-review-roster .wr-asset-identity .wr-asset-tag { white-space:normal !important; font-size:.75rem !important; }
 }

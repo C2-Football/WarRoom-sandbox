@@ -1,0 +1,23 @@
+--- a/intelligence-context.js
++++ b/intelligence-context.js
+@@ -1218,7 +1218,10 @@
+     const avgOwnerValueDiff = valueDiffs.length ? valueDiffs.reduce((s, v) => s + v, 0) / valueDiffs.length : 0;
+     const tradeCount = (tradeHistory || []).length;
+     const pickHeavy = (tradeHistory || []).filter(t => Object.values(t.sides || {}).some(side => (side.picks || []).length)).length;
+-    const fairTrades = (tradeHistory || []).filter(t => num(t.valueDiffPct, 100) <= 15 || num(t.fairness, 0) >= 85).length;
++    const gradedTrades = (tradeHistory || []).filter(t => t.complete !== false &&
++      (t.roster_ids || Object.keys(t.sides || {})).length === 2 &&
++      (Number.isFinite(t.valueDiffPct) || Number.isFinite(t.fairness)));
++    const fairTrades = gradedTrades.filter(t => Number.isFinite(t.valueDiffPct) ? t.valueDiffPct <= 15 : t.fairness >= 85).length;
+     let totalAssets = 0;
+     let sideCount = 0;
+     const timing = { early: 0, mid: 0, late: 0 };
+@@ -1259,7 +1262,7 @@
+         avgTradesPerOwner: round(avgTradesPerOwner, 1),
+         avgOwnerValueDiff: Math.round(avgOwnerValueDiff),
+         pickHeavyRate: round(pct(pickHeavy, tradeCount), 2),
+-        fairTradeRate: round(pct(fairTrades, tradeCount), 2),
++        fairTradeRate: gradedTrades.length ? round(pct(fairTrades, gradedTrades.length), 2) : null,
+         avgAssetsPerSide: sideCount ? round(totalAssets / sideCount, 1) : 0,
+         timing,
+       },

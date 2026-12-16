@@ -724,10 +724,15 @@
             });
         }
 
+        const reportWeek = league => {
+            if (!Array.isArray(o.programmes)) return scoredWeeks(league, wk);
+            const ready = o.programmes.find(p => p.leagueId === lidOf(league) && !p.empty);
+            return ready?.week || 0;
+        };
         // ── PROGRAMMES: one row per league with a week in the books ──
         leagueIds.forEach(lid => {
             const league = mine.find(l => lidOf(l) === lid);
-            const sw = scoredWeeks(league, wk);
+            const sw = reportWeek(league);
             if (sw < 1) return;   // notYet territory — nothing to publish
             push({
                 id: 'programme:' + lid,
@@ -737,10 +742,10 @@
                 leagueCount: 1,
                 leagueIds: [lid],
                 subjectName: nameOf(lid),
-                kicker: 'WEEK ' + sw + ' PROGRAMME',
-                headline: nameOf(lid) + '\'s Week ' + sw + ' programme is composed and unsent.',
-                detail: 'The broadcast writes itself; it still needs you to press send.',
-                metric: { value: sw, unit: 'scored weeks', breach: false },
+                kicker: 'WEEK ' + sw,
+                headline: nameOf(lid) + ' · Weekly recap',
+                detail: '',
+                metric: { value: sw, unit: 'week', breach: false },
                 action: { kind: 'deeplink', label: 'OPEN' },
                 dueTs: null,
             });
@@ -782,7 +787,8 @@
         const notYet = {};
         leagueIds.forEach(lid => {
             const league = mine.find(l => lidOf(l) === lid);
-            if (scoredWeeks(league, wk) >= 1) return;
+            if (reportWeek(league) >= 1) return;
+            if (Array.isArray(o.programmes) && !o.programmes.some(p => p.leagueId === lid && p.reason === 'preseason')) return;
             notYet[lid + ':coefficient'] = true;
             notYet[lid + ':programmes'] = true;
         });

@@ -30,7 +30,7 @@
     <link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.101.1/dist/umd/supabase.min.js">
     <link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js">
     <link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js">
-    <script src="js/shared/shared-loader.js?v=20260918forecast1"></script>
+    <script src="js/shared/shared-loader.js?v=20261213gmb1"></script>
     <script>
 window.DYNASTY_HQ_APP = 'warroom';
 // Sandbox = the WarRoom-sandbox deploy (c2-football.github.io/WarRoom-sandbox/),
@@ -63,18 +63,18 @@ const WR_SHARED_FILES = [
   'platform-provider.js',
   'sleeper-api.js',
   'value-history.js',
-  ['supabase-client.js', '20261028history1'],
+  ['supabase-client.js', '20261216gift1'],
   'tier.js',
   'pick-value-model.js',
   'dhq-providers.js',
   'dhq-core.js',
   'intelligence-context.js',
-  ['dhq-engine.js', '20261028history1'],
-  'nfl-fit.js',
-  'team-assess.js',
+  ['dhq-engine.js', '20261216gmy12'],
+  ['nfl-fit.js', '20261214gmx2'],
+  ['team-assess.js', '20261216gmy11'],
   'analytics-engine.js',
   'dhq-ai.js',
-  'assistant-tutorial.js',
+  ['assistant-tutorial.js', '20261216gmy5'],
   'ai-dispatch.js',
   'strategy.js',
   'trade-engine.js',
@@ -2033,14 +2033,14 @@ WRShared.preloadMany(WR_SHARED_FILES);
     .analytics-signal-medium { border-left-color: var(--warn); background: rgba(240,165,0,0.04); }
     .analytics-signal-low { border-left-color: var(--good); background: rgba(46,204,113,0.035); }
     .analytics-chip-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 7px; }
-    .analytics-room-chip { border: 1px solid rgba(255,255,255,0.065); background: rgba(255,255,255,0.025); border-radius: var(--card-radius-sm, 8px); padding: 7px 8px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-    .analytics-room-chip strong { color: var(--gold); font-family: 'JetBrains Mono', monospace; font-size: 0.76rem; }
+    .analytics-room-chip { flex-wrap: wrap; border: 1px solid rgba(255,255,255,0.065); background: rgba(255,255,255,0.025); border-radius: var(--card-radius-sm, 8px); padding: 7px 8px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .analytics-room-chip strong { color: var(--gold); font-family: 'JetBrains Mono', monospace; font-size: max(14px, 0.875rem); }
     .analytics-room-chip span { color: var(--silver); font-size: 0.7rem; }
     .analytics-room-chip.is-bad { border-color: rgba(231,76,60,0.28); background: rgba(231,76,60,0.05); }
     .analytics-room-chip.is-good { border-color: rgba(46,204,113,0.24); background: rgba(46,204,113,0.04); }
-    .analytics-room-grade-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+    .analytics-room-grade-wrap { margin-left: auto; max-width: 100%; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
     .analytics-room-grade-wrap b { font-family: 'Rajdhani', sans-serif; font-weight: 800; font-size: 1.18rem; line-height: 1; }
-    .analytics-room-grade-wrap em { font-style: normal; color: var(--silver); opacity: 0.6; font-size: 0.58rem; white-space: nowrap; }
+    .analytics-room-grade-wrap em { font-style: normal; color: var(--white); font-size: max(14px, 0.875rem); font-variant-numeric: tabular-nums; line-height: 1.3; text-align: right; }
     .analytics-pick-strip, .analytics-pick-leaders { display: flex; flex-wrap: wrap; gap: 6px; }
     .analytics-pick-strip span, .analytics-pick-leaders div { border: 1px solid rgba(212,175,55,0.18); background: rgba(212,175,55,0.045); color: var(--silver); border-radius: var(--card-radius-xs, 5px); padding: 5px 8px; font-family: 'JetBrains Mono', monospace; font-size: 0.68rem; }
     .analytics-pick-strip span.is-acquired { border-color: rgba(124,107,248,0.34); color: var(--purple); background: rgba(124,107,248,0.08); }
@@ -2233,7 +2233,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
        the just-shipped 768–1023 tablet tier is untouched (iPad installed-PWA
        has a nonzero top inset too — deliberately left alone). !important
        beats the inline React styles on these elements (js/league-detail.js
-       hamburger, .wr-sidebar, .wr-corner-toast, .wr-dhq-bubble). ══ */
+       hamburger, .wr-sidebar, .wr-corner-toast). ══ */
     @media(max-width:767px){
         /* Bottom dock height becomes real — --wr-bottom-inset (registry,
            :root above) resolves to dock + home indicator on this tier only. */
@@ -2405,7 +2405,6 @@ WRShared.preloadMany(WR_SHARED_FILES);
            pointing its 👇 at the Ask Alex item. DHQ bubble goes full-width;
            its inline left:80px was desktop-sidebar clearance. */
         .wr-corner-toast { bottom:calc(12px + var(--wr-bottom-inset)) !important; right:12px !important; }
-        .wr-dhq-bubble { bottom:calc(12px + var(--wr-bottom-inset)) !important; left:12px !important; right:12px !important; min-width:0 !important; }
 
         /* iOS zoom-on-focus guard: Safari zooms any focused input under
            16px. Phone tier only (plan D7). */
@@ -2868,35 +2867,35 @@ WRShared.preloadMany(WR_SHARED_FILES);
 </style><link rel="stylesheet" href="experience-hub.css?v=20261204playoffs">
 <link rel="stylesheet" href="league-workspaces.css?v=20261023browser2">
 <link rel="stylesheet" href="roster-mobile.css?v=20261212career1">
-<link rel="stylesheet" href="gameday-mobile.css?v=20261101playerrows1">
+<link rel="stylesheet" href="gameday-mobile.css?v=20261216hqs1">
 <link rel="stylesheet" href="woeppel-cup.css?v=20261019followcompact1">
 <link rel="stylesheet" href="dashboard-league-widgets.css?v=20260910kpi3">
 <link rel="stylesheet" href="dashboard-builder.css?v=20261023lenscanvas2">
 <link rel="stylesheet" href="dashboard-lenses.css?v=20261023browser1">
 <link rel="stylesheet" href="dashboard-views.css?v=20261023alex2">
 <link rel="stylesheet" href="lens-composition.css">
-<link rel="stylesheet" href="dashboard-reminders.css?v=20261023reminders3">
-<link rel="stylesheet" href="stats-mobile.css?v=20261012mobilepass1">
-<link rel="stylesheet" href="league-live-standings.css?v=20261019playoffviews1">
+<link rel="stylesheet" href="dashboard-reminders.css?v=20261216gmz1">
+<link rel="stylesheet" href="stats-mobile.css?v=20261214gmd1">
+<link rel="stylesheet" href="league-live-standings.css?v=20261216hqs1">
 <link rel="stylesheet" href="trade-center.css?v=20260910clear1">
 <link rel="stylesheet" href="free-agency-market.css?v=20261212leagueqa1">
-<link rel="stylesheet" href="time-league-play.css?v=20260926browser1">
-<link rel="stylesheet" href="time-league-helmet-studio.css?v=20260910release1">
-<link rel="stylesheet" href="time-league-profile.css?v=20261027profiles1">
-<link rel="stylesheet" href="time-league-community.css?v=20260910release1">
-<link rel="stylesheet" href="time-league-ceremony.css?v=20260910release1">
-<link rel="stylesheet" href="time-league-rivals.css?v=20260910release1">
-<link rel="stylesheet" href="time-league-career.css?v=20260910release1">
-<link rel="stylesheet" href="time-league-draft-experience.css?v=20260910release1">
-<link rel="stylesheet" href="time-league-draft-roster.css?v=20260910release1">
-<link rel="stylesheet" href="time-league-draft-reveal.css?v=20260910release1">
-<link rel="stylesheet" href="time-league-draft-controls.css?v=20260910release1">
-<link rel="stylesheet" href="time-league-roster-home.css?v=20261021mobiledecisions1">
-<link rel="stylesheet" href="time-league-focus.css?v=20261021readiness1">
-<link rel="stylesheet" href="time-league-home-layout.css?v=20261027profiles1">
-<link rel="stylesheet" href="time-league-postseason-desk.css?v=20261122desk1">
-<link rel="stylesheet" href="time-league-team-density.css?v=20261027profiles1">
-<link rel="stylesheet" href="time-league-gameday-layout.css?v=20261027profiles1">
+<link rel="stylesheet" href="time-league-play.css?v=20260926browser1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-helmet-studio.css?v=20260910release1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-profile.css?v=20261027profiles1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-community.css?v=20260910release1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-ceremony.css?v=20260910release1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-rivals.css?v=20260910release1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-career.css?v=20260910release1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-draft-experience.css?v=20260910release1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-draft-roster.css?v=20260910release1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-draft-reveal.css?v=20260910release1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-draft-controls.css?v=20260910release1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-roster-home.css?v=20261021mobiledecisions1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-focus.css?v=20261214gme1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-home-layout.css?v=20261027profiles1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-postseason-desk.css?v=20261122desk1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-team-density.css?v=20261027profiles1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="time-league-gameday-layout.css?v=20261027profiles1" data-wr-styles="timeleague">
 </head>
 <body>
     <!-- Static boot splash: pure HTML/CSS, visible at first paint while the JS
@@ -2931,6 +2930,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
         </div>
     </div>
 
+<script src="js/shared/faab-policy.js?v=20261214gmx1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.101.1/dist/umd/supabase.min.js"></script>
 <!-- Shared module list + WRShared live in <head> (preloaded there); this
      document.write chain just executes them, in order, from the warm cache. -->
@@ -2941,7 +2941,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
      Must run after the shared tier chain above, before any tab code. -->
 <script src="js/shared/pro-gate.js?v=20260909free1"></script>
     <script src="js/shared/ai-access.js?v=20260913format2"></script>
-<script src="js/pro-launch.js?v=20260414d"></script>
+<script src="js/pro-launch.js?v=20261214gmx2"></script>
 <script src="college-stats.js"></script>
 <script src="draft-history.js"></script>
 <script src="charts.js"></script>
@@ -2961,50 +2961,53 @@ WRShared.preloadMany(WR_SHARED_FILES);
 
 <!-- War Room modules — loaded in dependency order by Babel standalone -->
 <!-- 1. Core: tier system, React hooks, fetch helpers (everything depends on this) -->
-<script type="text/babel" src="js/core.js?v=20261022idpaverage1"></script>
+<script type="text/babel" src="js/core.js?v=20261213gma1"></script>
 <!-- 1a. Central data-sync manager — window.WR.Sync — stale-while-revalidate on tab return + in-season interval (plain JS) -->
 <script src="js/shared/sync-manager.js?v=20260706sync1"></script>
 <!-- 1a2. Shared viewport seam — WR.useViewport() hook + WR.viewport() snapshot (plain JS; must precede components.js and all tab files) -->
 <script src="js/shared/viewport.js?v=20260707vp1"></script>
 <!-- 1b. Format/phase skin contract for league-type-aware modules -->
-<script src="js/league-skin.js?v=20260913keeper2"></script>
-<script src="js/shared/league-workspaces.js?v=20261212bug1"></script>
-<script src="js/shared/player-metrics.js?v=20261025rosterorder1"></script>
-<script src="js/shared/player-notebook.js?v=20260913workspace3"></script>
+<script src="js/league-skin.js?v=20261213gmb1"></script>
+<script src="js/shared/journey.js?v=20261216gmy4"></script>
+<script src="js/shared/entry-intent.js?v=20261214gmx1"></script>
+<script src="js/shared/league-workspaces.js?v=20261216gmy10"></script>
+<script src="js/shared/player-metrics.js?v=20261214gmd1"></script>
+<script src="js/shared/player-notebook.js?v=20261214gmc1"></script>
 <script src="js/shared/waiver-plans.js?v=20261007mission1"></script>
 <!-- 1c. Trend-badge classifier — window.App.classifyTrend — single source of truth for the upside/downside read on player card + draft board -->
 <script src="js/shared/trend-badge.js?v=20260829tb1"></script>
 <!-- 2. Shared components: UpgradeGate, GMMessage, PlayerInlineCard -->
-<script src="js/shared/career-presentation.js?v=20261212career1"></script>
-<script type="text/babel" src="js/components.js?v=20261212career1"></script>
+<script src="js/shared/career-presentation.js?v=20261213gma1"></script>
+<script type="text/babel" src="js/components.js?v=20261213gma1"></script>
 <!-- 2b. Unified Player Card (SI-2) — window.WR.openPlayerCard — replaces CDN modal -->
 <!-- Shared visual primitives (WR.Card / Badge / Chip / ConfChip / DeltaLine / Kpi / InsightCard) -->
 <script type="text/babel" src="js/components/wr-primitives.js?v=20261212leagueqa1"></script>
     <script type="text/babel" src="js/components/manual-seasons-editor.js?v=20260906manual1"></script>
     <script src="js/utils/nfl-byes.js?v=20260908bye1"></script>
     <script src="js/components/value-monitor.js?v=20261028history1"></script>
-    <script type="text/babel" src="js/components/player-card.js?v=20261212leagueqa1"></script>
+    <script type="text/babel" src="js/components/player-card.js?v=20261216gmz1"></script>
 <!-- 2c. Saved List Views (SI-1) — window.WR.SavedViews — shared across list surfaces -->
-<script type="text/babel" src="js/shared/saved-views.js?v=20261212bug1"></script>
+<script type="text/babel" src="js/shared/saved-views.js?v=20261214gme5"></script>
 <!-- 2c-2. Saved Alex Reports — window.WR.SavedReports — local cache + ai_analysis server sync -->
 <script src="js/shared/saved-reports.js?v=20260601reports1"></script>
 <!-- 2d. GM Mode helper (Phase 1) — window.WR.GmMode — canonical mode/preset source of truth -->
-<script type="text/babel" src="js/shared/gm-mode.js?v=20260903leaguefix1"></script>
+<script type="text/babel" src="js/shared/gm-mode.js?v=20261216gmy8"></script>
 <!-- 2d-2. Roster Cutdown Day — window.App.RosterCutdown — settable from Commissioner
      Office or GM's Office; consumed by Calendar + My Roster's drop-alert engine -->
 <script src="js/shared/roster-cutdown.js?v=20260810rc1"></script>
 <script src="js/shared/roster-review.js?v=20261012rosterreview1"></script>
-<script src="js/shared/waiver-roster-read.js?v=20261022idpaverage1"></script>
-<script src="js/shared/owner-scouting.js?v=20261012ownerscout1"></script>
-<script src="js/shared/startsit-engine.js?v=20260906fa1"></script>
-<script src="js/shared/weekly-proj.js?v=20261012tradeimpact1"></script>
+<script src="js/shared/waiver-roster-read.js?v=20261214gmx1"></script>
+<script src="js/shared/owner-scouting.js?v=20261214gme2"></script>
+<script src="js/shared/startsit-engine.js?v=20261213gmb1"></script>
+<script src="js/shared/weekly-proj.js?v=20261213gmb1"></script>
 <script src="js/shared/nfl-context.js?v=20260910live1"></script>
 <script src="js/shared/matchup.js?v=20261122forecastcoverage1"></script>
-<script src="js/shared/league-live-scores.js?v=20261214newsroom5"></script>
-<script src="js/shared/league-live-standings.js?v=20261214newsroom5"></script>
-<script src="js/shared/league-live-table.js?v=20261214newsroom4"></script>
-<script src="js/components/mobile-live-standings.js?v=20261214newsroom5"></script>
-<script src="js/shared/woeppel-cup.js?v=20261019groups1"></script>
+<script src="js/shared/league-live-scores.js?v=20261216hqs1"></script>
+<script src="js/components/sports-score.js?v=20261214gmd1"></script>
+<script src="js/shared/league-live-standings.js?v=20261216hqs1"></script>
+<script src="js/shared/league-live-table.js?v=20261216hqs1"></script>
+<script src="js/components/mobile-live-standings.js?v=20261216hqs1"></script>
+<script src="js/shared/woeppel-cup.js?v=20261213gma1"></script>
 <script src="js/shared/dashboard-league-layout.js?v=20260910kpi3"></script>
 <script src="js/shared/dashboard-view-data.js?v=20261023alex2"></script>
 <script src="js/shared/lens-data.js"></script>
@@ -3021,17 +3024,17 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <!-- Redraft add-ons (2026-07-29): luck ledger, playoff Monte Carlo, FAAB bid
      model. Plain-JS engines (no JSX), eager like the rest of this block —
      consumed by Analytics (Season Odds), Free Agency, and Game Day. -->
-<script src="js/shared/chopped.js?v=20260924ch1"></script>
-<script src="js/shared/chop-odds.js?v=20260924ch1"></script>
+<script src="js/shared/chopped.js?v=20261213gma1"></script>
+<script src="js/shared/chop-odds.js?v=20261216gmz2"></script>
 <script src="js/shared/empire-values.js?v=20260920-seasonal1"></script>
 <script src="js/shared/account-storage.js?v=20261023reminders3"></script>
 <script src="js/shared/account-password.js?v=20260918password1"></script>
 <script src="js/shared/navigation-guard.js?v=20260918save1"></script>
 <script src="js/shared/empire-decisions.js?v=20260918save1"></script>
-<script src="js/shared/luck-engine.js?v=20261214newsroom6"></script>
+<script src="js/shared/luck-engine.js?v=20261216hqs1"></script>
 <script src="js/shared/stat-catalog.js?v=20260821sc3"></script>
-<script src="js/shared/league-stats.js?v=20260910stats2"></script>
-<script src="js/components/roster-player-stats.js?v=20261212league1"></script>
+<script src="js/shared/league-stats.js?v=20261213gma1"></script>
+<script src="js/components/roster-player-stats.js?v=20261213gma1"></script>
 <!-- Real market ADP (MFL public export, joined to sleeperId via FantasyCalc's
      id bridge) — "market says / DHQ says" companion column on redraft/chopped
      draft boards, display-only, never feeds DHQ/ROS/pricing. Eager: warms its
@@ -3042,21 +3045,21 @@ WRShared.preloadMany(WR_SHARED_FILES);
      desk engines are eager too (small plain JS, no JSX) so the deferred group
      only carries the React surface. -->
 <script src="js/shared/commish-engine.js?v=20260731co1"></script>
-<script src="js/shared/commish-coefficient.js?v=20260731co1"></script>
-<script src="js/shared/commish-radar.js?v=20261012commish1"></script>
+<script src="js/shared/commish-coefficient.js?v=20261213gma1"></script>
+<script src="js/shared/commish-radar.js?v=20261214gme1"></script>
 <script src="js/shared/commish-bench.js?v=20260904folder1"></script>
 <script src="js/shared/commish-drift.js?v=20260920save1"></script>
 <script src="js/shared/commish-calendar.js?v=20260913workspace3"></script>
 <script src="js/shared/commish-schedule.js?v=20261012commish1"></script>
 <script src="js/shared/commish-schedule-nfl.js?v=20260829nfl1"></script>
-<script src="js/shared/commish-programme.js?v=20260731co1"></script>
-<script src="js/shared/commish-rulelab.js?v=20261012rules2"></script>
+<script src="js/shared/commish-programme.js?v=20261213gma1"></script>
+<script src="js/shared/commish-rulelab.js?v=20261213gma1"></script>
 <script src="js/shared/commish-renewal.js?v=20260731co2"></script>
 <script src="js/shared/commish-genesis.js?v=20260920save1"></script>
 <script src="js/shared/commish-proposals.js?v=20260920recovery2"></script>
 <script src="js/shared/commish-bylaws.js?v=20261212bylaws"></script>
 <script src="js/shared/commish-treasury.js?v=20260918save1"></script>
-<script src="js/shared/commish-triage.js?v=20261012commish1"></script>
+<script src="js/shared/commish-triage.js?v=20261213gma1"></script>
 <script src="js/shared/commish-prefs.js?v=20261012tasks2"></script>
 <script src="js/shared/commish-ignore-sync.js?v=20261012tasks2"></script>
 <script src="js/shared/commish-followups.js?v=20261012tasks2"></script>
@@ -3094,62 +3097,62 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <script src="js/shared/time-league-public-state.js?v=20261021closeout1"></script>
 <script src="js/shared/game-guest.js?v=20260926friends1"></script>
 <script type="text/babel" src="js/components/game-room-status.js?v=20260926workspace1"></script>
-<script type="text/babel" src="js/components/game-draft-table.js?v=20260926workspace2"></script>
+<script type="text/babel" src="js/components/game-draft-table.js?v=20261216gmy3"></script>
 <script type="text/babel" src="js/components/game-guest-panel.js?v=20260926friends1"></script>
-<link rel="stylesheet" href="game-guest.css?v=20260926friends1">
+<link rel="stylesheet" href="game-guest.css?v=20260926friends1" data-wr-styles="timeleague duat">
 <script src="js/shared/time-league-remote-client.js?v=20260926friends1"></script>
 <script src="js/shared/time-league-profile.js?v=20260907identity1"></script>
-<link rel="stylesheet" href="duat.css?v=20260908dynasty1">
-<link rel="stylesheet" href="duat-council.css?v=20260916council1">
-<link rel="stylesheet" href="duat-library.css?v=20260908dynasty1">
-<link rel="stylesheet" href="duat-rituals.css?v=20260909favors1">
-<link rel="stylesheet" href="duat-heptad.css?v=20260909results1">
-<link rel="stylesheet" href="duat-dynasty.css?v=20260908dynasty1">
-<link rel="stylesheet" href="duat-weekly-flow.css?v=20260909results1">
-<link rel="stylesheet" href="duat-map.css?v=20260909guided1">
-<link rel="stylesheet" href="duat-season-home.css?v=20260909home1">
-<link rel="stylesheet" href="duat-identity-library.css?v=20260909identity1">
-<link rel="stylesheet" href="duat-faction-marks.css?v=20260909identity1">
-<link rel="stylesheet" href="duat-mobile-flow.css?v=20260909mobile1">
+<link rel="stylesheet" href="duat.css?v=20260908dynasty1" data-wr-styles="duat">
+<link rel="stylesheet" href="duat-council.css?v=20260916council1" data-wr-styles="duat">
+<link rel="stylesheet" href="duat-library.css?v=20260908dynasty1" data-wr-styles="duat">
+<link rel="stylesheet" href="duat-rituals.css?v=20260909favors1" data-wr-styles="duat">
+<link rel="stylesheet" href="duat-heptad.css?v=20260909results1" data-wr-styles="duat">
+<link rel="stylesheet" href="duat-dynasty.css?v=20260908dynasty1" data-wr-styles="duat">
+<link rel="stylesheet" href="duat-weekly-flow.css?v=20260909results1" data-wr-styles="duat">
+<link rel="stylesheet" href="duat-map.css?v=20260909guided1" data-wr-styles="duat">
+<link rel="stylesheet" href="duat-season-home.css?v=20260909home1" data-wr-styles="duat">
+<link rel="stylesheet" href="duat-identity-library.css?v=20260909identity1" data-wr-styles="duat">
+<link rel="stylesheet" href="duat-faction-marks.css?v=20260909identity1" data-wr-styles="duat">
+<link rel="stylesheet" href="duat-mobile-flow.css?v=20260909mobile1" data-wr-styles="duat">
 <link rel="stylesheet" href="mobile-foundation.css?v=20261110captions1">
-<link rel="stylesheet" href="league-actions-mobile.css?v=20260915audit5">
+<link rel="stylesheet" href="league-actions-mobile.css?v=20261216gmy10">
 <link rel="stylesheet" href="league-analysis-mobile.css?v=20260915audit5">
 <link rel="stylesheet" href="suite-management.css?v=20261012rules2">
-<link rel="stylesheet" href="time-league-mobile.css?v=20261212office1">
-<link rel="stylesheet" href="duat-phone.css?v=20260916mockup2">
-<link rel="stylesheet" href="duat-home-mobile.css?v=20260916mockup2">
+<link rel="stylesheet" href="time-league-mobile.css?v=20261212office1" data-wr-styles="timeleague">
+<link rel="stylesheet" href="duat-phone.css?v=20260916mockup2" data-wr-styles="duat">
+<link rel="stylesheet" href="duat-home-mobile.css?v=20260916mockup2" data-wr-styles="duat">
 <link rel="stylesheet" href="mission-control.css?v=20261106season1">
-<link rel="stylesheet" href="mission-market.css?v=20261020waiversweep1">
-<link rel="stylesheet" href="mission-alex.css?v=20261115alex1">
-<link rel="stylesheet" href="mission-trades.css?v=20261022tradecolor1">
-<link rel="stylesheet" href="mission-league-draft.css?v=20261106season1">
+<link rel="stylesheet" href="mission-market.css?v=20261214gmc1">
+<link rel="stylesheet" href="mission-alex.css?v=20261216gmz1">
+<link rel="stylesheet" href="mission-trades.css?v=20261213gmb1">
+<link rel="stylesheet" href="mission-league-draft.css?v=20261216hqs1">
 <link rel="stylesheet" href="mission-v8-port.css?v=20261212wirecontrast">
 <link rel="stylesheet" href="player-metrics-mobile.css?v=20261025rosterorder1">
 <link rel="stylesheet" href="roster-scoring-visuals.css?v=20261018visualscores1">
 <link rel="stylesheet" href="scoreboard-visual-cues.css?v=20261023scorecues1">
 <link rel="stylesheet" href="roster-lenses.css?v=20261107focus1">
 <link rel="stylesheet" href="empire-lenses.css?v=20261122mobile2">
-<link rel="stylesheet" href="empire-theme.css?v=20261212office1">
+<link rel="stylesheet" href="empire-theme.css?v=20261213gmb1">
 <link rel="stylesheet" href="mobile-live-standings.css?v=20261019playoffviews1">
-<link rel="stylesheet" href="player-compare.css?v=20261012compare2">
+<link rel="stylesheet" href="player-compare.css?v=20261214gmd1">
 <link rel="stylesheet" href="team-compare.css?v=20261012compare3">
 <link rel="stylesheet" href="standard-league.css?v=20261212wirecontrast">
 <link rel="stylesheet" href="standard-league-overview.css?v=20261212office1">
 <link rel="stylesheet" href="commissioner-office.css?v=20261212office1">
-<link rel="stylesheet" href="roster-league.css?v=20261212league1">
+<link rel="stylesheet" href="roster-league.css?v=20261214gmd1">
 <link rel="stylesheet" href="standard-gameday.css?v=20261212league1">
 <link rel="stylesheet" href="standard-market.css?v=20261212bug1">
-    <link rel="stylesheet" href="duat-polish.css?v=20260926friends1">
-<link rel="stylesheet" href="game-room-status.css?v=20260926workspace1">
-<link rel="stylesheet" href="game-draft-table.css?v=20260926workspace2">
-<link rel="stylesheet" href="duat-draft-table.css?v=20260926workspace2">
-<link rel="stylesheet" href="vault-draft-table.css?v=20260926workspace2">
-<link rel="stylesheet" href="app-surfaces.css?v=20261212career1">
+    <link rel="stylesheet" href="duat-polish.css?v=20260926friends1" data-wr-styles="duat">
+<link rel="stylesheet" href="game-room-status.css?v=20260926workspace1" data-wr-styles="timeleague duat">
+<link rel="stylesheet" href="game-draft-table.css?v=20260926workspace2" data-wr-styles="timeleague duat">
+<link rel="stylesheet" href="duat-draft-table.css?v=20260926workspace2" data-wr-styles="duat">
+<link rel="stylesheet" href="vault-draft-table.css?v=20260926workspace2" data-wr-styles="timeleague">
+<link rel="stylesheet" href="app-surfaces.css?v=20261216gmz1">
 <link rel="stylesheet" href="league-detail-surfaces.css?v=20261212office1">
 <link rel="stylesheet" href="cup-elimination-bracket.css?v=20261212tree1">
 <link rel="stylesheet" href="cup-stage-brackets.css?v=20261212tree1">
 <link rel="stylesheet" href="cup-tournament.css?v=20261212tree1">
-<link rel="stylesheet" href="game-workspaces.css?v=20261212office1">
+<link rel="stylesheet" href="game-workspaces.css?v=20261214gme1" data-wr-styles="timeleague duat">
 <script type="text/babel" data-wr-defer="duat" src="js/duat/rules.js?v=20260908dynasty1"></script>
 <script type="text/babel" data-wr-defer="duat" src="js/duat/world.js?v=20260908dynasty1"></script>
 <script type="text/babel" data-wr-defer="duat" src="js/duat/provinces.js?v=20260908dynasty1"></script>
@@ -3175,39 +3178,39 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <script type="text/babel" data-wr-defer="duat" src="js/duat/storage.js?v=20260908dynasty1"></script>
 <script type="text/babel" data-wr-defer="duat" src="js/duat/remote.js?v=20260926workspace2"></script>
 <script type="text/babel" data-wr-defer="duat" src="js/components/duat-faction-marks.js?v=20260909identity1"></script>
-<script type="text/babel" data-wr-defer="duat" src="js/components/duat-identity-library.js?v=20260909identity1"></script>
-<script type="text/babel" data-wr-defer="duat" src="js/components/duat-draft-room.js?v=20260926workspace2"></script>
-<script type="text/babel" data-wr-defer="duat" src="js/components/duat-presentation.js?v=20260926draft1"></script>
+<script type="text/babel" data-wr-defer="duat" src="js/components/duat-identity-library.js?v=20261216gmy10"></script>
+<script type="text/babel" data-wr-defer="duat" src="js/components/duat-draft-room.js?v=20261216gmy10"></script>
+<script type="text/babel" data-wr-defer="duat" src="js/components/duat-presentation.js?v=20261216gmy10"></script>
 <script type="text/babel" data-wr-defer="duat" src="js/components/duat-library.js?v=20260909identity1"></script>
 <script type="text/babel" data-wr-defer="duat" src="js/components/duat-rituals.js?v=20260909home1"></script>
 <script type="text/babel" data-wr-defer="duat" src="js/components/duat-heptad.js?v=20260909identity1"></script>
 <script type="text/babel" data-wr-defer="duat" src="js/components/duat-mystery.js?v=20260926scouting1"></script>
 <script type="text/babel" data-wr-defer="duat" src="js/components/duat-council.js?v=20260916council1"></script>
-<script type="text/babel" data-wr-defer="duat" src="js/components/duat-weekly-flow.js?v=20260926workspace2"></script>
+<script type="text/babel" data-wr-defer="duat" src="js/components/duat-weekly-flow.js?v=20261216gmy10"></script>
 <script type="text/babel" data-wr-defer="duat" src="js/components/duat-season-home.js?v=20261212office1"></script>
-<script type="text/babel" data-wr-defer="duat" src="js/tabs/duat.js?v=20261212office1"></script>
-<script src="js/shared/playoff-odds.js?v=20261214newsroom6"></script>
-<script src="js/shared/playoff-accuracy.js?v=20261214newsroom4"></script>
-<script src="js/shared/trade-season-impact.js?v=20261214newsroom4"></script>
-<script src="js/shared/roster-lens-basis.js?v=20261022idpaverage1"></script>
-<script src="js/shared/empire-lenses.js?v=20261122roster1"></script>
-<script src="js/shared/roster-waiver-lens.js?v=20261122forecastcoverage2"></script>
-<script src="js/shared/roster-lineup-lens.js?v=20261122empire1"></script>
-<script src="js/shared/roster-trade-lens.js?v=20261022idpaverage1"></script>
-<script src="js/shared/faab-engine.js?v=20260805ch3"></script>
-<script src="js/utils/gamelog-engine.js?v=20261212leagueqa1"></script>
+<script type="text/babel" data-wr-defer="duat" src="js/tabs/duat.js?v=20261216gmy10"></script>
+<script src="js/shared/playoff-odds.js?v=20261216hqs1"></script>
+<script src="js/shared/playoff-accuracy.js?v=20261216hqs1"></script>
+<script src="js/shared/trade-season-impact.js?v=20261216hqs1"></script>
+<script src="js/shared/roster-lens-basis.js?v=20261213gma1"></script>
+<script src="js/shared/empire-lenses.js?v=20261213gmb1"></script>
+<script src="js/shared/roster-waiver-lens.js?v=20261213gmb1"></script>
+<script src="js/shared/roster-lineup-lens.js?v=20261213gma1"></script>
+<script src="js/shared/roster-trade-lens.js?v=20261216gmy8"></script>
+<script src="js/shared/faab-engine.js?v=20261214gmx1"></script>
+<script src="js/utils/gamelog-engine.js?v=20261213gma1"></script>
 <script src="js/shared/draft-gameplan.js?v=20260814arch1"></script>
 <!-- 2e. Alex behavioral-insight settings — window.WR.AlexSettings — shared tuning for every Alex surface -->
 <script type="text/babel" src="js/shared/alex-settings.js?v=20260613gm1"></script>
 <!-- 2f. Achievements catalog — window.WrAchievements — first-class legacy badge system -->
-<script src="js/shared/achievements.js?v=20260426p14"></script>
+<script src="js/shared/achievements.js?v=20261213gmb1"></script>
 <!-- 2g. League history loader — window.WrHistory — Sleeper chain walker for season history -->
-<script src="js/shared/league-history.js?v=20260906perch2"></script>
+<script src="js/shared/league-history.js?v=20261213gmb1"></script>
 <!-- 2h. Weekly DHQ/health snapshot store — window.WrSnapshots — time-series for ▲/▼ deltas -->
 <script src="js/shared/availability-forecast.js?v=20260906shadow1"></script>
 <script src="js/shared/forecast-ledger.js?v=20260918forecast1"></script>
 <script src="js/shared/forecast-archive.js?v=20260906shadow1"></script>
-<script src="js/shared/value-engine-version.js?v=20261028history1"></script>
+<script src="js/shared/value-engine-version.js?v=20261216gmy12"></script>
 <script src="js/shared/snapshot-store.js?v=20260906shadow1"></script>
 <!-- 2h1. NFL draft capital dataset — window.WR_DRAFT_PROFILE — static historical
      [year, round, overall, team] by Sleeper id (Sleeper's API has none).
@@ -3223,111 +3226,115 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <script type="text/babel" src="js/utils/sos-engine.js?v=20260823pre1"></script>
 <script src="js/shared/redraft-market.js"></script>
 <script src="js/shared/cbs-market-store.js"></script>
-<script type="text/babel" src="js/utils/player-value.js?v=20261012compare2"></script>
-<script src="js/utils/player-comparison.js?v=20261012compare2"></script>
-<script src="js/utils/team-comparison.js?v=20261012teams1"></script>
-<script src="js/utils/team-comparison-data.js?v=20261012compare2"></script>
+<script type="text/babel" src="js/utils/player-value.js?v=20261213gmb1"></script>
+<script src="js/utils/player-comparison.js?v=20261213gma1"></script>
+<script src="js/utils/team-comparison.js?v=20261213gmb1"></script>
+<script src="js/utils/team-comparison-data.js?v=20261213gmb1"></script>
 <!-- 4. Feature modules (no internal dependencies between these) -->
 <!-- data-wr-defer scripts are DEFERRED: emitted INERT (type="text/wr-deferred" by
      every build/serve pipeline) so the browser does NOT parse/execute them at app
      boot. js/module-loader.js injects executable copies, in DOM order within each
      group, when the owning surface first calls wrLoadModuleGroup('<group>'). -->
-<script src="js/module-loader.js?v=20260905lazyretry1"></script>
-<script type="text/babel" src="js/settings.js?v=20261212office1"></script>
-<script type="text/babel" data-wr-defer="trade" src="js/trade-calc.js?v=20261212bug1"></script>
+<script src="js/module-loader.js?v=20261214gme1"></script>
+<script type="text/babel" src="js/settings.js?v=20261216gmy8"></script>
+<script type="text/babel" data-wr-defer="trade" src="js/trade-calc.js?v=20261216gmy3"></script>
 <script type="text/babel" src="js/post-draft.js?v=20260609postdraft1"></script>
-<script type="text/babel" data-wr-defer="fa" src="js/shared/fa-market-data.js?v=20261212leagueqa1"></script>
-<script type="text/babel" data-wr-defer="fa" src="js/free-agency.js?v=20261212leagueqa1"></script>
+<script type="text/babel" data-wr-defer="fa" src="js/shared/fa-market-data.js?v=20261213gma1"></script>
+<script type="text/babel" data-wr-defer="fa" src="js/free-agency.js?v=20261216gmy10"></script>
 <!-- League mobile and Game Day desktop share this deferred group. Load
      the odds panel before lineup.js so it is ready when either surface opens. -->
-<script type="text/babel" data-wr-defer="lineup" src="js/components/season-odds-panel.js?v=20261214newsroom6"></script>
-<script type="text/babel" src="js/components/chop-block-panel.js?v=20261012choppedpolish1"></script>
-<link rel="stylesheet" href="league-wire.css?v=20261214newsroom6">
-<link rel="stylesheet" href="wire-field.css?v=20261214newsroom8">
+<script type="text/babel" data-wr-defer="lineup" src="js/components/season-odds-panel.js?v=20261216hqs1"></script>
+<script type="text/babel" src="js/components/chop-block-panel.js?v=20261216gmz2"></script>
+<link rel="stylesheet" href="league-wire.css?v=20261216hqs1">
+<link rel="stylesheet" href="wire-field.css?v=20261216hqs1">
 <link rel="stylesheet" href="league-wire-nfl.css?v=20260927quality1">
-<link rel="stylesheet" href="league-wire-desks.css?v=20260927quality1">
-<link rel="stylesheet" href="league-wire-studio.css?v=20261214newsroom6">
+<link rel="stylesheet" href="league-wire-desks.css?v=20261216hqs1">
+<link rel="stylesheet" href="league-wire-studio.css?v=20261216hqs1">
 <link rel="stylesheet" href="league-wire-features.css?v=20260928logos1">
 <link rel="stylesheet" href="league-wire-analyst.css?v=20260927analyst1">
+<link rel="stylesheet" href="sports-foundation.css?v=20261216gmz1">
+<link rel="stylesheet" href="sports-competition.css?v=20261214gmd2">
+<link rel="stylesheet" href="sports-decisions.css?v=20261214gme1">
+<link rel="stylesheet" href="sports-portfolio.css?v=20261214gme2">
 <script src="js/shared/league-wire-chronicles-data.js?v=20260915portfolio1"></script>
-<script src="js/shared/league-wire-chronicles.js?v=20261214newsroom6"></script>
-<script src="js/shared/league-wire-cache.js?v=20261214newsroom4"></script>
-<script src="js/shared/league-wire-reading.js?v=20261214newsroom6"></script>
-<script src="js/shared/league-wire-rivalries.js?v=20261214newsroom4"></script>
-<script src="js/shared/league-wire-identity.js?v=20261214newsroom4"></script>
-<script src="js/shared/league-wire-nfl.js?v=20261214newsroom6"></script>
-<script src="js/shared/league-wire-calendar.js?v=20261214newsroom4"></script>
-<script src="js/shared/league-wire-records.js?v=20261214newsroom4"></script>
-<script src="js/shared/league-wire-trends.js?v=20261214newsroom6"></script>
-<script src="js/shared/league-wire-features.js?v=20261214newsroom6"></script>
-<script src="js/shared/league-wire-draft-history.js?v=20261214newsroom6"></script>
-<script src="js/shared/league-wire-graphics.js?v=20261214newsroom6"></script>
-<script src="js/shared/league-wire-playoffs.js?v=20261214newsroom6"></script>
-<script src="js/shared/league-wire-bylaws.js?v=20261214newsroom6"></script>
-<script src="js/shared/league-wire-seventh-seed.js?v=20261214newsroom4"></script>
-<script src="js/shared/league-wire-updates.js?v=20261214newsroom5"></script>
-<script src="js/shared/league-wire-journal.js?v=20261214newsroom6"></script>
-<script src="js/shared/league-wire-analyst.js?v=20261214newsroom6"></script>
-<script src="js/shared/league-wire-portfolio.js?v=20261214newsroom7"></script>
-<script type="text/babel" src="js/components/league-wire-nfl.js?v=20261214newsroom6"></script>
-<script type="text/babel" src="js/components/league-wire-records.js?v=20261214newsroom4"></script>
-<script type="text/babel" src="js/components/league-wire-trends.js?v=20261214newsroom6"></script>
-<script type="text/babel" src="js/components/league-wire-features.js?v=20261214newsroom6"></script>
-<script type="text/babel" src="js/components/league-wire-analyst.js?v=20261214newsroom6"></script>
-<script type="text/babel" src="js/components/league-wire-rivalries.js?v=20261214newsroom4"></script>
-<script type="text/babel" src="js/components/league-wire-studio.js?v=20261214newsroom8"></script>
-<script type="text/babel" src="js/components/league-wire-bylaws.js?v=20261214newsroom6"></script>
-<script type="text/babel" src="js/components/league-wire-portfolio.js?v=20261214newsroom7"></script>
-<script src="js/shared/wire-hunt.js?v=20261214newsroom6"></script>
-<script src="js/shared/wire-field-seeding.js?v=20261214newsroom6"></script>
-<script src="js/shared/wire-field-forecast.js?v=20261214newsroom4"></script>
-<script type="text/babel" src="js/components/wire-accuracy.js?v=20261214newsroom6"></script>
-<script type="text/babel" src="js/components/wire-field-desk.js?v=20261214newsroom8"></script>
-<script type="text/babel" src="js/components/wire-hunt.js?v=20261214newsroom6"></script>
-<script type="text/babel" src="js/components/league-wire.js?v=20261214newsroom6"></script>
-<script type="text/babel" data-wr-defer="lineup" src="js/components/league-matchup-view.js?v=20261212bug1"></script>
-<script type="text/babel" data-wr-defer="lineup" src="js/tabs/lineup.js?v=20261214newsroom4"></script>
+<script src="js/shared/league-wire-chronicles.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-cache.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-reading.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-rivalries.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-identity.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-nfl.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-calendar.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-records.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-trends.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-features.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-draft-history.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-graphics.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-playoffs.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-bylaws.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-seventh-seed.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-updates.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-journal.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-analyst.js?v=20261216hqs1"></script>
+<script src="js/shared/league-wire-portfolio.js?v=20261216hqs1"></script>
+<script type="text/babel" src="js/components/league-wire-nfl.js?v=20261216hqs1"></script>
+<script type="text/babel" src="js/components/league-wire-records.js?v=20261216hqs1"></script>
+<script type="text/babel" src="js/components/league-wire-trends.js?v=20261216hqs1"></script>
+<script type="text/babel" src="js/components/league-wire-features.js?v=20261216hqs1"></script>
+<script type="text/babel" src="js/components/league-wire-analyst.js?v=20261216hqs1"></script>
+<script type="text/babel" src="js/components/league-wire-rivalries.js?v=20261216hqs1"></script>
+<script type="text/babel" src="js/components/league-wire-studio.js?v=20261216hqs1"></script>
+<script type="text/babel" src="js/components/league-wire-bylaws.js?v=20261216hqs1"></script>
+<script type="text/babel" src="js/components/league-wire-portfolio.js?v=20261216hqs1"></script>
+<script src="js/shared/wire-hunt.js?v=20261216hqs1"></script>
+<script src="js/shared/wire-field-seeding.js?v=20261216hqs1"></script>
+<script src="js/shared/wire-field-forecast.js?v=20261216hqs1"></script>
+<script type="text/babel" src="js/components/wire-accuracy.js?v=20261216hqs1"></script>
+<script type="text/babel" src="js/components/wire-field-desk.js?v=20261216hqs1"></script>
+<script type="text/babel" src="js/components/wire-hunt.js?v=20261216hqs1"></script>
+<script type="text/babel" src="js/components/league-wire.js?v=20261216hqs1"></script>
+<script type="text/babel" data-wr-defer="lineup" src="js/components/league-matchup-view.js?v=20261213gma1"></script>
+<script type="text/babel" data-wr-defer="lineup" src="js/tabs/lineup.js?v=20261216hqs1"></script>
 <!-- 4b. Draft Command Center modules — group "draft" (~28 scripts, ~1.26MB),
      loaded on first Draft-tab open. -->
 <script type="text/babel" data-wr-defer="draft" src="js/draft/styles.js?v=20260427font1"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/scouting.js?v=20260803rv2"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/trade-helpers.js?v=20260415cd8"></script>
-<script type="text/babel" data-wr-defer="draft" src="js/draft/context.js?v=20260913keeper2"></script>
+<script type="text/babel" data-wr-defer="draft" src="js/draft/context.js?v=20261214gmx8"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/persona.js?v=20260814dna1"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/cpu-engine.js?v=20260814auc1"></script>
-<script type="text/babel" data-wr-defer="draft" src="js/draft/state.js?v=20260907buildlabel1"></script>
+<script type="text/babel" data-wr-defer="draft" src="js/draft/state.js?v=20261214gmx9"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/big-board.js?v=20260907review2"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/draft-grid.js?v=20260907mobile2"></script>
-<script type="text/babel" data-wr-defer="draft" src="js/draft/opponent-intel.js?v=20260601layout"></script>
-<script type="text/babel" data-wr-defer="draft" src="js/draft/alex-stream.js?v=20260906redraftreads"></script>
+<script type="text/babel" data-wr-defer="draft" src="js/draft/opponent-intel.js?v=20261216gmy3"></script>
+<script type="text/babel" data-wr-defer="draft" src="js/draft/alex-stream.js?v=20261216gmy10"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/alex-call.js?v=20260601alexpresence"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/alex-edge-glow.js?v=20260601alexpresence"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/ask-window.js?v=20260907fit1"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/live-analytics.js?v=20260601draftux"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/exports.js?v=20260415cd8"></script>
-<script type="text/babel" data-wr-defer="draft" src="js/draft/trade-simulator.js?v=20260802rv1"></script>
-<script type="text/babel" data-wr-defer="draft" src="js/draft/trade-modal.js?v=20260601draftux"></script>
-<script type="text/babel" data-wr-defer="draft" src="js/draft/trade-proposer.js?v=20260601draftux"></script>
+<script type="text/babel" data-wr-defer="draft" src="js/draft/trade-simulator.js?v=20261216gmy9"></script>
+<script type="text/babel" data-wr-defer="draft" src="js/draft/trade-modal.js?v=20261216gmy9"></script>
+<script type="text/babel" data-wr-defer="draft" src="js/draft/trade-proposer.js?v=20261216gmy9"></script>
 <!-- Phase 5 modules -->
 <script type="text/babel" data-wr-defer="draft" src="js/draft/persistence.js?v=20260415cd8"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/scenarios.js?v=20260415cd8"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/ghost-replay.js?v=20260803rv2"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/live-sync.js?v=20260907fit1"></script>
-<script type="text/babel" data-wr-defer="draft" src="js/draft/live-decision-engine.js?v=20260907fit1"></script>
+<script type="text/babel" data-wr-defer="draft" src="js/draft/live-decision-engine.js?v=20261216gmy8"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/live-room-engine.js?v=20260907review2"></script>
-<script type="text/babel" data-wr-defer="draft" src="js/draft/live-room.js?v=20260907review2"></script>
+<script type="text/babel" data-wr-defer="draft" src="js/draft/live-room.js?v=20261216gmy10"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/live-pick-brief.js?v=20260907review2"></script>
 <script type="text/babel" data-wr-defer="draft" src="js/draft/analyst-mock.js?v=20260531voice1"></script>
-<script type="text/babel" data-wr-defer="draft" src="js/draft/command-center.js?v=20261212draftslot"></script>
-<script type="text/babel" data-wr-defer="draft" src="js/draft-room.js?v=20261212recordedpicks"></script>
+<script type="text/babel" data-wr-defer="draft" src="js/draft/command-center.js?v=20261216gmy10"></script>
+<script type="text/babel" data-wr-defer="draft" src="js/draft-room.js?v=20261214gmx6"></script>
 <!-- 5. League detail tab components (extracted from league-detail.js) -->
 <!-- v2 widget modules (load before dashboard.js which consumes them) -->
 <script type="text/babel" src="js/widgets/roster-pulse.js?v=20260613gm1"></script>
-<script type="text/babel" src="js/widgets/lineup-check.js?v=20260615ss1"></script>
+<script type="text/babel" src="js/widgets/lineup-check.js?v=20261213gma1"></script>
 <script type="text/babel" src="js/widgets/window-forecast.js?v=20260613gm1"></script>
-<script type="text/babel" src="js/widgets/gap-plan.js?v=20260913workspace3"></script>
+<script type="text/babel" src="js/widgets/gap-plan.js?v=20261216gmy3"></script>
 <script type="text/babel" src="js/widgets/league-landscape.js?v=20260613gm1"></script>
-<script type="text/babel" src="js/widgets/market-radar.js?v=20260613gm1"></script>
+<script type="text/babel" src="js/widgets/market-radar.js?v=20261213gmb1"></script>
 <script type="text/babel" src="js/widgets/faab-command.js?v=20260810faab1"></script>
 <script type="text/babel" src="js/widgets/draft-capital.js?v=20260613gm1"></script>
 <script type="text/babel" src="js/widgets/analyst-mock.js?v=20260822am1"></script>
@@ -3335,87 +3342,87 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <script type="text/babel" src="js/widgets/player-tags.js?v=20260516liveclick1"></script>
 <!-- Phase 3: League intel widgets (Competitive Tiers, Power Rankings) — ex-League Map -->
 <script type="text/babel" src="js/widgets/competitive-tiers.js?v=20260613gm1"></script>
-<script type="text/babel" src="js/widgets/power-rankings.js?v=20260611kpifix1"></script>
+<script type="text/babel" src="js/widgets/power-rankings.js?v=20261213gma1"></script>
 <!-- Phase 9: My Trophies widget -->
-<script type="text/babel" src="js/widgets/my-trophies.js?v=20260611kpifix1"></script>
+<script type="text/babel" src="js/widgets/my-trophies.js?v=20261216gmy3"></script>
 <!-- League Calendar widget — depends on window.WrCalendar (js/tabs/calendar.js) -->
-<script type="text/babel" src="js/widgets/league-calendar.js?v=20260913workspace3"></script>
+<script type="text/babel" src="js/widgets/league-calendar.js?v=20261216gmy3"></script>
 <script type="text/babel" src="js/widgets/league-progress.js?v=20260910kpi3"></script>
 <script type="text/wr-lens-runtime" data-lens-visuals-runtime src="js/vendor/lens-visuals.js"></script>
 <script type="text/babel" src="js/components/lens-composition.js"></script>
 <script type="text/babel" src="js/components/dashboard-view.js?v=20261023alex2"></script>
-<script type="text/babel" src="js/components/dashboard-reminders.js?v=20261023reminders3"></script>
-<script type="text/babel" src="js/components/dashboard-builder.js?v=20261023alex2"></script>
-<script type="text/babel" src="js/components/dashboard-lenses.js?v=20261023lenses1"></script>
-<script type="text/babel" src="js/tabs/dashboard.js?v=20261212office1"></script>
-<script type="text/babel" src="js/tabs/flash-brief.js?v=20260913workspace3"></script>
+<script type="text/babel" src="js/components/dashboard-reminders.js?v=20261216gmz2"></script>
+<script type="text/babel" src="js/components/dashboard-builder.js?v=20261216gmy3"></script>
+<script type="text/babel" src="js/components/dashboard-lenses.js?v=20261214gme1"></script>
+<script type="text/babel" src="js/tabs/dashboard.js?v=20261214gme1"></script>
+<script type="text/babel" src="js/tabs/flash-brief.js?v=20261216gmy8"></script>
 <!-- Group "analysis": analytics.js embeds LeagueMapTab, so both defer together
      (league-map.js first — DOM order is execution order within a group). -->
-<script type="text/babel" data-wr-defer="analysis" src="js/tabs/league-map.js?v=20261212pickcontext"></script>
-<script type="text/babel" data-wr-defer="myteam" src="js/components/roster-lenses.js?v=20261101lineuplens1"></script>
-<script type="text/babel" data-wr-defer="myteam" src="js/tabs/my-team.js?v=20261212live1"></script>
+<script type="text/babel" data-wr-defer="analysis" src="js/tabs/league-map.js?v=20261216gmy10"></script>
+<script type="text/babel" data-wr-defer="myteam" src="js/components/roster-lenses.js?v=20261216gmy10"></script>
+<script type="text/babel" data-wr-defer="myteam" src="js/tabs/my-team.js?v=20261216gmy10"></script>
 <!-- Compare: extracted from My Roster's former sub-view, now a top-level ROSTER-group tab. -->
-<script type="text/babel" data-wr-defer="compare" src="js/tabs/compare.js?v=20261212office1"></script>
+<script type="text/babel" data-wr-defer="compare" src="js/tabs/compare.js?v=20261214gmd1"></script>
 <script type="text/babel" data-wr-defer="central" src="js/components/cup-elimination-bracket.js?v=20261212tree1"></script>
 <script type="text/babel" data-wr-defer="central" src="js/components/cup-stage-brackets.js?v=20261212tree1"></script>
-<script type="text/babel" data-wr-defer="central" src="js/components/woeppel-cup-panel.js?v=20261212tree1"></script>
-<script type="text/babel" data-wr-defer="central" src="js/components/league-live-scoreboard.js?v=20261212pontiac1"></script>
-<script type="text/babel" data-wr-defer="central" src="js/tabs/league-central.js?v=20261214newsroom5"></script>
-<script type="text/babel" data-wr-defer="stats" src="js/tabs/stats.js?v=20261212bug1"></script>
-<script type="text/babel" data-wr-defer="analysis" src="js/tabs/analytics.js?v=20260915audit5"></script>
+<script type="text/babel" data-wr-defer="central" src="js/components/woeppel-cup-panel.js?v=20261214gmc1"></script>
+<script type="text/babel" data-wr-defer="central" src="js/components/league-live-scoreboard.js?v=20261214gmd1"></script>
+<script type="text/babel" data-wr-defer="central" src="js/tabs/league-central.js?v=20261216hqs1"></script>
+<script type="text/babel" data-wr-defer="stats" src="js/tabs/stats.js?v=20261216gmy7"></script>
+<script type="text/babel" data-wr-defer="analysis" src="js/tabs/analytics.js?v=20261216gmy10"></script>
 <script type="text/babel" data-wr-defer="trophies" src="js/components/cup-honours.js?v=1"></script>
-<script type="text/babel" data-wr-defer="trophies" src="js/tabs/trophy-room.js?v=20261212pontiac1"></script>
-<script type="text/babel" src="js/tabs/calendar.js?v=20261212pontiac1"></script>
+<script type="text/babel" data-wr-defer="trophies" src="js/tabs/trophy-room.js?v=20261216gmy10"></script>
+<script type="text/babel" src="js/tabs/calendar.js?v=20261214gmx1"></script>
 <!-- Alex Insights (Option A): top-level tab for behavioral analysis + AI settings -->
-<script type="text/babel" data-wr-defer="alex" src="js/tabs/alex-insights.js?v=20261212live1"></script>
+<script type="text/babel" data-wr-defer="alex" src="js/tabs/alex-insights.js?v=20261216gmy10"></script>
 <!-- Group "empire": hub-level Empire Dashboard (Pro mode), loaded by app.js when
      Pro mode activates — also provides window.App.buildEmpireDna etc. -->
-<script type="text/babel" data-wr-defer="empire" src="js/components/empire-lens-board.js?v=20261212office1"></script>
-<script type="text/babel" data-wr-defer="empire" src="js/tabs/global-view.js?v=20261214newsroom4"></script>
+<script type="text/babel" data-wr-defer="empire" src="js/components/empire-lens-board.js?v=20261214gme1"></script>
+<script type="text/babel" data-wr-defer="empire" src="js/tabs/global-view.js?v=20261216hqs1"></script>
 <!-- Group "commish": the Commissioner's Office React surface — panels first
      (the office resolves window.WrCommish* at render), office last. -->
-<script type="text/babel" data-wr-defer="commish" src="js/components/commish-network-panel.js?v=20261212office1"></script>
-<script type="text/babel" data-wr-defer="commish" src="js/components/commish-people-panel.js?v=20261212office1"></script>
+<script type="text/babel" data-wr-defer="commish" src="js/components/commish-network-panel.js?v=20261213gma1"></script>
+<script type="text/babel" data-wr-defer="commish" src="js/components/commish-people-panel.js?v=20261214gme1"></script>
 <script type="text/babel" data-wr-defer="commish" src="js/components/commish-ops-panel.js?v=20261212office1"></script>
-<script type="text/babel" data-wr-defer="commish" src="js/components/commish-rulelab-panel.js?v=20261212office1"></script>
-<script type="text/babel" data-wr-defer="commish" src="js/components/commish-genesis-panel.js?v=20261212office1"></script>
+<script type="text/babel" data-wr-defer="commish" src="js/components/commish-rulelab-panel.js?v=20261216gmy10"></script>
+<script type="text/babel" data-wr-defer="commish" src="js/components/commish-genesis-panel.js?v=20261214gme1"></script>
 <script type="text/babel" data-wr-defer="commish" src="js/components/commish-governance-panel.js?v=20261212office1"></script>
-<script type="text/babel" data-wr-defer="commish" src="js/components/commish-command-panel.js?v=20261212office1"></script>
-<script type="text/babel" data-wr-defer="commish" src="js/components/commish-sidebar.js?v=20261212office1"></script>
+<script type="text/babel" data-wr-defer="commish" src="js/components/commish-command-panel.js?v=20261214gme1"></script>
+<script type="text/babel" data-wr-defer="commish" src="js/components/commish-sidebar.js?v=20261214gme1"></script>
 <script type="text/babel" data-wr-defer="commish" src="js/components/commish-schedule-panel.js?v=20261212office1"></script>
-<script type="text/babel" data-wr-defer="commish" src="js/tabs/commissioner-office.js?v=20261212bylaws"></script>
+<script type="text/babel" data-wr-defer="commish" src="js/tabs/commissioner-office.js?v=20261216gmy3"></script>
 <!-- Time League UI — deferred: panels load first, orchestrator last (it
      reads window.WrTimeLeague*Panel off each). -->
-<script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-helmet.js?v=20260910release1"></script>
-<script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-profile-panel.js?v=20260910release1"></script>
+<script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-helmet.js?v=20261216gmy10"></script>
+<script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-profile-panel.js?v=20261216gmy10"></script>
 <script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-community-panel.js?v=20260910release1"></script>
 <script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-ceremony.js?v=20261021closeout1"></script>
 <script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-stats-panel.js?v=20261212office1"></script>
 <script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-rivals-panel.js?v=20260910release1"></script>
 <script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-career-panel.js?v=20260910release1"></script>
 <script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-career-view.js?v=20260910release1"></script>
-<script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-postseason-desk.js?v=20261122desk1"></script>
-<script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-home-panel.js?v=20261122desk1"></script>
-<script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-setup-panel.js?v=20261021journey1"></script>
+<script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-postseason-desk.js?v=20261216gmy10"></script>
+<script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-home-panel.js?v=20261216gmy10"></script>
+<script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-setup-panel.js?v=20261214gme1"></script>
 <script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-draft-controls.js?v=20261021evidence1"></script>
 <script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-draft-roster.js?v=20260926workspace2"></script>
-<script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-draft-panel.js?v=20260926workspace2"></script>
-<script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-team-panel.js?v=20261021mobiledecisions1"></script>
+<script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-draft-panel.js?v=20261216gmy10"></script>
+<script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-team-panel.js?v=20261216gmy10"></script>
 <script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-standings-panel.js?v=20261021readiness1"></script>
 <script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-activity-panel.js?v=20260910release1"></script>
 <script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-gamecast-panel.js?v=20261021readiness1"></script>
 <script type="text/babel" data-wr-defer="timeleague" src="js/components/time-league-week-gates.js?v=20261212office1"></script>
-<script type="text/babel" data-wr-defer="timeleague" src="js/tabs/time-league.js?v=20261212office1"></script>
-<script src="js/tutorial.js?v=20260503tutorial1"></script>
+<script type="text/babel" data-wr-defer="timeleague" src="js/tabs/time-league.js?v=20261216gmy10"></script>
+<script src="js/tutorial.js?v=20261216gmy5"></script>
 <!-- 6. Strategy editor: calls shared GMStrategy API, no logic duplication.
      Only consumed by alex-insights' Strategy sub-view, so it rides the same
      "alex" lazy group — inert at boot, loaded on first GM's Office / Strategy open. -->
-<script type="text/babel" data-wr-defer="alex" src="js/tabs/strategy-editor.js?v=20260915audit5"></script>
+<script type="text/babel" data-wr-defer="alex" src="js/tabs/strategy-editor.js?v=20261216gmy8"></script>
 <!-- 7. League detail: coordinator shell, depends on all above -->
-    <script type="text/babel" src="js/components/mission-alex.js?v=20261007mission1"></script>
-    <script type="text/babel" src="js/league-detail.js?v=20261214newsroom4"></script>
+    <script type="text/babel" src="js/components/mission-alex.js?v=20261216gmz2"></script>
+    <script type="text/babel" src="js/league-detail.js?v=20261216hqs1"></script>
 <!-- 8. App: OwnerDashboard + ReactDOM.render (loads last) -->
-<script type="text/babel" src="js/app.js?v=20261214newsroom4"></script>
+<script type="text/babel" src="js/app.js?v=20261216hqs1"></script>
 
 <!-- All JSX code extracted to js/ modules. Only bootstrap remains. -->
 <script>

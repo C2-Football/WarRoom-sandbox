@@ -126,6 +126,7 @@ const ctx = buildCtx();
 const ls  = ctx.localStorage;
 
 process.stdout.write('  Loading core.js … ');
+require('./helpers/production-scorer.cjs')(ctx.window);
 loadScript(ctx, 'js/core.js');
 process.stdout.write('OK\n');
 
@@ -170,6 +171,7 @@ const { normPos, calcRawPts, calcPPG }                         = ctx.App;
 const LeagueSkin                                               = ctx.App.LeagueSkin;
 const { getPickValue, projectPlayerValue, PICK_VALUES }        = ctx.App.PlayerValue;
 const computeWeightedDNA                                       = ctx.computeWeightedDNA;
+loadScript(ctx, 'js/utils/team-comparison.js');
 const buildEmpirePortfolioModel                                = ctx.buildEmpirePortfolioModel;
 // getUserTier / canAccess are top-level function declarations in core.js
 const getUserTier = ctx.getUserTier;
@@ -316,8 +318,8 @@ test('custom scoring: multi-stat (pass yds + TDs + INT)',
     eq(calcRawPts({ pass_yd: 300, pass_td: 2, pass_int: 1 },
                   { pass_yd: 0.04, pass_td: 4, pass_int: -2 }), 18);
   });
-test('custom scoring: non-numeric weight is skipped',
-  () => eq(calcRawPts({ rush_yd: 100 }, { rush_yd: 'ten', pass_td: 4 }), 0));
+test('custom scoring: invalid weights make points unavailable',
+  () => eq(calcRawPts({ rush_yd: 100 }, { rush_yd: 'ten', pass_td: 4 }), null));
 test('custom scoring: missing stat field contributes 0',
   () => eq(calcRawPts({ rush_td: 1 }, { rush_td: 6, rec_td: 6 }), 6));
 test('custom scoring: zero stat value contributes 0',
@@ -342,14 +344,14 @@ test('basic: raw ÷ gp',
     // 200 yds * 0.04 = 8 pts over 4 games → 2 PPG
     eq(calcPPG({ pass_yd: 200, gp: 4 }, { pass_yd: 0.04 }), 2);
   });
-test('gp = 0 → 0',
-  () => eq(calcPPG({ pts_half_ppr: 100, gp: 0 }, null), 0));
-test('gp absent → 0',
-  () => eq(calcPPG({ pts_half_ppr: 100 }, null), 0));
-test('null raw pts → 0',
-  () => eq(calcPPG({ gp: 10 }, null), 0));
-test('negative raw clamped to 0',
-  () => ok(calcPPG({ pts_half_ppr: -10, gp: 5 }, null) === 0));
+test('gp = 0 → unavailable',
+  () => eq(calcPPG({ pts_half_ppr: 100, gp: 0 }, null), null));
+test('gp absent → unavailable',
+  () => eq(calcPPG({ pts_half_ppr: 100 }, null), null));
+test('null raw pts → unavailable',
+  () => eq(calcPPG({ gp: 10 }, null), null));
+test('negative observed PPG preserved',
+  () => ok(calcPPG({ pts_half_ppr: -10, gp: 5 }, null) === -2));
 test('16-game season: 320 pts → 20 PPG',
   () => eq(calcPPG({ pts_half_ppr: 320, gp: 16 }, null), 20));
 
@@ -699,7 +701,7 @@ function empireFixture(overrides) {
         id: 'l1',
         name: 'Alpha',
         season: '2026',
-        _draftInventory: { season: '2026', phase: 'pre_draft', rounds: 4, consumed: [] }, _draftInventoryState: 'ready',
+        _draftInventory: { draftId: 'fixture', season: '2026', phase: 'pre_draft', rounds: 4, consumed: [] }, _draftInventoryState: 'ready',
         settings: { type: 2, draft_rounds: 4 },
         rosters: [
           { roster_id: 1, owner_id: 'u1', players: ['p1', 'p2', 'p3'], settings: { wins: 8, losses: 3 } },
@@ -714,7 +716,7 @@ function empireFixture(overrides) {
         id: 'l2',
         name: 'Beta',
         season: '2026',
-        _draftInventory: { season: '2026', phase: 'pre_draft', rounds: 4, consumed: [] }, _draftInventoryState: 'ready',
+        _draftInventory: { draftId: 'fixture', season: '2026', phase: 'pre_draft', rounds: 4, consumed: [] }, _draftInventoryState: 'ready',
         settings: { type: 2, draft_rounds: 4 },
         rosters: [
           { roster_id: 3, owner_id: 'u1', players: ['p1', 'p4'], settings: { wins: 1, losses: 10 } },
@@ -725,7 +727,9 @@ function empireFixture(overrides) {
     ],
     liLoaded: true,
   };
-  return Object.assign({}, base, overrides || {});
+  const fixture = Object.assign({}, base, overrides || {});
+  fixture.leagueIntel = Object.fromEntries(fixture.allLeagues.map(l => [l.league_id || l.id,{sourceLeagueId:l.league_id || l.id,season:l.season,playerScores:fixture.scores}]));
+  return fixture;
 }
 
 test('counts multi-league exposure by player',
@@ -871,7 +875,7 @@ test('non-chopped provinces are completely unaffected by chopped-awareness',
     const alpha = m.provinces.find(p => p.id === 'l1');
     eq(alpha.isChopped, false);
     eq(alpha.isEliminated, false);
-    eq(alpha.recordLabel, '8-3', 'ordinary leagues still get a plain W-L label');
+    eq(alpha.recordLabel, '8–3', 'ordinary leagues keep the shared wins and losses format');
     eq(alpha.healthScore, 82, 'ordinary leagues keep their real health score, untouched by chopped-awareness');
   });
 

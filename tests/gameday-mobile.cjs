@@ -88,6 +88,7 @@ async function fixture({ upcoming = false, matchupId = 7, width = 390, rosterVie
         vm.runInContext(fs.readFileSync('js/shared/matchup.js', 'utf8'), ctx);
         ctx.window.App.Matchup.resolveOpponentRosterId = async ({ week }) => { opponentWeeks.push(week); return 2; };
     }
+    vm.runInContext(fs.readFileSync('js/components/sports-score.js', 'utf8'), ctx);
     vm.runInContext(source, ctx);
     const props = {
         initialView,
@@ -253,7 +254,7 @@ async function checkScheduleForecastCoverage() {
     const missingCell = select(partialProjection.out, n => n.props['aria-label'] === 'Projection breakdown for Negative Starter');
     assert.equal(textOf(missingCell), '—', 'A published empty points object has no made-up estimate or range');
     const active = await fixture();
-    const currentWeekOption = all(active.out).find(node => node.type === 'option' && textOf(node) === 'Wk 2 · Current');
+    const currentWeekOption = all(active.out).find(node => node.type === 'option' && textOf(node) === 'Wk 2 · Now');
     assert(currentWeekOption, 'the phone week picker identifies the current week with its compact label');
     assert.equal(all(active.out).filter(n => n.props.className === 'gd-scoreboard').length, 1, 'one scoreboard in the existing lineup');
     assert.doesNotMatch(textOf(active.out), /FOLLOW YOUR LINEUP|Submitted starters/);
@@ -450,7 +451,8 @@ async function checkScheduleForecastCoverage() {
             assert.doesNotMatch(textOf(breakdown), /Projected points · your lineup plan|Their current lineup:|Green: your edge/, 'phone matchup leaves desktop-only explanations out');
         } else {
             assert.doesNotMatch(breakdown.props.className, /gd-matchup-compact/, 'desktop matchup keeps its full layout');
-            assert.match(textOf(breakdown), /Submitted starters.*actual points against their saved projections/, 'desktop actual review identifies the submitted lineup and baseline');
+            assert.doesNotMatch(textOf(breakdown), /tap a row for players|against their saved projections/);
+            assert.match(textOf(breakdown), /Submitted starters.*pregame/, 'desktop actual review identifies the submitted lineup and baseline');
         }
         assert(!all(forecast.out).some(n => ['details', 'dialog'].includes(n.type) && textOf(n).includes('Position strength')), 'analysis requires no expansion or sheet');
         assert.doesNotMatch(textOf(forecast.out), /view their lineup|View opponent breakdown/);

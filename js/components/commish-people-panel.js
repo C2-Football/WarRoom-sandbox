@@ -116,20 +116,17 @@ function WrCommishPeoplePanel({ radar, seats, benches, prospectuses, folders, on
     return (
         <div className="co-people" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             {phone && <>
-                <nav className="co-local-tabs" aria-label="People views">{[['people', 'People'], ['seats', `Open seats (${seatList.length})`], ['folders', 'Welcome folders']].map(([id, label]) => <button key={id} type="button" aria-current={peopleView === id ? 'page' : undefined} onClick={() => setPeopleView(id)}>{label}</button>)}</nav>
+                <nav className="co-local-tabs" aria-label="People views">{[['people', 'Activity'], ['seats', `Open seats (${seatList.length})`], ['folders', 'Welcome folders']].map(([id, label]) => <button key={id} type="button" aria-current={peopleView === id ? 'page' : undefined} onClick={() => setPeopleView(id)}>{label}</button>)}</nav>
                 {peopleView === 'people' && <div className="co-people-controls"><label>Find a person or league<input type="search" value={query} onChange={e => { setQuery(e.target.value); setPeopleLimit(8); }} /></label><div className="co-local-tabs"><button type="button" aria-pressed={needsOnly} onClick={() => { setNeedsOnly(true); setPeopleLimit(8); }}>Needs attention</button><button type="button" aria-pressed={!needsOnly} onClick={() => { setNeedsOnly(false); setPeopleLimit(8); }}>All people ({(people || []).length})</button></div></div>}
             </>}
-            <Section phone={phone} peopleView={peopleView} title="The Dave Alarm" meta={people ? people.length + ' member' + (people.length === 1 ? '' : 's') + ' · ' + darkCount + ' dark' : null}>
-                <div style={{ color: TEXT, fontSize: 'var(--co-readable-small, 0.76rem)', fontStyle: 'italic', lineHeight: 1.5, marginBottom: '10px' }}>
-                    Dark in one league means bored. Dark in all of them means life happened. Different conversations.
-                </div>
+            <Section phone={phone} peopleView={peopleView} title="Manager activity" meta={people ? people.length + ' member' + (people.length === 1 ? '' : 's') + ' · ' + darkCount + ' dark' : null}>
                 {!people || !people.length ? (
-                    <div style={{ color: TEXT, fontSize: 'var(--co-readable-body, 0.78rem)' }}>The radar hasn't swept yet — it lights up once your commissioned leagues sync.</div>
+                    <div style={{ color: TEXT, fontSize: 'var(--co-readable-body, 0.78rem)' }}>Waiting for activity data…</div>
                 ) : shownPeople.map((p, i) => {
                     const chip = chipFor(p);
                     const isDark = p.status === 'DARK_ALL' || p.status === 'DARK_ONE';
                     if (phone) return <details className="co-person" key={p.userId}>
-                        <summary><strong>{p.name}{p.isMe ? ' (you)' : ''}</strong><span style={{ color: chip.color }}>{chip.label}</span><small>{(p.teams || []).length} league{(p.teams || []).length === 1 ? '' : 's'} · View details</small></summary>
+                        <summary><strong>{p.name}{p.isMe ? ' (you)' : ''}</strong><span style={{ color: chip.color }}>{chip.label}</span><small>{(p.teams || []).length} league{(p.teams || []).length === 1 ? '' : 's'}</small></summary>
                         <div className="co-person-details">{(p.teams || []).map(t => <p key={t.leagueId + ':' + t.rosterId}><strong>{t.leagueName}</strong><span>{sigTitle(t).replace(t.leagueName + ': ', '')}</span></p>)}
                             {isDark && p.checkin ? <><blockquote>{p.checkin}</blockquote>{copyButton('checkin:' + p.userId, p.checkin, 'Copy check-in')}</> : null}
                         </div>
@@ -262,7 +259,7 @@ function WrCommishPeopleCopyButton({ copyKey, text, label, copied, pending, busy
 function WrCommishPeopleSection({ title, meta, children, phone, peopleView }) {
     const PANEL = 'var(--panel, #15151b)', LINE = 'var(--ov-4, rgba(255,255,255,0.08))', TEXT = 'var(--text, #e8e8ea)';
     const microHdr = { font: '600 var(--text-micro, var(--co-readable-small, 0.6875rem)) var(--font-mono, monospace)', color: 'var(--text-muted, #8D887E)' };
-    return phone && ({ 'The Dave Alarm': 'people', 'Open Seats + The Bench': 'seats', 'Day One Folder': 'folders' }[title] !== peopleView) ? null : (
+    return phone && ({ 'Manager activity': 'people', 'Open Seats + The Bench': 'seats', 'Day One Folder': 'folders' }[title] !== peopleView) ? null : (
         <div style={{ background: PANEL, border: `1px solid ${LINE}`, borderRadius: 'var(--card-radius-sm, 8px)', padding: '14px 16px' }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' }}>
                 <h2 className="co-section-title">{title}</h2>

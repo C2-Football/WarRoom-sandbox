@@ -49,7 +49,7 @@
 
         if (!data) {
             return React.createElement('div', { style: { ...base, alignItems: 'center', justifyContent: 'center' }, onClick: jump },
-                React.createElement('div', { style: { fontSize: '0.8rem', color: 'var(--silver)', opacity: 0.6 } }, 'Trophy Room — tap to open'),
+                React.createElement('div', { style: { fontSize: '0.8rem', color: 'var(--silver)', opacity: 0.6 } }, 'Trophy Room'),
             );
         }
 
