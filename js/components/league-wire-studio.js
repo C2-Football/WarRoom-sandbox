@@ -11,7 +11,7 @@ function WrWireStudio({ league, story = null, seasons = [], race = null, weeks =
     const model = story?.broadcast?.kind === 'comparison' && story.broadcast.teams?.length === 2 ? story.broadcast : null;
     const choices = [...new Map([...(model?.playoffSeasons || []).map(l => ({ ...l, name: league?.name })), league, ...seasons.map(s => s.league || s)].filter(Boolean).map(l => [keyFor(l), l])).values()].sort((a, b) => Number(b.season) - Number(a.season));
     const tabs = [...(model ? [['comparison', 'Comparison']] : []), ['bracket', 'Bracket'], ['path', 'Playoff path'], ...(race ? [['race', 'Race']] : [])];
-    const fallbackTab = model ? 'comparison' : story?.documentary ? 'path' : race ? 'race' : 'bracket';
+    const fallbackTab = model ? 'comparison' : story?.documentary ? 'path' : race && race.futureDecisions !== 0 ? 'race' : 'bracket';
     const [tab, setTab] = React.useState(tabs.some(t => t[0] === initialTab) ? initialTab : fallbackTab);
     const activeTab = tabs.some(t => t[0] === tab) ? tab : fallbackTab;
     const initialLeague = story?.documentary && choices.find(l => String(l.season) === String(story.eventSeason)) || league;
@@ -84,7 +84,7 @@ function WrWireStudio({ league, story = null, seasons = [], race = null, weeks =
     };
     const data = current.data;
     const disagreement = React.useMemo(() => {
-        if (current.status!=='ready' || !needsPlayoffs || !data?.provisional || !race || race.forecastHold || selectedScope!==keyFor(league) ||
+        if (current.status!=='ready' || !needsPlayoffs || !data || !race || race.forecastHold || selectedScope!==keyFor(league) ||
             !weeks?.length || !window.App?.PlayoffSeeding?.prepare) return false;
         const ledger=window.WrWireHunt?.ledger?.(league,weeks,race.throughWeek);
         if (!ledger) return false;
@@ -96,16 +96,16 @@ function WrWireStudio({ league, story = null, seasons = [], race = null, weeks =
         <header className="wr-studio-mast"><div><h2 id={id('title')}>The Wire<span>.</span> <small>Studio</small></h2><p>{league?.name || 'Your league'}</p></div><button type="button" onClick={close} aria-label="Close Wire Studio">Close ×</button></header>
         <nav className="wr-studio-tabs" style={{ '--studio-tabs': tabs.length }} role="tablist" aria-label="Wire Studio views" onKeyDown={keyTabs}>{tabs.map(([value, label]) => <button type="button" key={value} role="tab" id={id(value + '-tab')} aria-controls={id('panel')} aria-selected={activeTab === value} tabIndex={activeTab === value ? 0 : -1} onClick={() => setTab(value)}>{label}</button>)}</nav>
         <section ref={panel} className="wr-studio-panel" id={id('panel')} role="tabpanel" aria-labelledby={id(activeTab + '-tab')} tabIndex={0}>
-            {needsPlayoffs && <><div className="wr-studio-editions"><label>Season<select aria-label="Playoff season" value={selectedScope} onChange={event => setSelectedKey(event.target.value)}>{choices.map(l => <option key={keyFor(l)} value={keyFor(l)}>{l.season} · {l.name || 'League'}</option>)}</select></label><button type="button" onClick={retry} disabled={current.status === 'loading'} aria-label="Refresh playoffs" title="Refresh playoffs">↻</button></div>{unavailableStorySeason && <p className="wr-studio-notice">This story covers {story.eventSeason}, whose playoff bracket is not available in the loaded seasons.</p>}</>}
+            {needsPlayoffs && <><div className="wr-studio-editions"><label>Season<select aria-label="Playoff season" value={selectedScope} onChange={event => setSelectedKey(event.target.value)}>{choices.map(l => <option key={keyFor(l)} value={keyFor(l)}>{l.season}{choices.some(other => other !== l && String(other.season) === String(l.season)) && ' · ' + (l.name || 'League')}</option>)}</select></label><button type="button" onClick={retry} disabled={current.status === 'loading'} aria-label="Refresh playoffs" title="Refresh playoffs">↻</button></div>{unavailableStorySeason && <p className="wr-studio-notice">This story covers {story.eventSeason}, whose playoff bracket is not available in the loaded seasons.</p>}</>}
             {activeTab === 'comparison' && model && <WrWireStudioComparison key={story?.id || model.headline} model={model} />}
             {activeTab === 'race' && race && <WrWireStudioRace race={race} season={league?.season} />}
             {needsPlayoffs && <>
                 {current.status === 'loading' && <p role="status" className="wr-studio-notice">{data ? 'Refreshing playoffs…' : 'Loading playoffs…'}</p>}
                 {current.status === 'error' && <div role="alert" className="wr-studio-notice"><p>{current.message}</p>{data && <p>Showing the last available edition for this season.</p>}<button type="button" onClick={retry}>Try again</button></div>}
-                {data && <>{!noBracket && <div className={'wr-studio-edition-status' + (data.provisional ? ' is-provisional' : '')}><strong>{data.provisional ? 'Sleeper · Provisional field' : `${data.season || selectedLeague?.season} postseason`}</strong><span>{data.provisional ? disagreement ? 'First round differs from Dynasty HQ through Week '+race.throughWeek+'.' : 'Places and byes can change' : 'Official bracket'}</span></div>}
+                {data && <>{!noBracket && <div className={'wr-studio-edition-status' + (data.provisional ? ' is-provisional' : '')}><strong>{data.provisional ? 'Sleeper · Provisional field' : 'Official bracket'}</strong>{data.provisional && <span>{disagreement ? 'First round differs from Dynasty HQ through Week '+race.throughWeek+'.' : 'Places and byes can change'}</span>}</div>}
                     {disagreement && <details className="wr-studio-draw-diff">
-                        <summary>Compare opening draws</summary>
-                        <div>{[['Dynasty HQ',disagreement.hq],['Sleeper',disagreement.sleeper]].map(([source,games])=>
+                        <summary>{data.provisional ? 'Compare opening draws' : 'First round differs from standings order'}</summary>
+                        <div>{[[data.provisional ? 'Dynasty HQ' : 'By standings',disagreement.hq],[data.provisional ? 'Sleeper' : 'Official games',disagreement.sleeper]].map(([source,games])=>
                             <section key={source}><h4>{source}</h4>{games.map((pair,i)=><p key={i}>{pair}</p>)}</section>)}</div>
                         {disagreement.evidence.map((t,i)=><p key={i}>Seed {t.seed} goes to {t.winner} after a <span className="wr-wire-score-token">{t.score}</span> win over {t.loser} in Week {t.week}.</p>)}
                     </details>}
@@ -209,12 +209,12 @@ function WrWireStudioBracket({ data, ownerFirst = false }) {
     const routineNotes = new Set(['A current-field matchup; playoff qualification and this assignment are not final.', 'A provisional field; later-round participants have not been decided.', 'Waiting for the previous round or an official matchup assignment.']);
     const shortRound = label => label === 'Championship' ? 'Final' : label;
     return <div className="wr-studio-bracket">
-        <div className="wr-studio-view-heading"><h3>The playoff bracket</h3>{rounds.length > 1 && <button className="wr-studio-all-rounds" type="button" aria-pressed={showAll} onClick={() => setShowAll(value => !value)}>{showAll ? 'One round' : 'All rounds'}</button>}</div>
+        <div className="wr-studio-view-heading"><h3 className="wr-wire-sr-only">The playoff bracket</h3>{rounds.length > 1 && <button className="wr-studio-all-rounds" type="button" aria-pressed={showAll} onClick={() => setShowAll(value => !value)}>{showAll ? 'One round' : 'All rounds'}</button>}</div>
         {!rounds.length && <p>No verified playoff matchups are available for this season yet.</p>}
         {rounds.length > 1 && <nav className="wr-studio-round-nav" aria-label="Bracket rounds">{rounds.map((round, i) => <button key={round.id || i} type="button" aria-pressed={!showAll && index === i} onClick={() => { setRoundIndex(i); setShowAll(false); setActiveGame(null); }}><span>{shortRound(round.label)}</span><small>{round.weeks?.length ? 'Wk ' + round.weeks.join('–') : 'Timing unverified'}</small></button>)}</nav>}
         <div className={'wr-studio-rounds' + (showAll ? ' is-overview' : ' is-focused')}>{rounds.map((round, i) => <section key={round.id || i} className="wr-studio-round" hidden={!showAll && index !== i} aria-label={round.label}>
             <header className={!showAll && rounds.length > 1 ? 'wr-wire-sr-only' : undefined}><h4>{round.label}</h4><small>{round.weeks?.length ? (round.weeks.length>1 ? 'Weeks ' : 'Week ') + round.weeks.join('–') : 'Week unverified'}</small></header>
-            {round.byes?.length > 0 && <div className="wr-studio-byes"><strong>{data.provisional ? 'Current byes' : 'First-round byes'}<small>{data.provisional ? 'Would enter ' : 'Through to '}{rounds[i + 1]?.label || 'the next round'}</small></strong><div>{round.byes.map(team => <span key={team.id}><WrWireStudioTeamName team={team} ownerFirst={ownerFirst} /></span>)}</div></div>}
+            {round.byes?.length > 0 && <div className="wr-studio-byes"><strong>{data.provisional ? 'Current byes' : 'First-round byes'}{data.provisional && <small>Would enter {rounds[i + 1]?.label || 'the next round'}</small>}</strong><div>{round.byes.map(team => <span key={team.id}><WrWireStudioTeamName team={team} ownerFirst={ownerFirst} /></span>)}</div></div>}
             <div className="wr-studio-round-games">{(round.games || []).map((game, n) => <article key={game.id || n} id={anchor(game.id)} tabIndex={-1} className={'wr-studio-bracket-game' + (activeGame?.id === String(game.id) ? ' is-selected' : '')} aria-label={`${round.label} game ${game.id || n + 1}`}>
                 <header className="wr-studio-game-heading"><span>Game {game.id || n + 1}</span>{!data.provisional && <span>{game.status === 'final' ? 'Final' : game.status === 'scheduled' ? 'Scheduled' : 'Awaiting verification'}</span>}</header>
                 {(game.teams || []).map((team, side) => {
@@ -261,17 +261,21 @@ function WrWireStudioPath({ data, ownerFirst = false }) {
     const possibleTeam = otherSide >= 0 ? game.teams?.[otherSide] : null;
     const possibleSource = game?.fromGames?.find(source => source.side === otherSide);
     const next = rounds[index + 1];
-    const duplicateScore = round?.points?.length === 2 && round.points.every(Number.isFinite)
-        && ['Won ', 'Lost '].some(prefix => round.caption === prefix + round.points.map(score).join('–'));
-    return <div className="wr-studio-path"><h3>The road to the title</h3>{path ? <>
-        <label className="wr-studio-select">Follow a team<select aria-label="Playoff path team" value={String(path.team.id)} onChange={event => { setTeamId(event.target.value); setRoundIndex(null); }}>{paths.map(p => <option key={p.team.id} value={String(p.team.id)}>{[primary(p.team), ownerFirst ? p.team.name : p.team.ownerName].filter((name, i, all) => name && all.indexOf(name) === i).join(' · ')}</option>)}</select></label>
+    const awaitingOpponent = round?.caption === 'Waiting for the previous round or an official matchup assignment.';
+    const duplicateCaption = awaitingOpponent || (round?.status === 'scheduled' && round.caption === 'Matchup ahead') ||
+        (round?.points?.length === 2 && round.points.every(Number.isFinite)
+            && ['Won ', 'Lost '].some(prefix => round.caption === prefix + round.points.map(score).join('–')));
+    return <div className="wr-studio-path"><h3 className="wr-wire-sr-only">Playoff path</h3>{path ? <>
+        <label className="wr-studio-select wr-studio-team-picker">
+            <span aria-hidden="true">{round && (!round.bye || path.champion) ? 'Change team' : primary(path.team)}</span>
+            <select aria-label="Playoff path team" value={String(path.team.id)} onChange={event => { setTeamId(event.target.value); setRoundIndex(null); }}>{paths.map(p => <option key={p.team.id} value={String(p.team.id)}>{[primary(p.team), ownerFirst ? p.team.name : p.team.ownerName].filter((name, i, all) => name && all.indexOf(name) === i).join(' · ')}</option>)}</select></label>
         {!data.provisional && path.champion && <p className="wr-studio-champion">{data.season} champion · {primary(path.team)}</p>}
         {rounds.length > 1 && <nav className="wr-studio-path-stops" aria-label="Playoff rounds">{rounds.map((r, i) => <button type="button" key={i} aria-pressed={index === i} onClick={() => setRoundIndex(i)}><span className="wr-studio-dot" aria-hidden="true">{i + 1}</span><strong>{r.label === 'Championship' ? 'Final' : r.label}</strong><small>{r.weeks?.length ? 'Wk ' + r.weeks.join('–') : 'Timing unverified'}{(r.bye || r.conditional) && <span className={index === i ? 'wr-wire-sr-only' : undefined}>{r.bye ? ' · Bye' : ' · If advancing'}</span>}</small></button>)}</nav>}
         {round ? <div className="wr-studio-path-result" aria-live="polite">
             <header className={rounds.length > 1 ? 'wr-wire-sr-only' : 'wr-studio-path-result-heading'}><h4>{round.label}</h4><span>{round.weeks?.length ? (round.weeks.length>1 ? 'Weeks ' : 'Week ') + round.weeks.join('–') : 'Week unverified'}</span></header>
             {round.conditional ? <><p className="wr-studio-path-condition">With a win by {primary(path.team)}</p><div className="wr-studio-path-opponent"><small>Possible next opponent</small><strong>{possibleTeam?.id != null ? primary(possibleTeam) : possibleSource ? 'Winner of Game ' + possibleSource.id : 'Opponent to be decided'}</strong></div></>
                 : round.bye ? <><div className="wr-studio-path-opponent"><strong>{data.provisional ? 'Bye in this snapshot' : 'First-round bye'}</strong>{next?.weeks?.length>0 && <span>Next game · Week {next.weeks.join('–')}</span>}</div></>
-                    : <><span className="wr-studio-status">{data.provisional ? 'Matchup in the current field' : round.status === 'final' ? 'Final' : round.status === 'scheduled' ? 'Scheduled' : 'Awaiting verification'}</span><div className="wr-studio-path-score"><span><WrWireStudioTeamName team={path.team} ownerFirst={ownerFirst} /></span>{!data.provisional && <strong>{score(round.points?.[0])}</strong>}</div><div className="wr-studio-path-score"><span>{typeof round.opponent === 'string' ? round.opponent : <WrWireStudioTeamName team={round.opponent} ownerFirst={ownerFirst} />}</span>{!data.provisional && <strong>{score(round.points?.[1])}</strong>}</div>{!data.provisional && round.caption && !duplicateScore && <p className="wr-studio-path-caption">{round.caption}</p>}</>}
+                    : <>{!awaitingOpponent && <span className="wr-studio-status">{data.provisional ? 'Matchup in the current field' : round.status === 'final' ? 'Final' : round.status === 'scheduled' ? 'Scheduled' : 'Awaiting verification'}</span>}<div className="wr-studio-path-score"><span><WrWireStudioTeamName team={path.team} ownerFirst={ownerFirst} /></span>{!data.provisional && <strong>{score(round.points?.[0])}</strong>}</div><div className="wr-studio-path-score"><span>{typeof round.opponent === 'string' ? round.opponent : <WrWireStudioTeamName team={round.opponent} ownerFirst={ownerFirst} />}</span>{!data.provisional && <strong>{score(round.points?.[1])}</strong>}</div>{!data.provisional && round.caption && !duplicateCaption && <p className="wr-studio-path-caption">{round.caption}</p>}</>}
             {next && <button className="wr-studio-path-next" type="button" onClick={() => setRoundIndex(index + 1)}>{round.bye ? 'Next round' : data.provisional || round.status !== 'final' ? 'If advancing' : 'Next round'} → {next.label}</button>}
         </div> : <p>No verified rounds are available for this team yet.</p>}
     </> : <p>No verified playoff paths are available for this season yet.</p>}</div>;
@@ -287,9 +291,10 @@ function WrWireStudioRace({ race, season }) {
     const state = tools.scope === scope ? tools : { scope, open: false, teamId: '', wins: 0, focus: 0 };
     const selected = rows.find(row => String(row.id) === state.teamId) || rows[0];
     const future = race.futureDecisions;
+    const finished = future === 0;
     const futureKnown = typeof future === 'number' && Number.isInteger(future) && future >= 0;
     const chosenWins = futureKnown && Number.isInteger(state.wins) ? Math.max(0, Math.min(state.wins, future)) : 0;
-    const scenario = state.open && selected && futureKnown && window.WrWirePlayoffs?.scenario?.({ race, teamId: selected.id, wins: chosenWins });
+    const scenario = !finished && state.open && selected && futureKnown && window.WrWirePlayoffs?.scenario?.({ race, teamId: selected.id, wins: chosenWins });
     const detailId = 'wr-studio-race-detail-' + uid;
     const teamId = id => 'wr-studio-race-team-' + uid + '-' + rows.findIndex(row => String(row.id) === String(id));
     const openTeam = id => setTools({ ...state, scope, open: true, teamId: String(id), wins: 0, focus: state.focus + 1 });
@@ -312,33 +317,35 @@ function WrWireStudioRace({ race, season }) {
     const cutoff = race.throughWeek > 0 ? 'Through Week ' + race.throughWeek : '';
     const report = race.seedReport?.body || race.seedingRule?.text || 'League division or seeding rules decide the field.';
     const caveat = cutoff && report.startsWith(cutoff + ', ') ? report.slice(cutoff.length + 2) : report;
-    const context = [...(race.reason ? [race.reason] : []), ...(race.notes || []), ...(recordOrder ? ['Rows are ordered by wins plus half a tie, with equal records listed alphabetically. This is not official playoff seeding.'] : [])];
+    const context = [...(race.reason ? [race.reason] : []), ...(finished ? [] : race.notes || []), ...(recordOrder ? ['Rows are ordered by wins plus half a tie, with equal records listed alphabetically. This is not official playoff seeding.'] : [])];
     return <div className="wr-studio-race">
-        <header className="wr-studio-race-heading"><h3>The playoff race</h3><div className="wr-studio-eyebrow">{season} · {cutoff || 'Awaiting completed results'}</div></header>
+        <header className="wr-studio-race-heading"><h3>{finished ? 'Final records' : 'The playoff race'}</h3><div className="wr-studio-eyebrow">{season} · {cutoff || 'Awaiting completed results'}</div></header>
         {rows.length > 0 ? <>
-            <div className="wr-studio-race-summary">
+            {!finished && <div className="wr-studio-race-summary">
                 {race.slots > 0 && <div><strong>{race.slots}</strong><span>playoff {race.slots === 1 ? 'place' : 'places'}</span></div>}
                 {weeksKnown && <div><strong>{race.remainingWeeks}</strong><span>regular-season {race.remainingWeeks === 1 ? 'week' : 'weeks'} left</span></div>}
-            </div>
-            {median && <p className="wr-studio-race-context">Head-to-head + median{futureKnown && ' · '+future+' decisions left'}</p>}
+            </div>}
+            {median && <p className="wr-studio-race-context">Head-to-head + median{futureKnown && !finished && ' · '+future+' decisions left'}</p>}
             {!race.supported && caveat && <p className="wr-studio-race-caveat">{caveat}</p>}
             <table className="wr-studio-race-table">
-                <caption><div><span>{recordOrder ? 'Record order' : 'Team records'} · not playoff seeds</span></div></caption>
-                <thead><tr><th scope="col">Team</th><th scope="col">Record</th>{showStatus && <th scope="col">Race</th>}</tr></thead>
+                <caption><div>{finished && race.slots > 0 && <span>{race.slots} playoff {race.slots === 1 ? 'place' : 'places'}</span>}<span>{recordOrder ? 'Record order' : 'Team records'} · not playoff seeds</span></div></caption>
+                <thead><tr><th scope="col">Team</th><th scope="col">Record</th>{showStatus && <th scope="col">{finished ? 'Status' : 'Race'}</th>}</tr></thead>
                 <tbody>{rows.map(row => <tr key={row.id} className={state.open && String(selected?.id) === String(row.id) ? 'is-selected' : ''}>
-                    <th scope="row"><button id={teamId(row.id)} type="button" className="wr-studio-race-team" aria-label={`Explore ${row.name || row.ownerName || 'team'}’s finish`} aria-expanded={state.open && String(selected?.id) === String(row.id)} aria-controls={detailId} onClick={() => openTeam(row.id)}><span className="wr-studio-race-team-name">{row.name || row.ownerName || 'Team'}</span>{row.ownerName && row.ownerName !== row.name && <span className="wr-studio-team-owner">{row.ownerName}</span>}</button></th>
+                    <th scope="row">{finished
+                        ? <span className="wr-studio-race-team-name" style={{ padding: '7px 6px' }}><WrWireStudioTeamName team={row} /></span>
+                        : <button id={teamId(row.id)} type="button" className="wr-studio-race-team" aria-label={`Explore ${row.name || row.ownerName || 'team'}’s finish`} aria-expanded={state.open && String(selected?.id) === String(row.id)} aria-controls={detailId} onClick={() => openTeam(row.id)}><span className="wr-studio-race-team-name">{row.name || row.ownerName || 'Team'}</span>{row.ownerName && row.ownerName !== row.name && <span className="wr-studio-team-owner">{row.ownerName}</span>}</button>}</th>
                     <td className="wr-studio-race-record">{row.record || '—'}</td>
-                    {showStatus && <td className="wr-studio-race-status">{statuses.has(row.status) && <span className={row.status === 'Clinched' ? 'is-clinched' : row.status === 'Eliminated' ? 'is-eliminated' : 'is-open'}>{row.status === 'In the race' ? 'In race' : row.status}</span>}</td>}
+                    {showStatus && <td className="wr-studio-race-status">{statuses.has(row.status) && <span className={row.status === 'Clinched' ? 'is-clinched' : row.status === 'Eliminated' ? 'is-eliminated' : 'is-open'}>{row.status === 'In the race' ? (finished ? 'Pending' : 'In race') : row.status}</span>}</td>}
                 </tr>)}</tbody>
             </table>
-            {!state.open && <button type="button" className="wr-studio-race-explore" aria-expanded={false} aria-controls={detailId} onClick={() => openTeam(selected.id)}>Explore a team’s finish</button>}
-            {state.open && selected && <section id={detailId} className="wr-studio-scenario" tabIndex={-1} aria-label="Selected team finish">
+            {!finished && !state.open && <button type="button" className="wr-studio-race-explore" aria-expanded={false} aria-controls={detailId} onClick={() => openTeam(selected.id)}>Explore a team’s finish</button>}
+            {!finished && state.open && selected && <section id={detailId} className="wr-studio-scenario" tabIndex={-1} aria-label="Selected team finish">
                 <div className="wr-studio-scenario-heading"><h4>Finish scenario</h4><button type="button" onClick={closeTools}>Close details</button></div>
                 <label>Team<select aria-label="Race scenario team" value={String(selected.id)} onChange={event => openTeam(event.target.value)}>{rows.map(row => <option key={row.id} value={String(row.id)}>{row.name}{row.ownerName && row.ownerName !== row.name ? ' · ' + row.ownerName : ''}</option>)}</select></label>
                 <div className="wr-studio-race-team-detail"><strong>{selected.record || '—'} now</strong>{typeof selected.minWins === 'number' && typeof selected.maxWins === 'number' && Number.isFinite(selected.minWins) && Number.isFinite(selected.maxWins) && <span>Possible final wins · {selected.minWins === selected.maxWins ? selected.minWins : selected.minWins + '–' + selected.maxWins}</span>}{race.supported && selected.needed && <p>{selected.needed}</p>}</div>
                 {scenario ? <>
-                    <label className="wr-studio-scenario-slider">Additional wins<input aria-label="Additional wins" type="range" min="0" max={future} step="1" value={chosenWins} disabled={future === 0} onChange={event => setTools({ ...state, scope, wins: Number(event.target.value) })} /><span>{chosenWins} of {future} remaining {median ? 'head-to-head + median decisions' : future===1?'game':'games'}</span></label>
-                    <div className="wr-studio-scenario-result" aria-live="polite"><strong>{scenario.finalRecord}</strong><span>{future>0?'Scenario record · no new ties':'Final record'}</span><h4>{scenario.standing}</h4>{scenario.bestBound != null && <p>Record rank bounds · {scenario.bestBound}{scenario.worstBound!==scenario.bestBound && '–'+scenario.worstBound}</p>}</div>
+                    <label className="wr-studio-scenario-slider">Additional wins<input aria-label="Additional wins" type="range" min="0" max={future} step="1" value={chosenWins} onChange={event => setTools({ ...state, scope, wins: Number(event.target.value) })} /><span>{chosenWins} of {future} remaining {median ? 'head-to-head + median decisions' : future===1?'game':'games'}</span></label>
+                    <div className="wr-studio-scenario-result" aria-live="polite"><strong>{scenario.finalRecord}</strong><span>Scenario record · no new ties</span><h4>{scenario.standing}</h4>{scenario.bestBound != null && <p>Record rank bounds · {scenario.bestBound}{scenario.worstBound!==scenario.bestBound && '–'+scenario.worstBound}</p>}</div>
                     {scenario.bestBound != null && <WrWireStudioSources notes={[scenario.explanation,...(scenario.notes?.slice(1)||[])].filter(Boolean)} />}
                 </> : <p className="wr-studio-scope">A finish scenario needs a verified remaining schedule and complete records.</p>}
             </section>}

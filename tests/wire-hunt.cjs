@@ -156,6 +156,17 @@ const historyView=render(true,[null,{paths:[],rounds:[pendingRound]},null],{leag
 assert.match(historyView,/Past score comparisons · Team 4 100%/);
 assert.match(historyView,/Ties count half/);
 assert.doesNotMatch(historyView,/% to advance|Round odds/);
+const weekRound = {label:'First round',weeks:[5],byes:[team(4)],games:[{teams:[team(1),team(2)],id:'A'}]};
+const thisWeek = (props = {}, data = {}) => render(true, [null, {paths:[],rounds:[weekRound],...data},null],
+    {league:postseasonLeague,matchupWeek:5,leagueLabel:'Morning edition',...props});
+assert.match(thisWeek(), /Morning edition.*First round.*Team 1.*Team 2.*last meeting 104.00–103.00.*Team 4.*first-round bye/);
+assert.doesNotMatch(thisWeek(), /Past score comparisons|Score comparison method|Playoff odds/);
+assert.doesNotMatch(thisWeek({search:'team 4'}), /last meeting/);
+assert.doesNotMatch(thisWeek({teamFilter:'1'}), /first-round bye/);
+assert.match(thisWeek({matchupWeek:6}), /No championship games this week/);
+assert.doesNotMatch(thisWeek({matchupWeek:6}), /Team 1|last meeting/);
+assert.doesNotMatch(thisWeek({}, {provisional:true,message:'Provisional field'}), /last meeting|first-round bye/);
+assert.match(thisWeek({}, {rounds:[],message:'Bracket unavailable'}), /Bracket unavailable/);
 const tiedRace={...editionRace,rows:[1,2,3,4].map(id=>({...team(id),record:id===4?'6–7':'7–6',wins:id===4?6:7,ties:0})),
     seedReport:{winnerId:'1',comparison:[team(1),team(2),team(3)],rosterIds:['1','2','3'],finalWeek:{paths:[],twoWinners:[]}}};
 const lead=render(false,[null,null,null],{race:tiedRace,openForecast(){},showRuleStory:false});

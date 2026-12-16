@@ -1,4 +1,4 @@
-window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, postseason, refresh, openStudio, teamFilter, openForecast, showRuleStory = true}) {
+window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, postseason, refresh, openStudio, teamFilter, openForecast, showRuleStory = true, matchupWeek, leagueLabel, search = ''}) {
     const api = window.WrWireHunt, odds = window.App.PlayoffOdds;
     const through = race.throughWeek, left = race.remainingWeeks;
     const fieldDesk = window.WrWireFieldDesk && !postseason && !openForecast;
@@ -11,7 +11,7 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
     const [priorBracket, setPriorBracket] = React.useState(null);
     const priorLeague = seasons.filter(s => Number(s.league.season) < Number(league.season) && s.league.status === 'complete')
         .sort((a,b) => Number(b.league.season) - Number(a.league.season))[0]?.league;
-    const needHistory = postseason || race.rows.some(team => team.status === 'Eliminated');
+    const needHistory = !postseason && race.rows.some(team => team.status === 'Eliminated');
     React.useEffect(() => {
         if (!needHistory || !priorLeague) return;
         const controller = new AbortController();
@@ -35,7 +35,8 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
         if (!postseason) return;
         const controller = new AbortController();
         const update = () => window.WrWirePlayoffs.load({league, signal:controller.signal, force:!!refresh})
-            .then(result => { if (!controller.signal.aborted) setBracket(result); }).catch(() => {});
+            .then(result => { if (!controller.signal.aborted) setBracket(result); })
+            .catch(() => { if (!controller.signal.aborted) setBracket({message:'The championship bracket could not load.'}); });
         update();
         const timer = setInterval(update, 60000);
         return () => { clearInterval(timer); controller.abort(); };
@@ -75,9 +76,14 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
         return 'At the same point in ' + old.season + ', this owner was ' + old.record + standing + '.' + postseasonLine;
     };
     const games = bracket?.provisional ? [] : bracket?.rounds || [];
-    const round = games.find(r => r.games.some(g => !g.winnerId)) || games.at(-1);
+    const round = matchupWeek ? games.find(r => r.weeks?.some(w => Number(w) === Number(matchupWeek)))
+        : games.find(r => r.games.some(g => !g.winnerId)) || games.at(-1);
     const champ = bracket?.paths?.find(p => p.champion)?.team;
-    const roundGames = round?.games.filter(g => !selected || g.teams.some(t => t.id === selected.id)) || [];
+    const query = search.trim().toLowerCase();
+    const matches = teams => (!selected || teams.some(t => t.id === selected.id)) &&
+        (!query || [leagueLabel, ...teams.flatMap(t => [t.name, t.ownerName])].some(n => n?.toLowerCase().includes(query)));
+    const roundGames = round?.games.filter(g => matches(g.teams)) || [];
+    const roundByes = round?.byes.filter(t => matches([t])) || [];
     const upcomingPair = roundGames.find(g => !g.winnerId && g.teams.every(t => t.id))?.teams;
     const risk = ranks.filter(t => t.status === 'In the race' && projections.get(t.id)?.weeklyExitPct > 0)
         .sort((a,b) => projections.get(b.id).weeklyExitPct - projections.get(a.id).weeklyExitPct)[0];
@@ -107,8 +113,12 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
         const edge = Number(league.settings?.playoff_round_type ?? -1) === 0 ? api.advantage(scores.get(a.id), scores.get(b.id)) : null;
         const [first,second] = winner === b.id ? [b,a] : [a,b];
         const result = winner ? 'Winner · ' + first.name + ([first.points,second.points].every(Number.isFinite) ? ' · '+first.points.toFixed(2)+'–'+second.points.toFixed(2) : '') : null;
+        if (matchupWeek) {
+            const detail = result || api.matchupHistory(a, b, scores);
+            return <li key={a.id + '-' + b.id}><strong>{first.name} vs. {second.name}</strong>{detail && <span>{window.WrWireReading?.prose?.(detail) || detail}</span>}</li>;
+        }
         const history = edge == null ? 'Score comparison unavailable' : 'Past score comparisons · ' + (edge===50 ? 'Even' : (edge>50?a:b).name+' '+Math.max(edge,100-edge)+'%');
-        return <li key={a.id + '-' + b.id}><strong>{first.name} vs. {second.name}</strong><span>{result || history}</span></li>;
+        return <li key={a.id + '-' + b.id}><strong>{first.name} vs. {second.name}</strong><span>{result ? window.WrWireReading?.prose?.(result) || result : history}</span></li>;
     };
     const historyMethod = data && Number(league.settings?.playoff_round_type ?? -1) === 0 &&
         <details className="wr-hunt-method"><summary>Score comparison method</summary><p>Each regular-season score is compared with every score by the opponent. Ties count half for each team.</p></details>;
@@ -129,6 +139,17 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
     const conditional = swing && projections.get(swing.id)?.nextGame;
     const nextPair = risk && schedule?.[through+1]?.find(pair => pair.map(String).includes(risk.id));
     const rival = nextPair && ranks.find(t => nextPair.map(String).includes(t.id) && t.id !== risk.id);
+    const roundList = round && (roundGames.length || roundByes.length ? <ul className="wr-hunt-games">
+        {roundGames.map(g => g.teams.every(t => t.id) ? showGame(...g.teams,g.winnerId) : <li key={g.id}>{g.teams.map(t => t.name).join(' vs. ')}</li>)}
+        {roundByes.map(t => <li key={t.id}>{t.name} · first-round bye</li>)}
+    </ul> : <p>{query ? 'No matching games' : 'No game or bye in this round.'}</p>);
+    if (postseason && matchupWeek) return <section className="wr-hunt" aria-label={leagueLabel || 'Championship bracket'}>
+        <header>{leagueLabel && <small>{leagueLabel}</small>}
+            <h3>{round ? round.label + ' · ' : ''}Week {matchupWeek}</h3>
+        </header>
+        {roundList || <p role="status">{bracket?.message || (bracket ? 'No championship games this week.' : 'Checking the championship bracket…')}</p>}
+        <button type="button" onClick={openStudio}>Full bracket &amp; team paths →</button>
+    </section>;
     return <section className="wr-hunt" aria-label={phase}>
         {fieldDesk && <window.WrWireFieldDesk key={[window.App.AccountStorage?.owner?.(),league.league_id || league.id,league.season,through].join('|')} league={league} race={race} weeks={weeks} ledger={data} schedule={schedule} teamFilter={teamFilter} priorSeasons={seasons} />}
         {postseason ? <header><h3>{headline}</h3>{!round && !champ && <p>{bracket?.message || 'Checking the championship bracket…'}</p>}</header> : <>
@@ -144,7 +165,7 @@ window.WrWireHuntDesk = function WireHuntDesk({league, weeks, race, seasons, pos
         </>}</details></>}</>}
 
         {!postseason && openForecast && window.WrWireFieldDesk && <button type="button" onClick={openForecast}>{race.forecastHold ? 'Playoff picture →' : 'Explore playoff odds & matchups →'}</button>}
-        {postseason && round && <ul className="wr-hunt-games">{roundGames.map(g => g.teams.every(t => t.id) ? showGame(...g.teams,g.winnerId) : <li key={g.id}>{g.teams.map(t => t.name).join(' vs. ')}</li>)}{round.byes.filter(t => !selected || selected.id === t.id).map(t => <li key={t.id}>{t.name} · first-round bye</li>)}</ul>}
+        {postseason && roundList}
         {postseason && upcomingPair && historyMethod}
         {postseason && data && window.WrWireMatchupCompare && <window.WrWireMatchupCompare league={league} key={upcomingPair?.map(t => t.id).join('|') || scheduleKey} rows={ranks} ledger={data} defaultId={upcomingPair?.[0].id || selected?.id || ranks[0].id} opponentId={upcomingPair?.[1].id} />}
         {!postseason && !openForecast && (opponent && leverage(swing) >= 5 || risk && (!selected || selected.id === risk.id) || exit) && <details className="wr-hunt-method"><summary>Weekly stakes</summary>

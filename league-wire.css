@@ -131,7 +131,7 @@
 .wr-hunt-board h4 {font:bold 22px Georgia,serif;margin:6px 0}
 .wr-hunt small,.wr-hunt-games span {font:12px/1.4 system-ui;color:#49564e}
 .wr-hunt summary,.wr-hunt button {cursor:pointer}
-.wr-hunt-games span {display:block}
+.wr-hunt-games li > span {display:block}
 .wr-hunt-fixtures { margin: 18px 0; }
 .wr-hunt-fixtures h4 { margin: 0; font: bold 19px/1.25 Georgia,serif; }
 .wr-hunt-fixtures ul { list-style: none; padding: 0; margin: 5px 0; }

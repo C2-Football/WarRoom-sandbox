@@ -242,18 +242,23 @@
         const bracket = bracketFormat(league,mode,slots);
         return { available:true, mode, source, bracket, automaticBerths, statusById, note, divisions, baselineRows:currentRows, current:resolve(currentRows), resolve };
     }
-    // Compare unordered openings, never use a provisional provider assignment
-    // as a seed or simulate from it. A missing or duplicate entrant is unknown.
+    // The provider owns the actual draw. Compare it to the same edition's
+    // standings without using a provider assignment to seed a simulation.
     function compareOpening({league, race, ledger, plan, data}) {
         const first = data?.rounds?.[0], seeds = plan?.current?.seeds, byes = plan?.bracket?.byes;
         const provider = data?.league;
+        const closed = data?.provisional === false && race?.remainingWeeks === 0 &&
+            race.throughWeek === Number(league?.settings?.playoff_week_start) - 1;
+        const coversEdition = source => {
+            const leg = source?.settings?.last_scored_leg;
+            return Number.isInteger(leg) && (closed ? leg >= race.throughWeek : leg === race.throughWeek);
+        };
         if (!plan?.available || plan.current?.unresolved || !Number.isInteger(byes) || !Array.isArray(seeds) || !seeds.length ||
             !Array.isArray(first?.byes) || !Array.isArray(first?.games) ||
             !Array.isArray(race?.rows) || !race.rows.length || race.rows.some(t=>!t?.id) ||
             [league,provider].some(l=>!Array.isArray(l?.rosters) || !l.rosters.length || l.rosters.some(t=>!t?.roster_id)) ||
-            !data?.provisional || data.status !== 'ready' || !provider || !league || !race || race.forecastHold ||
-            !race.throughWeek || league.settings?.last_scored_leg !== race.throughWeek ||
-            provider.settings?.last_scored_leg !== race.throughWeek || formatHold(league) || formatHold(provider) ||
+            (!closed && data?.provisional !== true) || data.status !== 'ready' || !provider || !league || !race || race.forecastHold ||
+            !race.throughWeek || !coversEdition(league) || !coversEdition(provider) || formatHold(league) || formatHold(provider) ||
             !App.LeagueLiveScores?.scoreScope ||
             App.LeagueLiveScores.scoreScope(league) !== App.LeagueLiveScores.scoreScope(provider) ||
             String(league.league_id || league.id) !== String(provider.league_id || provider.id) ||

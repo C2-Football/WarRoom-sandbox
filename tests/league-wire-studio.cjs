@@ -202,7 +202,7 @@ const model = { kind: 'comparison', headline: 'A rivalry with context', eyebrow:
     assert.doesNotMatch(twoWeek(aggregate,true),/Weekly scores|130.00|201.00/);
     assert.doesNotMatch(twoWeek({...aggregate,status:'pending'}),/Weekly scores/);
     const bracket = harness('WrWireStudioBracket', { data: { rounds: [{ label: 'First round', weeks: [15], byes: [{ id: 1, name: 'Steve' }], games: [{ id: 1, status: 'pending', winnerId: 2, note: 'Score not verified', teams: [{ id: 2, name: 'A', points: null }, { id: 3, name: 'B', points: null }] }] }] } });
-    tree = bracket.render(); assert.match(text(tree), /First-round byes.*Steve/); assert.match(text(tree), /Awaiting verification/); assert.doesNotMatch(text(tree), /Final|0.00/);
+    tree = bracket.render(); assert.match(text(tree), /First-round byes.*Steve/); assert.match(text(tree), /Awaiting verification/); assert.doesNotMatch(text(tree), /Final|0.00|Through to/);
     assert.match(text(tree), /Advanced/, 'verified advancement remains distinct from an unavailable final score');
     tree = bracket.render({ data: { provisional: true, rounds: [{ label: 'First round', weeks: [15], byes: [{ id: 1, name: 'Steve' }], games: [{ id: 1, status: 'scheduled', winnerId: 2, teams: [{ id: 2, name: 'A', points: 100 }, { id: 3, name: 'B', points: 90 }] }] }] } });
     assert.match(text(tree), /Current byes.*Would enter.*Steve/); assert.doesNotMatch(text(tree), /Scheduled|Bracket winner|Advanced|Through to|100.00|90.00/);
@@ -244,6 +244,8 @@ const model = { kind: 'comparison', headline: 'A rivalry with context', eyebrow:
     assert.match(text(conditionalTree), /Known opponent/); assert.doesNotMatch(text(conditionalTree), /Unconfirmed opponent|999|888/, 'the path opens at the latest known round, not a conditional destination');
     nodes(conditionalTree).find(n => n.props.className === 'wr-studio-path-next').props.onClick(); conditionalTree = conditionalPath.render();
     assert.match(text(conditionalTree), /With a win by Current team/);
+    const picker = nodes(conditionalTree).find(n => n.props.className?.includes('wr-studio-team-picker'));
+    assert.equal(text(nodes(picker).find(n => n.type === 'span')), 'Change team', 'the conditional result already names the team');
     assert.doesNotMatch(text(conditionalTree), /This round depends on advancing/); assert.doesNotMatch(text(conditionalTree), /Unconfirmed opponent|999|888/, 'a conditional route cannot imply the next opponent or score');
     nodes(conditionalTree).find(n => n.props['aria-label'] === 'Playoff path team').props.onChange({ target: { value: 'two' } }); conditionalTree = conditionalPath.render();
     assert.match(text(conditionalTree), /Earlier opponent/); assert.match(text(conditionalTree), /0\.00/); assert.match(text(conditionalTree), /-1\.00/);
@@ -327,10 +329,26 @@ const model = { kind: 'comparison', headline: 'A rivalry with context', eyebrow:
     nodes(medianTree).find(n => n.props['aria-label'] === 'Explore Alpha’s finish').props.onClick(); medianTree = medianScenario.render();
     const medianSlider = nodes(medianTree).find(n => n.props['aria-label'] === 'Additional wins');
     assert.equal(medianSlider.props.max, 2); assert.match(text(medianTree), /remaining head-to-head \+ median decisions/);
-    const completedScenario = harness('WrWireStudioRace', { race: { ...scenarioRace, remainingWeeks: 0, futureDecisions: 0 }, season: 2026 });
-    let completedTree = completedScenario.render(); nodes(completedTree).find(n => n.props['aria-label'] === 'Explore Alpha’s finish').props.onClick(); completedTree = completedScenario.render();
-    const completedSlider = nodes(completedTree).find(n => n.props['aria-label'] === 'Additional wins');
-    assert.equal(completedSlider.props.max, 0); assert.equal(completedSlider.props.disabled, true, 'a verified completed schedule preserves zero remaining decisions');
+    const finishedRace = { ...scenarioRace, remainingWeeks: 0, futureDecisions: 0, rows: scenarioRace.rows.map((row, i) => ({ ...row, status: i ? 'Eliminated' : 'Clinched' })) };
+    const defaultTab = props => text(nodes(harness('WrWireStudio', { league, ...props }).render()).find(n => n.props.role === 'tab' && n.props['aria-selected']));
+    assert.equal(defaultTab({race:scenarioRace}), 'Race');
+    assert.equal(defaultTab({race:finishedRace}), 'Bracket', 'the full bracket action opens the bracket after the last decision');
+    assert.equal(defaultTab({race:finishedRace,initialTab:'race'}), 'Race');
+    const completedTree = medianScenario.render({race:{ ...finishedRace, decisionsPerWeek:2 }});
+    assert.match(text(completedTree), /Final records.*Through Week 3.*Head-to-head \+ median.*Alpha 2–1 Clinched.*Bravo 1–2 Eliminated/);
+    assert.equal(text(completedTree).match(/2–1/g).length,1);
+    assert(!nodes(completedTree).some(n => n.type === 'button' || n.type === 'select' || n.type === 'input'), 'the final table has no finish controls after a live season rollover');
+    assert.doesNotMatch(text(completedTree), /weeks left|decisions left|remaining|Possible final wins|Finish scenario/);
+    const heldTree = medianScenario.render({race:{...finishedRace, supported:false, reason:'Custom qualification'}});
+    assert.match(text(heldTree), /Alpha 2–1 Bravo 1–2/);
+    assert.doesNotMatch(text(heldTree), /Clinched|Eliminated/);
+    assert(nodes(heldTree).some(n=>n.type?.name==='WrWireStudioSources' && n.props.notes.includes('Custom qualification')));
+    const scheduledPath = caption => text(harness('WrWireStudioPath', {data:{paths:[{
+        team:{id:1,name:'Alpha'},rounds:[{weeks:[15],label:'First round',status:'scheduled',opponent:'Bravo',caption}],
+    }]}}).render());
+    assert.match(scheduledPath('Matchup ahead'), /Scheduled.*Bravo/);
+    assert.doesNotMatch(scheduledPath('Matchup ahead'), /Matchup ahead/);
+    assert.match(scheduledPath('Score verification pending'), /Score verification pending/);
     const connectedBracket = harness('WrWireStudioBracket', { data: { rounds: [{ label: 'Semifinal', weeks: [16], games: [{ id: 's', teams: [], nextGames: [{ id: 'f', label: 'Championship' }] }] }, { label: 'Championship', weeks: [17], games: [{ id: 'f', teams: [{ id: null, name: 'To be decided', points: null }], fromGames: [{ id: 's', label: 'Semifinal', side: 0 }] }] }] } });
     const visibleRounds = view => visibleNodes(view).filter(n => n.props.className === 'wr-studio-round');
     let connectedTree = connectedBracket.render(); connectedBracket.effects();

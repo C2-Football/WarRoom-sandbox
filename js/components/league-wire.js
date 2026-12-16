@@ -441,10 +441,13 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
         setStudio({ scope: studioScope, story, opener:event?.currentTarget });
     };
     const hasRace = !!window.WrWireHuntDesk && race?.rows.length > race?.slots;
-    const huntDesk = expanded && hasRace && topic === 'playoffs' && <window.WrWireHuntDesk key={studioScope} league={editionLeague}
+    const postseason = hasRace && race.remainingWeeks === 0 && editionWeek === 'latest' &&
+        (!!historicalEdition || seasonFinished || currentLeague.status === 'complete' || Number(board.week) > lastRegular);
+    const matchupWeek = postseason && topic === 'matchups' && !historicalEdition && !seasonFinished && Number(board.week) > lastRegular ? Number(board.week) : null;
+    const huntDesk = expanded && hasRace && (topic === 'playoffs' || matchupWeek) && <window.WrWireHuntDesk key={studioScope} league={editionLeague}
         weeks={historicalEdition?.weeks || archive.weeks} race={race} seasons={pastSeasons} refresh={historyRevision}
         teamFilter={teamFilter} openStudio={event => openStudio(event, null)}
-        postseason={race.remainingWeeks === 0 && editionWeek === 'latest' && (!!historicalEdition || seasonFinished || currentLeague.status === 'complete' || Number(board.week) > lastRegular)} />;
+        postseason={postseason} matchupWeek={matchupWeek} search={matchupWeek ? search : ''} />;
     const playerLink = it => it.pid && typeof window.openPlayerModal === 'function';
     const openItem = () => setExpanded(true);
     const selectedRoster = teamFilter === 'all' ? null : editionLeague.rosters?.find(roster => sameId(roster.roster_id, teamFilter));
@@ -555,7 +558,8 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
                     {topic === 'opinion' && window.WrWireAnalystDesk && <window.WrWireAnalystDesk key={studioScope} scope={studioScope} analysis={analysis} league={editionLeague} search={search} ownerFilter={ownerFilter} draft={window.WrWireDraftReceipts ? <window.WrWireDraftReceipts opinionOnly key={studioScope + ':opinion'} accountScope={accountScope} league={editionLeague} weeks={historicalEdition?.weeks || (archiveReady ? archive.weeks : [])} priorSeasons={pastSeasons.filter(s => Number(s.league.season) < Number(editionLeague.season))} throughWeek={storyThrough} search={search} ownerFilter={ownerFilter} /> : null} />}
                     {topic === 'records' && window.WrWireRecordBook && <window.WrWireRecordBook book={recordBook} league={editionLeague} search={search} ownerFilter={ownerFilter} />}
                     {topic === 'trends' && window.WrWireTrendsPanel && <window.WrWireTrendsPanel league={trendLeague} throughWeek={Math.min(storyThrough, edition.completedThrough)} players={playersData || window.S?.players} search={search} teamFilter={teamFilter} accountScope={accountScope} />}
-                    {lead ? storyCard(lead, true) : !archiveReady && !historicalEdition || ['records', 'life', 'trends', 'opinion'].includes(topic) || (front || topic === 'league') && (liveItems.length > 0 || scorePairs.length > 0) ? null : <article className="wr-journal-empty"><h3>{search.trim() ? 'No matching stories' : 'No stories in this section'}</h3></article>}
+                    {matchupWeek && huntDesk}
+                    {lead ? storyCard(lead, true) : matchupWeek || !archiveReady && !historicalEdition || ['records', 'life', 'trends', 'opinion'].includes(topic) || (front || topic === 'league') && (liveItems.length > 0 || scorePairs.length > 0) ? null : <article className="wr-journal-empty"><h3>{search.trim() ? 'No matching stories' : 'No stories in this section'}</h3></article>}
                     {leadFirst && scoreStrip}
                     {leadFirst && historyWarning}
                     {cards.length > 0 && <div className="wr-journal-grid">{cards.map(it => storyCard(it))}</div>}

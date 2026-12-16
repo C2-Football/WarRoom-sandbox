@@ -262,6 +262,7 @@
     // among stories with comparable stakes, then the permanent key does.
     function priority(s) {
         if (s.stakes?.kind === 'race') return 150;
+        if (s.stakes?.kind === 'clinch' && s.stakes.finalWeek) return 145;
         if (s.stakes?.kind === 'elimination') return 140;
         if (s.stakes?.kind === 'clinch') return 130;
         if (s.bylawReport) return 0;
@@ -314,6 +315,73 @@
         }
         return ranked.sort((a,b) => (chronological && (season(b) - season(a) || (b.week || 0) - (a.week || 0))) || compareNews(a,b));
     }
+    // Report confirmed changes only. A seeded projection, even after the
+    // final game, is not evidence that a team clinched or was eliminated.
+    function finalWeekRecap(recap, subject, current, prior, nameFor) {
+        const { race, ledger } = current;
+        const [winner, other] = recap.matchup;
+        const margin = winner.score - other.score;
+        const won = margin > 0 && id(winner.rid) === subject.id;
+        const exit = subject.status === 'Eliminated';
+        const settled = prior.model.statusById;
+        const lastSpot = Object.values(settled).filter(s => s === 'Clinched').length === race.slots - 1;
+        const place = lastSpot ? 'the last playoff spot' : 'a playoff berth';
+        const game = rid => ledger.rows.find(r => r.rosterId === rid).weekly.at(-1);
+        const result = game(subject.id);
+        const rivals = prior.race.rows.filter(r => !settled[r.id] && r.id !== subject.id);
+        const paragraphs = recap.body.split('\n\n');
+        // The original headline may have been the only place naming the
+        // opponent, the winner of a close game, or the score of a draw.
+        if (!margin) paragraphs.unshift(winner.name + ' and ' + other.name + ' tied at ' + fmt(winner.score) + '.');
+        else if (recap.category !== 'Rematch') {
+            paragraphs[0] = winner.name + ' ' + fmt(winner.score) + '–' + fmt(other.score) + ' ' + other.name;
+        }
+        // The new headline can name the losing team. The starter came from
+        // the winning lineup, even when a different team won the berth.
+        if (recap.featuredPid) paragraphs[1] = 'For ' + winner.name + ', ' + paragraphs[1];
+        if (recap.stakes.changes.length === 2 && recap.stakes.changes.every(t => t.status === subject.status)) {
+            recap.text = winner.name + ' and ' + other.name + (exit ? ' both eliminated' : ' both playoff-bound');
+            recap.body = paragraphs.join('\n\n');
+            return;
+        }
+        if (exit) {
+            const scores = ledger.rows.map(r => r.weekly.at(-1).pts);
+            const outscored = scores.filter(score => score < result.pts).length;
+            if (won) recap.text = subject.name + ' eliminated despite beating ' + other.name;
+            else if (!margin) recap.text = subject.name + ' eliminated after a tie with ' + other.name;
+            else if (scores.filter(score => score >= winner.score).length === 1) {
+                recap.text = subject.name + ' eliminated after a loss to Week ' + recap.week + '’s top scorer';
+            } else if (outscored >= scores.length / 2) {
+                recap.text = subject.name + ' eliminated despite outscoring ' + outscored + ' of ' + (scores.length - 1) + ' rivals';
+            } else recap.text = subject.name + ' out of the playoffs after ' + pointsPhrase(margin).toLowerCase() + '-point loss';
+        } else if (won) recap.text = pointsPhrase(margin) + '-point win and ' + place + ' for ' + subject.name;
+        else recap.text = (lastSpot ? 'The last playoff spot' : 'A playoff berth') + ' goes to ' + subject.name +
+            (!margin ? ' after a tie' : ' despite ' + pointsPhrase(margin).toLowerCase() + '-point loss');
+
+        if (race.decisionsPerWeek === 2) {
+            const median = result.median;
+            const threshold = median.toFixed(3).replace(/(\.\d\d)0$/, '$1');
+            const split = g => (g.pts > g.median && g.pts < g.opponentPoints) || (g.pts < g.median && g.pts > g.opponentPoints);
+            const decision = result.pts === median ? 'matched' : result.pts > median ? 'beat' : 'fell short of';
+            let detail = subject.name + ' ' + decision + ' the ' + threshold + ' league median' + (split(result) ? ' to finish 1–1 for the week.' : '.');
+            if (!exit && lastSpot && rivals.length === 1 && !recap.rosterIds.some(rid => id(rid) === rivals[0].id)) {
+                const rival = rivals[0], score = game(rival.id);
+                if (split(result) && split(score) && score.pts < median && result.pts > median) {
+                    detail += ' ' + nameFor(rival.id) + ' won head-to-head but fell short at ' + fmt(score.pts) + '.';
+                }
+            }
+            paragraphs.splice(1, 0, detail);
+        } else if (!exit && lastSpot && won) {
+            const before = prior.race.rows.find(r => r.id === subject.id);
+            const tied = rivals.filter(r => r.record === before.record);
+            if (tied.length === 2 && tied.every(r => game(r.id).pts < game(r.id).opponentPoints)) {
+                paragraphs.splice(1, 0, nameFor(tied[0].id) + ' and ' + nameFor(tied[1].id) + ' entered the week level with ' + subject.name +
+                    ' at ' + before.record + '. Both lost.');
+            }
+        }
+        recap.body = paragraphs.join('\n\n');
+    }
+
     // A result changes the race only when the shared HQ resolver can
     // establish both cutoffs from complete, comparable standings.
     function raceCoverage({ league, weeks, start, end, table, previousTable, seedingRule, seedReport, priorSeasons, stories, board, nameFor, previews, cutoffs }) {
@@ -341,15 +409,18 @@
                 return !status || prior.model.statusById[rid] ? [] : [{ id: rid, name: nameFor(rid), status }];
             });
             if (!changes.length) continue;
-            const subject = changes.find(t => t.status === 'Eliminated') || changes[0];
+            const finalWeek = race.remainingWeeks === 0;
+            const subject = changes.find(t => t.status === (finalWeek ? 'Clinched' : 'Eliminated')) || changes[0];
             const exit = subject.status === 'Eliminated', row = byId.get(subject.id);
             // Retain a factual version if a source fails on the next refresh.
             recap.resultOnly = { ...recap };
             recap.stakes = { kind: exit ? 'elimination' : 'clinch', throughWeek: end, slots, changes };
+            if (finalWeek) recap.stakes.finalWeek = true;
             const [winner, runnerUp] = recap.matchup;
             const margin = winner.score - runnerUp.score;
             const shared = changes.length === 2 && changes.every(t => t.status === subject.status);
-            if (shared) recap.text = changes[0].name + ' and ' + changes[1].name + (exit ? ' both eliminated' : ' both playoff-bound');
+            if (finalWeek) finalWeekRecap(recap, subject, current, prior, nameFor);
+            else if (shared) recap.text = changes[0].name + ' and ' + changes[1].name + (exit ? ' both eliminated' : ' both playoff-bound');
             else if (exit) recap.text = subject.name + ' out of the playoff race';
             else if (margin > 0 && id(winner.rid) === subject.id) {
                 recap.text = margin >= 40 ? pointsPhrase(margin) + '-point win and a playoff berth for ' + subject.name

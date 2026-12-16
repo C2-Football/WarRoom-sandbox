@@ -182,8 +182,7 @@
             let body;
             if (team) {
                 body = 'Through Week ' + end + ', ' + team.name + ' holds the third wildcard at ' + record(team) + '.';
-                if (candidates.length === 1) body += ' The standings separate this place by record.';
-                else if (candidates.length === 2 && slot === 1) body += ' ' + candidates.find(t => t !== team).name + ' takes the higher wildcard on ' + result.criterion + ', leaving ' + team.name + ' seventh.';
+                if (candidates.length === 2 && slot === 1) body += ' ' + candidates.find(t => t !== team).name + ' takes the higher wildcard on ' + result.criterion + ', leaving ' + team.name + ' seventh.';
                 else if (result.challenger) {
                     body += ' With ' + format(team.pf) + ' points, ' + team.name + ' is ' + format(team.pf - result.challenger.pf) + ' ahead of ' + result.challenger.name + ' (' + format(result.challenger.pf) + ').';
                     if (result.skipReason && candidates.length === 3 && slot === 0) {
@@ -191,8 +190,8 @@
                         body += ' ' + third.name + ' trails by ' + format(team.pf - third.pf) + '.';
                     }
                 }
-                else if (result.criterion === 'total points scored') body += ' ' + team.name + ' takes the spot with ' + format(team.pf) + ' points scored.';
-                else body += ' The deciding criterion for this place is ' + result.criterion + '.';
+                else if (candidates.length > 1 && result.criterion === 'total points scored') body += ' ' + team.name + ' takes the spot with ' + format(team.pf) + ' points scored.';
+                else if (candidates.length > 1) body += ' The deciding criterion for this place is ' + result.criterion + '.';
             } else {
                 body = 'Through Week ' + end + ', the seventh-seed comparison includes ' + names + ' at ' + record(candidates[0]) + '. ' + result.reason;
             }

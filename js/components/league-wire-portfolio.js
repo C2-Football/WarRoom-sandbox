@@ -105,15 +105,19 @@ function WrAllLeaguesWire({ leagues = [], accountId = '', initialTopic = 'all', 
         && (!search.trim() || [item.league.name, ...(item.entry?.race?.rows || []).map(team => team.name)]
             .some(name => name?.toLowerCase().includes(search.trim().toLowerCase()))));
     const selectedRace = topic === 'playoffs' && leagueFilter !== 'all' && visibleRaces[0];
+    const playoffWeeks = topic === 'matchups' && window.WrWireHuntDesk ? visibleRaces.filter(({entry, phase}) =>
+        phase === 'Postseason' && entry?.week && !entry.historical && entry.race?.remainingWeeks === 0 &&
+        entry.race.rows?.length > entry.race.slots && entry.week > entry.race.throughWeek) : [];
+    const allPostseason = visibleRaces.length > 0 && visibleRaces.every(item => item.phase === 'Postseason');
     const playoffBoard = <section className="wr-portfolio-races" aria-label="Playoff coverage">
-        <header><h3>{selectedRace ? selectedRace.league.name : 'Playoff race'}</h3>
+        <header><h3>{selectedRace ? selectedRace.league.name : allPostseason ? 'Championship brackets' : 'Playoff race'}</h3>
             {selectedRace && <button type="button" onClick={() => setLeagueFilter('all')}>All leagues</button>}
         </header>
         {!selectedRace && <div>{visibleRaces.map(({ league, id, entry, phase }) => {
             const race = entry?.race;
             const cutoff = race?.rows?.slice(race.slots-1,race.slots+1);
             return <button type="button" key={id} onClick={() => { setLeagueFilter(id); changeTopic('playoffs'); }}>
-                <small>{phase === 'Postseason' ? phase : null}</small><strong>{league.name}</strong>
+                {!allPostseason && phase === 'Postseason' && <small>{phase}</small>}<strong>{league.name}</strong>
                 {phase === 'Postseason' ? <span aria-hidden="true">→</span> : race?.supported && !race.seedingRule && cutoff?.length === 2 ?
                     cutoff.map((team,i) => <span key={team.id || i}><em>#{race.slots+i}</em>{team.name}<b>{team.record}</b></span>)
                     : <span>{entry?.currentError || (race?.rows?.length ? '→' : race?.reason || 'Loading standings…')}</span>}
@@ -168,6 +172,10 @@ function WrAllLeaguesWire({ leagues = [], accountId = '', initialTopic = 'all', 
             {topic === 'records' && window.WrWireRecordBook && scoped.map(e => <window.WrWireRecordBook key={e.league.league_id || e.league.id} league={e.league} book={e.recordBook} search={search} />)}
             {topic==='history' && !search.trim() && window.WrWireFinals && scoped.map(e=>e.chronicle?.finals?.length ?
                 <details className="wr-all-finals" key={e.league.league_id || e.league.id}><summary>{e.league.name} · Finals</summary><window.WrWireFinals finals={e.chronicle.finals}/></details> : null)}
+            {playoffWeeks.map(({league, id, entry}) => <window.WrWireHuntDesk key={id} league={league} race={entry.race}
+                weeks={entry.draftContext?.weeks || []} seasons={entry.draftContext?.priorSeasons || []}
+                postseason refresh={revision} matchupWeek={entry.week} leagueLabel={league.name} search={search}
+                openStudio={event => openStudio(event, league)} />)}
             <div className="wr-all-wire-stories">{stories.slice(0, limit).map(story)}</div>
             {seasonFeatures.length > 0 && <details className="wr-journal-collection"><summary>Team names</summary>
                 {seasonFeatures.map((s,i)=>story(s,i+1))}
@@ -175,7 +183,7 @@ function WrAllLeaguesWire({ leagues = [], accountId = '', initialTopic = 'all', 
             {topic==='all' && !search.trim() && window.WrWireMovement && scoped.map(e=>e.movement ?
                 <window.WrWireMovement key={e.league.league_id || e.league.id} movement={e.movement} label={e.league.name} /> : null)}
             {topic === 'life' && window.WrWireDraftReceipts && scoped.map(e => <section className="wr-wire-draft-league" key={e.league.league_id || e.league.id}><h3>{e.league.name}</h3><window.WrWireDraftReceipts accountScope={accountScope} league={e.league} {...(e.draftContext || {})} search={search} /></section>)}
-            {eligible.length>0 && !stories.length && !['records', 'life', 'opinion', 'playoffs', 'rules'].includes(topic) && <p className="wr-journal-notice">{search.trim() ? 'No matching stories' : loading && !ready ? 'Loading stories…' : scoped.some(e => e.currentError) ? 'Current coverage unavailable.' : 'No stories in this section.'}</p>}
+            {eligible.length>0 && !stories.length && !playoffWeeks.length && !['records', 'life', 'opinion', 'playoffs', 'rules'].includes(topic) && <p className="wr-journal-notice">{search.trim() ? 'No matching stories' : loading && !ready ? 'Loading stories…' : scoped.some(e => e.currentError) ? 'Current coverage unavailable.' : 'No stories in this section.'}</p>}
             {stories.length > limit && <button className="wr-all-wire-more" type="button" onClick={() => setLimit(n => n + 18)}>More stories · {stories.length - limit} remaining</button>}
 
         </div>

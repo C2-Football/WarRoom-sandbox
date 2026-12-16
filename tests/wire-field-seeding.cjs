@@ -219,3 +219,29 @@ test('compare opening pairs only for a complete and current provisional bracket'
     round.games[0]=null;
     assert.equal(compare(),null);
 });
+
+test('the posted draw remains authoritative when it differs from final standings',()=>{
+    const input=fixture(), {league,race}=input;
+    race.remainingWeeks=0;
+    league.settings.playoff_week_start=race.throughWeek+1;
+    league.settings.last_scored_leg=race.throughWeek;
+    race.rows.forEach(t=>{t.name='Team '+t.id;});
+    const team=id=>({id:String(id),ownerId:'owner'+id});
+    league.rosters.forEach(r=>{r.owner_id='owner'+r.roster_id;});
+    const first={byes:[team(1)],games:[[2,7],[4,6],[3,5]].map(ids=>({teams:ids.map(team)}))};
+    const plan={available:true,mode:'standard',bracket:{byes:1},current:{seeds:[1,2,3,4,5,6,7].map(String)}};
+    const data={status:'ready',provisional:false,league:structuredClone(league),rounds:[first]};
+    const compare=()=>model.compareOpening({...input,plan,data});
+    const snapshot=structuredClone(first);
+    assert.deepEqual(compare().sleeper,['Team 4 vs. Team 6','Team 3 vs. Team 5']);
+    assert.deepEqual(first,snapshot);
+    race.remainingWeeks=1;
+    assert.equal(compare(),null);
+    race.remainingWeeks=0;
+    league.settings.last_scored_leg++;
+    assert.equal(compare(),null);
+    data.league=structuredClone(league);
+    assert.equal(compare().hq.length,2);
+    first.games[1].teams[0].ownerId='other';
+    assert.equal(compare(),null);
+});

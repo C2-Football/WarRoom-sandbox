@@ -226,3 +226,10 @@
 .wr-studio-draw-diff summary{cursor:pointer;min-height:44px;padding:12px 2px;box-sizing:border-box;font-weight:700}
 .wr-studio-draw-diff>div{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
 .wr-studio-draw-diff :is(h4,p){margin:0 0 10px;color:inherit}
+
+/* Keep the native picker over its full visible target, including wrapped names. */
+.wr-studio-path .wr-studio-team-picker { position:relative; display:block; min-width:0; }
+.wr-studio-team-picker > span { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; box-sizing:border-box; padding:8px 12px; border:1px solid #8796a9; border-radius:5px; color:#243953; background:white; font:600 15px/1.35 system-ui; overflow-wrap:anywhere; }
+.wr-studio-team-picker > span::after { content:""; flex:none; width:8px; height:8px; border:solid currentColor; border-width:0 2px 2px 0; transform:translateY(-2px) rotate(45deg); }
+.wr-wire-studio .wr-studio-team-picker > select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.wr-studio-team-picker:focus-within { outline:3px solid #9c162d; outline-offset:2px; }
