@@ -7,7 +7,7 @@ const babel = require('@babel/standalone');
 const nflSource = babel.transform(fs.readFileSync('js/components/league-wire-nfl.js', 'utf8'), { presets: ['react'] }).code;
 const journalSource = fs.readFileSync('js/shared/league-wire-journal.js', 'utf8');
 const source = babel.transform(fs.readFileSync('js/components/league-wire.js', 'utf8'), { presets: ['react'] }).code;
-function harness({ reduced = false, phone = false, week = 1 } = {}) {
+function harness({ reduced = false, phone = false, week = 1, leaders = [] } = {}) {
     let states = [], cursor = 0, effects = [], intervals = 0;
     const React = {
         createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity) }),
@@ -19,6 +19,7 @@ function harness({ reduced = false, phone = false, week = 1 } = {}) {
     const props = { currentLeague: { league_id: 'test', season: '2026', rosters: [] }, standings: [], transactions: [] };
     const render = () => { cursor = 0; effects = []; return context.window.WrLeagueWire(props); };
     render();
+    states[10] = leaders;
     states[11] = [{ state: 'pre', away: 'AAA', home: 'BBB', shortDetail: 'Sunday' }, { state: 'in', away: 'CCC', home: 'DDD', awayScore: 7, homeScore: 3 }];
     return { context, props, render, rotate: () => effects.at(-1)(), intervals: () => intervals, engine: context.window.WrWireStories, setArchive: value => { states[5] = value; }, setPast: value => { states[3] = value; } };
 }
@@ -45,6 +46,10 @@ assert.equal(requestedTopic, 'trends', 'empty headline opens the selected Wire t
 assert.doesNotMatch(text(tree), /won on|BIGGEST WIN|UGLIEST WIN/, 'unfinished scores are not called wins');
 const accessible = harness({ reduced: true }); accessible.render(); accessible.rotate(); assert.equal(accessible.intervals(), 0, 'reduced motion disables rotation');
 const phoneTree = harness({ phone: true }).render();
+const weeklyLeaders = harness({ week: 15, leaders: [{ pos: 'TE', name: 'Tommy Tremble', pts: 23.45, pid: '7694' }] });
+nodes(weeklyLeaders.render()).find(n => n.type === 'select').props.onChange({ target: { value: 'league' } });
+nodes(weeklyLeaders.render()).find(n => n.props['aria-label'] === 'Next update').props.onClick();
+assert.match(text(weeklyLeaders.render()), /Tommy Tremble 23\.5/, 'round the display only after ranking the raw scores');
 assert(nodes(phoneTree).some(n => n.props.className === 'wr-wire-mobile-launch'), 'phone has an inline edition launcher');
 assert(!nodes(phoneTree).some(n => n.props.className === 'wr-wire-headline'), 'phone has no fixed ticker over its navigation');
 console.log('PASS league wire: priority, pause, navigation, filters, reduced motion, phone launcher');

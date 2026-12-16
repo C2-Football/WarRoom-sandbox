@@ -383,9 +383,10 @@ function WrLeagueWire({ sidebarWidth = 0, currentLeague, standings, transactions
         }
 
         const positions = (window.getLeaguePositions ? window.getLeaguePositions({ league: currentLeague }) : ['QB', 'RB', 'WR', 'TE']) || [];
+        const leaderPoints = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
         positions.forEach(pos => {
             const top = leaders.find(r => r.pos === pos);
-            if (top) out.push({ kind: 'top', label: 'WK ' + statWeek + ' TOP ' + pos, pid: top.pid, text: top.name + ' ' + top.pts.toFixed(1) });
+            if (top) out.push({ kind: 'top', label: 'WK ' + statWeek + ' TOP ' + pos, pid: top.pid, text: top.name + ' ' + leaderPoints.format(top.pts) });
         });
 
         out.push(...window.WrWireStories.moves({league:currentLeague, transactions, nameFor, playerName:_getPlayerName}));

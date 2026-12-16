@@ -1,6 +1,6 @@
 --- a/sleeper-api.js
 +++ b/sleeper-api.js
-@@ -231,54 +231,106 @@
+@@ -231,54 +231,110 @@
  // One scorer for production projections and raw NFL lines. Missing settings are
  // zero; explicit zero wins over aliases. Thresholds use the provider event count
  // when supplied, otherwise the raw yardage. Unknown rules are reported, not used.
@@ -32,7 +32,11 @@
      if (!Number.isFinite(Number(weight))) { unsupported.push(key); continue; }
      if (Number(weight) === 0) continue;
      let value;
-+    if (key.startsWith('idp_') && pos && !idp) continue;
++    // Sleeper credits individual plays after turnovers and on special teams.
++    // Only an explicit player stat can count outside a defensive position.
++    if (key.startsWith('idp_') && pos && !idp) {
++      if (defense || pos === 'TEAM' || period === 'projection' || stats[key] == null || !Number.isFinite(Number(stats[key]))) continue;
++    }
 +    if (/^(pts_allow|yds?_allow|def_st_|def_pr_|def_kr_|def_2pt|def_3_and_out|def_4_and_stop|def_forced_punts)/.test(key) && pos && !defense) continue;
      if (aliases[key]) {
 -      if (pos === 'DEF' || pos === 'DST') continue;

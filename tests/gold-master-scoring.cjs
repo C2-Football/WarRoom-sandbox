@@ -63,6 +63,21 @@ for (const [pos, raw, points, ppg] of [
     assert.deepEqual(totals, totals.map(() => points), pos + ' season totals ' + JSON.stringify(raw));
     assert.deepEqual(rates, rates.map(() => ppg), pos + ' season rates ' + JSON.stringify(raw));
 }
+// Trevor Lawrence, 2026 Week 14. Psycho credits his solo tackle and forced fumble.
+const turnover = { gp: 1, pass_yd: 175, pass_td: 1, pass_int: 1, rush_yd: 2, rush_fd: 2,
+    fum: 1, fum_lost: 1, idp_tkl_solo: 1, idp_ff: 1 };
+const psycho = { pass_yd: 0.04, pass_td: 6, pass_int: -1, rush_yd: 0.1, rush_fd: 0.5,
+    fum_lost: -0.5, idp_tkl_solo: 0.5, idp_ff: 3 };
+const weekly = { period: 'week', season: 2026, week: 14 };
+assert.equal(score.observed(turnover, psycho, 'QB', weekly).points, 16.20);
+assert.equal(score.observed(turnover, { pass_yd: 1 / 30, pass_td: 6, pass_int: -3, rush_yd: 0.1, fum: -1, ff: 1 }, 'QB', weekly).points.toFixed(2), '8.03');
+assert.equal(score(turnover, psycho, 'QB', 'projection'), 12.70);
+const mixed = { ff: 1, idp_ff: 3 };
+assert.equal(score({ ff: 1 }, mixed, 'WR'), 0);
+assert.equal(score({ ff: 1, idp_ff: 0 }, mixed, 'WR'), 0);
+assert.equal(score({ ff: 1, idp_ff: 1 }, mixed, 'WR'), 3);
+assert.equal(score({ ff: 1, idp_ff: 1 }, mixed, 'D/ST'), 1);
+assert.equal(score({ ff: 1 }, mixed, 'LB'), 3);
 const thresholds = { pass_yd: .04, bonus_pass_yd_300: 3 };
 assert.equal(score.observed({ gp: 3, pass_yd: 600 }, thresholds, 'QB').points, null);
 assert.equal(score.detailed({ gp: 3, pass_yd: 600 }, thresholds, 'QB', 'season').points, 24, 'known subtotal');

@@ -66,4 +66,5 @@ assert(nodes(tree).some(n => n.props.role === 'alert')); assert.equal(api.list(l
 failSave = false; nodes(tree).find(n => n.type === 'form').props.onSubmit({ preventDefault() {} }); tree = render();
 assert.equal(api.list(league)[0].name, 'Renamed feud'); assert.match(text(tree), /Rivalry saved/);
 nodes(tree).find(n => n.type === 'button' && text(n).startsWith('Remove')).props.onClick(); assert.equal(api.list(league).length, 0);
+assert.doesNotMatch(text(render()), /Automatic coverage only|Saved for your account|Rivalry saved/);
 console.log('PASS selected rivalries: persistence, isolation, renewals, editing, removal, save failures, real previews/recaps and owner continuity');
