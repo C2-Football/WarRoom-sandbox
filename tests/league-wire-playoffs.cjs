@@ -6,6 +6,9 @@ function makeApi() {
     const root = { console }; root.window = root;
     vm.createContext(root);
     vm.runInContext(fs.readFileSync('js/shared/league-live-scores.js', 'utf8'), root);
+    vm.runInContext(fs.readFileSync('js/shared/league-live-standings.js', 'utf8'), root);
+    vm.runInContext(fs.readFileSync('js/shared/playoff-odds.js', 'utf8'), root);
+    vm.runInContext(fs.readFileSync('js/shared/league-wire-seventh-seed.js', 'utf8'), root);
     vm.runInContext(fs.readFileSync('js/shared/wire-field-seeding.js', 'utf8'), root);
     vm.runInContext(fs.readFileSync('js/shared/league-wire-playoffs.js', 'utf8'), root);
     return root.WrWirePlayoffs;
@@ -65,6 +68,61 @@ const fixture = (id = '123456789', season = '2025') => {
         assert.equal(qualified(copy),null,String(edit));
     }
     assert.equal(api.qualifiers(current,posted,{...raceEnd,throughWeek:13}),null);
+    const opening = data => api.openingField(current, data);
+    assert.deepEqual([...opening({...posted, status:'partial'})].sort(), ['1','2','3','4','5','6']);
+    for (const edit of [
+        x=>x.status='error', x=>x.provisional=true, x=>x.league.league_id='other',
+        x=>x.league.season='2023', x=>x.league._portfolioStale=true,
+        x=>x.rounds[0].games[0].teams[0].ownerId=null,
+        x=>x.rounds[0].games[0].teams[1]=x.rounds[0].byes[0],
+        x=>x.rounds[0].games[1]=null, x=>x.rounds[0].games.push({teams:x.rounds[0].byes.splice(0)}),
+        x=>x.rounds[0].byes.pop(), x=>x.league.rosters[0]=null,
+    ]) {
+        const copy=plain(posted);
+        edit(copy);
+        assert.equal(opening(copy),null,String(edit));
+    }
+    // Roster 2 finished first. The commissioner can reverse the order of
+    // games and the sides of a pairing without changing the playoff seeds.
+    const seeded = fixture('312345');
+    seeded.rosters.push({roster_id:7,owner_id:'owner-7'}, {roster_id:8,owner_id:'owner-8'});
+    const order = [2,1,4,3,6,5,7,8];
+    order.forEach((id,i) => {
+        const wins = [12,10,9,8,6,5,4,2][i];
+        seeded.rosters[id-1].settings={wins, losses:14-wins, ties:0, fpts:1370-i};
+    });
+    Object.assign(seeded.info.settings, {playoff_seed_type:1, last_scored_leg:17});
+    const draw = await api.load(seeded), callCount = seeded.calls.length;
+    const expectedSeeds = order.slice(0,6).map((id,i)=>[String(id),i+1]);
+    const snapshot = plain(draw);
+    assert.deepEqual(plain([...api.seedMap(draw)]),expectedSeeds);
+    assert.deepEqual(plain(draw),snapshot,'annotation may not mutate the shared bracket');
+    assert.equal(seeded.calls.length,callCount,'no extra network reads');
+    for (const week of [14,15,16,17]) {
+        const edition = plain(draw);
+        edition.league.status = 'post_season';
+        edition.league.settings.last_scored_leg = week;
+        assert.deepEqual(plain([...api.seedMap(edition)]),expectedSeeds);
+    }
+    for (const edit of [
+        x=>x.status='partial', x=>x.provisional=true, x=>x.league.platform='mfl',
+        x=>x.league.bracket_overrides_id='99', x=>x.league.settings.last_scored_leg=13,
+        x=>x.league.settings.league_average_match=1, x=>x.league.settings.playoff_seed_type=9,
+        x=>x.league.rosters[0].settings.wins--, x=>x.league.rosters[0].settings.fpts_decimal=101,
+        x=>x.league.rosters[0].settings=plain(x.league.rosters[1].settings),
+        x=>x.rounds[0].byes[0].ownerId='changed',
+        x=>{ const [a,b]=x.rounds[0].games; [a.teams[1], b.teams[1]]=[b.teams[1],a.teams[1]]; },
+        x=>{ const r=x.rounds[0]; [r.byes[0],r.games[0].teams[0]]=[r.games[0].teams[0],r.byes[0]]; },
+    ]) {
+        const copy=plain(draw);
+        edit(copy);
+        assert.equal(api.seedMap(copy).size,0,String(edit));
+    }
+    const medianDraw = plain(draw);
+    medianDraw.league.settings.league_average_match=1;
+    medianDraw.league.rosters.forEach(({settings:s})=>{s.wins*=2; s.losses*=2;});
+    assert.deepEqual(plain([...api.seedMap(medianDraw)]),expectedSeeds);
+    assert.equal(api.seedMap(draw,{scope:{season:'2024'},rows:[]}).size,0,'other-season history cannot determine seeds');
     const champion = result.paths[0];
     assert.equal(champion.team.id, '1'); assert.equal(champion.team.ownerId, 'owner-1'); assert.equal(champion.champion, true);
     assert.equal(champion.rounds[0].bye, true); assert.deepEqual(plain(champion.rounds[0].points), [null, null], 'a bye cannot invent a score or victory');
@@ -210,6 +268,28 @@ const fixture = (id = '123456789', season = '2025') => {
     const twoTeam = await makeApi().load({ league: titleOnly.league, fetcher: titleOnly.fetcher });
     assert.equal(twoTeam.status, 'ready'); assert.equal(twoTeam.rounds.length, 1); assert.equal(twoTeam.rounds[0].label, 'Championship');
     assert.equal(twoTeam.rounds[0].games[0].teams[0].points, 133.37, 'a two-team title bracket uses its explicit final and configured week');
+    for (const slots of [4,8]) {
+        const direct = fixture();
+        Object.assign(direct.info.settings,{playoff_teams:slots, playoff_week_start:slots===4 ? 16 : 15});
+        if (slots===4) {
+            direct.bracket.splice(0,2);
+            direct.bracket.forEach(g=>g.r--);
+        } else for (const [winner,loser] of [[1,8],[2,7]]) {
+            direct.rosters.push({roster_id:loser,owner_id:'owner-'+loser});
+            direct.bracket.push({r:1,m:loser+10,t1:winner,t2:loser,w:winner,l:loser});
+            direct.weeks[15].find(r=>r.roster_id===winner).matchup_id=loser;
+            direct.weeks[15].push({roster_id:loser,matchup_id:loser,points:80});
+        }
+        const title=direct.bracket.find(g=>g.p===1);
+        delete title.t1_from; delete title.t2_from;
+        const valid=await makeApi().load(direct);
+        assert.equal(valid.status,'ready');
+        assert.equal(valid.paths.find(p=>p.champion).team.id,'1');
+        title.t1 = title.w = 4;
+        const invalid=await makeApi().load(direct);
+        assert.equal(invalid.status,'unsupported','a semifinal loser cannot return in a directly assigned final');
+        assert(!invalid.paths.some(p=>p.champion));
+    }
     const five = fixture();
     five.info.settings.playoff_teams = 5;
     five.bracket.shift(); // The first semifinalists enter on three documented byes.
@@ -247,6 +327,22 @@ const fixture = (id = '123456789', season = '2025') => {
     assert(sevenResult.paths[0].champion && sevenResult.paths[0].rounds[0].bye);
     assert.equal(sevenResult.rounds[0].games[2].teams[1].points, 175.75);
     assert.deepEqual(plain(sevenResult.rounds[1].games[0].fromGames.map(g => g.id)), ['2']);
+    const psycho = plain(sevenResult);
+    const scope = {league_id:'1312100327931019264',season:'2026'};
+    Object.assign(psycho.league,scope);
+    psycho.season=scope.season;
+    Object.assign(psycho.league.settings,{divisions:4, start_week:13, last_scored_leg:17, playoff_seed_type:1});
+    const ranked = [7,3,4,1,2,5,6,8];
+    psycho.league.rosters = ranked.map((id,i)=>({roster_id:id, owner_id:'owner-'+id,
+        settings:{division:i%4+1,wins:i<4?2:0,losses:i<4?0:2,ties:0,fpts:220-2*i}}));
+    const ledger = {scope, throughWeek:14, complete:true, rows:ranked.map((rosterId,i)=>{
+        const other = (i+4)%8;
+        return {rosterId, weekly:[13,14].map(week=>({week,opponentId:ranked[other],pts:110-i,opponentPoints:110-other}))};
+    })};
+    assert.equal(api.seedMap(psycho).size,0,'head-to-head rules require the actual schedule');
+    assert.deepEqual(plain([...api.seedMap(psycho,ledger)]),ranked.slice(0,7).map((id,i)=>[String(id),i+1]));
+    ledger.rows[0].weekly[0].pts++;
+    assert.equal(api.seedMap(psycho,ledger).size,0,'unpaired scores cannot determine a tiebreak');
     const open = seven();
     for (const game of open.bracket) {
         game.w = game.l = null;

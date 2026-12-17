@@ -565,6 +565,7 @@ function LeagueCentralTab({
     overview = false,
     sportsOverview = false,
     finishedPlayersTarget,
+    onPlayoffLedger,
     // Merged-home mode (redraft / chopped): this tab IS the landing page, so
     // it also carries the intelligence briefing and the Home widget grid.
     // Both arrive as ready-built elements from league-detail.js rather than as
@@ -622,10 +623,17 @@ function LeagueCentralTab({
         const signal = controller.signal;
         setOddsState({status:'loading',key:oddsKey});
         service.load({league:currentLeague, myRosterId:myRoster?.roster_id,seasonOver,signal}).then(data=>{
-            if (!signal.aborted) setOddsState({...data,status:'ready',key:oddsKey});
-        }).catch(()=>{if(!signal.aborted) setOddsState({status:'error',key:oddsKey,forecastHold:'Scores unavailable.'});});
+            if (signal.aborted) return;
+            setOddsState({...data,status:'ready',key:oddsKey});
+            // Reuse the same regular-season ledger for verified bracket seeds.
+            onPlayoffLedger?.(data.ended && data.ledger?.complete ? data.ledger : null);
+        }).catch(()=>{
+            if (signal.aborted) return;
+            setOddsState({status:'error',key:oddsKey,forecastHold:'Scores unavailable.'});
+            onPlayoffLedger?.(null);
+        });
         return ()=>controller.abort();
-    }, [oddsKey, service]);
+    }, [oddsKey, service, onPlayoffLedger]);
 
     // ── This week's scoreboard ──
     const [scoreSelection, setScoreSelection] = React.useState(null);

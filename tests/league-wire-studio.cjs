@@ -41,6 +41,7 @@ function harness(name, props, load = async () => ({ status: 'empty', rounds: [],
     vm.createContext(context); vm.runInContext(fs.readFileSync('js/shared/league-wire-playoffs.js', 'utf8'), context); window.WrWirePlayoffs.load = load; vm.runInContext(compiled, context);
     props = { onClose: () => closed++, ...props };
     return {
+        window,
         render(update) { if (update) props = { ...props, ...update }; cursor = 0; tree = context[name](props); return tree; },
         effects() { while (pending.length) pending.shift()(); },
         unmount() { slots.forEach(slot => slot?.cleanup?.()); },
@@ -349,6 +350,49 @@ const model = { kind: 'comparison', headline: 'A rivalry with context', eyebrow:
     assert.match(scheduledPath('Matchup ahead'), /Scheduled.*Bravo/);
     assert.doesNotMatch(scheduledPath('Matchup ahead'), /Matchup ahead/);
     assert.match(scheduledPath('Score verification pending'), /Score verification pending/);
+    // Overview requests the active round directly instead of opening round one.
+    const postseasonLeague = { ...league, status:'post_season', settings:{playoff_teams:4},
+        rosters:[1,2,3,4].map(roster_id=>({roster_id})) };
+    const side = id => ({id:String(id), name:'Team '+id});
+    const liveData = { league:postseasonLeague, provisional:false, status:'ready', rounds:[
+        { id:'1', label:'Semifinals', weeks:[15], byes:[], games:[
+            { id:'1', teams:[side(1),side(2)], winnerId:'1' }, { id:'2', teams:[side(3),side(4)], winnerId:'3' }] },
+        { id:'2', label:'Championship', weeks:[16,17], games:[
+            { id:'3', status:'scheduled', teams:[side(3),side(1)] }] }
+    ] };
+    const jump = harness('WrWireStudio', {league:postseasonLeague, initialTab:'bracket', initialRoundId:'2'}, async()=>liveData);
+    jump.render(); jump.effects(); await settle();
+    const forwarded = nodes(jump.render()).find(n => n.type?.name === 'WrWireStudioBracket').props;
+    assert.equal(forwarded.league,postseasonLeague); assert.equal(forwarded.initialRoundId,'2');
+    const liveBracket = harness('WrWireStudioBracket', forwarded);
+    const liveWindow = liveBracket.window;
+    liveWindow.App = {};
+    liveWindow.S = {nflState:{season:2026,season_type:'regular',week:16}};
+    for(const file of ['league-live-scores','overview-postseason']){
+        vm.runInNewContext(fs.readFileSync('js/shared/'+file+'.js','utf8'), {window:liveWindow});
+    }
+    const feed = liveWindow.App.LeagueLiveScores;
+    const board = { week:16,status:'ready',groups:feed.groupRows([
+        {roster_id:1,matchup_id:7,points:0}, {roster_id:3,matchup_id:7,points:33,custom_points:-2.75}
+    ]) };
+    let enabled;
+    feed.useScores = input => {enabled = input.enabled; return board;};
+    const liveRound = update => text(visibleNodes(liveBracket.render(update)).find(n=>n.props.className==='wr-studio-round'));
+    assert.match(liveRound(),/Championship.*Week 16.*Team 3.*-2\.75.*Team 1.*0\.00/);
+    assert.equal(enabled,true);
+    board.status='stale';
+    assert.match(liveRound(),/Last available · Week 16/);
+    assert.doesNotMatch(liveRound({ data:{...liveData,provisional:true} }),/-2\.75/);
+    assert.equal(enabled,false);
+    assert.doesNotMatch(liveRound({ data:liveData,league:{...postseasonLeague,league_id:'other'} }),/-2\.75/);
+    assert.equal(enabled,false);
+    board.week=15;
+    assert.doesNotMatch(liveRound({ league:postseasonLeague }),/-2\.75/);
+    board.week=16;
+    liveData.rounds[1].games[0]={...liveData.rounds[1].games[0],winnerId:'1',status:'final'};
+    assert.match(liveRound(),/Team 1.*Champion/);
+    assert.equal(enabled,false);
+    assert.doesNotMatch(liveRound(),/-2\.75|Last available/);
     const connectedBracket = harness('WrWireStudioBracket', { data: { rounds: [{ label: 'Semifinal', weeks: [16], games: [{ id: 's', teams: [], nextGames: [{ id: 'f', label: 'Championship' }] }] }, { label: 'Championship', weeks: [17], games: [{ id: 'f', teams: [{ id: null, name: 'To be decided', points: null }], fromGames: [{ id: 's', label: 'Semifinal', side: 0 }] }] }] } });
     const visibleRounds = view => visibleNodes(view).filter(n => n.props.className === 'wr-studio-round');
     let connectedTree = connectedBracket.render(); connectedBracket.effects();

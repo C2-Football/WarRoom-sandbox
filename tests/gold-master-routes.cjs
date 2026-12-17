@@ -55,7 +55,7 @@ function fixture() {
     };
     const window = { history, location, scrollX: 0, scrollY: 388, document: { addEventListener() {} } };
     vm.runInNewContext(source, { window, URLSearchParams, URL });
-    return { nav: window.WR.Journey, history, location, entries };
+    return { nav: window.WR.Journey, history, location, entries, window };
 }
 test('two taps, a card and a trade retain one filtered entry and one draft on Forward', () => {
     const { nav, history, location, entries } = fixture();
@@ -92,4 +92,46 @@ test('game Back and Forward keep hub position and do not stack duplicates', () =
         assert.equal(history.state.game, name);
         assert.equal(location.searchParams.get(name), '1');
     }
+});
+
+test('Overview opens the current round in Studio and keeps Back, Forward and scoped focus', () => {
+    const { window, nav, history, location, entries } = fixture();
+    const url = nav.hash(id,'dashboard',season);
+    nav.push({view:'league',leagueId:id,season,tab:'dashboard'},url);
+    const opener = {
+        getAttribute: name => name==='id' ? 'sports-postseason-full' : null,
+        focus() { window.document.activeElement=this; },
+    };
+    window.CSS = {escape: x=>x};
+    window.document.querySelectorAll = () => [opener];
+    window.WrWireStudio = () => {};
+    // Re-read the hook initializer at each step, including a fresh shell mount.
+    window.React = {useState: init=>[init(),()=>{}],useEffect:()=>{}};
+    const shell = fs.readFileSync('js/league-detail.js','utf8');
+    const begin = shell.indexOf('const bracketScope =');
+    const end = shell.indexOf('const workspace =',begin);
+    assert(begin > 0 && end > begin);
+    const render = (override={}) => vm.runInNewContext(shell.slice(begin,end)+
+        '({ openOverviewBracket, canOpenBracket, bracketStudio })', {
+        window, widgetAccountScope:'owner-a', sleeperUserId:'viewer-a', gameDayScope:id+'|'+season+'|5',
+        standardLeague:true, isCurrentYear:true, viewTab:'dashboard', ...override,
+    });
+    assert.equal(render().canOpenBracket,true);
+    assert.equal(render({viewTab:'wire'}).canOpenBracket,false);
+    assert.equal(render({isCurrentYear:false}).canOpenBracket,false);
+    render().openOverviewBracket({currentTarget:opener},'2');
+    assert.equal(entries.length,3);
+    assert.equal(location.hash,url);
+    assert.equal(render().bracketStudio.roundId,'2');
+    assert.doesNotMatch(JSON.stringify(history.state),/owner-a|viewer-a|roundId|opener/);
+    for(const changed of [{widgetAccountScope:'owner-b'},{sleeperUserId:'viewer-b'},{gameDayScope:id+'|2025|5'},{gameDayScope:'other|2026|5'}]) {
+        assert.equal(render(changed).bracketStudio,null);
+    }
+    history.back();
+    assert.equal(render().bracketStudio,null);
+    assert.equal(history.state.anchor.y,388);
+    assert.equal(history.state.anchor.target,'[id="sports-postseason-full"]');
+    history.forward();
+    assert.equal(render().bracketStudio.opener,opener);
+    assert.equal(render().bracketStudio.roundId,'2');
 });

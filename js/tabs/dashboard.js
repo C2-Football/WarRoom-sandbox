@@ -373,6 +373,69 @@ function LensCanvas({ layout, canvasProps, includeLegacyExtras = false }) {
         : <DashboardCanvas {...canvasProps} key={group.id} selectedWidgets={group.legacy} includeLegacyExtras={false} />)}</div>;
 }
 
+function OverviewPostseasonCard({ league, model, board, myId, opponent, canOpen, setActiveTab, onOpenBracket }) {
+    const { mode, round, next, champion, seeds } = model;
+    const scores = window.App.SportsScore;
+    const openGame = (game, week) => setActiveTab('lineup', { view: 'matchup', matchup: {
+        leagueId: String(league.league_id || league.id), season: String(league.season), week,
+        rosterIds: game.teams.map(team => team.id),
+    } });
+    const otherMatch = opponent && !round.games.some(game => game.teams.some(t => t.id === myId));
+    const showNumbers = next?.games.some(game => game.fromGames?.some(from => !game.teams[from.side].id));
+    const gameRow = (game, stage) => {
+        const active = stage === round;
+        const live = active && window.App.OverviewPostseason.livePair(game, stage, board);
+        const linked = active && canOpen && (live || window.App.OverviewPostseason.canReview(game, stage, board));
+        const Tag = linked ? 'button' : 'div';
+        const details = [active && showNumbers && 'Game ' + game.id, game.winnerId && !champion && 'Final',
+            live?.stale && 'Last available scores', live && stage.weeks.length > 1 && 'Week ' + live.week].filter(Boolean);
+        const hasScores = !!live || !!game.winnerId;
+        return <Tag key={game.id} className="sports-postseason-game" {...(linked ? {
+            id: 'sports-postseason-game-' + game.id, type: 'button',
+            'aria-label': game.teams.map((t, i) => t.name + ' ' + scores.points(live ? live.points[i] : t.points)).join(' vs ') + ', Game Day',
+            onClick: () => openGame(game, board.week),
+        } : {})}>
+            {details.length > 0 && <span className="sports-postseason-result">{details.join(' · ')}</span>}
+            {game.teams.map((team, side) => {
+                const from = game.fromGames?.find(item => item.side === side);
+                const seed = seeds.get(team.id);
+                const won = !!team.id && game.winnerId === team.id;
+                const name = team.id ? team.name : from ? 'Winner of Game ' + from.id : 'TBD';
+                return <span className="sports-postseason-team" key={side}
+                    data-won={won || undefined} data-pending={!team.id || undefined}>
+                    {team.id && scores.mark(league, team.id, name)}
+                    {seed && <span className="sports-postseason-seed" aria-label={'Seed ' + seed}>{seed}</span>}
+                    <span className="sports-postseason-name">
+                        {name}
+                        {won && <strong>{champion ? 'Champion' : 'Advanced'}</strong>}
+                        {mode === 'bye' && team.id === myId && <strong>Your team</strong>}
+                    </span>
+                    {hasScores && scores.score(live ? live.points[side] : team.points, name, 'sports-postseason-points')}
+                </span>;
+            })}
+            {linked && <span className="sports-postseason-arrow" aria-hidden="true">›</span>}
+        </Tag>;
+    };
+    const stageView = stage => <section className="sports-postseason-round" aria-label={stage.label}>
+        <h3>{stage.label}{stage.weeks.length > 0 && <span>{stage.weeks.length === 1 ? 'Week ' : 'Weeks '}{stage.weeks.join('–')}</span>}</h3>
+        <div className="sports-postseason-games">{stage.games.map(g => gameRow(g, stage))}</div>
+    </section>;
+    return <section className="league-sports-fixture sports-postseason" data-postseason={mode} aria-label="Playoffs">
+        <div className="sports-postseason-header">
+            <h2>{mode === 'bye' ? 'Playoff bye' : 'Playoffs'}</h2>
+            {onOpenBracket && <button id="sports-postseason-full" type="button" onClick={event => onOpenBracket(event, round.id)}>
+                Full bracket <span aria-hidden="true">↗</span>
+            </button>}
+        </div>
+        <div className="sports-postseason-draw" data-flow={model.flow}>
+            {stageView(round)}
+            {next && stageView(next)}
+        </div>
+        {otherMatch && canOpen && <button className="sports-postseason-own" type="button"
+            onClick={() => setActiveTab('lineup', { view: 'matchup' })}>Your matchup <span aria-hidden="true">›</span></button>}
+    </section>;
+}
+
 function LeagueOverviewHome(props) {
     const { currentLeague, leagueSkin, myRoster, standings = [], transactions = [], activeDraft, setActiveTab, weeklyView } = props;
     const phase = leagueSkin?.phase;
@@ -380,7 +443,9 @@ function LeagueOverviewHome(props) {
     const teamId = myRoster?.roster_id;
     const leagueId = String(currentLeague.league_id || currentLeague.id);
     const week = window.App.LeagueLiveScores.currentWeek(currentLeague);
-    const board = window.App.LeagueLiveScores.useScores({ league: currentLeague, week, enabled: !spectator && !!weeklyView && teamId != null });
+    const [postseason, onLedger] = window.App.OverviewPostseason?.useOverview(currentLeague, leagueSkin, teamId, week) || [];
+    const board = window.App.LeagueLiveScores.useScores({ league: currentLeague, week,
+        enabled: !spectator && (!!weeklyView || !!postseason && !postseason.champion) && teamId != null });
     const match = spectator ? null : board.groups?.find(group => group.teams.some(row => String(row.roster_id) === String(teamId)));
     const myScore = match?.teams.find(row => String(row.roster_id) === String(teamId));
     const opponent = match?.teams.length === 2 && match.matchupId != null && leagueSkin?.type !== 'chopped'
@@ -457,6 +522,9 @@ function LeagueOverviewHome(props) {
     ];
     return <div className="league-sports-overview">
         <div className="league-sports-layout">
+            {postseason ? <OverviewPostseasonCard league={currentLeague} model={postseason} board={board}
+                canOpen={gameDay} myId={String(teamId)} opponent={opponent}
+                setActiveTab={setActiveTab} onOpenBracket={props.onOpenBracket} /> :
             <section className="league-sports-fixture" aria-label={opponent ? 'Your matchup' : 'Team overview'}>
                 <div className="league-sports-kicker"><strong>{headline || 'Your team'}</strong>{(opponent || myScore) && <span>{scoreNote}</span>}</div>
                 {gameDay && opponent ? <button type="button" className="sports-open-matchup" onClick={() => setActiveTab('lineup', { view: 'matchup' })}>
@@ -472,8 +540,8 @@ function LeagueOverviewHome(props) {
                         : !myScore && weeklyView && board.supported && teamId != null ? ['idle','loading'].includes(board.status) ? 'Loading weekly scores…' : board.error ? 'Weekly scores could not refresh.' : 'No weekly score reported yet.' : null}</span>
                     <button type="button" onClick={() => setActiveTab(primaryTab, gameDay && opponent ? { view: 'matchup' } : undefined)}>{primaryLabel} <span aria-hidden="true">→</span></button>
                 </div>}
-            </section>
-            {typeof weeklyView === 'function' ? weeklyView(featured) : weeklyView}
+            </section>}
+            {typeof weeklyView === 'function' ? weeklyView(postseason ? null : featured, onLedger) : weeklyView}
             <section className="league-sports-activity" aria-label="Around the league">
                 <div className="league-sports-section-title"><h2>Around the league</h2><button type="button" onClick={() => setActiveTab('wire')}>The Wire <span aria-hidden="true">→</span></button></div>
                 {records.length > 0 && <table className="league-sports-records" aria-label="Season records">

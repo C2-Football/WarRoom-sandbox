@@ -1,5 +1,5 @@
 // Optional, evidence-backed graphics. This dialog opens only on an explicit action.
-function WrWireStudio({ league, story = null, seasons = [], race = null, weeks = [], initialTab, onClose, returnFocus }) {
+function WrWireStudio({ league, story = null, seasons = [], race = null, weeks = [], initialTab, initialRoundId, onClose, returnFocus }) {
     const dialog = React.useRef(null);
     const panel = React.useRef(null);
     const opener = React.useRef(returnFocus || window.WR?.Journey?.opener() || document.activeElement);
@@ -117,7 +117,7 @@ function WrWireStudio({ league, story = null, seasons = [], race = null, weeks =
                         {disagreement.evidence.map((t,i)=><p key={i}>Seed {t.seed} goes to {t.winner} after a <span className="wr-wire-score-token">{t.score}</span> win over {t.loser} in Week {t.week}.</p>)}
                     </details>}
                     {data.message && (!data.provisional || !data.message.startsWith('If the season ended today:')) && <p className="wr-studio-notice">{data.message}</p>}
-                    {!(noBracket && data.message) && (activeTab === 'bracket' ? <WrWireStudioBracket key={selectedScope} data={data} ownerFirst={Number(data.season) < Number(window.S?.nflState?.season || league?.season)} /> : <WrWireStudioPath key={selectedScope} data={data} ownerFirst={Number(data.season) < Number(window.S?.nflState?.season || league?.season)} />)}
+                    {!(noBracket && data.message) && (activeTab === 'bracket' ? <WrWireStudioBracket key={selectedScope} data={data} league={selectedLeague} initialRoundId={initialRoundId} ownerFirst={Number(data.season) < Number(window.S?.nflState?.season || league?.season)} /> : <WrWireStudioPath key={selectedScope} data={data} ownerFirst={Number(data.season) < Number(window.S?.nflState?.season || league?.season)} />)}
                     <WrWireStudioSources notes={[...(data.notes || []), ...(data.message ? [data.message] : []), ...(data.checkedAt ? ['Checked ' + new Date(data.checkedAt).toLocaleString()] : [])]} sources={data.sources} />
                 </>}
             </>}
@@ -194,10 +194,19 @@ function WrWireStudioTeamName({ team, ownerFirst = false }) {
     return <>{primary || 'Opponent to be decided'}{secondary && secondary !== primary && <span className="wr-studio-team-owner">{secondary}</span>}</>;
 }
 
-function WrWireStudioBracket({ data, ownerFirst = false }) {
+function WrWireStudioBracket({ data, league, initialRoundId, ownerFirst = false }) {
     const rounds = data.rounds || [];
     const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
-    const [roundIndex, setRoundIndex] = React.useState(0);
+    const [roundIndex, setRoundIndex] = React.useState(() => Math.max(0, rounds.findIndex(round => round.id === initialRoundId)));
+    // Use the same weekly score subscription as Overview. Only official
+    // advancement can replace a weekly score with a final round total.
+    const live = window.App?.LeagueLiveScores;
+    const week = live?.currentWeek?.(league);
+    const liveRound = rounds.find(round => round.weeks?.includes(week));
+    const enabled = !!(liveRound && league && league.status !== 'complete' && window.S?.nflState?.season_type === 'regular'
+        && Number(window.S.nflState.season) === Number(league.season) && liveRound.games?.some(game => !game.winnerId)
+        && window.WrWirePlayoffs?.openingField?.(league, data));
+    const board = live?.useScores?.({ league, week, enabled });
     const [showAll, setShowAll] = React.useState(false);
     const [activeGame, setActiveGame] = React.useState(null);
     const index = Math.min(roundIndex, Math.max(0, rounds.length - 1));
@@ -222,29 +231,34 @@ function WrWireStudioBracket({ data, ownerFirst = false }) {
         <div className={'wr-studio-rounds' + (showAll ? ' is-overview' : ' is-focused')}>{rounds.map((round, i) => <section key={round.id || i} className="wr-studio-round" hidden={!showAll && index !== i} aria-label={round.label}>
             <header className={!showAll && rounds.length > 1 ? 'wr-wire-sr-only' : undefined}><h4>{round.label}</h4><small>{round.weeks?.length ? (round.weeks.length>1 ? 'Weeks ' : 'Week ') + round.weeks.join('–') : 'Week unverified'}</small></header>
             {round.byes?.length > 0 && <div className="wr-studio-byes"><strong>{data.provisional ? 'Current byes' : 'First-round byes'}{data.provisional && <small>Would enter {rounds[i + 1]?.label || 'the next round'}</small>}</strong><div>{round.byes.map(team => <span key={team.id}><WrWireStudioTeamName team={team} ownerFirst={ownerFirst} /></span>)}</div></div>}
-            <div className="wr-studio-round-games">{(round.games || []).map((game, n) => <article key={game.id || n} id={anchor(game.id)} tabIndex={-1} className={'wr-studio-bracket-game' + (activeGame?.id === String(game.id) ? ' is-selected' : '')} aria-label={`${round.label} game ${game.id || n + 1}`}>
-                <header className="wr-studio-game-heading"><span>Game {game.id || n + 1}</span>{!data.provisional && <span>{game.status === 'final' ? 'Final' : game.status === 'scheduled' ? 'Scheduled' : 'Awaiting verification'}</span>}</header>
-                {(game.teams || []).map((team, side) => {
-                    const source = game.fromGames?.find(item => item.side === side);
-                    const winner = !data.provisional && team.id != null && String(team.id) === String(game.winnerId);
-                    return <div className={'wr-studio-bracket-team' + (winner ? ' is-winner' : '')} key={team.id || 'side-' + side}>
-                        <span>{team.id == null && source ? <button className="wr-studio-feeder" type="button" onClick={() => follow(source.id)}>Winner of Game {source.id} <span aria-hidden="true">↗</span></button> : <WrWireStudioTeamName team={team} ownerFirst={ownerFirst} />}{winner && <small>Advanced</small>}</span>
-                        {!data.provisional && <strong>{format(team.points)}</strong>}
-                    </div>;
-                })}
-                {!data.provisional && game.status==='final' && game.legs?.length>1 && game.legs.every(leg=>leg.points?.length===2 && leg.points.every(Number.isFinite)) &&
-                    <details className="wr-studio-legs"><summary>Weekly scores</summary>
-                        <table><thead><tr><th scope="col">Team</th>{game.legs.map(leg=><th key={leg.week} scope="col">Wk {leg.week}</th>)}</tr></thead>
-                            <tbody>{game.teams.map((team,side)=><tr key={team.id}>
-                                <th scope="row"><WrWireStudioTeamName team={team} ownerFirst={ownerFirst} /></th>
-                                {game.legs.map(leg=><td key={leg.week}>{format(leg.points[side])}</td>)}
-                            </tr>)}</tbody>
-                        </table>
-                    </details>}
-                {game.note && !routineNotes.has(game.note) && <p className="wr-studio-game-note">{game.note}</p>}
-                {game.nextGames?.length > 0 && <footer className="wr-studio-bracket-links">{game.nextGames.map((next, j) => <button key={next.id + ':' + j} type="button" onClick={() => follow(next.id)}>Winner → {shortRound(next.label)} <span>Game {next.id} ↗</span></button>)}</footer>}
-                {!data.provisional && game.fromGames?.length > 0 && <details className="wr-studio-game-origins"><summary>Earlier games</summary>{game.fromGames.map((source, j) => <button key={source.id + ':' + j} type="button" onClick={() => follow(source.id)}>{source.label} · Game {source.id}</button>)}</details>}
-            </article>)}</div>
+            <div className="wr-studio-round-games">{(round.games || []).map((game, n) => {
+                const weekly = enabled && round === liveRound && window.App.OverviewPostseason?.livePair(game, round, board);
+                const status = weekly ? (weekly.stale ? 'Last available · ' : '') + 'Week ' + weekly.week
+                    : game.status === 'final' ? 'Final' : game.status === 'scheduled' ? 'Scheduled' : 'Awaiting verification';
+                return <article key={game.id || n} id={anchor(game.id)} tabIndex={-1} className={'wr-studio-bracket-game' + (activeGame?.id === String(game.id) ? ' is-selected' : '')} aria-label={`${round.label} game ${game.id || n + 1}`}>
+                    <header className="wr-studio-game-heading"><span>Game {game.id || n + 1}</span>{!data.provisional && <span>{status}</span>}</header>
+                    {(game.teams || []).map((team, side) => {
+                        const source = game.fromGames?.find(item => item.side === side);
+                        const winner = !data.provisional && team.id != null && String(team.id) === String(game.winnerId);
+                        return <div className={'wr-studio-bracket-team' + (winner ? ' is-winner' : '')} key={team.id || 'side-' + side}>
+                            <span>{team.id == null && source ? <button className="wr-studio-feeder" type="button" onClick={() => follow(source.id)}>Winner of Game {source.id} <span aria-hidden="true">↗</span></button> : <WrWireStudioTeamName team={team} ownerFirst={ownerFirst} />}{winner && <small>{round.label === 'Championship' ? 'Champion' : 'Advanced'}</small>}</span>
+                            {!data.provisional && <strong>{format(weekly ? weekly.points[side] : team.points)}</strong>}
+                        </div>;
+                    })}
+                    {!data.provisional && game.status==='final' && game.legs?.length>1 && game.legs.every(leg=>leg.points?.length===2 && leg.points.every(Number.isFinite)) &&
+                        <details className="wr-studio-legs"><summary>Weekly scores</summary>
+                            <table><thead><tr><th scope="col">Team</th>{game.legs.map(leg=><th key={leg.week} scope="col">Wk {leg.week}</th>)}</tr></thead>
+                                <tbody>{game.teams.map((team,side)=><tr key={team.id}>
+                                    <th scope="row"><WrWireStudioTeamName team={team} ownerFirst={ownerFirst} /></th>
+                                    {game.legs.map(leg=><td key={leg.week}>{format(leg.points[side])}</td>)}
+                                </tr>)}</tbody>
+                            </table>
+                        </details>}
+                    {game.note && !routineNotes.has(game.note) && <p className="wr-studio-game-note">{game.note}</p>}
+                    {game.nextGames?.length > 0 && <footer className="wr-studio-bracket-links">{game.nextGames.map((next, j) => <button key={next.id + ':' + j} type="button" onClick={() => follow(next.id)}>Winner → {shortRound(next.label)} <span>Game {next.id} ↗</span></button>)}</footer>}
+                    {!data.provisional && game.fromGames?.length > 0 && <details className="wr-studio-game-origins"><summary>Earlier games</summary>{game.fromGames.map((source, j) => <button key={source.id + ':' + j} type="button" onClick={() => follow(source.id)}>{source.label} · Game {source.id}</button>)}</details>}
+                </article>;
+            })}</div>
         </section>)}</div>
     </div>;
 }

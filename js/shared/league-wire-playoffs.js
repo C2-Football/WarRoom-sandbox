@@ -160,20 +160,23 @@
             const tooEarly = row => durationKnown && nfl?.season_type==='regular' && str(nfl.season)===season &&
                 weeks[Number(row.r)-1].at(-1)>Number(nfl.week);
             const openingTeams = new Set(main.filter(g => Number(g.r) === 1).flatMap(g => [rosterId(g.t1), rosterId(g.t2)]));
-            // Reseeded six-team draws can omit winner references. Reconstruct those
+            // Reseeded draws can omit winner references. Reconstruct those
             // edges from recorded winners only, never from a later appearance alone.
             const implicit = new Map();
-            if (slots === 6) {
+            if ([4,6,8].includes(slots)) {
                 const byRound = r => main.filter(game => Number(game.r) === r);
+                const openingSize = slots === 6 ? 4 : slots;
                 const byes = new Set();
-                let valid = byRound(1).length === 2 && byRound(2).length === 2 && byRound(3).length === 1
-                    && openingTeams.size === 4 && [...openingTeams].every(id => id && teams.has(id));
-                for (const round of [2, 3]) {
+                let valid = byRound(1).length * 2 === openingSize &&
+                    openingTeams.size === openingSize && [...openingTeams].every(id => id && teams.has(id));
+                for (let round = 2; round <= count; round++) {
                     const previous = byRound(round - 1), used = new Set();
-                    for (const game of byRound(round)) for (const side of ['t1', 't2']) {
+                    const current = byRound(round);
+                    if (current.length !== 2 ** (count - round)) valid = false;
+                    for (const game of current) for (const side of ['t1', 't2']) {
                         const direct = rosterId(game[side]), ref = reference(game, side);
                         if (!ref && !direct) continue;
-                        if (round === 2 && !ref && !openingTeams.has(direct)) {
+                        if (slots === 6 && round === 2 && !ref && !openingTeams.has(direct)) {
                             if (!teams.has(direct) || byes.has(direct)) valid = false;
                             byes.add(direct);
                             continue;
@@ -184,7 +187,7 @@
                         if (!ref) implicit.set(game.m + side, {w:source.m});
                     }
                 }
-                if (!valid || byes.size !== 2) return { ...result, status: 'unsupported', checkedAt: now(), message: 'The six-team championship path could not be verified.' };
+                if (!valid || byes.size !== slots - openingSize) return { ...result, status: 'unsupported', checkedAt: now(), message: 'The championship path could not be verified.' };
             }
             const inconsistentNodes = new Set();
             const resolve = (node, side) => {
@@ -198,7 +201,7 @@
                 if (!previous || Number(previous.r) >= Number(node.r)) { inconsistentNodes.add(str(node.m)); return null; }
                 if (tooEarly(previous)) return null;
                 const winner = rosterId(previous.w);
-                if (!winner) return slots !== 6 && direct && teams.has(direct) ? direct : null;
+                if (!winner) return null;
                 const entrants = ['t1', 't2'].map(priorSide => resolve(previous, priorSide));
                 if (!entrants.every(Boolean) || entrants[0] === entrants[1] || !entrants.includes(winner) || (direct && direct !== winner)) {
                     inconsistentNodes.add(str(node.m)); return null;
@@ -390,21 +393,60 @@
     }
     // The first round, including byes, is the field. Later elimination
     // games never change who qualified at the regular season cutoff.
-    function qualifiers(league, data, race) {
+    // Missing score details can make a draw partial without invalidating
+    // its opening entrants. Never treat a missing team as evidence of a loss.
+    function openingField(league, data) {
         const scope = root.App?.LeagueLiveScores?.scoreScope;
         const first = data?.rounds?.[0], slots = league?.settings?.playoff_teams;
-        if (!scope || !Array.isArray(league?.rosters) || league._portfolioStale || race?.remainingWeeks !== 0 ||
-            race.throughWeek !== league.settings?.playoff_week_start - 1 || race.slots !== slots ||
-            !Number.isInteger(slots) || slots < 2 || !Number.isInteger(league.settings.last_scored_leg) || league.settings.last_scored_leg < race.throughWeek ||
-            data?.status !== 'ready' || data.provisional !== false || !Array.isArray(data.league?.rosters) || scope(league) !== scope(data.league) ||
-            !Array.isArray(first?.byes) || !Array.isArray(first.games) ||
+        if (!scope || ![2,4,5,6,7,8].includes(slots) || !['ready','partial'].includes(data?.status) || data.provisional !== false ||
+            !Array.isArray(league.rosters) || league._portfolioStale || !Array.isArray(data.league?.rosters) ||
+            [league, data.league].some(l => l.rosters.some(t => !rosterId(t?.roster_id))) || scope(league) !== scope(data.league) ||
+            !Array.isArray(first?.byes) || first.byes.length !== 2 ** Math.ceil(Math.log2(slots)) - slots || !Array.isArray(first.games) ||
             first.games.some(g=>!Array.isArray(g?.teams) || g.teams.length !== 2)) return null;
         const entrants = first.byes.concat(first.games.flatMap(g=>g.teams));
         const owners = new Map(league.rosters.map(t=>[str(t.roster_id),t.owner_id]));
-        if (entrants.length !== slots || entrants.some(t=>!t?.id || !owners.has(str(t.id)) ||
-            (t.ownerId != null && str(t.ownerId) !== str(owners.get(str(t.id)))))) return null;
+        if (owners.size !== league.rosters.length || entrants.length !== slots || entrants.some(t=>!t?.id || !owners.has(str(t.id)) ||
+            str(t.ownerId ?? '') !== str(owners.get(str(t.id)) ?? ''))) return null;
         const field = new Set(entrants.map(t=>str(t.id)));
         return field.size === slots ? field : null;
     }
-    root.WrWirePlayoffs = { load, race, scenario, qualifiers };
+    function qualifiers(league, data, race) {
+        const settings = league?.settings;
+        if (data?.status !== 'ready' || race?.remainingWeeks !== 0 ||
+            race.throughWeek !== settings?.playoff_week_start - 1 || race.slots !== settings.playoff_teams ||
+            !Number.isInteger(settings.last_scored_leg) || settings.last_scored_leg < race.throughWeek) return null;
+        return openingField(league, data);
+    }
+    // The draw has roster IDs, not seed numbers. Label it only when the
+    // regular-season resolver and the actual opening pairs and byes agree.
+    function seedMap(data, ledger) {
+        const result = new Map(), league = data?.league, settings = league?.settings;
+        const app = root.App, scores = app?.LeagueLiveScores, resolver = app?.PlayoffSeeding;
+        if (!settings || !scores?.supported?.(league) || !resolver?.openingSeeds ||
+            app.Chopped?.isChopped?.(league) || league.type === 'chopped' || league.leagueSkin?.type === 'chopped') return result;
+        const throughWeek = settings.playoff_week_start - 1, slots = settings.playoff_teams;
+        const start = settings.start_week ?? 1, median = settings.league_average_match ?? 0;
+        const race = { throughWeek, slots, remainingWeeks: 0, futureDecisions: 0 };
+        if (!Number.isInteger(start) || start < 1 || throughWeek < start || settings.last_scored_leg > 18 ||
+            ![0,1].includes(median) || !qualifiers(league, data, race)) return result;
+        // An existing history can resolve head-to-head tiebreaks. Never
+        // request another season of matchups just to annotate the card.
+        if (ledger) {
+            race.rows = app.PlayoffOdds?.finalStandings?.({league, ledger, throughWeek})?.rows;
+        } else {
+            if (settings.last_scored_leg > throughWeek && !['post_season','complete'].includes(league.status)) return result;
+            const table = app.LeagueLiveStandings?.compute?.({league, week: settings.playoff_week_start});
+            const decisions = (throughWeek - start + 1) * (1 + median);
+            const rosters = new Map(league.rosters.map(r => [str(r.roster_id), r]));
+            if (!table?.officialRows?.every(row => row.wins + row.losses + row.ties === decisions &&
+                scores.standingTotals(league, row, rosters.get(str(row.rosterId)), throughWeek).source === 'posted')) return result;
+            race.rows = table.officialRows.map(row => ({...row, id: str(row.rosterId)}));
+        }
+        if (!race.rows) return result;
+        const plan = resolver.prepare({league, race, ledger});
+        const seeds = resolver.openingSeeds({league, race, ledger, plan, data});
+        seeds?.forEach((id, i) => result.set(str(id), i + 1));
+        return result;
+    }
+    root.WrWirePlayoffs = { load, race, scenario, openingField, qualifiers, seedMap };
 })(typeof window !== 'undefined' ? window : globalThis);

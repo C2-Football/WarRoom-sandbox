@@ -1371,6 +1371,16 @@
         const workspaceHeading = standardLeague && workspaceRoute.tab === 'targets'
             ? window.WR.LeagueWorkspaces.resolve('fa', workspaceOptions).label : workspaceRoute.label;
         const viewTab = workspaceRoute.tab;
+        // The full bracket is a detail over Overview. Journey keeps only the
+        // opaque Studio key in history, so Back restores the scorecard anchor.
+        const bracketScope = JSON.stringify(['overview-bracket', widgetAccountScope, sleeperUserId, gameDayScope]);
+        const [bracketStudio, setBracketStudio] = window.WR.Journey.useStudio(bracketScope, false);
+        const canOpenBracket = standardLeague && isCurrentYear && viewTab === 'dashboard' && typeof window.WrWireStudio === 'function';
+        const openOverviewBracket = (event, roundId) => {
+            const opener = event.currentTarget;
+            opener.focus({ preventScroll: true });
+            setBracketStudio({ scope: bracketScope, opener, roundId });
+        };
         const workspace = window.WR.LeagueWorkspaces.workspace(viewTab, workspaceOptions);
         const workspaceViews = window.WR.LeagueWorkspaces.views(workspace.id, workspaceOptions);
         const teamProfileOrigin = React.useRef(null);
@@ -2221,12 +2231,13 @@
             }
             if (leagueUsers.length) currentLeague.users = leagueUsers;
 
-            // Re-resolve myRosterData now that rosters may have changed
+            // A Sleeper roster slot can change owners between the Hub and
+            // hydration. Never carry the previous manager into the bracket.
             const freshMyRoster = provider.id === 'mfl' && currentLeague._mflFranchiseId
                 ? rosters.find(r => r.roster_id === currentLeague._mflFranchiseId)
-                : rosters.find(r => r.owner_id === sleeperUserId) || myRosterData;
-            if (freshMyRoster && freshMyRoster !== myRosterData) setMyRoster(freshMyRoster);
-            const myRoster = freshMyRoster || myRosterData;
+                : rosters.find(r => sleeperUserId != null && r.owner_id === sleeperUserId);
+            const myRoster = freshMyRoster || (provider.id === 'sleeper' ? null : myRosterData);
+            setMyRoster(myRoster);
 
             setStatsData(stats);
             setProjectionsData(projections);
@@ -2368,7 +2379,7 @@
                     playerStats: window.S.playerStats,
                     tradedPicks: tradedPicks || [],
                     rosters: currentLeague.rosters || [],
-                    myRosterId: myRosterData?.roster_id || null,
+                    myRosterId: myRoster?.roster_id ?? null,
                     lastUpdated: Date.now(),
                 });
 
@@ -2951,6 +2962,7 @@
                 overview={overview}
                 sportsOverview={overview && standardLeague && isCurrentYear}
                 weeklyView={weeklyView}
+                onOpenBracket={canOpenBracket ? openOverviewBracket : undefined}
                 activeDraft={headerDraftInfo}
                 onOpenTeam={openLeagueTeam}
                 selectedWidgets={overview || widgetLayoutScope === widgetAccountScope ? widgets : loadWidgetLayout()}
@@ -3004,13 +3016,21 @@
         if (profileEntry?.rosterId != null && String(profileTeam?.rosterId) !== String(profileEntry.rosterId)) {
             profileTeam = teamForRoster(profileEntry.rosterId);
         }
-        const showLeagueOverview = isCurrentYear && leagueSkin?.phase === 'in_season';
-        const weeklyOverview = showLeagueOverview && (standardLeague || alexPhone) ? finishedPlayersTarget => (
+        // Sleeper can mark a live fantasy playoff as post_season. Its
+        // generic offseason skin should not remove the in-progress matchup.
+        const playoffWeek = standardLeague && currentLeague?.status === 'post_season'
+            && window.S?.nflState?.season_type === 'regular'
+            && Number(window.S.nflState.season) === Number(currentLeague.season)
+            && window.App.OverviewPostseason.eligible(currentLeague, leagueSkin, myRoster?.roster_id)
+            && window.App.PlayoffSeeding.roundWeeks(currentLeague.settings)?.flat()
+                .includes(window.App.LeagueLiveScores.currentWeek(currentLeague));
+        const showLeagueOverview = isCurrentYear && (leagueSkin?.phase === 'in_season' || playoffWeek);
+        const weeklyOverview = showLeagueOverview && (standardLeague || alexPhone) ? (finishedPlayersTarget, onPlayoffLedger) => (
             <div className="mc-overview"><LeagueCentralTabLazy currentLeague={currentLeague} leagueSkin={leagueSkin}
                 myRoster={myRoster} playersData={playersData} statsData={statsData} priorData={stats2025Data}
                 standings={standings} transactions={transactions} sleeperUserId={sleeperUserId}
                 getOwnerName={standardLeague ? id => standings.find(team => String(team.rosterId) === String(id))?.teamName || getOwnerName(id) : getOwnerName}
-                getPlayerName={getPlayerName} timeAgo={timeAgo} setActiveTab={setActiveTab} onOpenTeam={openLeagueTeam} overview={true} sportsOverview={standardLeague} finishedPlayersTarget={finishedPlayersTarget} /></div>
+                getPlayerName={getPlayerName} timeAgo={timeAgo} setActiveTab={setActiveTab} onOpenTeam={openLeagueTeam} overview={true} sportsOverview={standardLeague} finishedPlayersTarget={finishedPlayersTarget} onPlayoffLedger={onPlayoffLedger} /></div>
         ) : null;
         const competitionYear = Number(currentLeague?.season) || currentSeason;
         const differentCompetitionYear = standardLeague && timeYear !== competitionYear;
@@ -3667,6 +3687,11 @@
                         {workspaceViews.map(view => <button type="button" key={view.tab} aria-current={viewTab === view.tab ? 'page' : undefined} onClick={() => setActiveTab(view.tab)}>{view.label}</button>)}
                     </nav>}
                 </header>
+                {canOpenBracket && bracketStudio?.scope === bracketScope && (
+                    <window.WrWireStudio key={bracketScope} league={currentLeague} initialTab="bracket"
+                        initialRoundId={bracketStudio.roundId} returnFocus={bracketStudio.opener}
+                        onClose={() => setBracketStudio(null)} />
+                )}
                 {/* Phones open The Wire from the command menu. */}
                 {!['dashboard', 'lenses'].includes(viewTab) && (!alexPhone || viewTab === 'wire') && <div className="wr-league-wire-entry">{typeof window.WrLeagueWire === 'function' && (
                     <window.WrLeagueWire

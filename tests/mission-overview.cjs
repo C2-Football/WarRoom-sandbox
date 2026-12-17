@@ -142,8 +142,33 @@ test('the proactive section is rendered above full scoreboard and outside dashbo
     assert(!overview.includes('<details'));
 });
 
+test('weekly Overview remains mounted during the current league playoff schedule only', () => {
+    const begin = detailSource.indexOf('const playoffWeek =');
+    const end = detailSource.indexOf('const weeklyOverview =',begin);
+    assert(begin > 0 && end > begin);
+    const window = { App: {}, S: {} };
+    for (const file of ['league-live-scores','league-wire-portfolio','wire-field-seeding','overview-postseason']) {
+        vm.runInNewContext(fs.readFileSync('js/shared/'+file+'.js','utf8'), {window});
+    }
+    const league = {league_id:'fixture',season:'2026',status:'post_season',rosters:[{roster_id:1}],
+        settings:{playoff_week_start:15,playoff_teams:6,playoff_round_type:0}};
+    function weekly({week=16, season='2026', season_type='regular', currentLeague=league, ...options}={}) {
+        window.S.nflState = {season,season_type,week};
+        return !!vm.runInNewContext(detailSource.slice(begin,end)+'showLeagueOverview;', {
+            window, currentLeague, standardLeague:true, isCurrentYear:true, leagueSkin:{phase:'offseason'}, myRoster:league.rosters[0], ...options
+        });
+    }
+    assert.equal(weekly({currentLeague:{...league,status:'in_season'},leagueSkin:{phase:'in_season'},week:7}),true);
+    assert.equal(weekly(),true);
+    assert.equal(weekly({week:18,currentLeague:{...league,settings:{...league.settings,playoff_round_type:1}}}),true);
+    for (const denied of [{week:14},{week:18},{season_type:'post'},{season:2027},{isCurrentYear:false},
+        {standardLeague:false},{leagueSkin:{type:'chopped'}},{currentLeague:{...league,status:'complete'}},
+        {currentLeague:{...league,_mfl:true}},{currentLeague:{...league,settings:{...league.settings,playoff_round_type:9}}}]) {
+        assert.equal(weekly(denied),false,JSON.stringify(denied));
+    }
+});
+
 test('standard league Overview shares weekly decisions across widths and preserves the curated dashboard and saved Lenses',()=>{
-    assert.match(detailSource, /showLeagueOverview = isCurrentYear && leagueSkin\?\.phase === 'in_season'/);
     assert.match(detailSource, /sportsOverview=\{overview && standardLeague && isCurrentYear\}/);
     assert.match(detailSource, /weeklyOverview = showLeagueOverview && \(standardLeague \|\| alexPhone\)/);
     assert.match(detailSource, /viewTab === 'lenses' \? dashboardEl\(selectedWidgets\) : standardLeague \? dashboardEl\(overviewWidgets, true, weeklyOverview\)/);

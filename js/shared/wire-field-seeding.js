@@ -271,7 +271,7 @@
     }
     // The provider owns the actual draw. Compare it to the same edition's
     // standings without using a provider assignment to seed a simulation.
-    function compareOpening({league, race, ledger, plan, data}) {
+    function assessOpening({league, race, ledger, plan, data}) {
         const first = data?.rounds?.[0], seeds = plan?.current?.seeds, byes = plan?.bracket?.byes;
         const provider = data?.league;
         const closed = data?.provisional === false && race?.remainingWeeks === 0 &&
@@ -307,7 +307,7 @@
         const sleeper = first.byes.map(t => [String(t.id)]).concat(first.games.map(g => g.teams.map(t => String(t.id))));
         const diff = (a,b) => a.filter(pair => !b.some(other => pair.length === other.length && pair.every(id => other.includes(id))));
         const changed = diff(hq, sleeper);
-        if (!changed.length) return null;
+        if (!changed.length) return {seeds};
         const involved = new Set(changed.flat());
         const evidence = [];
         // Report the league's actual two-way tiebreak, without attributing
@@ -337,7 +337,15 @@
                 comparison.divisionSwap = {winner:names.get(winner), wildcard:names.get(other)};
             }
         }
-        return comparison;
+        return {comparison};
     }
-    App.PlayoffSeeding = root.WrWireFieldSeeding = {compareOpening, prepare, formatHold, isCtb, ctbRule, roundWeeks, rate, balanced};
+    // A missing comparison can mean either verified agreement or unavailable
+    // evidence. Only the former can supply seed labels for a published draw.
+    function compareOpening(input) {
+        return assessOpening(input)?.comparison || null;
+    }
+    function openingSeeds(input) {
+        return assessOpening(input)?.seeds || null;
+    }
+    App.PlayoffSeeding = root.WrWireFieldSeeding = {compareOpening, openingSeeds, prepare, formatHold, isCtb, ctbRule, roundWeeks, rate, balanced};
 })(typeof window !== 'undefined' ? window : globalThis);
