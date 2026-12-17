@@ -208,6 +208,16 @@
                 }
                 return winner;
             };
+            // A contradictory elimination invalidates every dependent round.
+            // Placement results and provisional future assignments do not count.
+            for (const node of main) {
+                if (provisional || tooEarly(node) || node.l == null) continue;
+                const loser = rosterId(node.l), winner = rosterId(node.w);
+                const pair = ['t1', 't2'].map(side => resolve(node, side));
+                if (!winner || !loser || winner === loser || (pair.every(Boolean) && !pair.includes(loser))) {
+                    return { ...result, status: 'unsupported', checkedAt: now(), message: 'The playoff result could not be verified.' };
+                }
+            }
             if (!durationKnown) notes.push('The round dates could not be verified. Only official advancement is available.');
             notes.push('Advancement comes from Sleeper’s championship bracket. Placement and consolation games are excluded; roster IDs are not seeds.');
             const weeksByRound = new Map(Array.from({ length: count }, (_, i) => [i + 1, durationKnown ? weeks[i] : []]));

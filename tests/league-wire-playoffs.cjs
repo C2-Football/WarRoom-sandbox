@@ -171,6 +171,17 @@ const fixture = (id = '123456789', season = '2025') => {
         assert.equal(rejected.status,'unsupported',kind);
         assert(!rejected.paths.some(p => p.champion));
     }
+    for (const [id,loser] of [[6,1],[1,6],[1,1]]) {
+        const broken = fixture();
+        broken.bracket.find(g => g.m===id).l=loser;
+        const rejected = await makeApi().load(broken);
+        assert.equal(rejected.status,'unsupported');
+        assert(!rejected.paths.some(p=>p.champion));
+        assert(!broken.calls.some(c=>c.url.includes('/matchups/')));
+    }
+    const placementOnly=fixture();
+    placementOnly.bracket.find(g=>g.p===3).l=6;
+    assert.equal((await makeApi().load(placementOnly)).status,'ready');
     const conflicting = fixture();
     conflicting.bracket.find(n => n.p === 1).t1 = 4;
     conflicting.bracket.find(n => n.p === 1).w = 4;

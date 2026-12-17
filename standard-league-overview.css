@@ -227,3 +227,10 @@
     .sports-postseason .sports-postseason-team .league-sports-mark { width: 24px; }
     .sports-postseason-points { font-size: 1rem; }
 }
+/* Preserve readable team names when browser text scaling crowds a narrow card. */
+@container postseason (max-width: 13rem) {
+    .sports-postseason-team { flex-wrap: wrap; }
+    .sports-postseason-team .sports-postseason-name { flex: 1; }
+    .sports-postseason-team .sports-postseason-points { flex-basis: 100%; text-align: end; }
+    .sports-postseason-team + .sports-postseason-team { border-top: 1px solid var(--ov-line); padding-top: 8px; }
+}
