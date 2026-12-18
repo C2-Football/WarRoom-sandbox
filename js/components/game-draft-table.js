@@ -63,7 +63,7 @@
                         columns.map((values, i) => h('td', { key: rows[i].id }, values.get(label) ?? '—'))))),
                     comparing && h('tfoot', null, h('tr', null, h('td', null),
                         rows.map(row => h('td', { key: row.id }, h('button', { type: 'button', 'aria-label': 'Remove ' + row.name + ' from comparison', onClick: () => onRemove(row) }, 'Remove'))))))),
-            h('small', null, profiles[0].scoringPeriod + ' · Reference scoring'));
+            profiles[0].scoringPeriod && h('small', null, profiles[0].scoringPeriod + ' · Reference scoring'));
     }
     function comparisonCards({ rows, columns, scoutingForRow, onSelect, onRemove, compactTools }) {
         if (compactTools) return draftMeasures(rows, scoutingForRow, onSelect, onRemove);
@@ -74,7 +74,7 @@
     }
     // Reuses the draft comparison on a roster/lineup without mounting a board.
     // Values always come from this render's authorized rows, never storage.
-    function GamePlayerComparison({ rows = [], columns = [], scoutingForRow, workspaceKey = '', onSelect, title = 'Compare players', selectedIds, onChange, showPicker = true, emptyMessage = 'Choose two or three players to compare the same game measures side by side.' }) {
+    function GamePlayerComparison({ rows = [], columns = [], scoutingForRow, compactTools = false, workspaceKey = '', onSelect, title = 'Compare players', selectedIds, onChange, showPicker = true, emptyMessage = 'Choose two or three players to compare the same game measures side by side.' }) {
         const key = storageKey('research', workspaceKey);
         const [saved, setSaved] = React.useState(() => ({ key, value: readSaved(key, research, {}) }));
         const value = saved.key === key ? saved.value : readSaved(key, research, {});
@@ -94,7 +94,7 @@
                 showPicker && h('details', { className: 'game-player-comparison-picker' }, h('summary', null, ids.length ? 'Change players' : 'Choose up to three players'),
                     h('div', null, rows.map(row => h('button', { key: row.id, type: 'button', 'aria-label': `Compare ${row.name}`, 'aria-pressed': ids.includes(String(row.id)), disabled: !ids.includes(String(row.id)) && ids.length >= 3, onClick: () => toggle(row) }, row.name, h('small', null, row.position))))),
                 ids.length > selected.length && h('p', { role: 'status' }, 'Some selections are outside this view. ', h('button', { type: 'button', onClick: () => change(selected.map(row => String(row.id))) }, 'Remove selections outside this view')),
-                selected.length ? comparisonCards({ rows: selected, columns, scoutingForRow, onSelect, onRemove: row => { toggle(row); setFocusHeading(true); } }) : emptyMessage && h('p', { className: 'game-draft-context' }, emptyMessage)));
+                selected.length ? comparisonCards({ rows: selected, columns, scoutingForRow, compactTools, onSelect, onRemove: row => { toggle(row); setFocusHeading(true); } }) : emptyMessage && h('p', { className: 'game-draft-context' }, emptyMessage)));
     }
     function viewRows(rows, { query = '', position = '', positions = [], queueOnly = false, queuedIds = [], showDrafted = false, sortKey = 'rank', direction = 'asc', columns = [] } = {}) {
         const queue = new Set(Array.from(queuedIds, String)), term = text(query.trim());

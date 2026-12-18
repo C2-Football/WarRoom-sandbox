@@ -440,3 +440,25 @@
   .tl-root.tl-play .tl-wire-report .tl-dossier-title { position:static; margin-bottom:6px; padding:6px 0; }
   .tl-root.tl-play .tl-waiver-player .tl-wire-read { display:block; }
 }
+
+/* Roster, waiver and lineup decisions use the same player report. */
+.tl-root.tl-play dialog.tl-roster-dossier.tl-action-dialog { position:fixed; inset:0; margin:auto; overscroll-behavior:contain; }
+.tl-root.tl-play dialog.tl-roster-dossier:not([open]) { display:none; }
+.tl-root.tl-play .tl-rating-key { color:#c6d9d4; font-size:14px; line-height:1.45; }
+.tl-root.tl-play .tl-rating-key summary { padding:12px 0; cursor:pointer; }
+.tl-root.tl-play .tl-rating-key p { margin:0 0 12px; max-width:54ch; }
+.tl-root.tl-play .tl-roster-comparison .game-draft-comparison { padding:8px; }
+.tl-root.tl-play .tl-roster-comparison .game-draft-measures :is(th,td) { overflow-wrap:anywhere; }
+.tl-root.tl-play .tl-roster-comparison .game-draft-measures button { min-height:44px; padding:4px 2px; overflow-wrap:anywhere; }
+.tl-root.tl-play .tl-roster-comparison .game-draft-measures .game-draft-position { display:block; width:max-content; max-width:100%; margin:auto; }
+.tl-root.tl-play .tl-waiver-award { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 12px; font-size:16px; padding:8px 0; overflow-wrap:anywhere; }
+.tl-root.tl-play .tl-waiver-award b { color:var(--mint); font-variant-numeric:tabular-nums; }
+.tl-root.tl-play .tl-waiver-award span { grid-column:1/-1; color:#c6d9d4; font-size:14px; }
+.tl-root.tl-play .tl-waiver-receipt.is-compact { padding:12px 14px; margin-bottom:12px; }
+.tl-root.tl-play .tl-waiver-receipt.is-compact .tl-card-title { margin:0; }
+.tl-root.tl-play .tl-roster-layout .tl-lineup-row .tl-lineup-ppg .tl-ppg-estimate {
+  display:block; font-size:11px; line-height:1.2; text-transform:none; letter-spacing:0; color:#c6d9d4;
+}
+.tl-root.tl-play .tl-roster-comparison .game-draft-measures table[data-columns="3"] { min-width:310px; }
+.tl-root.tl-play .tl-roster-comparison .game-draft-measures table[data-columns="3"] tr > :first-child { width:22%; }
+.tl-root.tl-play .tl-roster-comparison .game-draft-position { padding-inline:6px; }

@@ -830,6 +830,17 @@
         return next;
     }
 
+    // Read-only first playback. A saved result must not change the table, reveal
+    // the champion or charge an unseen game against the displayed weeks left.
+    function visibleSeason(state, throughWeek) {
+        if (throughWeek === undefined || throughWeek === Infinity) return state;
+        const cutoff = Number.isInteger(throughWeek) ? Math.max(0, throughWeek) : 0;
+        const finalizedWeeks = state.finalizedWeeks.filter(row => row.week <= cutoff);
+        if (finalizedWeeks.length === state.finalizedWeeks.length) return state;
+        return { ...state, currentWeek: Math.min(state.currentWeek, cutoff + 1), phase: 'season',
+            weekStage: 'ready', finalizedWeeks, championTeamId: null, yearsRevealed: false };
+    }
+
     function computeStandings(state) {
         const table = new Map(state.teams.map((team) => [team.teamId, {
             teamId: team.teamId, wins: 0, losses: 0, ties: 0, allPlayWins: 0, allPlayLosses: 0, pointsFor: 0, pointsAgainst: 0,
@@ -1046,7 +1057,12 @@
                 ...rememberRosterMilestones({ ...remembered, waiverClaimsLanded: (remembered.waiverClaimsLanded || 0) + 1 }, state.settings, [...afterDrop, entry], [], [], state.yearsRevealed === true),
                 ...(faab ? { faabRemaining: (item.faabRemaining ?? 0) - bidAmount } : {}),
             } : item));
-            awards.push({ week, identity: card.identity, name: card.name, winnerTeamId: team.teamId, contenderTeamIds: [...new Set(ordered.filter(item => item.addIdentity === card.identity).map(item => item.teamId))] });
+            awards.push({
+                week, identity: card.identity, name: card.name, winnerTeamId: team.teamId,
+                ...(faab ? { winningBid: bidAmount } : {}),
+                ...(dropEntry ? { dropName: dropEntry.name } : {}),
+                contenderTeamIds: [...new Set(ordered.filter(item => item.addIdentity === card.identity).map(item => item.teamId))],
+            });
             taken.add(card.identity);
             if (dropEntry) taken.delete(dropEntry.identity);
             settled(`${team.name} lands ${card.name}${faab ? ` ($${bidAmount})` : ""}${dropEntry ? `, drops ${dropEntry.name}` : ""}`);
@@ -1588,7 +1604,16 @@
             schedule,
             finalizedWeeks,
             pendingClaims,
-            waiverResults: Array.isArray(raw.waiverResults) ? raw.waiverResults.filter(item => item && Number.isInteger(item.week) && item.week > 0 && item.week <= 19 && typeof item.identity === 'string' && typeof item.name === 'string' && teams.some(team => team.teamId === item.winnerTeamId) && Array.isArray(item.contenderTeamIds)).map(item => ({ week: item.week, identity: item.identity, name: item.name, winnerTeamId: item.winnerTeamId, contenderTeamIds: [...new Set(item.contenderTeamIds.filter(id => teams.some(team => team.teamId === id)))] })) : [],
+            waiverResults: Array.isArray(raw.waiverResults) ? raw.waiverResults.filter(item =>
+                item && Number.isInteger(item.week) && item.week > 0 && item.week <= 19
+                && typeof item.identity === 'string' && typeof item.name === 'string'
+                && teams.some(team => team.teamId === item.winnerTeamId) && Array.isArray(item.contenderTeamIds)
+            ).map(item => ({
+                week: item.week, identity: item.identity, name: item.name, winnerTeamId: item.winnerTeamId,
+                ...(Number.isSafeInteger(item.winningBid) && item.winningBid >= 0 ? { winningBid: item.winningBid } : {}),
+                ...(typeof item.dropName === 'string' && item.dropName ? { dropName: item.dropName } : {}),
+                contenderTeamIds: [...new Set(item.contenderTeamIds.filter(id => teams.some(team => team.teamId === id)))],
+            })) : [],
             trades,
             activity,
             rivalMessages: App.TimeLeagueRivals?.normalizeMessages(raw.rivalMessages, teams) || [],
@@ -1634,7 +1659,7 @@
         DRAFT_PICK_SECONDS, DRAFT_AI_SECONDS, draftSettings, startDraft, pauseDraft, resumeDraft, configureDraft, expireDraftClock,
         auctionMaxBid, auctionCanBid, auctionCanClose, nominateAuctionPlayer, bidAuctionPlayer, closeAuction,
         positionIsStartable, applyDraftPick, setEntrySlot, autoFillLineup, lineupProblems, weekParticipation, lineupReadiness,
-        finalizeCurrentWeek, computeStandings, freeAgents, waiverClaimProblem, submitWaiverClaim, cancelWaiverClaim, publicActivityEvent, activityForDisplay,
+        finalizeCurrentWeek, visibleSeason, computeStandings, freeAgents, waiverClaimProblem, submitWaiverClaim, cancelWaiverClaim, publicActivityEvent, activityForDisplay,
         playoffCount, seasonEndWeek, playoffPairs, startPlayoffs, processWaivers, waiverDropProblem, waiverLandingSlot, waiverSeason, waiverPreview, rosterFeasibility, planningRecovery, reopenPlanning, tradeProblem, proposeTrade, respondToTrade, deferTrade, normalizeTimeLeague, normalizePublicTimeLeague,
     };
     App.TimeLeagueEngine = api;

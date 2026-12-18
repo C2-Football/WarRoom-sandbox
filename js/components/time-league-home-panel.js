@@ -181,13 +181,7 @@
         const viewport = window.WR?.useViewport?.();
         // Never derive a playoff pair, a record or a recap from the week the
         // player is still watching, even when the save has already advanced.
-        const visible = useMemo(() => {
-            const cutoff = throughWeek === undefined ? Infinity : Number.isInteger(throughWeek) ? throughWeek : 0;
-            const weeks = league.finalizedWeeks.filter(row => row.week <= cutoff);
-            if (weeks.length === league.finalizedWeeks.length) return league;
-            return { ...league, currentWeek: Math.min(league.currentWeek, cutoff + 1), phase: 'season', weekStage: 'ready',
-                finalizedWeeks: weeks, championTeamId: null, yearsRevealed: false };
-        }, [league, throughWeek]);
+        const visible = useMemo(() => Engine.visibleSeason(league, throughWeek), [league, throughWeek]);
         const standings = useMemo(() => Engine.computeStandings(visible), [visible]);
         const teams = new Map(visible.teams.map(team => [team.teamId, team]));
         const myTeam = teams.get(seatTeamId) || visible.teams.find(team => team.manager === 'human') || visible.teams[0];

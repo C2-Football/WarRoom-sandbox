@@ -6,6 +6,7 @@
 (function () {
     'use strict';
     const { useMemo, useState } = React;
+    const useCommit = React.useLayoutEffect || React.useEffect;
     const h = React.createElement;
 
     const Roster = window.App.TimeLeagueRoster;
@@ -60,10 +61,7 @@
         && h('span', { className: 'tl-player-remaining tl-archive-balance', title: 'Unused historical games can outnumber the weeks left in this season.' },
             h('small', null, 'Unused archive pts'), h('strong', null, fmt1(read.remainingPoints)));
 
-    // The same completed-game denominator and current-week clue travel with a
-    // player through the roster, replacement chooser, and free-agent wire.
-    function PlayerSignals({ league, entry, cards, logIndex, eraFactors, throughWeek, className = '', read: suppliedRead, omitRemaining = false }) {
-        const read = suppliedRead || scoutingRead(league, entry, cards, logIndex, eraFactors, throughWeek);
+    function averageRead(league, entry, cards, logIndex, eraFactors, throughWeek, read) {
         const research = league.settings.hiddenYears && !league.yearsRevealed ? window.App.TimeLeagueHiddenYears?.read(league, entry, cards, logIndex, throughWeek, eraFactors) : null;
         const year = identifiedYearFromRead(league, research);
         const estimated = read.average == null && Number.isFinite(research?.estimatedAverage);
@@ -72,9 +70,21 @@
         const averageTitle = estimated
             ? `Archive estimate ${year == null ? 'across the possible years' : `for the identified ${year} season`}. ${research.candidates.every(row => row.basis === 'league scoring') ? 'Your league scoring' : 'Reference scoring'}; no completed Vault games yet.`
             : `Average points per recorded completed Vault game in your league scoring, including bench games and observed games before acquisition. ${averageLabel}.`;
-        const averageBasis = estimated && !research.candidates.every(row => row.basis === 'league scoring')
-            ? research.candidates.every(row => row.basis === 'reference scoring') ? 'Archive estimate · Reference scoring' : 'Archive estimate · Mixed scoring'
-            : null;
+        const basis = estimated && !research.candidates.every(row => row.basis === 'league scoring')
+            ? research.candidates.every(row => row.basis === 'reference scoring') ? 'Reference scoring' : 'Mixed scoring' : null;
+        const averageBasis = basis ? `Archive estimate · ${basis}` : null;
+        return { estimated, average, averageLabel, averageTitle, averageBasis, basis };
+    }
+    function RatingKey() {
+        return h('details', { className: 'tl-rating-key' }, h('summary', null, 'Star ratings'),
+            h('p', null, 'Stars rank a game within that player’s season. PPG uses completed Vault games in league scoring. An estimate uses possible historical seasons.'));
+    }
+
+    // The same completed-game denominator and current-week clue travel with a
+    // player through the roster, replacement chooser, and free-agent wire.
+    function PlayerSignals({ league, entry, cards, logIndex, eraFactors, throughWeek, className = '', read: suppliedRead, averageView, omitRemaining = false }) {
+        const read = suppliedRead || scoutingRead(league, entry, cards, logIndex, eraFactors, throughWeek);
+        const { estimated, average, averageLabel, averageTitle, averageBasis } = averageView || averageRead(league, entry, cards, logIndex, eraFactors, throughWeek, read);
         let outlook = 'Unavailable', outlookLabel = `W${league.currentWeek} game rating`, outlookTitle = 'The current game report is unavailable.';
         if (read.status === 'sealed') { outlook = 'Sealed'; outlookTitle = 'Game ratings open after the season reveal.'; }
         else if (read.status === 'complete') { outlook = 'Complete'; outlookLabel = 'Vault season'; outlookTitle = 'This Vault season is complete.'; }
@@ -155,11 +165,8 @@
     function PlayerScoutingCard({ league, entry, cards, archiveCards, logIndex, eraFactors, throughWeek, onClose, onMove }) {
         const [chosenTab, setChosenTab] = useState(null);
         const read = scoutingRead(league, entry, cards, logIndex, eraFactors, throughWeek);
-        const weeklyAdvice = read.status === 'ready' && read.currentAvailable === false
-            ? 'Bench this week. A player without a game will score zero.'
-            : read.status === 'ready' && read.currentStars != null
-                ? `Vault W${league.currentWeek} stars rank this game within the player’s own historical season.`
-                : read.status === 'sealed' ? 'Game clue sealed' : read.status === 'awaiting-week' ? 'Awaiting a current game clue' : null;
+        const missingGame = read.status === 'ready' && read.currentAvailable === false;
+        const compareOptions = onMove && read.status === 'ready' && (missingGame || (read.currentStars != null && read.currentStars <= 2));
         const concealed = league.settings.hiddenYears && !league.yearsRevealed;
         const year = league.seasonsRevealed ? concealed ? read.identifiedYear ?? identifiedYear(league, entry, cards, logIndex, eraFactors, throughWeek) : entry.drawnSeason : null;
         const reports = [...(year == null ? [] : [['season', 'Season games']]), ['vault', 'Vault games'], ...(concealed ? [['research', 'Year clues']] : [])];
@@ -184,9 +191,9 @@
                 h('div', null, h('h2', null, entry.name), h('strong', { className: `tl-scouting-year${year != null ? ' is-known' : ''}` }, year ?? (league.seasonsRevealed ? yearLabel(league, entry, cards, logIndex, eraFactors, throughWeek) : 'Sealed edition'))),
                 h('button', { type: 'button', className: 'tl-btn', onClick: onClose, 'aria-label': 'Close player history' }, 'Close')),
             h(PlayerSignals, { league, entry, cards, logIndex, eraFactors, throughWeek, className: 'tl-dossier-signals' }),
-            weeklyAdvice && h('section', { className: 'tl-lineup-guidance', 'aria-label': 'Start or bench guidance' },
-                h('span', null, weeklyAdvice),
-                onMove && read.status === 'ready' && (read.currentAvailable === false || read.currentStars != null && read.currentStars <= 2) && h('button', {
+            (missingGame || compareOptions) && h('section', { className: 'tl-lineup-guidance', 'aria-label': 'Start or bench guidance' },
+                missingGame && h('span', null, 'Bench this week. A player without a game will score zero.'),
+                compareOptions && h('button', {
                     type: 'button', className: 'tl-btn', 'aria-label': `Review lineup options for ${entry.name}`, onClick: onMove,
                 }, 'Compare replacements')),
             h('div', { className: 'tl-scouting-season-meta' },
@@ -202,6 +209,7 @@
             league.seasonsRevealed && tab === 'vault' && h('section', { className: 'tl-player-card-section', 'aria-label': 'Completed Vault games' },
                 completed.length ? h(SeasonGameTable, { entry, rows: completed, historical: false, label: 'Completed Vault game log · Future weeks stay sealed' }) : h('p', { className: 'tl-hint' }, 'No completed games yet.')),
             league.seasonsRevealed && tab === 'research' && h(HiddenYearResearch, { league, entry, cards, logIndex, eraFactors, throughWeek }),
+            read.currentStars != null && h(RatingKey),
             (fields.length > 0 || history?.seasons.length > 0 || selectedSeason) && h('details', { className: 'tl-player-background' }, h('summary', null, 'Player background & earlier seasons'),
                 selectedSeason && h('div', { className: 'tl-archive-stats tl-archive-season-scope' },
                     stat(selectedSeason.sourceWeekKind ? 'Recorded GP' : 'Archive GP · W1–14', selectedSeason.recordedGames ?? selectedSeason.games),
@@ -253,17 +261,23 @@
 
     function WaiverBatchReceipt({ league, team, onNavigate, compact = false }) {
         const currentRecovery = league.planningRecoveryWeek === league.currentWeek;
-        const week = currentRecovery ? league.currentWeek : ['claims', 'postgame'].includes(league.weekStage) ? league.currentWeek - 1 : league.currentWeek;
+        const week = (currentRecovery || league.inPlayback) ? league.currentWeek : ['claims', 'postgame'].includes(league.weekStage) ? league.currentWeek - 1 : league.currentWeek;
         const recoveryWeek = league.planningRecoveryWeek === week;
         const label = recoveryWeek ? `Week ${week} waiver results` : 'Latest waiver batch';
         const awards = (league.waiverResults || []).filter(row => row.week === week);
         const ownAwards = awards.filter(row => row.winnerTeamId === team.teamId);
         const contested = awards.filter(row => row.winnerTeamId !== team.teamId && row.contenderTeamIds.includes(team.teamId));
         const record = Engine.activityForDisplay(league).filter(event => event.kind === 'waiver' && event.week === week);
-        if (week < 1 || (!awards.length && !record.length)) return null;
+        if (week < 1 || (!awards.length && !record.length) || (compact && !ownAwards.length && !contested.length)) return null;
         return h('section', { className: `tl-card tl-waiver-receipt${compact ? ' is-compact' : ''}`, 'aria-label': label },
             h('div', { className: 'tl-card-title' }, h('span', null, label), h('small', null, `W${week}`)),
-            ownAwards.length ? h('p', { className: 'tl-acq-help' }, `Added ${ownAwards.map(row => row.name).join(', ')}.`) : h('p', { className: 'tl-acq-help' }, recoveryWeek ? 'No additions recorded for your team this week.' : 'No additions recorded for your team in this batch.'),
+            ownAwards.map(row => h('div', { key: row.identity, className: 'tl-waiver-award' },
+                h('strong', null, `Added ${row.name}`),
+                Number.isInteger(row.winningBid) && h('b', null, `$${row.winningBid}`),
+                row.dropName && h('span', null, `Dropped ${row.dropName}`))),
+            !ownAwards.length && !contested.length && h('p', { className: 'tl-acq-help' }, 'No additions for your team.'),
+            ownAwards.length > 0 && league.settings.waiverMode === 'faab' && Number.isInteger(team.faabRemaining)
+                && h('p', { className: 'tl-acq-help' }, `FAAB balance $${team.faabRemaining}`),
             contested.map(row => h('p', { key: row.identity, className: 'tl-acq-help' }, `${row.name} went to ${league.teams.find(item => item.teamId === row.winnerTeamId)?.name || 'another manager'}.`)),
             !compact && record.length > 0 && h('details', null, h('summary', null, 'Recorded league waiver activity'),
                 h('ul', { className: 'tl-waiver-record', tabIndex: 0, 'aria-label': 'Recorded waiver activity' }, record.map(event => h('li', { key: event.id }, event.message)))),
@@ -306,8 +320,11 @@
     }
 
     function RosterSection({ league, cards, archiveCards, team, apply, logIndex, eraFactors, onBrowseWaivers, throughWeek, onStats, onNavigate, onlineMeta, onReopenPlanning }) {
-        const phone = window.WR?.useViewport ? window.WR.useViewport().isPhone : false;
-        const [selectedId,setSelectedId]=useState(null);
+        const viewport = window.WR?.useViewport?.();
+        const phone = viewport?.isPhone || false;
+        const modalReport = phone || viewport?.width < 1200 || viewport?.height < 550;
+        const [selectedId, setSelectedId] = useState(null);
+        const selected = team.roster.find(entry => entry.entryId === selectedId);
         const [draggedId, setDraggedId] = useState(null);
         const [moveNotice, setMoveNotice] = useState('');
         const [moveChoice, setMoveChoice] = useState(null);
@@ -319,8 +336,37 @@
         const undoPlanRef = React.useRef(null);
         const moveRef = React.useRef(null);
         const moveTrigger = React.useRef(null);
-        const dossierRef=React.useRef(null);
-        React.useEffect(()=>{if(selectedId&&dossierRef.current){dossierRef.current.focus({preventScroll:true});dossierRef.current.scrollIntoView?.({block:'start',behavior:'auto'});}},[selectedId]);
+        const dossierRef = React.useRef(null);
+        const dossierTrigger = React.useRef(null);
+        const openDossier = (id, event) => {
+            dossierTrigger.current = event?.currentTarget;
+            setSelectedId(id);
+            if (id === selectedId) dossierRef.current?.focus();
+        };
+        React.useEffect(() => {
+            if (!selected && selectedId) { setSelectedId(null); return; }
+            if (!selectedId && dossierTrigger.current) {
+                dossierTrigger.current.focus?.({ preventScroll: true });
+                dossierTrigger.current.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+                dossierTrigger.current = null;
+                return;
+            }
+            const panel = dossierRef.current;
+            if (!selectedId || !panel || moveChoice) return;
+            if (!modalReport) {
+                panel.scrollTop = 0;
+                panel.focus({ preventScroll: true });
+                panel.scrollIntoView?.({ block: 'start', behavior: 'auto' });
+                return;
+            }
+            if (!panel.open) panel.showModal?.();
+            const overflow = document.body.style.overflow;
+            document.body.style.overflow = 'hidden';
+            return () => {
+                if (panel.open) panel.close();
+                document.body.style.overflow = overflow;
+            };
+        }, [selectedId, Boolean(selected), modalReport, Boolean(moveChoice)]);
         const concealed = league.settings.hiddenYears && !league.yearsRevealed;
         const revealed = league.seasonsRevealed && !concealed;
         const editable = team.manager === 'human' && league.phase === 'season' && ['claims', 'lineup'].includes(league.weekStage);
@@ -402,24 +448,21 @@
             const outlook = read.status === 'ready' ? read.currentAvailable === false ? 'No game · 0 pts'
                 : read.currentAvailable ? read.currentStars == null ? 'Game available' : `${read.currentStars}/5 stars` : 'Unavailable'
                 : read.status === 'sealed' ? 'Sealed' : read.status === 'complete' ? 'Season complete' : 'Awaiting report';
-            return { id: entry.entryId, name: entry.name, position: entry.position, slot: entry.slot, read, outlook };
+            const average = averageRead(league, entry, cards, logIndex, eraFactors, throughWeek, read);
+            return { id: entry.entryId, name: entry.name, position: entry.position, slot: entry.slot, read, outlook, average };
         }) : [];
-        const comparisonColumns = [
-            { key: 'outlook', label: `Vault W${league.currentWeek} outlook`, getValue: row => row.outlook },
-            { key: 'average', label: 'Completed-game PPG', getValue: row => row.read.average, render: row => Number.isFinite(row.read.average) ? fmt1(row.read.average) : '—' },
-            { key: 'games', label: 'Completed games', getValue: row => row.read.games },
-            { key: 'remaining', label: 'Points left', getValue: row => row.read.playableRemaining,
-                render: row => Number.isFinite(row.read.playableRemaining) ? `${row.read.playableRemainingEstimated ? 'Est. ' : ''}${fmt1(row.read.playableRemaining)}` : '—' },
-        ];
-        const comparisonScouting = row => {
-            const eligible = STARTER_SLOTS.filter(slot => Number(league.settings.rosterSlots[slot]) > 0 && Roster.SLOT_ELIGIBILITY[slot]?.includes(row.position)).map(slotName);
-            return {
-                subtitle: `${row.position} · ${slotName(row.slot)} · Vault W${league.currentWeek}`,
-                summary: row.read.currentAvailable === false && row.read.status === 'ready' ? 'Bench this week: the current public report confirms no recorded game and zero points.'
-                    : row.read.status === 'ready' ? 'Stars rate the current game within this player’s season; compare PPG separately across players.' : 'This week’s game clue is not available. A historical average is not a weekly projection.',
-                reason: `${row.slot === 'BN' ? 'On your bench' : `Currently in ${slotName(row.slot)}`}. Eligible starting slots: ${eligible.join(', ') || 'none configured'}.`,
-                confidence: `${row.read.games == null ? 'Completed-game records unavailable.' : `${row.read.games} recorded completed Vault game${row.read.games === 1 ? '' : 's'} in league scoring.`} ${remainingTitle(row.read)}`,
-            };
+        const showEstimates = comparisonRows.some(row => row.average.estimated);
+        const comparisonScouting = ({ position, slot, read, outlook, average }) => {
+            const eligible = STARTER_SLOTS.filter(id => Number(league.settings.rosterSlots[id]) > 0 && Roster.SLOT_ELIGIBILITY[id]?.includes(position)).map(slotName);
+            return { publicRows: [
+                [`W${league.currentWeek}`, outlook],
+                ['PPG', Number.isFinite(read.average) ? average.average : '—'],
+                ['Games', read.games ?? '—'],
+                ['Pts left', Number.isFinite(read.playableRemaining) ? `${read.playableRemainingEstimated ? 'Est. ' : ''}${fmt1(read.playableRemaining)}` : '—'],
+                ...(showEstimates ? [['Est. PPG', !average.estimated ? '—' : average.basis ? `${average.average} · ${average.basis}` : average.average]] : []),
+                ['Lineup', slot === position ? 'Starter' : slotName(slot)],
+                ['Eligible', eligible.join(', ') || '—'],
+            ] };
         };
         const weeksRemaining = Math.max(0, Engine.seasonEndWeek(league) - league.currentWeek + 1);
         const problems = Engine.lineupProblems(league, team.teamId);
@@ -438,7 +481,10 @@
             && undoMove.stage === league.weekStage && matchesSlots(team.roster, undoMove.expectedSlots)
             ? Engine.setEntrySlot(league, team.teamId, undoMove.entryId, undoMove.slot, undoMove.partnerId) : null;
         const canUndo = Boolean(undoPlan && undoPlan !== league && matchesSlots(rosterIn(undoPlan), undoMove.originalSlots));
-        undoPlanRef.current = canUndo ? undoPlan : null;
+        useCommit(() => {
+            undoPlanRef.current = canUndo ? undoPlan : null;
+            return () => { undoPlanRef.current = null; };
+        });
         const applyUndo = async () => {
             if (!canUndo || undoPlanRef.current !== undoPlan || moving || fillInFlightRef.current || moveInFlightRef.current) return;
             const { entryId, slot, partnerId } = undoMove;
@@ -468,6 +514,7 @@
                 setMoveNotice(saved === false ? 'Move was not saved. Review the current lineup and try again.' : target ? `${player.name} and ${target.name} swapped places.` : `${player.name} moved to ${slotName(slot)}.`);
                 if (saved !== false) {
                     setMoveChoice(null);
+                    if (modalReport) setSelectedId(null);
                     setUndoMove({ leagueId: league.leagueId, week: league.currentWeek, stage: league.weekStage,
                         entryId, slot: player.slot, partnerId, originalSlots, expectedSlots: slotMap(nextRoster) });
                 }
@@ -480,6 +527,7 @@
         });
         const entryRow = (entry, slotLabel) => {
             const scouting = scoutingRead(league, entry, cards, logIndex, eraFactors, throughWeek);
+            const average = averageRead(league, entry, cards, logIndex, eraFactors, throughWeek, scouting);
             const knownYear = concealed ? scouting.identifiedYear ?? identifiedYear(league, entry, cards, logIndex, eraFactors, throughWeek) : revealed ? entry.drawnSeason : null;
             const unresolved = concealed && knownYear == null;
             const fullEdition = knownYear ?? yearLabel(league, entry, cards, logIndex, eraFactors, throughWeek);
@@ -489,7 +537,7 @@
             const editionDescription = `${fullEdition}${unresolved && Number.isInteger(scouting.candidateCount) ? ` · ${scouting.candidateCount} possible years` : ''}${phone && rating ? ` · ${rating}` : ''}`;
             return h('div', { key: entry.entryId, className: 'tl-lineup-row tl-decision-row' + (draggedId === entry.entryId ? ' is-dragging' : ''), draggable: editable, onDragStart: (event) => { setDraggedId(entry.entryId); event.dataTransfer.setData('text/plain', entry.entryId); event.dataTransfer.effectAllowed = 'move'; }, onDragEnd: () => setDraggedId(null), ...dropProps(entry.slot, entry.entryId), style: { gridTemplateColumns: LINEUP_GRID } },
                 h('span', { className: 'tl-lineup-slot', title: slotName(slotLabel) }, slotLabel === 'SUPER_FLEX' ? 'SFLX' : slotLabel),
-                h('button', { type:'button', className: 'tl-lineup-player tl-roster-player-link', onClick:()=>setSelectedId(entry.entryId), 'aria-label':`Explore ${entry.name}'s history`, 'aria-describedby': league.seasonsRevealed ? editionId : undefined, 'aria-pressed':selectedId===entry.entryId },
+                h('button', { type:'button', className: 'tl-lineup-player tl-roster-player-link', onClick: event => openDossier(entry.entryId, event), 'aria-label':`Explore ${entry.name}'s history`, 'aria-describedby': league.seasonsRevealed ? editionId : undefined, 'aria-pressed':selectedId===entry.entryId },
                     h('span', { className: 'name' }, entry.name),
                     h('span', { className: `tl-pos-badge tl-pos-${entry.position}${slotLabel === entry.position ? ' is-slot-position' : ''}`, style: { marginLeft: 6 } }, entry.position),
                     league.seasonsRevealed
@@ -499,12 +547,12 @@
                         : h('span', { className: 'tl-pill warn', style: { marginLeft: 6 } }, 'SEALED')),
                 h('span', { className: 'tl-lineup-pts tl-lineup-remaining tabular', title: remainingTitle(scouting) },
                     Number.isFinite(scouting.playableRemaining) ? fmt1(scouting.playableRemaining) : '—', h('small', null, remainingLabel(scouting))),
-                h('span', { className: 'tl-lineup-pts tl-lineup-ppg tabular', title: 'Average points per completed Vault game' },
-                    Number.isFinite(scouting.average) ? fmt1(scouting.average) : '—'),
+                h('span', { className: 'tl-lineup-pts tl-lineup-ppg tabular', title: average.averageTitle },
+                    average.average, average.estimated && h('small', { className: 'tl-ppg-estimate' }, average.basis === 'Reference scoring' ? 'Ref. est.' : average.basis ? 'Mixed est.' : 'Est.')),
                 h('span', { className: 'tl-lineup-pts tl-lineup-ytd tabular', title: 'Player points through completed Vault weeks, including bench games' }, ytd.get(entry.entryId) == null ? '—' : fmt1(ytd.get(entry.entryId)), h('small', null, 'YTD PTS')),
                 h('button', { type: 'button', className: 'tl-btn tl-roster-move', 'aria-label': `Move ${entry.name}`, disabled: !editable || moving,
                     onClick: event => openMove({ entryId: entry.entryId }, event) }, 'Move'),
-                h(PlayerSignals, { league, cards, entry, logIndex, eraFactors, throughWeek, className: 'tl-roster-signals', read: scouting }));
+                h(PlayerSignals, { league, cards, entry, logIndex, eraFactors, throughWeek, className: 'tl-roster-signals', read: scouting, averageView: average }));
         };
         const openRow = (slotLabel, key) => h('div', { key, className: 'tl-lineup-row open-slot', ...dropProps(slotLabel), style: { gridTemplateColumns: LINEUP_GRID } },
             h('span', { className: 'tl-lineup-slot', title: slotName(slotLabel) }, slotLabel === 'SUPER_FLEX' ? 'SFLX' : slotLabel),
@@ -527,10 +575,13 @@
         const lineupHead = () => h('div', { className: 'tl-lineup-head', style: { gridTemplateColumns: LINEUP_GRID } },
             h('span', null, 'Slot'), h('span', null, 'Player'), h('span', { style: { textAlign: 'right' } }, phone ? 'PPG' : 'LEFT'), h('span', { style: { textAlign: 'right' } }, 'YTD'), h('span', null));
 
-        const selected=team.roster.find(e=>e.entryId===selectedId);
-        const dossier = selected && h('aside', { className: 'tl-roster-dossier tl-scouting-card', ref: dossierRef, tabIndex: -1, 'aria-label': 'Historical player dossier' },
-            h(PlayerScoutingCard, { key: selected.entryId, league, entry: selected, cards, archiveCards, logIndex, eraFactors, throughWeek,
-                onClose: () => setSelectedId(null), onMove: editable ? event => openMove({ entryId: selected.entryId }, event) : null }));
+        const report = selected && h(PlayerScoutingCard, { key: selected.entryId, league, entry: selected, cards, archiveCards, logIndex, eraFactors, throughWeek,
+            onClose: () => setSelectedId(null), onMove: editable ? event => openMove({ entryId: selected.entryId }, event) : null });
+        const dossier = selected && (modalReport
+            ? h('dialog', { className: 'tl-roster-dossier tl-scouting-card tl-wire-scout tl-action-dialog', ref: dossierRef,
+                'aria-label': 'Historical player dossier', onCancel: event => { event.preventDefault(); setSelectedId(null); } },
+                h('div', { className: 'tl-wire-report' }, report))
+            : h('aside', { className: 'tl-roster-dossier tl-scouting-card', ref: dossierRef, tabIndex: -1, 'aria-label': 'Historical player dossier' }, report));
         const movingEntry = team.roster.find(entry => entry.entryId === moveChoice?.entryId);
         const readings = new Map();
         const decisionRead = entry => {
@@ -579,7 +630,7 @@
         return h('div', { className: 'tl-roster-layout'+(selected?' has-selection':'') },
             h('div', { className: 'tl-roster-main' },
                 h(RosterPlanningRecovery, { league, team, onlineMeta, onReopenPlanning }),
-                !phone && league.weekStage === 'lineup' && h(WaiverBatchReceipt, { league, team, onNavigate, compact: true }),
+                league.weekStage === 'lineup' && h(WaiverBatchReceipt, { league, team, onNavigate, compact: true }),
                 h('div', { className: 'tl-roster-toolbar' },
                     h('div', null, !phone && h('h2', null, 'My Roster'), h('p', null, phone
                         ? `${team.roster.length}/${capacity} players`
@@ -589,17 +640,18 @@
                         onStats && h('button', { type: 'button', className: 'tl-btn', onClick: onStats }, 'Player stats'),
                         emptyCount > 0 && h('button', { type: 'button', className: 'tl-btn', 'aria-label': 'Fill empty slots', 'aria-describedby': fillHelpId,
                             disabled: !editable || moving || !fillPlan, onClick: fillEmptySlots }, moving && fillInFlightRef.current ? 'Filling slots…' : 'Fill empty slots'))),
-                (emptyCount > 0 || (!editable && league.phase === 'season' && participation.kind !== 'observer')) && h('p', { className: 'tl-roster-fill-help', id: fillHelpId }, fillHelp),
+                emptyCount > 0 && h('p', { className: 'tl-roster-fill-help', id: fillHelpId }, fillHelp),
                 noGameStarters.length > 0 && h('section', { className: 'tl-roster-game-warning', 'aria-label': 'Current no-game starters' },
                     h('h3', null, `W${league.currentWeek} · ${noGameStarters.length} starter${noGameStarters.length === 1 ? '' : 's'} with no game · 0 pts`),
                     h('ul', null, noGameStarters.map(entry => h('li', { key: entry.entryId },
                         h('span', null, `${entry.name} · ${slotName(entry.slot)}`),
                         editable && h('button', { type: 'button', className: 'tl-btn', disabled: moving, 'aria-label': `Compare replacements for ${entry.name}`, onClick: event => openMove({ entryId: entry.entryId }, event) }, 'Compare replacements'))))),
                 comparisonOpen && PlayerComparison && h('div', { className: 'tl-roster-comparison' }, h(PlayerComparison, {
-                    emptyMessage: null,
-                    rows: comparisonRows, columns: comparisonColumns, scoutingForRow: comparisonScouting,
-                    workspaceKey: `vault-lineup:${league.leagueId}:${team.teamId}`, title: 'Compare lineup options', onSelect: row => setSelectedId(row.id),
-                })),
+                    emptyMessage: null, compactTools: true,
+                    rows: comparisonRows, scoutingForRow: comparisonScouting,
+                    workspaceKey: `vault-lineup:${league.leagueId}:${team.teamId}`, title: 'Compare lineup options',
+                    onSelect: (row, event) => openDossier(row.id, event),
+                }), h(RatingKey)),
                 !moveChoice && (moveNotice || canUndo) && h('div', { className: 'tl-roster-move-feedback' },
                     moveNotice && h('p', { className: 'tl-roster-notice', role: 'status', 'aria-live': 'polite', 'aria-atomic': true }, moveNotice),
                     canUndo && h('button', { type: 'button', className: 'tl-btn', disabled: moving, 'aria-label': 'Undo lineup move', onClick: applyUndo }, 'Undo')),
@@ -608,7 +660,6 @@
                     h('div', { className: 'tl-lineup-table-title' }, 'Starting Lineup'),
                     lineupHead(),
                     starterRows),
-                phone && league.weekStage === 'lineup' && h(WaiverBatchReceipt, { league, team, onNavigate, compact: true }),
                 league.settings.rosterSlots.BN > 0 && h('details', { className: 'tl-lineup-table tl-reserve-lineup', open: !phone },
                     h('summary', { className: 'tl-lineup-table-title', ...dropProps('BN') }, phone ? `Bench · ${bench.length}` : editable ? 'Bench · drop here' : 'Bench'),
                     phone && bench.length > 0 && lineupHead(),
@@ -666,8 +717,13 @@
         const automaticDrop = React.useRef(null);
         const latestClaimForm = React.useRef(null);
         const currentClaimScope = `${league.leagueId}:${team.teamId}:${league.currentWeek}`;
-        latestClaimForm.current = null;
-        if (automaticDrop.current && automaticDrop.current.scope !== currentClaimScope) automaticDrop.current.invalid = true;
+        const claimForm = { league, team, targetIdentity, dropEntryId, bidAmount };
+        // A render discarded after tapping the same choice twice must not invalidate the visible button.
+        useCommit(() => {
+            latestClaimForm.current = claimForm;
+            if (automaticDrop.current && automaticDrop.current.scope !== currentClaimScope) automaticDrop.current.invalid = true;
+            return () => { latestClaimForm.current = null; };
+        });
         React.useEffect(() => {
             const dialog = claimDialog.current;
             if (claimOpen && dialog && !dialog.open) dialog.showModal?.();
@@ -756,7 +812,7 @@
         const pendingTarget = league.pendingClaims.find(claim => claim.teamId === team.teamId && claim.addIdentity === targetIdentity);
         const alreadyClaimed = Boolean(pendingTarget);
         const staleAutomaticDrop = !alreadyClaimed && automaticDrop.current?.identity === targetIdentity
-            && automaticDrop.current.entryId === dropEntryId && automaticDrop.current.invalid;
+            && automaticDrop.current.entryId === dropEntryId && (automaticDrop.current.scope !== currentClaimScope || automaticDrop.current.invalid);
         const currentDropEntryId = staleAutomaticDrop ? '' : dropEntryId;
         const contextMessage = contextProblem || (validContext?.replacementEntryId && !contextDrop ? 'This player is no longer on this roster. Choose another drop.' : '');
         const claimContextMessage = !validContext || !target ? contextMessage : alreadyClaimed ? 'Filed claim · replacement context does not edit it.'
@@ -780,6 +836,8 @@
 
         const mine = league.pendingClaims.filter((c) => c.teamId === team.teamId).slice().sort((a, b) =>
             (faab ? (b.bidAmount ?? 0) - (a.bidAmount ?? 0) : 0) || Number(a.claimId.replace(/^w/, '')) - Number(b.claimId.replace(/^w/, '')));
+        const sharedDrops = new Set(mine.filter((claim, index) => claim.dropEntryId
+            && mine.slice(0, index).some(other => other.dropEntryId === claim.dropEntryId)).map(claim => claim.dropEntryId));
         const priority = standings.map((s) => s.teamId).reverse();
         const myPriority = priority.indexOf(team.teamId) + 1;
         const budgetRemaining = team.faabRemaining ?? 0;
@@ -795,8 +853,6 @@
         const chooseFirstDrop = mustDrop && !currentDropEntryId && !claimProblem;
         const filedKey = `${league.currentWeek}:${targetIdentity}`;
         const canFile = !filing && !cancelling && wireOpen && Boolean(target) && !dropBlocks && !claimProblem && lastFiled.current !== filedKey;
-        const claimForm = { league, team, targetIdentity, dropEntryId: currentDropEntryId, bidAmount };
-        latestClaimForm.current = claimForm;
         const reviewPending = () => {
             if (claimBusy.current) return;
             returnToPending.current = true;
@@ -952,19 +1008,19 @@
                     !claimOpen && claimMessage && h('p', { className: 'tl-acq-notice', role: 'status', 'aria-atomic': true }, claimMessage),
                     mine.length ? h(React.Fragment, null,
                         h('p', { className: 'tl-acq-help' }, faab ? `$${budgetReserved} reserved · $${budgetAvailable} available` : 'Filing order'),
+                        [...sharedDrops].map(id => h('p', { key: id, className: 'tl-acq-help' },
+                            `${team.roster.find(e => e.entryId === id)?.name || 'This player'} can be dropped once. The first successful claim wins.`)),
                         h('ol', { className: 'tl-pending-claim-list' }, mine.map((claim, index) => {
                             const drop = team.roster.find((e) => e.entryId === claim.dropEntryId);
-                            const sharesDrop = claim.dropEntryId && mine.some(other => other.claimId !== claim.claimId && other.dropEntryId === claim.dropEntryId);
                             const destination = arrival(claim.addPosition, claim.dropEntryId);
                             return h('li', { key: claim.claimId, className: 'tl-pending-claim' },
                                 h('div', null, h('small', null, `${index + 1} · W${claim.week}${faab ? ` · $${claim.bidAmount ?? 0} reserved` : ''}`), h('strong', null, `Add ${claim.addName} · ${claim.addPosition}`),
                                     h('span', null, claim.dropEntryId ? `Drop ${drop?.name || 'player no longer on roster'}` : 'Keep everyone'),
-                                    destination && h('span', null, `If awarded now: enters ${slotName(destination)}`),
-                                    sharesDrop && h('p', { className: 'tl-acq-help' }, 'Shared drop: only the first successful claim using this player can land. Later claims need that player to remain on your roster.')),
+                                    destination && h('span', null, `Enters ${slotName(destination)}`)),
                                 h('div', { className: 'tl-pending-claim-actions' },
-                                    h('button', { type: 'button', className: 'tl-btn', disabled: filing || Boolean(cancelling), 'aria-label': 'Review pending claim', onClick: event => chooseTarget(claim.addIdentity, event) }, 'Review'),
+                                    h('button', { type: 'button', className: 'tl-btn', disabled: filing || Boolean(cancelling), 'aria-label': `Review claim for ${claim.addName}`, onClick: event => chooseTarget(claim.addIdentity, event) }, 'Review'),
                                     h('button', { type: 'button', className: 'tl-btn', disabled: filing || Boolean(cancelling), 'aria-label': `Cancel claim for ${claim.addName}`, onClick: () => cancelClaim(claim) }, cancelling === claim.claimId ? 'Cancelling…' : 'Cancel')));
-                        })), h('p', { className: 'tl-acq-help' }, 'Each award depends on the roster and open slots at processing time.'))
+                        })))
                         : h('p', { className: 'tl-empty' }, 'No pending claims.')),
                 h(WaiverBatchReceipt, { league, team, onNavigate }),
                 team.manager === 'ai' && h(GmProfile, { team, title: 'GM profile' }))));
@@ -1279,7 +1335,12 @@
             }));
     }
 
-    function WrTimeLeagueTeamPanel({ league, cards, section, activeTeamId, onSelectTeam, onUpdate, onlineMeta, logIndex, eraFactors, onBrowseWaivers, waiverSlot, waiverContext, onClearWaiverContext, throughWeek, onStats, onNavigate, onReopenPlanning, tradeRequest }) {
+    function WrTimeLeagueTeamPanel({ league: savedLeague, cards, section, activeTeamId, onSelectTeam, onUpdate, onlineMeta, logIndex, eraFactors, onBrowseWaivers, waiverSlot, waiverContext, onClearWaiverContext, throughWeek, onStats, onNavigate, onReopenPlanning, tradeRequest }) {
+        const league = useMemo(() => {
+            const visible = Engine.visibleSeason(savedLeague, throughWeek);
+            // Keep the lineup and future clues closed while this game is in progress.
+            return visible === savedLeague ? savedLeague : { ...visible, weekStage: 'postgame', inPlayback: true };
+        }, [savedLeague, throughWeek]);
         const archiveCards = cards;
         cards = Engine.cardsFor(league, cards);
         const standings = useMemo(() => Engine.computeStandings(league), [league]);
@@ -1288,7 +1349,7 @@
         const team = onlineMeta ? requestedTeam : requestedTeam?.manager === 'human' ? requestedTeam : humanTeams[0];
         const recovery = Engine.planningRecovery(league);
         const apply = (next, action) => {
-            if (next === league || !team || team.manager !== 'human' || (onlineMeta && team.teamId !== onlineMeta.seatTeamId)) return false;
+            if (league !== savedLeague || next === league || !team || team.manager !== 'human' || (onlineMeta && team.teamId !== onlineMeta.seatTeamId)) return false;
             return onUpdate(next, action);
         };
         return h('div', { className: 'tl-team-workspace' },

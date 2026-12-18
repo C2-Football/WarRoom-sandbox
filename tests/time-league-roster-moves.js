@@ -5,9 +5,11 @@ global.window = globalThis;
 global.App = {};
 for (const module of ['roster', 'rules', 'draft-room', 'era-rules', 'season', 'helmet', 'engine', 'ai', 'ui', 'player-cards', 'hidden-years', 'player-stats']) require('../js/shared/time-league-' + module + '.js');
 let state = [], refs = [], effects = [], cursor = 0, refCursor = 0;
+let commitRender = true;
 global.React = {
     Fragment: 'fragment',
     createElement: (type, props, ...children) => typeof type === 'function' ? type({ ...props, children }) : ({ type, props: props || {}, children }),
+    useLayoutEffect: fn => { if (commitRender) fn(); },
     useMemo: fn => fn(),
     useState: initial => {
         const index = cursor++;
@@ -89,6 +91,8 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     league = { ...filled, settings: { ...filled.settings, rosterSlots: { ...filled.settings.rosterSlots, DEF: 0 } } };
     reset(); assert(!button(render(), 'Fill empty slots'), 'A full lineup has no fill action');
     assert.equal(byClass(render(), 'tl-roster-fill-help').length, 0, 'A full lineup does not add occupied-slot filler');
+    league = { ...league, weekStage: 'ready' };
+    assert.equal(byClass(render(), 'tl-roster-fill-help').length, 0, 'A full, locked lineup has no empty-slot instructions');
     league = { ...originalLeague, weekStage: 'ready' };
     reset(); assert(button(render(), 'Fill empty slots').props.disabled);
     await button(render(), 'Fill empty slots').props.onClick();
@@ -107,9 +111,12 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     assert(comparisonProps && comparisonProps.rows.length === entries.length, 'Lineup comparison includes this owner’s starters and bench');
     assert(comparisonProps.workspaceKey.includes(league.leagueId) && comparisonProps.workspaceKey.endsWith(league.teams[0].teamId));
     assert(!comparisonProps.rows.some(row => Object.hasOwn(row, 'entry') || Object.hasOwn(row, 'drawnSeason')), 'Comparison adapters do not pass the private assigned edition');
-    assert.deepEqual(comparisonProps.columns.map(column => column.label), ['Vault W3 outlook', 'Completed-game PPG', 'Completed games', 'Points left']);
-    assert(comparisonProps.scoutingForRow(comparisonProps.rows[1]).reason.includes('On your bench'));
-    assert(comparisonProps.scoutingForRow(comparisonProps.rows[0]).confidence.includes('league scoring'));
+    assert(comparisonProps.compactTools, 'Uses the same side-by-side table as the draft');
+    const measures = index => new Map(comparisonProps.scoutingForRow(comparisonProps.rows[index]).publicRows);
+    assert.deepEqual([...measures(0).keys()], ['W3', 'PPG', 'Games', 'Pts left', 'Lineup', 'Eligible']);
+    assert.equal(measures(1).get('Lineup'), 'Bench');
+    assert.equal(measures(0).get('PPG'), '2.1');
+    assert(measures(0).get('Eligible').includes('QB'));
     comparisonProps.onSelect(comparisonProps.rows[0]);
     assert(text(byClass(render(), 'tl-roster-dossier')).includes('Steve Young'), 'Comparison opens the same full player card');
     button(render(), 'Close player history').props.onClick();
@@ -148,7 +155,9 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     const beforeUndoAttempt = applied.length;
     await undo.props.onClick();
     assert.equal(applied.length, beforeUndoAttempt, 'A stale Undo callback cannot write');
-    await button(render({ league: swappedLeague }), 'Undo lineup move').props.onClick();
+    const savedUndo = button(render({ league: swappedLeague }), 'Undo lineup move');
+    commitRender = false; render({ league: swappedLeague }); commitRender = true;
+    await savedUndo.props.onClick();
     last = applied.at(-1);
     assert.equal(last.action.targetEntryId, 'stabler');
     assert.deepEqual(last.next.teams[0].roster.map(item => [item.entryId, item.slot]), entries.map(item => [item.entryId, item.slot]), 'Undo uses the same exact swap and restores the earlier lineup');
@@ -232,12 +241,12 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     button(tree, 'Close lineup choices').props.onClick();
     button(render(), "Explore Steve Young's history").props.onClick();
     assert(text(byClass(render(), 'tl-roster-dossier')).includes('Your edition is sealed'));
-    assert(text(byClass(render(), 'tl-lineup-guidance')).includes('Game clue sealed') && !text(byClass(render(), 'tl-lineup-guidance')).includes('Bench this week'), 'Sealed editions do not receive invented lineup guidance');
+    assert.equal(byClass(render(), 'tl-lineup-guidance').length, 0, 'Sealed editions do not receive invented lineup guidance');
     assert(!text(byClass(render(), 'tl-roster-dossier')).includes('1993'));
     league = { ...league, seasonsRevealed: true };
     tree = render();
     assert(text(byClass(tree, 'tl-roster-dossier')).includes('1993'));
-    assert(text(byClass(tree, 'tl-lineup-guidance')).includes('within the player’s own historical season') && text(byClass(tree, 'tl-lineup-guidance')).includes('Vault W3'), 'Current-star guidance states its period and player-relative meaning');
+    assert(text(byClass(tree, 'tl-rating-key')).includes('within that player’s season') && text(byClass(tree, 'tl-dossier-signals')).includes('W3'), 'Current-star guidance shows the week and keeps meaning in the key');
     assert(text(byClass(tree, 'tl-roster-dossier')).includes('Archive ceiling:'), 'Best unused archive clue remains available in player history');
     assert(!text(byClass(tree, 'tl-roster-dossier')).includes('1995'), 'Player archive still stops before the drawn season');
     const removedLogs = [];
@@ -288,7 +297,7 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     tree = render();
     assert.equal(byClass(tree, 'tl-roster-game-warning').length, 0, 'Postgame does not show stale future-game advisories');
     assert(byClass(tree, 'tl-week-stars').every(node => text(node).includes('Awaiting next week') && !text(node).includes('No recorded game')));
-    assert(text(byClass(tree, 'tl-lineup-guidance')).includes('Awaiting a current game clue') && !text(byClass(tree, 'tl-lineup-guidance')).includes('Bench this week'), 'A stale postgame report cannot produce a new recommendation');
+    assert.equal(byClass(tree, 'tl-lineup-guidance').length, 0, 'Postgame reports do not repeat the status or give lineup advice');
     assert(!text(byClass(tree, 'tl-season-game-table')[0]).includes('W3'), 'Postgame keeps the upcoming currentWeek absent from the completed-game table');
 
     league = { ...league, weekStage: 'ready' };

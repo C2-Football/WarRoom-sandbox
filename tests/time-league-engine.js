@@ -406,6 +406,8 @@ test('FAAB: highest bid wins a contested free agent and pays its own bid', () =>
     state = Engine.submitWaiverClaim(state, { teamId: teamB.teamId, addIdentity: fa.identity, addName: fa.name, addPosition: fa.position, dropEntryId: dropB.entryId, bidAmount: 45 }, '2026-01-01T00:00:00Z');
     state = Engine.processWaivers(state, cards, '2026-01-01T00:00:00Z');
     assert.equal(state.waiverResults[0].winnerTeamId, teamB.teamId);
+    assert.equal(state.waiverResults[0].winningBid, 45);
+    assert.equal(state.waiverResults[0].dropName, dropB.name);
     assert.deepEqual(new Set(state.waiverResults[0].contenderTeamIds), new Set([teamA.teamId, teamB.teamId]));
     assert.deepEqual(Engine.normalizeTimeLeague(JSON.parse(JSON.stringify(state))).waiverResults, state.waiverResults);
     const winner = state.teams.find((t) => t.teamId === teamB.teamId);

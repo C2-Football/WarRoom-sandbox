@@ -3,10 +3,12 @@
 const assert = require('node:assert/strict');
 global.window = globalThis; window.App = {};
 for (const name of ['roster', 'helmet', 'rules', 'draft-room', 'era-rules', 'season', 'engine', 'ai', 'ui', 'hidden-years', 'player-stats']) require(`../js/shared/time-league-${name}.js`);
+let commitRender = true;
 let states = [], refs = [], cursor = 0, refCursor = 0, effects = [];
 global.React = {
     Fragment: 'fragment', createElement: (type, props, ...children) => typeof type === 'function' ? type({ ...props, children }) : ({ type, props: props || {}, children }),
     useState: initial => { const index = cursor++; if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial; return [states[index], next => { states[index] = typeof next === 'function' ? next(states[index]) : next; }]; },
+    useLayoutEffect: effect => { if (commitRender) effect(); },
     useMemo: fn => fn(), useRef: initial => { const index = refCursor++; return refs[index] ||= { current: initial }; }, useEffect: effect => { effects.push(effect); },
 };
 require('../js/components/time-league-team-panel.js');
@@ -55,6 +57,8 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         assert(button(dialog, 'Drop 0 RB').props.disabled);
         button(dialog, 'Drop 0 QB').props.onClick(); tree = render(); dialog = region(tree, 'Waiver claim');
         const file = button(dialog, 'File claim'); assert(!file.props.disabled);
+        button(dialog, 'Drop 0 QB').props.onClick();
+        commitRender = false; render(); commitRender = true;
         await Promise.all([file.props.onClick(), file.props.onClick()]);
         assert.equal(writes.length, 1); assert.equal(league.pendingClaims.length, 1);
         assert(text(region(render(), 'Waiver claim')).includes('0 QB stays on your roster unless this claim wins.'));
@@ -124,9 +128,10 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         const rows = walk(queue).filter(node => node.props.className === 'tl-pending-claim');
         assert.equal(rows.length, 2); assert(text(rows[0]).includes('Free Backup')); assert(text(rows[1]).includes('Free Passer'));
         assert(text(queue).includes('$20 reserved · $80 available'));
-        assert(text(queue).includes('Shared drop: only the first successful claim'));
+        assert.equal(text(queue).split('0 Reserve can be dropped once.').length, 2, 'One warning per shared drop');
         assert(!text(queue).includes('$40'), 'Rival bids are never listed in the own queue');
-        button(queue, 'Review pending claim').props.onClick();
+        assert(button(queue, 'Review claim for Free Passer'));
+        button(queue, 'Review claim for Free Backup').props.onClick();
         const dialog = region(render(), 'Waiver claim'); assert(text(dialog).includes('new filing position')); assert(!button(dialog, 'File claim'));
         const cancel = button(dialog, 'Cancel pending claim');
         await Promise.all([cancel.props.onClick(), cancel.props.onClick()]);
@@ -145,12 +150,24 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         const onlineDesk = region(render('waivers', { onlineMeta: { seatTeamId: 't1', role: 'member' } }), 'Your pending claims');
         assert(text(onlineDesk).includes('Your claims · 2')); assert(!text(onlineDesk).includes('league quiet'), 'An own-only snapshot makes no claim about rival activity');
     });
+    await test('a winning claim reports the actual drop, bid and current balance after reconnect', () => {
+        for (const bid of [0, 7]) {
+            reset(create({ waiverMode: 'faab', faabBudget: 100 }));
+            claim('player:Free-Runner', '0-Reserve', bid);
+            league = { ...JSON.parse(JSON.stringify(E.processWaivers(league, cards, stamp))), weekStage: 'lineup' };
+            const result = text(region(render('roster'), 'Latest waiver batch'));
+            assert(result.includes('Added Free Runner $' + bid));
+            assert(result.includes('Dropped 0 Reserve'));
+            assert(result.includes('FAAB balance $' + (100 - bid)));
+        }
+    });
     await test('settled receipt uses saved awards and verbatim activity, with a real lineup route', () => {
         league = { ...league, weekStage: 'lineup', waiverResults: [{ week: 1, identity: 'player:Free-Passer', name: 'Free Passer', winnerTeamId: 't1', contenderTeamIds: ['t1'] },
             { week: 1, identity: 'player:Free-Backup', name: 'Free Backup', winnerTeamId: 't2', contenderTeamIds: ['t1', 't2'] }],
             activity: [{ id: 'record-1', week: 1, kind: 'waiver', message: 'Saved settlement detail: roster no longer has the named drop.' }] };
         const receipt = region(render(), 'Latest waiver batch');
         assert(text(receipt).includes('Added Free Passer')); assert(text(receipt).includes('Free Backup went to Morgan.'));
+        assert(!text(receipt).includes('$') && !text(receipt).includes('Dropped'), 'Older saves do not invent a cost or a drop');
         assert(text(receipt).includes('Saved settlement detail: roster no longer has the named drop.'));
         assert(!text(receipt).includes('outbid'), 'The UI does not invent a personal failure reason from the award record');
         button(receipt, 'View lineup').props.onClick(); assert.equal(navigate, 'roster');
@@ -236,6 +253,21 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
                 giveEntryIds: ['0-QB'], receiveEntryIds: ['missing-entry'], note: '' }] };
         const receipt = region(render('trades'), 'Saved trade outcome');
         assert(text(receipt).includes('Remembered Passer')); assert(text(receipt).includes('Unavailable player')); assert(!text(receipt).includes('missing-entry'));
+    });
+    await test('the wire cannot tip off an unseen final through priority or the scheduled week', () => {
+        const before = E.computeStandings(league).reverse().findIndex(row => row.teamId === 't1') + 1;
+        league = { ...league, weekStage: 'postgame', currentWeek: 2, finalizedWeeks: [{
+            week: 1, results: [{ teamId: 't1', total: before === 1 ? 100 : 10 }, { teamId: 't2', total: 50 }],
+            matchups: [{ home: 't1', away: 't2', homePoints: before === 1 ? 100 : 10, awayPoints: 50 }],
+        }] };
+        const after = E.computeStandings(league).reverse().findIndex(row => row.teamId === 't1') + 1;
+        assert.notEqual(before, after);
+        const paused = render('waivers', { throughWeek: 0 });
+        assert(text(region(paused, 'Waiver desk status')).includes('#' + before));
+        assert(text(paused).includes('W1 · Claims closed') && !text(paused).includes('W2'));
+        assert(text(region(render(), 'Waiver desk status')).includes('#' + after));
+        assert.equal(league.currentWeek, 2); assert.equal(league.finalizedWeeks.length, 1);
+        assert.equal(writes.length, 0);
     });
     await test('wire PTS uses committed visible Vault points, preserving zero, missing data and the playback horizon', () => {
         league = { ...league, currentWeek: 2, finalizedWeeks: [{ week: 1, matchups: [], results: [], playerProduction: [{ identity: 'player:Free-Runner', drawnSeason: 2000,

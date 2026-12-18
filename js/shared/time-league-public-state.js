@@ -202,7 +202,11 @@
             finalizedWeeks: sealed ? [] : publicWeeks(state, hidden),
             pendingClaims: sealed ? [] : list(state.pendingClaims).filter(claim => claim.teamId === seatTeamId)
                 .map(claim => pick(claim, fields('claimId teamId addIdentity addName addPosition dropEntryId week bidAmount'))),
-            waiverResults: sealed ? [] : list(state.waiverResults).map(item => ({ ...pick(item, fields('week identity name winnerTeamId')), contenderTeamIds: strings(item.contenderTeamIds) })),
+            waiverResults: sealed ? [] : list(state.waiverResults).map(item => ({
+                ...pick(item, fields('week identity name winnerTeamId')),
+                ...(item.winnerTeamId === seatTeamId ? pick(item, fields('winningBid dropName')) : {}),
+                contenderTeamIds: strings(item.contenderTeamIds),
+            })),
             trades: sealed ? [] : list(state.trades).map(trade => ({ ...pick(trade, fields('tradeId fromTeamId toTeamId week status respondedWeek deferredUntilWeek note createdAt')),
                 giveEntryIds: strings(trade.giveEntryIds), receiveEntryIds: strings(trade.receiveEntryIds), delayedWeeks: list(trade.delayedWeeks).filter(Number.isInteger) })),
             activity: publicActivity(state, sealed),

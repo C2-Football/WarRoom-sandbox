@@ -298,7 +298,13 @@ async function loadTs(file) {
         userId = identity;
         const response = success(await request({ op: 'load' })).row;
         assert.deepEqual(response.state.pendingClaims, []);
-        assert(response.state.waiverResults.some(result => result.identity === bidTarget.identity && result.winnerTeamId === 't2'));
+        const winnerDrop = savedBids.state.teams[1].roster.find(entry => entry.entryId === drops[1]).name;
+        for (const view of [response.state, E.normalizePublicTimeLeague(response.state)]) {
+            const award = view.waiverResults.find(result => result.identity === bidTarget.identity && result.winnerTeamId === 't2');
+            assert(award);
+            assert.equal(award.winningBid, identity === 'u2' ? 29 : undefined, 'Only the winner gets a detailed receipt');
+            assert.equal(award.dropName, identity === 'u2' ? winnerDrop : undefined);
+        }
         assert(!JSON.stringify(response.state).includes('"bidAmount":17'), 'The losing private amount remains absent after settlement');
     }
     row = beforeBids; userId = 'u1';
