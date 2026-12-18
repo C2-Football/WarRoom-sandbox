@@ -287,8 +287,7 @@
                     return values.get(entry.entryId);
                 };
                 const plan = tradeLineup(team.roster, next.settings, value);
-                return { ...next, teams: next.teams.map(item => item.teamId !== team.teamId ? item : repairAiLineup({ ...item, roster: item.roster.map(entry =>
-                    ['IR', 'TAXI'].includes(entry.slot) ? entry : assignSlot(entry, plan.starterSlots.get(entry.entryId) || 'BN')) }, next.settings)) };
+                return { ...next, teams: next.teams.map(item => item.teamId !== team.teamId ? item : applyLineup(item, plan, next.settings)) };
             }
             let prepared = autoFillLineup(next, team.teamId, cards);
             const current = prepared.teams.find(item => item.teamId === team.teamId);
@@ -314,7 +313,7 @@
     }
 
     function depthCover(plan, roster, settings) {
-        const reserves = roster.filter(entry => !plan.starterSlots.has(entry.entryId) && !['IR', 'TAXI'].includes(entry.slot));
+        const reserves = roster.filter(entry => !plan.starterSlots.has(entry.entryId) && !plan.reserveSlots.has(entry.entryId));
         return STARTER_SLOTS.filter(slot => settings.rosterSlots[slot] &&
             reserves.some(entry => SLOT_ELIGIBILITY[slot].includes(entry.position))).length;
     }
@@ -655,9 +654,25 @@
         return { ...team, roster: team.roster.map(entry => assignSlot(entry, slots.get(entry.entryId))) };
     }
 
+    function applyLineup(team, plan, settings) {
+        return repairAiLineup({ ...team, roster: team.roster.map(entry =>
+            assignSlot(entry, plan.starterSlots.get(entry.entryId) || plan.reserveSlots.get(entry.entryId) || 'BN')) }, settings);
+    }
+
     function tradeLineup(roster, settings, valueOf, depthWeight = .2) {
+        const feasible = App.TimeLeagueEngine.rosterFeasibility(roster, settings);
         const remaining = roster.filter(entry => entry.slot !== 'IR' && entry.slot !== 'TAXI')
             .slice().sort((a, b) => valueOf(b) - valueOf(a) || a.entryId.localeCompare(b.entryId));
+        // Only activate a protected reserve when the public assignment needs
+        // that position. Keep the best incoming active player ahead of a
+        // weaker incumbent when a trade also requires a new IR/TAXI occupant.
+        const reserveSlots = new Map(), protectedPlayers = [];
+        if (roster.length > remaining.length) {
+            for (const entry of roster) if (entry.slot === 'IR' || entry.slot === 'TAXI') {
+                reserveSlots.set(entry.entryId, entry.slot);
+                protectedPlayers.push(entry);
+            }
+        }
         const slots = STARTER_SLOTS.slice().sort((a, b) => SLOT_ELIGIBILITY[a].length - SLOT_ELIGIBILITY[b].length);
         let starters = 0, filled = 0, required = 0;
         const starterSlots = new Map();
@@ -665,14 +680,26 @@
             required += settings.rosterSlots[slot] || 0;
             for (let n = 0; n < (settings.rosterSlots[slot] || 0); n++) {
                 const index = remaining.findIndex(entry => SLOT_ELIGIBILITY[slot].includes(entry.position));
-                if (index < 0) continue;
-                const entry = remaining.splice(index, 1)[0];
+                let entry;
+                if (index >= 0) entry = remaining.splice(index, 1)[0];
+                else if (feasible.legal && reserveSlots.size) {
+                    entry = protectedPlayers.filter(player => reserveSlots.has(player.entryId) && SLOT_ELIGIBILITY[slot].includes(player.position))
+                        .sort((a, b) => valueOf(b) - valueOf(a) || a.entryId.localeCompare(b.entryId))[0];
+                    if (entry) reserveSlots.delete(entry.entryId);
+                }
+                if (!entry) continue;
                 starterSlots.set(entry.entryId, slot); starters += valueOf(entry); filled++;
             }
         }
-        return { starters, filled, required, starterSlots,
+        if (feasible.legal && remaining.length > (settings.rosterSlots.BN || 0)) {
+            for (const slot of ['IR', 'TAXI']) {
+                let open = (settings.rosterSlots[slot] || 0) - [...reserveSlots.values()].filter(value => value === slot).length;
+                while (open-- > 0 && remaining.length > (settings.rosterSlots.BN || 0)) reserveSlots.set(remaining.pop().entryId, slot);
+            }
+        }
+        return { starters, filled, required, starterSlots, reserveSlots,
             total: starters + remaining.reduce((sum, entry) => sum + valueOf(entry) * depthWeight, 0),
-            legal: App.TimeLeagueEngine.rosterFeasibility(roster, settings).legal };
+            legal: feasible.legal };
     }
 
     function tradeEntryAverage(cards, entry, state) {
@@ -770,8 +797,7 @@
                 next = { ...next, teams: next.teams.map(team => {
                     if (![proposer.teamId, partner.teamId].includes(team.teamId)) return team;
                     const lineup = tradeLineup(team.roster, next.settings, valueOf);
-                    return repairAiLineup({ ...team, roster: team.roster.map(entry => entry.slot === 'IR' || entry.slot === 'TAXI' ? entry
-                        : assignSlot(entry, lineup.starterSlots.get(entry.entryId) || 'BN')) }, next.settings);
+                    return applyLineup(team, lineup, next.settings);
                 }) };
                 aiDeals++;
             }
