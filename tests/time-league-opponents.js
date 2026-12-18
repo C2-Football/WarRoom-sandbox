@@ -86,6 +86,13 @@ for (const persona of E.AI_PERSONA_IDS) for (const level of ['rookie', 'veteran'
         const open = claim(room, pool(2));
         assert.equal(open?.addIdentity, 'Stream');
         assert(!open.dropEntryId);
+        for (const slot of ['IR','TAXI']) {
+            const reserve = { ...room, settings:{...room.settings,rosterSlots:{...room.settings.rosterSlots,[slot]:1}} };
+            const saved = rosters(reserve, [], [...room.teams[1].roster, player('Reserve','QB',slot)]);
+            const bid = claim(saved,pool(2));
+            assert.equal(bid?.addIdentity,'Stream');
+            assert(!bid.dropEntryId,'Reserve seats do not consume the open bench');
+        }
     }
     checked++;
 }

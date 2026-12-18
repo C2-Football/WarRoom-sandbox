@@ -93,6 +93,11 @@ test('the public archive, rival reply and settlement all use the league scoring 
     const partial = AI.tradeRead(state, entry, cards, { logIndex: S.buildGameLogIndex(logs.slice(1)) });
     assert.equal(partial.basis, 'Reference scoring');
     assert.equal(partial.value, 10);
+    const mixed = { logIndex:S.buildGameLogIndex(logs.slice(1)) };
+    assert.equal(AI.tradeImpact(state,offer,cards,mixed),null);
+    assert.equal(AI.counterOffer(state,offer,cards,mixed),null);
+    assert.equal(AI.previewTrade(state,offer,cards,mixed).percent,null,'League and reference scoring cannot share a starter comparison');
+    assert.equal(AI.aiRespondToTrades(pending,cards,stamp,mixed).trades[0].status,'rejected');
     const current = { ...state, currentWeek: 2, finalizedWeeks: [{ week: 1, results: [], matchups: [],
         playerProduction: [{ editionId: entry.editionId, points: -2, stats: { ...S.emptyStatLine(), fumblesLost: 1 } }] }] };
     assert.equal(AI.tradeRead(current, entry, cards, data).value, -2, 'A negative game is still an observation');

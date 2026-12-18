@@ -122,9 +122,11 @@
         return entry => {
             const key = entry.entryId || 'wire:' + entry.identity;
             if (cache.has(key)) return cache.get(key);
-            let average, spread = 0, trend = 0, prior = null, played = 0, volatility = 0;
+            let average, spread = 0, trend = 0, prior = null, played = 0, volatility = 0, basis = null;
             if (hidden(state)) {
-                const read = tradeData ? tradeRead(state, entry, cards, tradeData).report : observedRead(state, cards, entry);
+                const analysis = tradeData ? tradeRead(state, entry, cards, tradeData) : null;
+                const read = analysis ? analysis.report : observedRead(state, cards, entry);
+                basis = analysis?.basis;
                 const history = (read.observed || []).filter(row => row.available && Number.isFinite(row.points)).map(row => row.points);
                 const archive = (read.candidates || []).map(row => row.average).filter(Number.isFinite);
                 average = read.estimatedAverage;
@@ -137,14 +139,15 @@
                     volatility = Math.sqrt(history.reduce((sum, x) => sum + (x - average) ** 2, 0) / played);
                 }
             } else if (tradeData) {
-                average = tradeRead(state, entry, cards, tradeData).average;
+                const analysis = tradeRead(state, entry, cards, tradeData);
+                average = analysis.average; basis = analysis.basis;
             } else {
                 const card = cards.get(entry.identity);
                 const year = entry.entryId ? entry.drawnSeason : App.TimeLeagueEngine.waiverSeason(state, card, state.currentWeek);
                 const season = card?.seasons.find(row => row.season === year);
                 if (Number.isFinite(season?.points)) average = season.points / Math.max(1, season.games || 16);
             }
-            const result = { average: Number.isFinite(average) ? tradeData ? average : Math.max(0, average) : null, spread, trend, prior, played, volatility };
+            const result = { basis, average: Number.isFinite(average) ? tradeData ? average : Math.max(0, average) : null, spread, trend, prior, played, volatility };
             cache.set(key, result);
             return result;
         };
@@ -503,7 +506,9 @@
             shortlist.set(item.position, group);
         }
         const cuts = roster.filter(entry => entry.slot !== 'IR' && entry.slot !== 'TAXI' && scout(entry).average != null);
-        if (roster.length < rosterCapacity(settings)) cuts.unshift(null);
+        // IR and taxi seats do not consume bench or starter space. Let the
+        // engine decide whether each positional claim can land without a drop.
+        cuts.unshift(null);
         const cutoff = Math.max(.2, (waiverMargin(persona, budget) - 1) * (pressure ? 2 : 3.5));
         let best = null;
         for (const [position, group] of shortlist) {
@@ -517,10 +522,11 @@
             for (const [item, estimate] of choices) {
                 const read = scout(item);
                 for (const drop of cuts) {
+                    if (!drop && !openSlot) continue;
                     if (!App.TimeLeagueRoster.waiverReplacementAllowed(position, drop, openSlot)) continue;
                     const rawGain = read.average - (drop ? average(drop) : 0);
                     if (rawGain <= .05) continue;
-                    const slot = E.waiverLandingSlot(state, team, position, drop?.entryId || '');
+                    const slot = drop ? E.waiverLandingSlot(state, team, position, drop.entryId) : openSlot;
                     if (!slot) continue;
                     const add = { entryId: 'pending:' + item.identity, identity: item.identity, position, slot };
                     const afterRoster = [...roster.filter(entry => entry !== drop), add];
@@ -680,14 +686,15 @@
             const credit = Math.max(0, gain) * (.6 + persona.needWeight);
             const ready = complete && plan.legal && plan.filled >= before.filled && competing(state, from) && competing(state, to);
             const protectedDepth = cover < 0 && ((to.aiPersona === 'sentinel' && gain < 2) || (to.aiPersona === 'steward' && gain < 1));
+            const bases = new Set([...outgoing, ...incoming].map(entry => scout(entry).basis));
             const priced = [...outgoing, ...incoming].every(entry => scout(entry).average != null)
-                && pricedLineup(to.roster, before, scout) && pricedLineup(after, plan, scout);
+                && pricedLineup(to.roster, before, scout, bases) && pricedLineup(after, plan, scout, bases);
             const accept = ready && priced && gain >= 0 && !protectedDepth && offer + credit >= price * threshold;
             const keyPlayer = [...outgoing].sort((a, b) => valueOf(b) - valueOf(a))[0];
             const outgoingName = keyPlayer?.name || 'my starter';
             const amount = Math.abs(gain).toFixed(2);
             const explanation = !ready ? 'This deal needs two active, legal rosters.'
-                : !priced ? 'I need public values for the full lineup.'
+                : !priced ? 'I need the full lineup on one scoring system.'
                 : gain < 0 ? 'Moving ' + outgoingName + ' costs my starters ' + amount + ' pts/game.'
                 : protectedDepth ? 'I need ' + outgoingName + ' as cover at ' + keyPlayer.position + '.'
                 : !accept ? 'I need more back for ' + outgoingName + '.'
@@ -831,7 +838,8 @@
             if (gain < 0 || after.filled < before.filled || after.total + .001 < before.total) return null;
             const reply = aiTradeRead(state, terms, cards, scout);
             if (!reply?.accept || (gain === 0 && reply.gain === 0)) return null;
-            return { terms, gain, rivalGain: reply.gain };
+            const impact = tradeImpact(state, terms, cards, data);
+            return impact ? { terms, gain: impact.owner.gain, rivalGain: impact.rival.gain } : null;
         };
         const rank = row => Math.min(row.gain, row.rivalGain) + row.gain + row.rivalGain * .5;
         const best = rows => rows.filter(Boolean).sort((a, b) => rank(b) - rank(a))[0];
@@ -895,8 +903,15 @@
     }
 
     // A reserve needs a price if the roster now depends on that player.
-    function pricedLineup(roster, lineup, scout) {
-        return roster.every(entry => lineup.reserveSlots.has(entry.entryId) || scout(entry).average != null);
+    function pricedLineup(roster, lineup, scout, bases = new Set()) {
+        for (const entry of roster) {
+            if (lineup.reserveSlots.has(entry.entryId)) continue;
+            const read = scout(entry);
+            if (read.average == null || read.basis === 'Mixed scoring') return false;
+            bases.add(read.basis);
+            if (bases.size > 1) return false;
+        }
+        return true;
     }
 
     function tradeLineup(roster, settings, valueOf, depthWeight = .2) {
@@ -992,9 +1007,13 @@
                     const mine = tradeLineup([...proposer.roster.filter(entry => entry !== give), incomingPlayer(state, receive)], state.settings, valueOf, strategies.get(proposer.teamId).depthWeight);
                     const theirs = tradeLineup([...partner.roster.filter(entry => entry !== receive), incomingPlayer(state, give)], state.settings, valueOf, strategies.get(partner.teamId).depthWeight);
                     if (!mine.legal || !theirs.legal) continue;
-                    if (publicReads && (!pricedLineup(proposer.roster, before.get(proposer.teamId), publicReads)
-                        || !pricedLineup(partner.roster, before.get(partner.teamId), publicReads)
-                        || !pricedLineup(proposer.roster, mine, publicReads) || !pricedLineup(partner.roster, theirs, publicReads))) continue;
+                    if (publicReads) {
+                        const bases = new Set();
+                        if (!pricedLineup(proposer.roster, before.get(proposer.teamId), publicReads, bases)
+                            || !pricedLineup(partner.roster, before.get(partner.teamId), publicReads, bases)
+                            || !pricedLineup(proposer.roster, mine, publicReads, bases)
+                            || !pricedLineup(partner.roster, theirs, publicReads, bases)) continue;
+                    }
                     const myGain = mine.total - before.get(proposer.teamId).total;
                     const theirGain = theirs.total - before.get(partner.teamId).total;
                     const myStarterGain = mine.starters - before.get(proposer.teamId).starters;
