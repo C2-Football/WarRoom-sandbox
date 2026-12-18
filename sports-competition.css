@@ -403,3 +403,12 @@
     .wr-standard-league :is(.gd-matchup-review,.gd-league-game) .league-sports-team .league-sports-mark { width:28px; }
     .wr-standard-league :is(.gd-matchup-review,.gd-league-game) .league-sports-team .sports-identity { font-size:.97rem; }
 }
+/* The lineup total and its partial-data flag remain visible at phone widths. */
+.wr-phone-actionbar.wr-phone-plan {
+ min-height:52px; text-align:left; justify-content:space-between; cursor:pointer; padding:8px 12px;
+ color:var(--cx-ink,var(--white)); font:500 14px/1.35 var(--font-body);
+}
+.wr-phone-plan>span:first-child { min-width:0; overflow-wrap:anywhere; }
+.wr-phone-plan>span:last-child { flex:none; color:var(--gold); font-weight:700; }
+.wr-phone-plan strong { display:block; font-variant-numeric:tabular-nums; }
+.wr-phone-plan:focus-visible { outline:3px solid var(--gold); outline-offset:2px; }

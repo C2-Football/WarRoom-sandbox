@@ -380,6 +380,16 @@ test('A rendered preview cannot outlive team access or a new roster lock',()=>{
     assert.equal(read.status,'ready');
     const current=()=>f.api.currentTaxi(read,f.league,f.roster,6);
     assert.equal(current(),true);
+    f.players.young.injury_status='Out';
+    assert.equal(current(),false);
+    delete f.players.young.injury_status;
+    f.args.projectionsByPid.young=8;
+    assert.equal(current(),false);
+    f.args.projectionsByPid.young=17;
+    f.state.players={...f.players,young:{...f.players.young,injury_status:'IR'}};
+    assert.equal(current(),false);
+    delete f.state.players;
+    assert.equal(current(),true);
     f.state.nflState.week=7;
     assert.equal(current(),false);
     f.state.nflState.week=6;

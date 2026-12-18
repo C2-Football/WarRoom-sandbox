@@ -386,6 +386,23 @@
         return JSON.stringify([id,league.season,league.status,String(user),key,roster.starters,league.locked_players,
             league.protected_players,league.roster_positions,league.scoring_settings,settings]);
     }
+    // A provider can correct an injury, reserve status or projection in place.
+    // Keep just a read-only snapshot of the relevant players until this preview
+    // expires. Recheck it on render, including while the user expands a card.
+    function taxiInputs(league,roster,players,models,week) {
+        const playerKey=p=>p && [p.position,p.fantasy_positions,p.team,p.active,p.status,p.injury_status,
+            p.depth_chart_position,p.depth_chart_order,p.years_exp];
+        const live=root.S?.players || {};
+        const gm=root.WR?.GmMode?.effects?.(idOf(league));
+        return JSON.stringify([listOf(gm?.untouchable || gm?.untouchables).map(String).sort(),
+            ids(roster.players).sort().map(pid=>{
+                const model=models?.[pid];
+                return [pid,playerKey(players[pid]),playerKey(live[pid]),root._playerTags?.[pid],
+                    model?.points?.median ?? model?.median ?? (typeof model==='number' ? model : null),
+                    model?.injuryStatus,model?.available,model?.conditionalParticipation,model?.availabilityUnknown,
+                    App.WeeklyProj?.gameStatusFor?.(players[pid]?.team,week)];
+            })]);
+    }
     function currentTaxi(taxi,league,roster,week) {
         const state=root.S || {}, proof=taxiProofs.get(taxi);
         if (!proof || !league || !roster || Number(week)!==Number(taxi.week) || taxi.expiresAt<=Date.now()
@@ -394,7 +411,8 @@
             || ['pre','post'].includes(state.nflState?.season_type)
             || Number(state.nflState?.display_week || state.nflState?.week || state.currentWeek || week)!==Number(week)
             || state.myRosterId!=null && String(state.myRosterId)!==String(roster.roster_id)) return false;
-        try { return proof===taxiAuthority(league,roster,state.user?.user_id,null,week); }
+        try { return proof.access===taxiAuthority(league,roster,state.user?.user_id,null,week)
+            && proof.state===taxiInputs(league,roster,proof.players,proof.models,week); }
         catch (_) { return false; }
     }
 
@@ -490,7 +508,8 @@
         const kickoffs = input.games.map(game=>Date.parse(game?.kickoff)).filter(at=>at>now);
         const expiresAt = Math.min(number(input.gamesUpdatedAt)+90000, number(policy.activationDeadlineMs) ?? Infinity, ...kickoffs);
         const preview={ status:candidates.length ? 'ready':'empty', reason:null, week, candidates, expiresAt };
-        if (candidates.length) taxiProofs.set(preview,proof);
+        if (candidates.length) taxiProofs.set(preview,{access:proof,players,models:input.projectionsByPid,
+            state:taxiInputs(league,roster,players,input.projectionsByPid,week)});
         return preview;
     }
 

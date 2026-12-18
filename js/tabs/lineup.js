@@ -1928,10 +1928,9 @@ function MyLineupTab({
                 {/* P6 action bar — live while the working lineup differs from
                     the platform lineup. APPLY = the same applyOptimal path
                     (Pro); bar tap opens the apply/push sheet. */}
-                <ActionBar visible={dirty && phoneView === 'week'} label="LOCAL LINEUP PLAN"
+                <ActionBar stacked visible={dirty && phoneView === 'week'} label="Local lineup plan"
                     value={workingTotal.toFixed(1) + ' ' + formWinLabel + ' PPG' + (missingPlanForm ? ' · partial' : '')}
-                    tone="good" actionLabel="REVIEW"
-                    onAction={() => setApplyOpen(true)}
+                    tone={missingPlanForm ? undefined : "good"} actionLabel="Review"
                     onOpen={() => setApplyOpen(true)} />
             </div>
         );

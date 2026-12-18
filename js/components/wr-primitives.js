@@ -1058,10 +1058,15 @@
     // bar taps → onOpen; the gold `actionLabel ▸` taps → onAction. Renders
     // null unless phone && visible && keyboard closed (mirrors the dock).
     // Hook-order safety: WR.useViewport is called unconditionally.
-    function ActionBar({ visible, label, value, tone, actionLabel, onAction, onOpen }) {
+    function ActionBar({ visible, label, value, tone, actionLabel, onAction, onOpen, stacked }) {
         const useVp = window.WR && window.WR.useViewport;
         const vp = useVp ? useVp() : { isPhone: false, kbOpen: false };
         if (!vp.isPhone || !visible || vp.kbOpen) return null;
+        // Single-destination bars are one keyboard stop, including the label.
+        if (stacked && onOpen && !onAction) return h('button',{
+            type:'button',className:'wr-phone-actionbar wr-phone-plan',onClick:onOpen
+        },h('span',null,h('span',null,label),h('strong',{style:{color:toneColor(tone)}},value)),
+            h('span',null,actionLabel,h('span',{'aria-hidden':true},' ›')));
         return h('div', {
             className: 'wr-phone-actionbar',
             role: 'button',
