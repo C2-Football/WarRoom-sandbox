@@ -171,7 +171,7 @@
                 if (seen.has(id)) return;
                 seen.add(id);
                 const asset=(key,player) => ({pid:key,name:player.full_name || [player.first_name,player.last_name].filter(Boolean).join(' ') || key,
-                    position:norm(player.position),team:player.team || null,projection:project(key),comparisonBasis:args.projectionsByPid?.[key]?.comparisonBasis || 'projected',
+                    position:norm(player.position),team:player.team || null,value:valueOf(key),projection:project(key),comparisonBasis:args.projectionsByPid?.[key]?.comparisonBasis || 'projected',
                     averageGames:args.projectionsByPid?.[key]?.averageGames ?? null,averageSeason:args.projectionsByPid?.[key]?.averageSeason ?? null,averageSource:args.projectionsByPid?.[key]?.averageSource ?? null,averageWindow:args.projectionsByPid?.[key]?.averageWindow ?? null});
                 const incoming=asset(pid,p), outgoing=dropPid ? asset(dropPid,players[dropPid]) : null;
                 const delta=number(fit.weeklyGain), rosDelta=number(fit.rosGain);
@@ -273,7 +273,51 @@
         if (typeof inspectInputs === 'function') inspectInputs(args);
         return answer;
     }
-    const api={load,evaluate,rank,scope,restrictions};
+    // A dashboard can mount several market widgets at once. Share only the
+    // in-flight read for an identical team, season, scoring and rule snapshot.
+    const previewReads = new WeakMap();
+    function usePreview({ league, roster, players, gm, userId, enabled = true }) {
+        const React = root.React;
+        const [loaded, setLoaded] = React.useState(null);
+        const state = root.S || {}, week = App.WeeklyProj?.currentWeek?.();
+        userId = userId || state.user?.user_id;
+        const key = JSON.stringify([scope({league, userId}), week, roster?.roster_id, App.LI?.builtAt, App.LI_LOADED,
+            league?.settings, league?.roster_positions, league?.scoring_settings, league?.locked_players,
+            (league?.rosters || []).map(r => [r.roster_id, r.players, r.reserve, r.ir, r.taxi, r.keepers, r.locked_players, r.settings?.waiver_budget_used]),
+            gm?.faFilters, [...(gm?.untouchable || [])], ids(roster).map(pid => root._playerTags?.[pid])]);
+        const request = React.useMemo(() => enabled && league && roster && players ? {
+            key, league, roster, rosters:league.rosters, players, userId, gm, week,
+            statsData:state.statsData, priorData:state.priorData, projectionsData:state.projectionsData,
+        } : null, [enabled, key, league, roster, players, state.statsData, state.priorData, state.projectionsData]);
+        React.useEffect(() => {
+            if (!request) return;
+            let active = true;
+            let inflight = previewReads.get(league);
+            if (!inflight || inflight.key !== key || inflight.players !== players || inflight.roster !== roster
+                || inflight.statsData !== request.statsData || inflight.projectionsData !== request.projectionsData || inflight.priorData !== request.priorData) {
+                const promise = load(request).catch(() => result(request,'unavailable','Waiver data unavailable.'));
+                inflight = { ...request, promise };
+                previewReads.set(league,inflight);
+                promise.finally(() => { if (previewReads.get(league) === inflight) previewReads.delete(league); });
+            }
+            inflight.promise.then(answer => { if (active) setLoaded({request,answer}); });
+            return () => { active = false; };
+        }, [request]);
+        if (!request || loaded?.request !== request) return null;
+        return loaded.answer;
+    }
+    function targets(preview) {
+        const seen = new Set();
+        return rank(preview, 'week').filter(c => {
+            if (seen.has(c.pid) || c.conditionalParticipation || c.cautions?.some(t => /injury/i.test(t))) return false;
+            seen.add(c.pid);
+            return true;
+        }).map(c => ({
+            pid:c.pid, name:c.incoming[0].name, pos:c.incoming[0].position, team:c.incoming[0].team,
+            dhq:c.incoming[0].value ?? null, dropPid:c.dropPid, handoff:c.handoff, candidate:c,
+        }));
+    }
+    const api={load,evaluate,rank,scope,restrictions,usePreview,targets};
     App.RosterWaiverLens=api;
     root.WR=root.WR || {}; root.WR.RosterWaiverLens=api;
     if (typeof module !== 'undefined' && module.exports) module.exports=api;

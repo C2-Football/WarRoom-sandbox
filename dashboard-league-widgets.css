@@ -43,3 +43,39 @@
 .lpw-compact .lpw-headline { font-size:1.45rem; }
 .lpw-compact .lpw-scoreline { font-size:1.02rem; }
 .lpw-compact .lpw-word { font-size:1.3rem; }
+
+/* Roster coverage and the verified move share one scroll area. */
+.hq-gap {
+  --gap-line:var(--ov-6,rgba(175,188,201,.16));
+  display:flex;
+  flex-direction:column;
+  height:100%;
+  min-height:0;
+  max-width:100%;
+  gap:4px;
+  padding:6px 14px;
+  font-size:14px;
+  color:var(--text,#f1f5fa);
+  font-variant-numeric:tabular-nums;
+  text-align:left;
+}
+.hq-gap header { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.hq-gap header > strong { font-size:17px; letter-spacing:-.025em; }
+.hq-gap button { background:none; border:0; border-radius:4px; color:inherit; min-height:42px; padding:5px 0; font:inherit; text-align:inherit; cursor:pointer; }
+.hq-gap button:hover { background:var(--ov-3,rgba(255,255,255,.05)); }
+.hq-gap button:focus-visible, .hq-gap summary:focus-visible { outline:2px solid var(--accent,#7ec1ff); outline-offset:-2px; }
+.hq-gap header button { color:var(--accent,#a0ceff); min-height:44px; font-weight:650; }
+.hq-gap-rows { min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.hq-gap-key,.hq-gap-offer,.hq-gap-row { display:grid; grid-template-columns:3em minmax(0,1fr) auto; width:100%; gap:5px; align-items:center; }
+.hq-gap-key { color:var(--silver,#b7c6d9); font-size:13px; min-height:30px; }
+.hq-gap-row,.hq-gap-offer { box-shadow:inset 0 1px var(--gap-line); }
+.hq-gap-row span:first-of-type,.hq-gap-offer small { color:var(--silver,#b7c6d9); }
+.hq-gap-row.rank-0 span:first-of-type { color:var(--bad,#ff9797); }
+.hq-gap-row.rank-1 span:first-of-type { color:var(--gold,#f7d17d); }
+.hq-gap-row em { margin-inline-start:8px; font-style:normal; font-size:13px; color:var(--gold,#f7d17d); }
+.hq-gap .hq-gap-offer { padding:10px 0; overflow-wrap:anywhere; }
+.hq-gap-offer span small { display:block; margin-top:2px; font-size:13px; }
+.hq-gap-offer strong:last-child { color:var(--good,#6fe0c0); }
+.hq-gap summary { padding:12px 0; color:var(--silver,#b7c6d9); cursor:pointer; }
+.hq-gap.is-compact { justify-content:center; cursor:pointer; }
+.hq-gap.is-compact strong { font-size:clamp(17px,2.5vw,23px); letter-spacing:-.03em; }

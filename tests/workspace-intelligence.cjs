@@ -62,6 +62,7 @@ assert(!find(tree, node => node.type?.name === 'HistoryView'), 'Decision review 
 tree = render(root.AlexInsightsTab, { ...props, workspaceView: 'settings' }, false);
 assert(find(tree, node => node.type?.name === 'SettingsView'), 'Changing workspace ignores previous review selection');
 
+load('js/shared/startsit-engine.js');
 load('js/shared/waiver-roster-read.js');
 load('js/widgets/gap-plan.js');
 const assessment = { rosterId: 1, tier: 'CONTENDER', posAssessment: { TE: { status: 'deficit', minQuality: 2, nflStarters: 1, ideal: 3, actual: 1 } } };
@@ -79,7 +80,13 @@ assert.equal(acquisition.dropPid, 'cutPlayer', 'Only an explicitly tagged cut is
 assert.match(acquisition.reason, /Need 1 more at TE/);
 assert.equal(acquisition.pid, undefined, 'A position-level need does not invent an acquisition target');
 tree = render(root.GapPlanWidget, { ...props, size: 'lg' });
+assert(!find(tree,node=>node.props.title==='Plan adding Available TE'),'Unscoped player prices cannot independently create a recommendation');
+const verified = { pid:'freeTE', name:'Available TE',pos:'TE',dropPid:'cutPlayer',candidate:{outgoing:[{name:'Marked Cut'}],weekly:{delta:4}},
+    handoff:{pid:'freeTE',leagueId:league.league_id,position:'TE',dropPid:'cutPlayer',reason:'+4 this week'} };
+root.App.RosterWaiverLens={usePreview:()=>({week:3}),targets:()=>[verified]};
+tree = render(root.GapPlanWidget,{...props,size:'lg'});
 find(tree, node => node.props.title === 'Plan adding Available TE').props.onClick({ stopPropagation() {} });
+assert.equal(acquisition.dropPid,'cutPlayer');assert.equal(acquisition.reason,'+4 this week');
 assert.equal(acquisition.pid, 'freeTE', 'Known waiver candidate survives the handoff');
 assert.equal(acquisition.position, 'TE');
 assert.deepEqual(league.rosters[0].players, ['cutPlayer'], 'Planning leaves the roster untouched');

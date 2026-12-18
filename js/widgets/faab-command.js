@@ -13,17 +13,10 @@
         const rosterState = window.App?.getRosterDataState?.({ roster: myRoster, currentLeague, rosters: currentLeague?.rosters }) || { isUsable: true };
 
         const gm = window.WR?.GmMode?.useGmEffects?.(currentLeague);
-        const [preview, setPreview] = React.useState(null);
-        React.useEffect(() => {
-            let active = true; setPreview(null);
-            Promise.resolve(window.App?.RosterWaiverLens?.load?.({ league: currentLeague, roster: myRoster,
-                rosters: currentLeague?.rosters, players: playersData, userId: window.S?.user?.user_id, gm,
-                statsData: window.S?.statsData, priorData: window.S?.priorData, projectionsData: window.S?.projectionsData }))
-                .then(result => { if (active) setPreview(result || null); }).catch(() => { if (active) setPreview(null); });
-            return () => { active = false; };
-        }, [currentLeague, myRoster, playersData, gm]);
-        const candidate = preview?.candidates?.find(c => c.weekly?.delta > 0 && !c.cautions?.some(t => /injury/i.test(t)));
-        const target = candidate ? { pid: candidate.pid, name: candidate.incoming[0].name, pos: candidate.incoming[0].position, dhq: window.App?.PlayerValue?.getValue?.(candidate.pid) ?? null } : null;
+        const lens = window.App?.RosterWaiverLens;
+        const preview = lens?.usePreview?.({league:currentLeague,roster:myRoster,players:playersData,gm,enabled:rosterState.isUsable});
+        const target = lens?.targets?.(preview)?.[0];
+        const candidate = target?.candidate;
 
         const [plan, setPlan] = React.useState(null); // null | {loading} | {a} | {err}
         React.useEffect(() => {
@@ -48,7 +41,7 @@
                 } catch (e) { if (alive) setPlan({ err: true }); }
             })();
             return () => { alive = false; };
-        }, [lid, target?.pid, currentLeague, myRoster, playersData]);
+        }, [lid, target?.pid, target?.dhq, currentLeague, myRoster, playersData]);
 
         const GOLD = 'var(--gold, #d4af37)', SILVER = 'var(--silver, #bdb8ad)', WARN = 'var(--warn, #f0a500)', WHITE = 'var(--white, #f5f2ea)';
         const monoFont = 'var(--font-mono, monospace)';

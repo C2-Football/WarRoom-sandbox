@@ -25,26 +25,21 @@
 
         const seasonal = leagueSkin?.type === 'redraft';
         const gm = window.WR.GmMode.useGmEffects(currentLeague);
-        const [legalPreview, setLegalPreview] = React.useState({ waivers: null, trades: null });
+        const lens = window.App?.RosterWaiverLens;
+        const waivers = lens?.usePreview?.({league:currentLeague,roster:myRoster,players:playersData,gm,userId:sleeperUserId,enabled:rosterState.isUsable});
+        const [trades, setTrades] = React.useState(null);
         React.useEffect(() => {
-            let active = true; setLegalPreview({ waivers: null, trades: null });
+            let active = true; setTrades(null);
+            if (!seasonal) return;
             const options = { league: currentLeague, roster: myRoster, rosters: currentLeague?.rosters, players: playersData,
                 userId: sleeperUserId, accountKey: 'sleeper:' + sleeperUserId, statsData: window.S?.statsData, priorData: window.S?.priorData, projectionsData: window.S?.projectionsData, skin: leagueSkin };
-            Promise.all([window.App?.RosterWaiverLens?.load?.({ ...options, gm }), seasonal ? window.App?.RosterTradeLens?.load?.(options) : null])
-                .then(([waivers, trades]) => { if (active) setLegalPreview({ waivers, trades }); }).catch(() => {});
+            Promise.resolve(window.App?.RosterTradeLens?.load?.(options))
+                .then(result => { if (active) setTrades(result); }).catch(() => {});
             return () => { active = false; };
         }, [currentLeague, myRoster, playersData, sleeperUserId, seasonal, gm]);
         // ── GM Strategy (single source of truth) ──
         const gmTargets = isChopped ? new Set() : (gm.targetPositions || new Set()); // positions to pursue
-        const gmFa = isChopped ? null : (gm.faFilters || null);   // FA-tab waiver filters
         const posture = gm.marketPosture || 'hold';               // buy_low|sell_high|hold|exploit
-        // Mirrors free-agency.js gmFaPeakYears: peak years remaining for a pos/age.
-        const gmFaPeakYears = (pos, age) => {
-            const curve = (typeof window.App?.getAgeCurve === 'function' ? window.App.getAgeCurve(pos) : null)
-                || { peak: (window.App?.peakWindows || {})[pos] || [24, 29] };
-            const peakEnd = (curve.peak && curve.peak[1]) || 29;
-            return Math.max(0, peakEnd - (Number(age) || 25));
-        };
         const POSTURE_LABEL = {
             buy_low: 'BUY-LOW · target sellers',
             sell_high: 'SELL-HIGH · target buyers',
@@ -71,7 +66,7 @@
         const tradeTargets = React.useMemo(() => {
             if (!rosterState.isUsable) return [];
             if (!window.App?.RecommendationEligibility?.check(currentLeague, myRoster, 'trade')?.ok) return [];
-            if (seasonal) return (legalPreview.trades?.candidates || []).map(c => ({ rosterId: c.partner.rosterId, name: c.partner.name, compat: 0, postureFit: 0, theySurplus: c.incoming.map(a => a.pos), myOffers: c.outgoing.map(a => a.pos), theirNeeds: c.outgoing.map(a => a.pos), theirStrengths: c.incoming.map(a => a.pos), reason: c.reason }));
+            if (seasonal) return (trades?.candidates || []).map(c => ({ rosterId: c.partner.rosterId, name: c.partner.name, compat: 0, postureFit: 0, theySurplus: c.incoming.map(a => a.pos), myOffers: c.outgoing.map(a => a.pos), theirNeeds: c.outgoing.map(a => a.pos), theirStrengths: c.incoming.map(a => a.pos), reason: c.reason }));
             if (!myAssess || !allAssess.length) return [];
             return allAssess
                 .filter(a => a.rosterId !== myRoster?.roster_id)
@@ -107,7 +102,7 @@
                 .filter(a => a.compat > 0)
                 .sort((a, b) => (b.compat + b.postureFit * 8) - (a.compat + a.postureFit * 8) || b.compat - a.compat)
                 .slice(0, 8);
-        }, [rosterState.isUsable, myAssess, allAssess, myRoster?.roster_id, posture, seasonal, legalPreview, currentLeague]);
+        }, [rosterState.isUsable, myAssess, allAssess, myRoster?.roster_id, posture, seasonal, trades, currentLeague]);
 
         const dealCount = tradeTargets.length;
         const topTarget = tradeTargets[0];
@@ -117,10 +112,7 @@
         const {budget, remaining} = window.App?.FaabPolicy?.read(currentLeague,myRoster) || {};
         const faab = {budget, remaining, pct:remaining != null && budget > 0 ? remaining/budget*100 : null};
 
-        // Waiver targets (un-rostered, DHQ > threshold)
-        // GM faFilters (minDhq/maxAge/requirePrimeYears/excludePositions) are applied
-        // so this list matches the Free Agency tab's recommendation surface.
-        const waiverTargets = (legalPreview.waivers?.candidates || []).filter(c => c.weekly?.delta > 0).slice(0,12).map(c => ({ pid: c.pid, name: c.incoming[0].name, pos: c.incoming[0].position, team: c.incoming[0].team, dhq: window.App?.PlayerValue?.getValue?.(c.pid) ?? null, dropPid: c.dropPid }));
+        const waiverTargets = (lens?.targets?.(waivers) || []).slice(0,12);
 
         // Find a specific player from your surplus that fills their need
         const swapSuggestions = React.useMemo(() => {
@@ -185,7 +177,7 @@
         const openFreeAgency = (e) => goTo('fa', e);
         const onClick = () => { if (isClickable) (isChopped ? openFreeAgency() : openTrades()); };
         const openCard = (pid) => {
-            if (window.WR && typeof window.WR.openPlayerCard === 'function') window.WR.openPlayerCard(pid);
+            if (window.WR && typeof window.WR.openPlayerCard === 'function') window.WR.openPlayerCard(pid, {context:waiverTargets.find(item => item.pid === pid)?.handoff});
             else if (typeof window.openPlayerModal === 'function') window.openPlayerModal(pid);
         };
 
@@ -220,7 +212,7 @@
                                 <span style={{ fontSize: fs(0.5), fontWeight: 700, color: window.App?.POS_COLORS?.[p.pos] || colors.accent }}>{p.pos}</span>
                                 <span style={{ minWidth: 34, textAlign: 'right', fontFamily: fonts.mono, fontSize: fs(0.56), color: colors.textMuted }}>{p.dhq >= 1000 ? (p.dhq / 1000).toFixed(1) + 'k' : p.dhq}</span>
                             </div>
-                        )) : <div style={{ fontSize: fs(0.66), color: colors.textFaint, fontStyle: 'italic' }}>No unrostered targets have cleared the current value threshold.</div>}
+                        )) : <div style={{ fontSize: fs(0.66), color: colors.textFaint, fontStyle: 'italic' }}>No verified weekly upgrade.</div>}
                     </div>
                     {renderFaab()}
                 </div>
@@ -270,7 +262,7 @@
                         </div>
                     ) : (
                         <div style={{ marginTop: '4px', fontSize: fs(0.58), color: colors.textFaint, fontStyle: 'italic' }}>
-                            {seasonal ? legalPreview.trades?.reason || 'No supported weekly trade improvement.' : 'No matches yet'}
+                            {seasonal ? trades?.reason || 'No supported weekly trade improvement.' : 'No matches yet'}
                         </div>
                     )}
                 </div>
@@ -455,7 +447,7 @@
                         </div>
                         <div style={{ flexShrink: 0 }}>
                             <div style={{ fontSize: fs(0.6), fontWeight: 700, color: colors.accent, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '3px', fontFamily: fonts.ui }}>Waiver Wire</div>
-                            {waiverTargets.length === 0 ? <div style={{ fontSize: fs(0.62), color: colors.textFaint, fontStyle: 'italic' }}>Clean</div> : waiverTargets.slice(0, 4).map((p, i) => renderWaiver(p, i, true))}
+                            {waiverTargets.length === 0 ? <div style={{ fontSize: fs(0.62), color: colors.textFaint, fontStyle: 'italic' }}>{waivers ? 'No weekly upgrade' : 'Checking waivers…'}</div> : waiverTargets.slice(0, 4).map((p, i) => renderWaiver(p, i, true))}
                         </div>
                         <div style={{ flexShrink: 0, marginTop: 'auto' }}>{renderFaab()}</div>
                     </div>
@@ -482,7 +474,7 @@
                         {/* Col 2: Waiver Wire */}
                         <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                             <div style={{ fontSize: fs(0.6), fontWeight: 700, color: colors.accent, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '3px', fontFamily: fonts.ui }}>Waiver Wire</div>
-                            {waiverTargets.length === 0 ? <div style={{ fontSize: fs(0.62), color: colors.textFaint, fontStyle: 'italic' }}>Clean</div> : waiverTargets.slice(0, 8).map((p, i) => renderWaiver(p, i, true))}
+                            {waiverTargets.length === 0 ? <div style={{ fontSize: fs(0.62), color: colors.textFaint, fontStyle: 'italic' }}>{waivers ? 'No weekly upgrade' : 'Checking waivers…'}</div> : waiverTargets.slice(0, 8).map((p, i) => renderWaiver(p, i, true))}
                         </div>
                         {/* Col 3: Top ideas + FAAB */}
                         <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '6px', overflow: 'hidden' }}>
@@ -657,7 +649,7 @@
                         <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                             <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
                                 <div style={{ fontSize: fs(0.62), fontWeight: 700, color: colors.accent, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '3px', fontFamily: fonts.ui }}>Waiver Wire</div>
-                                {waiverTargets.length === 0 ? <div style={{ fontSize: fs(0.62), color: colors.textFaint, fontStyle: 'italic' }}>Clean</div> : waiverTargets.map((p, i) => renderWaiver(p, i, false))}
+                                {waiverTargets.length === 0 ? <div style={{ fontSize: fs(0.62), color: colors.textFaint, fontStyle: 'italic' }}>{waivers ? 'No weekly upgrade' : 'Checking waivers…'}</div> : waiverTargets.map((p, i) => renderWaiver(p, i, false))}
                             </div>
                         </div>
                     </div>
