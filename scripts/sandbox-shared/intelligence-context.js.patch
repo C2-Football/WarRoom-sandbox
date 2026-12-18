@@ -296,7 +296,7 @@
 +    const dropPid = fit.dropPid ?? null;
 +    const partial = !!fit.partialWeekly;
 +    const terms = {
-+      pid, name, pos, value, unit, dropPid, dropName: fit.dropName || null, dropValue: measured(fit.dropValue),
++      pid, name, pos, value, unit, horizon:fit.horizon, injury:player.injury_status || null, dropPid, dropName: fit.dropName || null, dropValue: measured(fit.dropValue),
 +      weeklyGain: measured(fit.weeklyGain), partialWeekly: partial,
 +      beforeWeekly: measured(fit.beforeWeekly?.total ?? fit.beforeWeekly),
 +      afterWeekly: measured(fit.afterWeekly?.total ?? fit.afterWeekly),
@@ -520,7 +520,7 @@
        chips: reasons.slice(0, opts.chipLimit || 4).map(reason => ({
          code: reason.code,
          label: reason.label,
-@@ -2058,27 +2137,180 @@
+@@ -2058,27 +2137,166 @@
      };
    }
 
@@ -566,7 +566,7 @@
 +          || (s.user?.user_id && String(s.user.user_id) !== String(mine.owner_id))) return null;
 +      const platform = s.platform || league._platform || (league._mfl ? 'mfl' : league._espn ? 'espn' : league._yahoo ? 'yahoo' : 'sleeper');
 +      const gm = root.WR?.GmMode?.effects?.(id) || {};
-+      const protectedIds = new Set([...(gm.untouchable || []), ...(league.locked_players || [])].map(String));
++      const protectedIds = new Set([...(gm.untouchable || []), ...(league.locked_players || []), ...(league.protected_players || [])].map(String));
 +      const week = App.WeeklyProj?.currentWeek?.() ?? s.currentWeek ?? s.nflState?.week;
 +      const skin = App.LeagueSkin?.build?.({ league }) || { type: detectLeagueType(league) };
 +      const key = JSON.stringify([identity, platform, league.season, mine.roster_id, membership, league.status,
@@ -588,7 +588,7 @@
 +    const owns = (roster, pid) => roster?.players?.some(p => String(p) === String(pid));
 +    const available = (roster, pid) => owns(roster, pid)
 +      && ![roster.reserve, roster.ir, roster.taxi, roster.locked_players, roster.keepers,
-+        roster.protected_players, league.locked_players].some(list => list?.some(p => String(p) === String(pid)))
++        roster.protected_players, league.locked_players, league.protected_players].some(list => list?.some(p => String(p) === String(pid)))
 +      && (roster !== mine || (!protectedIds.has(String(pid))
 +        && !['untouchable', 'protected', 'keeper', 'locked', 'taxi'].includes(String(root._playerTags?.[pid]).toLowerCase())));
 +    const priced = (pid, value) => {
@@ -607,23 +607,9 @@
 +    const permission = scope.checks[type] ||= App.RecommendationEligibility?.check?.(league, mine, type);
 +    if (!permission?.ok || (rec.evidence || []).some(ev => ev.present && ev.stale)) return false;
 +    if (type === 'waiver') {
-+      const { pid, dropPid, pos, value, dropValue } = terms;
-+      const reserves = new Set([...(mine.reserve || []), ...(mine.ir || []), ...(mine.taxi || [])].map(String));
-+      if (owns(mine, pid) || reserves.has(String(pid)) || league.locked_players?.map(String).includes(String(pid))
-+          || (permission.owners?.[pid] || 0) >= (permission.copies || 1) || !priced(pid, value)) return false;
-+      const capacity = league.roster_positions.filter(slot => !['IR','TAXI','RES','RESERVE'].includes(slot)).length;
-+      const count = mine.players.filter(p => !reserves.has(String(p))).length;
-+      if (count > capacity || !!dropPid !== (count === capacity)) return false;
-+      const locked = playerId => ['live','locked','final'].includes(App.WeeklyProj?.gameStatusFor?.(s.players?.[playerId]?.team, week));
-+      if (terms.weeklyGain != null && (locked(pid) || mine.players.some(locked))) return false;
-+      if (dropPid && (!available(mine, dropPid) || !priced(dropPid, dropValue)
-+          || App.WaiverDropPolicy?.dropRestriction?.(dropPid, mine, league)
-+          || App.WaiverDropPolicy?.replacementConflict?.(pos, s.players?.[dropPid]))) return false;
-+      if (terms.faab) {
-+        const balance = App.FaabPolicy?.read(league, mine);
-+        if (!balance?.bidEligible || terms.faab.hi > balance.remaining || terms.faab.lo < balance.floor) return false;
-+      }
-+      return true;
++      const policy = App.WaiverDropPolicy;
++      return policy?.currentPlan?.({ plan: terms, league, roster: mine, players: s.players, week, skin, permission,
++        horizon: terms.horizon, handle: policy.reviewHandle?.(rec.context?.player?.rosterFit) }) === true;
 +    }
 +    const partner = league.rosters.find(r => String(r.roster_id) === String(terms.partnerRosterId));
 +    if (!partner?.owner_id || partner === mine || (terms.partnerOwnerId != null
@@ -713,7 +699,7 @@
    }
 
    function sourceSummaryForEvidence(evidence) {
-@@ -2099,6 +2331,7 @@
+@@ -2099,6 +2317,7 @@
        confidence: rec.confidence,
        summary: rec.alex?.summary || summarizeRecommendation(rec),
        why: recommendationWhyLines(rec, 3),
@@ -721,7 +707,7 @@
        sources: sourceSummaryForEvidence(rec.evidence),
        stale: (rec.evidence || []).map(normalizeEvidence).some(ev => ev.stale),
      }));
-@@ -2135,12 +2368,15 @@
+@@ -2135,12 +2354,15 @@
      return block;
    }
 

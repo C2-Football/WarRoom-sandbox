@@ -222,3 +222,79 @@ test('open slots must still be open at publication time', ()=>{
   f.mine.players.push('k');
   assert.equal(f.I.publishRecommendations('waiver',[valid]).length,0);
 });
+
+// Use a native, priced kicker move for both consumers of the same analysis.
+// The pending request must keep its own selected transaction, even if a
+// different one has since appeared at the top of the action board.
+function pendingWaiver(reserveGroup) {
+  const f = fixture(), {ctx, I, S, mine, league, prices, profile} = f;
+  run('js/components/mission-alex.js').runInContext(ctx);
+  const alex = ctx.WR.MissionAlex;
+  S.players.qb.team='KC'; S.players.wr.team='BAL'; S.players.addK.team='SEA';
+  if (reserveGroup) mine[reserveGroup]=['wr'];
+  const read=ctx.App.buildFaRosterRead(mine, league, S.players, pid=>prices[pid],
+    {week:7,project:pid=>({qb:18,wr:12,k:5,addK:10})[pid]});
+  const fit=read.fit('K',prices.addK,{pid:'addK'},'week');
+  assert.equal(fit.weeklyGain,5);
+  assert.equal(fit.dropPid,reserveGroup ? null : 'k');
+  const rec=I.buildWaiverRecommendation({pid:'addK',player:S.players.addK,dhq:prices.addK,profile,fit});
+  assert.equal(I.publishRecommendations('waiver',[rec]).length,1);
+  const props={currentLeague:league,myRoster:mine,playersData:S.players,sleeperUserId:'a'};
+  const selectedPlan={pid:'addK',position:'K',injury:null,candidateValue:fit.candidateValue,
+    dropPid:fit.dropPid,dropValue:fit.dropValue,weeklyGain:fit.weeklyGain};
+  const detail={kind:'waiver-plan',prompt:'Should I add this kicker?',
+    waiverChecks:[ctx.App.WaiverDropPolicy.reviewHandle(fit)],
+    evidence:{leagueId:'sample',rosterId:1,season:'2026',week:7,horizon:'week',selectedPlan}};
+  const calls=[];
+  ctx.dhqAI=async (...args)=>{calls.push(args); return 'Move reviewed.';};
+  const chat=alex.createConversation({scope:alex.scopeFor(props),isCurrent:()=>true,context:()=>'',
+    currentDecision:d=>alex.currentDecision(d,props),onChange:()=>{}});
+  assert.equal(alex.currentDecision(detail,props),true);
+  chat.open(detail);
+  return {...f,chat,calls,detail};
+}
+
+for (const [name,change] of Object.entries({
+  'incoming price': f=>{f.prices.addK=1;},
+  'drop price': f=>{f.prices.k=310;},
+  'incoming Out': f=>{f.S.players.addK.injury_status='Out';},
+  'missing profile': f=>{delete f.S.players.addK;},
+  'changed position': f=>{f.S.players.addK.position='WR';},
+  'league protection': f=>{f.league.protected_players=['addK'];},
+  'drop protection': f=>{f.league.protected_players=['k'];},
+  'GM exclusions': f=>{f.ctx.WR.GmMode.effects=()=>({faFilters:{excludePositions:['K']}});},
+  'active QB kickoff': f=>{f.ctx.App.WeeklyProj.gameStatusFor=team=>team==='KC'?'live':'scheduled';},
+  'changed scoring': f=>{f.league.scoring_settings.fgm=0;},
+  'open roster spot': f=>{f.league.roster_positions.push('BN');},
+  'changed active profile': f=>{f.S.players.qb.team='BUF';},
+})) test('registry and pending Alex request invalidate together for '+name,async()=>{
+  const f=pendingWaiver();
+  change(f);
+  assert.equal(f.I.getRecommendations('waiver').length,0);
+  assert.equal(f.ctx.dhqBuildRecommendationContext({scope:'waiver'}),'');
+  await f.chat.send();
+  assert.equal(f.calls.length,0);
+  assert.match(f.chat.state.error,/decision has changed/);
+});
+
+for (const group of [null,'reserve','ir','taxi']) test('valid '+(group || 'active')+' roster retains its original waiver terms',async()=>{
+  const f=pendingWaiver(group);
+  if(group) f.ctx.App.WeeklyProj.gameStatusFor=team=>team==='BAL'?'final':'scheduled';
+  assert.equal(f.I.getRecommendations('waiver').length,1);
+  await f.chat.send();
+  assert.equal(f.calls.length,1);
+  assert.match(f.calls[0][2],group ? /"dropPid":null/ : /"dropPid":"k"/);
+  assert.doesNotMatch(JSON.stringify(f.calls),/waiverChecks|reviewHandle|test-account/);
+});
+
+test('a changed kickoff while Alex is replying withdraws the stale answer',async()=>{
+  const f=pendingWaiver();
+  let finish;
+  f.ctx.dhqAI=()=>new Promise(resolve=>{finish=resolve;});
+  const request=f.chat.send();
+  f.ctx.App.WeeklyProj.gameStatusFor=team=>team==='KC'?'live':'upcoming';
+  finish('Old recommendation');
+  await request;
+  assert.equal(f.chat.state.messages.length,0);
+  assert.match(f.chat.state.error,/decision has changed/);
+});

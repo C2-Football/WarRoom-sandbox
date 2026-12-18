@@ -1694,6 +1694,7 @@
                 const move = row && (row.fit.dropName ? `replace ${row.fit.dropName} with ${playerName(row.p)}` : `add ${playerName(row.p)}`);
                 window.dispatchEvent(new CustomEvent('wr:ask-open', { detail: {
                     kind:'waiver-plan', title:'Waivers', evidence,
+                    waiverChecks:(row ? [row] : boardRows).map(pick => window.App?.WaiverDropPolicy?.reviewHandle?.(pick.fit)),
                     prompt: row ? `Should I ${move} ${when}, or hold?` : `Which waiver move, if any, makes sense ${when}?`,
                 } }));
             };

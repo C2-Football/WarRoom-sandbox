@@ -89,7 +89,7 @@
                 : cut(detail.guidance, 1500);
         try {
             const evidence = JSON.parse(JSON.stringify(e));
-            return { evidence, prompt: cut(detail.prompt), kind: detail.kind, advice };
+            return { evidence, prompt: cut(detail.prompt), kind: detail.kind, advice, waiverChecks:detail.waiverChecks?.slice() };
         } catch (_) { return null; }
     }
     function currentDecision(decision, props) {
@@ -109,6 +109,14 @@
             if (check && !check.ok) return false;
             const budget = app?.FaabPolicy?.read?.(league,roster);
             if (budget && e.budget && (budget.remaining !== e.budget.remaining || budget.minBid !== e.budget.minimum)) return false;
+            if (decision.waiverChecks || policy?.currentPlan) {
+                return plans.length > 0 && plans.every((plan,index) => {
+                    const handle = decision.waiverChecks?.[index];
+                    return !!handle && policy?.currentPlan?.({ plan, league, roster, players:props.playersData,
+                        week, permission:check, horizon:e.horizon, handle }) === true;
+                });
+            }
+            // Legacy, unpriced discussion events can lack an active waiver board.
             const locks = new Set([...(league?.locked_players || []), ...(league?.protected_players || [])].map(String));
             for (const plan of plans) {
                 if (locks.has(String(plan.pid)) || (check?.owners?.[plan.pid] || 0) >= (check?.copies || 1)) return false;

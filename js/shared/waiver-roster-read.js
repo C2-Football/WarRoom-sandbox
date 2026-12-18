@@ -69,8 +69,7 @@
     function taggedReplacement(position, roster, league, players) {
         if (!position || !Array.isArray(roster?.players) || !league?.roster_positions?.length) return null;
         if (league.rosters?.length && !sameMembership(liveRoster(league,roster),roster)) return null;
-        const reserve = new Set([...(roster.reserve || []), ...(roster.ir || []), ...(roster.taxi || [])].map(String));
-        const active = [...new Set(roster.players.map(String))].filter(id => !reserve.has(id));
+        const active = activeRoster(roster);
         const capacity = league.roster_positions.filter(slot => !['IR','TAXI','RES','RESERVE'].includes(slot)).length;
         if (active.length !== capacity) return null;
         const excluded = new Set([...(roster.starters || []), ...(league.locked_players || []), ...(roster.locked_players || []),
@@ -105,7 +104,81 @@
         const changed = String(saved.dropPid || '') !== String(current.dropPid || '');
         return { ...current, bid:saved.bid, reviewSavedDrop:changed };
     }
-    const WaiverDropPolicy = Object.freeze({ positionOf, replacementConflict, taggedReplacement, planFor, dropRestriction });
+    // Keep the comparison's inputs in memory. Only opaque handles travel with
+    // an Alex question, never account, roster or scoring snapshots.
+    const reviewHandles = new WeakMap(), reviewInputs = new WeakMap();
+    const reviewHandle = fit => reviewHandles.get(fit);
+    const lockedGame = (player,week) => ['live','locked','final'].includes(root.App?.WeeklyProj?.gameStatusFor?.(player?.team,week));
+    function activeRoster(roster) {
+        const reserve = new Set([...(roster.reserve || []), ...(roster.ir || []), ...(roster.taxi || [])].map(String));
+        return [...new Set((roster.players || []).map(String))].filter(pid=>!reserve.has(pid));
+    }
+    function playerState(player,week) {
+        if (!player) return null;
+        return [player.position,player.fantasy_positions,player.team,player.injury_status,player.active,player.status,
+            player.depth_chart_position,player.depth_chart_order,player.age,player.years_exp,player.bye_week,lockedGame(player,week)];
+    }
+    function waiverState(league,roster,players,week) {
+        const app = root.App, s = root.S || app?.S || {}, id = league.league_id || league.id;
+        const gm = root.WR?.GmMode?.effects?.(id) || {};
+        const active = activeRoster(roster).sort();
+        return JSON.stringify([
+            app?.AccountStorage?.owner?.(),s.myUserId,s.user?.user_id,s.myRosterId,s.platform,s.currentLeagueId,s.season,s.currentWeek,
+            id,league.season,league.status,week,league.roster_positions,league.scoring_settings,league.settings,
+            listKey(league,'locked_players'),listKey(league,'protected_players'),
+            roster.roster_id,roster.owner_id,roster.starters,rosterLists.map(field=>listKey(roster,field)),
+            roster.settings?.waiver_budget,roster.settings?.waiver_budget_used,
+            active.map(pid=>[pid,playerState(players[pid],week),root._playerTags?.[pid]]),
+            gm.faFilters,gm.mode,gm.marketPosture,[...(gm.untouchable || [])].map(String).sort(),
+            app?.LI?.sourceLeagueId,app?.LI?.season,app?.LI?._projectedYear,
+        ]);
+    }
+    // The action board and a pending explanation must agree on this exact
+    // pair. Never substitute a new target, incumbent or open slot here.
+    function currentPlan({plan,league,roster,players,week,permission,skin,handle,horizon}) {
+        try {
+            const app = root.App;
+            if (!plan || !league || !roster || !players || week == null || !permission?.ok) return false;
+            const id = String(plan.pid), dropId = plan.dropPid == null ? null : String(plan.dropPid);
+            const incoming = players[id], drop = dropId ? players[dropId] : null;
+            const targetRole = positionOf(plan.position || plan.pos);
+            if (!incoming?.position || !targetRole || targetRole !== positionOf(incoming) || !incoming.team
+                || ['FA','FA*'].includes(incoming.team) || incoming.active === false || ['Inactive','Retired'].includes(incoming.status)) return false;
+            const expected = reviewInputs.get(handle);
+            if (handle && !expected) return false;
+            if (expected && (expected.pid !== id || expected.dropPid !== dropId || (horizon && expected.horizon !== horizon)
+                || expected.target !== JSON.stringify(playerState(incoming,week))
+                || expected.context !== waiverState(league,roster,players,week))) return false;
+            if (Object.hasOwn(plan,'injury') && (incoming.injury_status || null) !== plan.injury) return false;
+            if ((permission.owners?.[id] || 0) >= (permission.copies || 1)
+                || [roster.players,roster.ir,roster.reserve,roster.taxi,league.locked_players,league.protected_players]
+                    .some(list=>list?.some(pid=>String(pid) === id))) return false;
+            const active = activeRoster(roster);
+            const capacity = league.roster_positions.filter(slot=>!['IR','TAXI','RES','RESERVE'].includes(slot)).length;
+            if (active.length > capacity || !!dropId !== (active.length === capacity)) return false;
+            if (dropId && (!active.includes(dropId) || !drop?.position || drop.injury_status
+                || dropRestriction(dropId,roster,league) || replacementConflict(incoming,drop)
+                || ['protected','keeper','locked','taxi'].includes(String(root._playerTags?.[dropId]).toLowerCase()))) return false;
+            if ((horizon === 'week' || plan.weeklyGain != null) && (lockedGame(incoming,week)
+                || active.some(pid=>lockedGame(players[pid],week)))) return false;
+            const type = skin?.type || app?.LeagueSkin?.build?.({league})?.type
+                || ({0:'redraft',1:'keeper',2:'dynasty',3:'chopped'})[league.settings?.type];
+            if (app?.LI?._projectedYear && ['dynasty','keeper'].includes(type)) return false;
+            const quoted = pid => app?.PlayerValue?.quote
+                ? app.PlayerValue.quote(pid,{league,skin:{type},week})?.value
+                : type === 'dynasty' ? app?.LI?.playerScores?.[pid] : null;
+            const value = plan.candidateValue ?? plan.value;
+            if (!(value > 0) || quoted(id) !== value || (dropId && (plan.dropValue == null
+                || quoted(dropId) !== plan.dropValue || plan.dropValue > value))) return false;
+            if (plan.faab) {
+                const balance = app.FaabPolicy?.read?.(league,roster);
+                if (!balance?.bidEligible || plan.faab.hi > balance.remaining || plan.faab.lo < balance.floor) return false;
+            }
+            return true;
+        } catch { return false; }
+    }
+    const WaiverDropPolicy = Object.freeze({ positionOf, replacementConflict, taggedReplacement, planFor, dropRestriction,
+        currentPlan, reviewHandle });
 
     // Price and projected scoring are different measurements. The current
     // week uses the same scored projection as the weekly board. For future
@@ -247,7 +320,7 @@
         // An NFL backup can be the fantasy owner's only depth. Preserve both
         // playable coverage and the active roster's actual QB depth.
         const qbDepth = qbSlots ? Math.min(qbSlots + 1, active.filter(p => p.pos === 'QB').length) : 0;
-        const weeklyLocked = active.some(p => ['live','locked','final'].includes(root.App?.WeeklyProj?.gameStatusFor?.(players?.[p.pid]?.team, week)));
+        const weeklyLocked = active.some(p => lockedGame(players?.[p.pid],week));
         const partialWeekly = options.allowPartialWeekly && usable.some(p => p.projection == null);
         const weeklyBook = SS?.lineupComparisons?.(usable.map(p=>({...p,pts:p.projection})),slots,partialWeekly);
         const beforeWeekly = weeklyBook?.before || lineup(usable, 'projection', partialWeekly);
@@ -278,7 +351,7 @@
             }
             if (!candidate.pid) return no('Select a player to compare a legal add/drop',{short:'Unknown'});
             const add = entry(candidate.pid, pos, value);
-            const candidateLocked = ['live','locked','final'].includes(root.App?.WeeklyProj?.gameStatusFor?.(players?.[add.pid]?.team, week));
+            const candidateLocked = lockedGame(players?.[add.pid],week);
             if ((eligibilityRead.owners?.[add.pid] || 0) >= (eligibilityRead.copies || 1) || owned.some(p => p.pid === add.pid)) return no('Player is already owned in this league');
             if (lockedIds.has(add.pid)) return no('Acquisition is locked for this player.');
             if (active.length > capacity) return no('Resolve the existing roster overage before planning an add');
@@ -338,6 +411,7 @@
             return { add, candidateLocked, alternatives, hold:zone(drops.length ? 'No measured starting-lineup improvement'
                 : 'No safe drop identified. Review roster space or protected players.') };
         }
+        let inputState;
         function fit(pos, value, candidate = {}, horizon = options.horizon) {
             const token = [candidate.pid,norm(pos),value].join('|');
             if (!upcoming.has(token)) upcoming.set(token,evaluate(pos,value,candidate));
@@ -394,11 +468,17 @@
             const participants = conditionalPids.map(pid=>players?.[pid]?.full_name || pid);
             const participationNotice = participants.length ? 'If they play: ' + participants.join(', ') : null;
             if (participationNotice) notes.push(participationNotice);
-            return { ...hold, ...terms, gain, metric, horizon, weeks:calendar?.weeks || null,
+            const plan = { ...hold, ...terms, gain, metric, horizon, weeks:calendar?.weeks || null,
                 participationNotice, conditionalPids, conditionalParticipation:!!participationNotice,
                 seasonChanges:dated?.changes || null, score:benchOnly ? 1 : fills ? 4 : 3,
                 short: benchOnly ? 'Dynasty stash' : fills ? 'Coverage' : longTerm ? 'Dynasty upgrade' : 'Starter upgrade',
                 need:fills ? {pos,urgency:'deficit'} : null, color:'var(--good)', label:notes.join(' · ') };
+            const handle = Object.freeze({});
+            reviewHandles.set(plan,handle);
+            reviewInputs.set(handle,{ pid:add.pid, dropPid:plan.dropPid, horizon,
+                target:JSON.stringify(playerState(players[add.pid],week)),
+                context:inputState ??= waiverState(league,roster,players,week) });
+            return plan;
         }
         return { known, reason: eligibilityRead.reason || null, owned, rows, coverage, total: slots.length, fit, week, beforeWeekly, beforeSeason, beforeRos };
     }

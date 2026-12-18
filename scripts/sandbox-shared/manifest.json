@@ -62,7 +62,7 @@
     },
     "intelligence-context.js": {
       "source": "b7a1e89d71d02baf60797073ab0bc488377542a67f232f5f164f211772975f47",
-      "result": "1eabafa23b1f1a2ddb9de046db0729014eca3f02b1e8d1d2c39c12db6d145e0f"
+      "result": "234eca360f22131d68320d48bb6e69262c13da89c4e6217cb3764691aeefd0f4"
     },
     "nfl-fit.js": {
       "source": "1108c64cf6731afc894246166b89d25daeafbc9b2ee294122d2b504870d6b6b3",
@@ -92,7 +92,7 @@
     "startsit-engine.js": "087510597ff4853eded6f7962dff913bbbd47164eeb71af99c4b9fd68abd3587",
     "weekly-proj.js": "993c298e2af8d8d22651c7e9c78212e8765952ebf72a3a86deced390bc3969d3",
     "roster-trade-lens.js": "ced6b0b7e884067a1a52cb5b2d58fcd0981e8122c24796840463e9a31d9e0c68",
-    "waiver-roster-read.js": "85a4daa40b567d0d6ceff1429c2e3d761976b0373976843b55cee90a1986dd6f",
+    "waiver-roster-read.js": "19a0018c7ae1e2fa10c5e2bd65c2d3291f06cf3f5e50b907447b8674d3e9245b",
     "roster-lens-basis.js": "3478d3c44c695b702ec6d101f6033545ba1e36ace27cca22badf83b6bfda0704"
   }
 }
