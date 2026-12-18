@@ -97,15 +97,28 @@
         const week = decision.kind === 'waiver-plan' ? root.App?.WeeklyProj?.currentWeek?.()
             : root.App?.LeagueLiveScores?.currentWeek?.(props.currentLeague);
         if (e.week && week && Number(e.week) !== Number(week)) return false;
-        if (Array.isArray(e.rosterPlayerIds)) {
-            const sorted = values => JSON.stringify([...(values || [])].map(String).sort());
-            if (sorted(e.rosterPlayerIds) !== sorted(roster?.players)) return false;
-        }
+        const sorted = values => JSON.stringify([...(values || [])].map(String).sort());
+        if (Array.isArray(e.rosterPlayerIds) && sorted(e.rosterPlayerIds) !== sorted(roster?.players)) return false;
         if (decision.kind === 'waiver-plan') {
-            const policy = root.App?.WaiverDropPolicy;
-            for (const plan of e.candidates || []) {
-                if (plan.dropPid && (policy?.dropRestriction(plan.dropPid, roster, props.currentLeague)
-                    || policy?.replacementConflict(plan.position, props.playersData?.[plan.dropPid] || plan.possibleDrop))) return false;
+            const app = root.App, league = props.currentLeague, policy = app?.WaiverDropPolicy;
+            for (const group of ['taxi','reserve','ir']) {
+                if (Array.isArray(e[group]) && sorted(e[group]) !== sorted(roster?.[group])) return false;
+            }
+            const plans = e.selectedPlan ? [e.selectedPlan] : e.candidates || [];
+            const check = app?.RecommendationEligibility?.check?.(league,roster,'waiver');
+            if (check && !check.ok) return false;
+            const budget = app?.FaabPolicy?.read?.(league,roster);
+            if (budget && e.budget && (budget.remaining !== e.budget.remaining || budget.minBid !== e.budget.minimum)) return false;
+            const locks = new Set([...(league?.locked_players || []), ...(league?.protected_players || [])].map(String));
+            for (const plan of plans) {
+                if (locks.has(String(plan.pid)) || (check?.owners?.[plan.pid] || 0) >= (check?.copies || 1)) return false;
+                if (plan.dropPid && (policy?.dropRestriction?.(plan.dropPid, roster, league)
+                    || policy?.replacementConflict?.(plan.position, props.playersData?.[plan.dropPid] || plan.possibleDrop))) return false;
+                const now = props.playersData?.[plan.pid];
+                if (plan.position && now && now.position && (policy?.positionOf?.(now.position) || now.position) !== plan.position) return false;
+                if (now && Object.hasOwn(plan,'injury') && (now.injury_status || null) !== plan.injury) return false;
+                if (e.horizon === 'week' && [now, props.playersData?.[plan.dropPid]].some(p=>p?.team &&
+                    ['live','locked','final'].includes(app?.WeeklyProj?.gameStatusFor?.(p.team,week)))) return false;
             }
         }
         return true;
@@ -176,6 +189,11 @@
                         onGrounding: value => { attribution = value; },
                     });
                     if (!current() || request !== token) return;
+                    if (sentDecision && options.currentDecision?.(sentDecision) === false) {
+                        state.messages = state.messages.filter(x => x.id !== id + '-user');
+                        state.error = 'This decision has changed. Reopen it for current numbers.';
+                        return;
+                    }
                     const answer = typeof reply === 'string' ? reply : reply?.content || reply?.text;
                     if (!answer || typeof answer !== 'string' || !answer.trim()) throw new Error('empty_response');
                     state.messages.push({ id, role: 'assistant', content: cut(answer, 18000), question, attribution });

@@ -169,14 +169,15 @@ assert.equal(acquisition.position, 'TE');
 assert.equal(acquisition.source, 'home-briefing');
 assert.equal(acquisition.dropPid, 'cutPlayer', 'The briefing preserves the actual fit, including the proposed drop');
 
+root.App.RecommendationEligibility = { check: () => ({ ok:true }) };
 const tradingLeague = { ...league, rosters: [props.myRoster, { roster_id: 2, owner_id: 'rival', players: ['rivalTE'] }] };
 root.assessTeamFromGlobal = rid => Number(rid) === 1 ? { ...assessment, needs: ['TE'], strengths: ['WR'] } : { rosterId: 2, ownerName: 'Complementary Rival', needs: ['WR'], strengths: ['TE'] };
 root.WrCalendar.getUpcoming = () => [];
 tree = render(root.IntelligenceBriefWidget, { ...props, currentLeague: tradingLeague, size: 'tall' });
-assert.match(text(tree), /Complementary Rival looks like your best call/, 'Trading leagues retain concrete trade opportunities');
+assert.match(text(tree), /Scout Complementary Rival/, 'A partner match is scouting until a specific offer is verified');
 for (const settings of [{ type: 3 }, { disable_trades: 1 }]) {
     tree = render(root.IntelligenceBriefWidget, { ...props, currentLeague: { ...tradingLeague, settings }, size: 'tall' });
-    assert.doesNotMatch(text(tree), /best call|sell rules|Open Deal HQ/, 'Chopped and disabled-trade leagues do not recommend trading');
+    assert.doesNotMatch(text(tree), /Scout Complementary Rival|sell rules|Open Deal HQ/, 'Chopped and disabled-trade leagues do not recommend trading');
 }
 
 load('js/components/chop-block-panel.js');

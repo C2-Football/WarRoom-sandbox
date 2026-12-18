@@ -1641,7 +1641,7 @@
             const chopped = resolvedLeagueSkin?.type === 'chopped';
             const outlooks = [['week','Win this week'],...(!chopped ? [['season','Season outlook']] : []),...(dynasty ? [['dynasty','Dynasty value']] : [])];
             const rows = streamHorizon === 'week'
-                ? actionBoardPlayers.filter(row => row.fit.weeklyGain > 0).map(row => ({ ...row, basis: 'lineup points this week', gain: row.fit.weeklyGain }))
+                ? actionBoardPlayers.filter(row => row.fit.weeklyGain > 0).map(row => ({ ...row, basis: row.fit.partialWeekly ? 'points across scored starters' : 'lineup points this week', gain: row.fit.weeklyGain }))
                 : streamCandidates.map(({fa,fit}) => ({...fa,fit,
                     basis:streamHorizon === 'dynasty' ? 'dynasty roster value' : 'ROS lineup points',
                     gain:streamHorizon === 'dynasty' ? fit.benchGain : fit.rosGain,
@@ -1673,7 +1673,7 @@
                 const plans = (row ? [row] : boardRows).map(pick => ({
                     pid:pick.pid, name:playerName(pick.p), position:pick.pos || pick.p.position,
                     gain:pick.gain, gainUnit:pick.basis, weeklyGain:pick.fit.weeklyGain ?? null, rosGain:pick.fit.rosGain ?? null,
-                    weeklyChanges:pick.fit.weeklyChanges, seasonChanges:pick.fit.seasonChanges, weeks:pick.fit.weeks,
+                    partialWeekly:pick.fit.partialWeekly, weeklyChanges:pick.fit.weeklyChanges, seasonChanges:pick.fit.seasonChanges, weeks:pick.fit.weeks,
                     beforeWeekly:pick.fit.beforeWeekly, afterWeekly:pick.fit.afterWeekly, beforeRos:pick.fit.beforeRos, afterRos:pick.fit.afterRos,
                     dropValue:pick.fit.dropValue, candidateValue:pick.fit.candidateValue, dynastyGain:pick.fit.benchGain ?? null,
                     dropPid:pick.fit.dropPid || null, dropName:pick.fit.dropName || null,
@@ -1684,7 +1684,8 @@
                     leagueId: acquisitionLeagueId, season: currentLeague?.season, rosterId: myRoster?.roster_id,
                     week: waiverSnapshot.week ?? marketWeek, horizon: streamHorizon,
                     budget: waiverSnapshot.budget, evidence: waiverSnapshot.evidence,
-                    rosterPlayerIds: waiverSnapshot.rosterPlayerIds, lineupBefore: waiverSnapshot.lineupBefore?.weekly,
+                    rosterPlayerIds: waiverSnapshot.rosterPlayerIds, reserve:myRoster?.reserve || [], taxi:myRoster?.taxi || [], ir:myRoster?.ir || [],
+                    lineupBefore: waiverSnapshot.lineupBefore?.weekly,
                     preferences: Object.fromEntries(plans.map(pick => [streamHorizon + ':' + pick.pid, activeVotes[streamHorizon + ':' + pick.pid]]).filter(pair => pair[1])),
                     candidates: plans, selectedPlan: row ? plans[0] : null,
                 };
@@ -1699,7 +1700,7 @@
                     const evidence = waiverBidEvidence(bidHistory?.leagueId === acquisitionLeagueId ? bidHistory.txns : [], currentLeague, myRoster, playersData, row.pos);
                     const vote = activeVotes[streamHorizon + ':' + row.pid];
                     const risk = row.p.injury_status ? 'Injury: ' + row.p.injury_status : Number(row.p.depth_chart_order) > 1 ? 'Depth-chart role may limit opportunity.' : null;
-                    const compactBasis = streamHorizon === 'week' ? 'lineup pts · week' : streamHorizon === 'season' ? 'ROS lineup pts' : 'dynasty value';
+                    const compactBasis = streamHorizon === 'week' ? row.fit.partialWeekly ? 'scored slots' : 'lineup pts · week' : streamHorizon === 'season' ? 'ROS lineup pts' : 'dynasty value';
                 const {fit} = row;
                 const others = cost(row);
                 const weeks = fit.seasonChanges || [];

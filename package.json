@@ -21,7 +21,7 @@
     "test:sleeper-portfolio": "node --test tests/sleeper-portfolio.cjs tests/league-linked-season.cjs",
     "test:regression": "npm run build:preview && node tests/regression.js",
     "test:click-paths": "node tests/click-path-contract.js",
-    "test:intelligence-surfaces": "node tests/intelligence-surface-contract.js",
+    "test:intelligence-surfaces": "node tests/intelligence-surface-contract.js && node tests/recommendation-integrity.cjs",
     "test:draft-context": "node tests/draft-context-contract.js",
     "test:draft-analyst-mock": "node tests/draft-analyst-mock.js",
     "test:draft-trade-simulator": "node tests/draft-trade-simulator.js",

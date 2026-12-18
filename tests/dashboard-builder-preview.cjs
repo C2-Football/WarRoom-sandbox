@@ -54,7 +54,7 @@ for (const readOnly of [true, false]) {
     const tree = h.render(h.window.IntelligenceBriefWidget, { size: 'md', currentLeague: league, myRoster: roster, playersData: { r: { full_name: 'Roster Player', position: 'RB' } }, statsData: {}, readOnly, navigateWidget: value => h.navigated.push(value) });
     h.flush();
     assert.equal(h.helperOptions[0].readOnly, readOnly, 'Intel propagates preview flag into the waiver helper');
-    assert.deepEqual(h.published.map(row => row[0]), readOnly ? [] : ['lineup', 'trade'], 'Preview never publishes lineup/trade; normal Home still does');
+    assert.deepEqual(h.published.map(row => row[0]), readOnly ? [] : ['lineup'], 'Preview stays read-only and scouting never becomes a trade offer');
     assert(JSON.stringify(tree).includes('3.0 pts on your bench'), 'Preview retains the actual briefing content');
     tree.props.onClick();
     assert.deepEqual(h.navigated, readOnly ? [] : ['alex']);

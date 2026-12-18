@@ -573,7 +573,7 @@
                 const whyView = typeof window.App?.Intelligence?.buildWhyView === 'function'
                     ? window.App.Intelligence.buildWhyView(deal.intelligence, { title: 'Why this trade', limit: 4 })
                     : null;
-                const whyLines = whyView?.lines || (typeof window.App?.Intelligence?.recommendationWhyLines === 'function'
+                const whyLines = whyView?.supplemental ?? whyView?.lines ?? (typeof window.App?.Intelligence?.recommendationWhyLines === 'function'
                     ? window.App.Intelligence.recommendationWhyLines(deal.intelligence, 4)
                     : []);
                 return <div key={deal.id} className={`tc-dhq-deal-card${idx === 0 ? ' tc-dhq-top-deal' : ''}`}>
@@ -2038,6 +2038,8 @@
                     partnerName: partner.ownerName,
                     partnerOwnerId: partner.ownerId,
                     partnerRosterId: partner.rosterId,
+                    givePlayers, receivePlayers, givePicks, receivePicks, giveFaab, receiveFaab,
+                    valueLabel: resolvedLeagueSkin?.vocabulary?.valueShortLabel,
                     userGain,
                     likelihood,
                     fit,

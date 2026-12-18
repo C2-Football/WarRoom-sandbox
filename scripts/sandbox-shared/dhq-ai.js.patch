@@ -1,6 +1,12 @@
 --- a/dhq-ai.js
 +++ b/dhq-ai.js
-@@ -96,7 +96,7 @@
+@@ -92,11 +92,12 @@
+ 4. Only propose trades where BOTH sides benefit — explain what THEY gain
+ 5. Draft a short Sleeper DM message the user can copy-paste
+ 6. Adjust for team mentality: win-now = get better players, rebuilding = get picks/youth
+-7. Consider owner DNA/trade tendencies when available
++7. Interest is a comparison score out of 100. Never present acceptance odds or treat historical trade frequency as a prediction.
++8. Keep the supplied assets and verified values in their stated units. For an unpriced or positional match, discuss fit only and omit the trade card.
 
  TRADE CARD FORMAT: When you propose a specific trade, include a structured block at the END of your response using this exact format:
  <!-- TRADE_CARD:{"yourSide":[{"name":"Player Name","dhq":3200}],"theirSide":[{"name":"Player Name","dhq":2800}],"target":"Owner Name","sleeperDM":"Hey! ..."} -->
@@ -9,16 +15,26 @@
 
  EXAMPLE OF AN IDEAL RESPONSE:
  User: "What can I get for Kelce?"
-@@ -113,7 +113,7 @@
-     instructions: `Context is provided as JSON. CRITICAL RULES:
- 1. ONLY recommend players from the AVAILABLE list. Do NOT invent players.
- 2. Rookies (0 years experience) can ONLY be added through the rookie draft, NOT waivers.
+@@ -110,14 +111,10 @@
+   // ── WAIVER AGENT (JSON output — skip few-shot) ─────────────────
+   'waiver-agent': {
+     system: DHQ_IDENTITY + `\n\nYou MUST respond with ONLY a JSON object. No markdown, no backticks, no explanation text.`,
+-    instructions: `Context is provided as JSON. CRITICAL RULES:
+-1. ONLY recommend players from the AVAILABLE list. Do NOT invent players.
+-2. Rookies (0 years experience) can ONLY be added through the rookie draft, NOT waivers.
 -3. Only recommend VETERAN free agents who have played at least 1 NFL season.
-+3. Only recommend VETERAN free agents who have played at least 1 NFL season. Set faab_low and faab_high to null unless bidEligible is explicitly true and a bid range is verified. Never infer a remaining balance.
- 4. Respond with ONLY a JSON object.
+-4. Respond with ONLY a JSON object.
+-
+-Output format:
+-{"recommendations":[{"name":"player","position":"POS","team":"TM","rank":1,"age":0,"dynastyValue":0,"reason":"why","faab_low":0,"faab_high":0,"copyText":"Sleeper msg"}]}`,
++    instructions: `Use only the supplied eligible waiver candidates in board order. Compare each move with holding. Return an empty recommendations array if none improves the roster.
++Keep each player's exact ID, position, proposed drop ID or open slot and any draft, protection or lock constraints. Never exchange a quarterback or another position for a kicker or defense. Keep each reason to one measured tradeoff. Preserve signed changes, zero, partial coverage and unknowns. Separate this week's projected lineup points, rest-of-season points, starter value and dynasty depth. A projection does not establish availability. Never invent player news, probabilities or bids.
++Return only JSON in this shape. Copy the actual candidate IDs and names. A null dropPid means a verified open roster slot.
++{"recommendations":[{"pid":"id","name":"player","position":"POS","dropPid":null,"reason":"measured comparison"}]}`,
+     maxTokens: 600,
+   },
 
- Output format:
-@@ -311,7 +311,12 @@
+@@ -311,7 +308,12 @@
    const pPos = window.pPos || window.App?.pPos || (() => '');
    const pAge = window.pAge || window.App?.pAge || (() => '');
    const pM = window.pM || window.App?.pM || (p => p);
@@ -32,7 +48,7 @@
    const playerStats = S.playerStats || {};
    const ageCurveWindows = window.App?.ageCurveWindows || {
      QB: { build: [23, 27], peak: [28, 34], decline: [35, 38] },
-@@ -330,13 +335,15 @@
+@@ -330,13 +332,15 @@
    const isIDP = !!(league?.roster_positions?.some(p => ['DL', 'LB', 'DB', 'IDP_FLEX'].includes(p)));
    const rp = league?.roster_positions || [];
    // Rank by DHQ portfolio value (more meaningful than wins, especially in offseason)
@@ -51,7 +67,7 @@
 
    const peakLabel = (pid) => {
      const pos = pM(pPos(pid));
-@@ -355,8 +362,8 @@
+@@ -355,8 +359,8 @@
      .map(pid => {
        const val = dynastyValue(pid);
        const age = pAge(pid) || 0;
@@ -62,7 +78,7 @@
      })
      .sort((a, b) => b.dhq - a.dhq);
 
-@@ -374,7 +381,7 @@
+@@ -374,7 +378,7 @@
    if (compact) {
      return JSON.stringify({
        user: S.user.display_name,
@@ -71,7 +87,7 @@
        record: record,
        dhqTotal: totalVal,
        starters: starterObjs.slice(0, 5),
-@@ -400,24 +407,28 @@
+@@ -400,24 +404,28 @@
      if (have >= need + 3) surpluses.push(pos);
    });
 
@@ -109,7 +125,17 @@
      record: record,
      dhqTotal: totalVal,
      starters: starterObjs,
-@@ -505,11 +516,16 @@
+@@ -448,7 +456,8 @@
+
+ function dhqCurrentLeagueProfile() {
+   const S = window.S || window.App?.S;
+-  const league = S?.leagues?.find(l => l.league_id === S.currentLeagueId) || S?.leagues?.[0] || null;
++  const league = S?.leagues?.find(l => String(l.league_id ?? l.id) === String(S.currentLeagueId))
++    || (S?.currentLeagueId == null && S?.leagues?.length === 1 ? S.leagues[0] : null);
+   if (!league || typeof window.App?.Intelligence?.buildLeagueProfile !== 'function') return null;
+   return window.App.Intelligence.buildLeagueProfile({
+     league,
+@@ -505,11 +514,16 @@
    const pM = window.pM || (p => p);
    const pPos = window.pPos || (() => '');
    const pNameShort = window.pNameShort || (id => id);
@@ -129,7 +155,7 @@
 
    // Championship data
    const championships = window.App?.LI?.championships || {};
-@@ -540,7 +556,7 @@
+@@ -540,7 +554,7 @@
      const name = S.leagueUsers.find(u => u.user_id === r.owner_id)?.display_name || 'Team';
      const st = r.settings || {};
      const record = (st.wins || 0) + '-' + (st.losses || 0);
@@ -138,7 +164,7 @@
      const posCounts = {};
      (r.players || []).forEach(pid => { const pos = pM(pPos(pid)); if (pos) posCounts[pos] = (posCounts[pos] || 0) + 1; });
      const weakPositions = ['QB', 'RB', 'WR', 'TE'].filter(pos => {
-@@ -550,7 +566,7 @@
+@@ -550,7 +564,7 @@
      const topPlayers = (r.players || []).map(pid => ({ pid, val: dynastyValue(pid) })).sort((a, b) => b.val - a.val).slice(0, 2)
        .map(x => ({ name: pNameShort(x.pid), pos: pPos(x.pid), dhq: x.val }));
      const dna = LI.ownerProfiles?.[r.roster_id];
@@ -147,7 +173,7 @@
 
      // Championship + tenure data
      const champs = champCounts[r.roster_id] || 0;
-@@ -824,7 +840,9 @@
+@@ -824,7 +838,9 @@
 
    // Build the full prompt
    let fullContext = '';
@@ -158,7 +184,7 @@
    if (newsContext) fullContext += newsContext + '\n';
    if (context) fullContext += context + '\n\n';
 
-@@ -874,7 +892,9 @@
+@@ -874,7 +890,9 @@
    // retry so each pick fires exactly one LLM call; the rule-based pick line already
    // populated the stream, so a dropped reaction degrades gracefully.
    const retries = (type === 'pick-analysis') ? 0 : 2;
@@ -169,3 +195,106 @@
 
    // Validate response — fast, non-blocking, appends notes if issues found
    const validated = validateAIResponse(type, reply, {
+@@ -946,33 +964,42 @@
+   return lines.join(' ');
+ }
+
+-function dhqBuildRecommendationContext() {
++function dhqBuildRecommendationContext(options = {}) {
+   try {
+     const intel = window.App?.Intelligence;
+     if (typeof intel?.buildAlexRecommendationDigest !== 'function') return '';
+-    const digest = intel.buildAlexRecommendationDigest({ limit: 8 });
++    // An explicitly supplied decision already carries its own evidence.
++    if (options.evidence || options.skipRecommendations) return '';
++    const digest = intel.buildAlexRecommendationDigest({ limit: 8, ...options });
+     if (!Array.isArray(digest) || !digest.length) return '';
+
+     return '[TOP_RECOMMENDATIONS]\n'
+-      + 'These are deterministic recommendation objects already shown or prepared by War Room cards. Treat them as the source of truth; explain, prioritize, or compare them instead of inventing a conflicting list.\n'
+-      + JSON.stringify(digest, null, 2);
++      + 'Use only these current plans and compare each to holding. Preserve order, exact assets, conditional status, signs, units and unknowns. State negotiation interest only as a score out of 100. Never infer acceptance odds, player availability, bids or alternative releases.\n'
++      + JSON.stringify(digest);
+   } catch {
+     return '';
+   }
+ }
+
+-function dhqBuildBehaviorContext() {
++function dhqBuildBehaviorContext(options = {}) {
+   try {
+     const intel = window.App?.Intelligence;
+     if (typeof intel?.buildLeagueBehaviorBaselines !== 'function' || typeof intel?.buildOwnerBehaviorProfiles !== 'function') return '';
+     const S = window.S || window.App?.S || {};
+     const LI = window.App?.LI || {};
+-    const rosters = S.rosters || LI.rosters || [];
++    const league = S.leagues?.find(l => String(l.league_id ?? l.id) === String(S.currentLeagueId)) || S.currentLeague;
++    const id = league?.league_id ?? league?.id;
++    if (!id || (S.currentLeagueId != null && String(id) !== String(S.currentLeagueId))
++        || String(LI.sourceLeagueId) !== String(id)
++        || (LI.season && String(LI.season) !== String(league.season ?? S.season))) return '';
++    if (options.scope === 'waiver' || options.evidence
++        || ((options.playerId ?? options.pid) != null && options.partnerRosterId == null)) return '';
++    const rosters = S.rosters || league.rosters || [];
+     const tradeHistory = LI.tradeHistory || [];
+     const ownerProfiles = LI.ownerProfiles || {};
+     if (!tradeHistory.length && !Object.keys(ownerProfiles).length) return '';
+     const baselines = LI.leagueBehaviorBaselines || intel.buildLeagueBehaviorBaselines({
+-      league: S.currentLeague || S.leagues?.find(l => l.league_id === S.currentLeagueId) || S.leagues?.[0],
++      league,
+       rosters,
+       ownerProfiles,
+       tradeHistory,
+@@ -985,14 +1012,17 @@
+       draftOutcomes: LI.draftOutcomes || [],
+       baselines,
+     });
+-    const users = S.leagueUsers || S.users || S.currentLeague?.users || [];
++    const users = S.leagueUsers || league.users || [];
+     const nameForRoster = rid => {
+       const roster = rosters.find(r => String(r.roster_id) === String(rid));
+       const user = users.find(u => u.user_id === roster?.owner_id);
+       return user?.metadata?.team_name || user?.display_name || user?.username || profiles[String(rid)]?.ownerName || `Roster ${rid}`;
+     };
+     const ownerReads = Object.values(profiles || {})
+-      .filter(profile => profile?.sample?.trades > 0)
++      .filter(profile => profile?.sample?.trades > 0
++        && (options.partnerRosterId == null || String(profile.rosterId) === String(options.partnerRosterId))
++        && rosters.some(r => String(r.roster_id) === String(profile.rosterId)
++          && (profile.ownerId == null || String(profile.ownerId) === String(r.owner_id))))
+       .sort((a, b) => (b.sample?.trades || 0) - (a.sample?.trades || 0))
+       .slice(0, 8)
+       .map(profile => ({
+@@ -1000,8 +1030,8 @@
+         owner: nameForRoster(profile.rosterId),
+         confidence: profile.confidence,
+         observed: (profile.observedFacts || []).slice(0, 4).map(f => f.detail),
+-        inferredTags: profile.inferences || [],
+-        offerFrame: profile.strategy?.offerFrame || '',
++        inferredTags: profile.confidence === 'low' ? [] : profile.inferences || [],
++        offerFrame: profile.confidence === 'low' ? '' : profile.strategy?.offerFrame || '',
+       }));
+     if (!ownerReads.length) return '';
+     return '[BEHAVIORAL_CONTEXT]\n'
+@@ -1013,7 +1043,7 @@
+ }
+
+ // Compact context builder — assembles labeled JSON sections for chat
+-function dhqCompactContext() {
++function dhqCompactContext(options = {}) {
+   const parts = [];
+   const roster = dhqBuildRosterContext(true);
+   if (roster) parts.push('[ROSTER_CONTEXT]\n' + roster);
+@@ -1023,10 +1053,10 @@
+   const formatBlock = dhqBuildLeagueFormatBlock();
+   if (formatBlock) parts.push(formatBlock);
+
+-  const behaviorBlock = dhqBuildBehaviorContext();
++  const behaviorBlock = dhqBuildBehaviorContext(options);
+   if (behaviorBlock) parts.push(behaviorBlock);
+
+-  const recommendationBlock = dhqBuildRecommendationContext();
++  const recommendationBlock = dhqBuildRecommendationContext(options);
+   if (recommendationBlock) parts.push(recommendationBlock);
+
+   return parts.join('\n\n');

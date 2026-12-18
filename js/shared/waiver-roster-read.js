@@ -306,6 +306,7 @@
                 const enteringIds = comparable ? afterWeekly.pids.filter(pid=>!beforeWeekly.pids.includes(pid)) : [];
                 alternatives.push({drop, replacement, weeklyGain, rosGain, seasonGain, valueGain, benchGain,
                     weeklyChanges:comparable ? {entered:enteringIds,left:outgoingIds,inNames:replacementNames(enteringIds),outNames:replacementNames(outgoingIds)} : null,
+                    partialWeekly:!!beforeWeekly.partial,
                     conditional:!add.available || weeklyGain == null || !options.locksVerified,
                     beforeWeekly:comparable ? +beforeWeekly.total.toFixed(2) : null, afterWeekly:comparable ? +afterWeekly.total.toFixed(2) : null,
                     beforeRos:rosGain == null ? null : beforeRos.total,

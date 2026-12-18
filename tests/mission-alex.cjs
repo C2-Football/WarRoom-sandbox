@@ -364,3 +364,22 @@ test('waiver evidence must still match the roster and week when sending',async()
     h.setProps({myRoster:{...h.props().myRoster,players:['a','b','missing']}});
     open(); await chat.send(); assert.equal(h.calls.length,1);
 });
+test('taxi, ownership, bid and game changes invalidate a pending waiver explanation',async()=>{
+    const h=harness(),chat=h.conversation(),app=h.root.App;
+    const evidence={leagueId:'league-a',week:7,horizon:'week',taxi:[],reserve:['b'],ir:[],
+        selectedPlan:{pid:'wire',position:'WR',injury:null},budget:{remaining:20,minimum:1}};
+    h.props().playersData.wire={team:'CLE',position:'WR'};
+    const check={ok:true,owners:{},copies:1}, budget={remaining:20,minBid:1};
+    let status='upcoming',complete;
+    app.WeeklyProj={currentWeek:()=>7,gameStatusFor:()=>status};
+    app.RecommendationEligibility={check:()=>check};
+    app.FaabPolicy={read:()=>budget};
+    const open=()=>chat.open({kind:'waiver-plan',prompt:'Worth it?',evidence});
+    check.owners.wire=1;open();await chat.send();assert.match(chat.state.error,/decision has changed/);
+    check.owners.wire=0;budget.remaining=19;open();await chat.send();assert.match(chat.state.error,/decision has changed/);
+    budget.remaining=20;status='live';open();await chat.send();assert.match(chat.state.error,/decision has changed/);
+    assert.equal(h.calls.length,0);
+    status='upcoming';h.root.dhqAI=()=>new Promise(resolve=>{complete=resolve;});
+    open();const pending=chat.send();h.props().myRoster.taxi=['missing'];complete('Old terms');await pending;
+    assert.equal(chat.state.messages.length,0);assert.match(chat.state.error,/decision has changed/);
+});

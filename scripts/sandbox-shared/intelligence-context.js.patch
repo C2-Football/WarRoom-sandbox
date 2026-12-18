@@ -1,6 +1,62 @@
 --- a/intelligence-context.js
 +++ b/intelligence-context.js
-@@ -1218,7 +1218,10 @@
+@@ -33,7 +33,11 @@
+     market_falling: 'Market falling',
+     value_edge: 'Value edge',
+     deal_balance: 'Deal balance',
+-    acceptance_fit: 'Acceptance fit',
++    negotiation_interest: 'Negotiation interest',
++    lineup_change: 'Lineup impact',
++    value_change: 'Value change',
++    roster_move: 'Roster move',
++    lock_check: 'Player locks',
+     faab_efficiency: 'FAAB efficiency',
+     positional_scarcity: 'Positional scarcity',
+     age_window: 'Age window',
+@@ -63,7 +67,10 @@
+   };
+
+   const CONFIDENCE_RANK = { high: 3, medium: 2, low: 1 };
+-  const recommendationStore = {};
++  // Private, in-memory only. Both public aliases read through the same scope check.
++  const recommendationBuckets = Object.create(null);
++  const recommendationOrigins = new WeakMap();
++  const TRADE_MEDIUM_SAMPLE = 3;
+   const HOUR_MS = 60 * 60 * 1000;
+   const DAY_MS = 24 * HOUR_MS;
+
+@@ -866,6 +873,7 @@
+     const profile = {
+       schemaVersion: VERSION,
+       leagueId: String(league.league_id || league.id || ''),
++      season: String(league.season || data.season || ''),
+       name: league.name || data.name || '',
+       platform: data.platform || league._platform || (league._mfl ? 'mfl' : league._espn ? 'espn' : league._yahoo ? 'yahoo' : 'sleeper'),
+       type: detectLeagueType(league, data.type),
+@@ -967,7 +975,7 @@
+     const pos = String(data.pos || player.position || player.pos || '').toUpperCase();
+     const age = data.age != null ? num(data.age, 0) : num(player.age, 0);
+     const dhq = num(firstNonNull([data.dhq, data.value, player.dhq, player.value], 0), 0);
+-    const ppg = num(firstNonNull([data.ppg, player.ppg], 0), 0);
++    const ppg = measured(data.ppg ?? player.ppg);
+     const trend = num(firstNonNull([data.trend, player.trend], 0), 0);
+     const peakYrs = data.peakYrs != null ? num(data.peakYrs, 0) : null;
+     const valueYrs = data.valueYrs != null ? num(data.valueYrs, 0) : null;
+@@ -1002,7 +1010,7 @@
+     const evidence = [
+       buildSourceEvidence({ sourceKey: 'sleeper', source: 'player_master', signal: 'identity', value: name, freshness: 'live', present: !!name, entityId: id }),
+       buildSourceEvidence({ sourceKey: 'dhq', source: 'DHQ', signal: 'player_value', value: dhq, freshness: data.valueFreshness || 'live', present: dhq > 0, entityId: id }),
+-      buildSourceEvidence({ sourceKey: 'player_stats', source: 'stats', signal: 'ppg', value: ppg || null, freshness: data.statsFreshness || (ppg ? 'season' : 'missing'), present: ppg > 0, entityId: id }),
++      buildSourceEvidence({ sourceKey: 'player_stats', source: 'stats', signal: 'ppg', value: ppg, freshness: data.statsFreshness || (ppg != null ? 'season' : 'missing'), present: ppg != null, entityId: id }),
+       buildSourceEvidence({ sourceKey: 'player_meta', source: 'player_meta', signal: 'trend', value: trend, freshness: data.trendFreshness || (trend ? 'season' : 'missing'), present: trend !== 0, entityId: id }),
+       buildSourceEvidence({ sourceKey: 'league_scoring', source: 'league.scoring_settings', signal: 'format_context', value: profile?.formatTags || [], freshness: 'live', present: !!profile }),
+     ];
+@@ -1214,11 +1222,14 @@
+     const avgTradesPerOwner = ownerCounts.length
+       ? ownerCounts.reduce((s, v) => s + num(v, 0), 0) / Math.max(1, teamCount)
+       : ((tradeHistory || []).length * 2) / teamCount;
+-    const valueDiffs = Object.values(ownerProfiles || {}).map(p => num(p.avgValueDiff, 0)).filter(v => v !== 0);
++    const valueDiffs = Object.values(ownerProfiles || {}).map(p => measured(p.avgValueDiff)).filter(v => v != null);
      const avgOwnerValueDiff = valueDiffs.length ? valueDiffs.reduce((s, v) => s + v, 0) / valueDiffs.length : 0;
      const tradeCount = (tradeHistory || []).length;
      const pickHeavy = (tradeHistory || []).filter(t => Object.values(t.sides || {}).some(side => (side.picks || []).length)).length;
@@ -12,7 +68,7 @@
      let totalAssets = 0;
      let sideCount = 0;
      const timing = { early: 0, mid: 0, late: 0 };
-@@ -1259,7 +1262,7 @@
+@@ -1259,7 +1270,7 @@
          avgTradesPerOwner: round(avgTradesPerOwner, 1),
          avgOwnerValueDiff: Math.round(avgOwnerValueDiff),
          pickHeavyRate: round(pct(pickHeavy, tradeCount), 2),
@@ -21,3 +77,664 @@
          avgAssetsPerSide: sideCount ? round(totalAssets / sideCount, 1) : 0,
          timing,
        },
+@@ -1294,7 +1305,8 @@
+     const pickNet = picksAcquired - picksSold;
+     const pickFlowTotal = picksAcquired + picksSold;
+     const pickAppetite = pickFlowTotal ? round(pickNet / pickFlowTotal, 2) : 0;
+-    const avgValueDiff = num(ownerProfile.avgValueDiff, 0);
++    const average = App.tradePriceSummary?.(ownerProfile);
++    const avgValueDiff = average ? average.average : measured(ownerProfile.avgValueDiff);
+     const partners = ownerProfile.partners || {};
+     const favoritePartner = Object.entries(partners).sort((a, b) => num(b[1], 0) - num(a[1], 0))[0] || null;
+     const timing = ownerProfile.weekTiming || {};
+@@ -1324,7 +1336,7 @@
+         source: 'ownerProfiles',
+       });
+     }
+-    observedFacts.push({
++    if (avgValueDiff != null) observedFacts.push({
+       code: 'trade_value',
+       label: 'Average trade value',
+       detail: `Average trade result: ${avgValueDiff >= 0 ? '+' : ''}${Math.round(avgValueDiff).toLocaleString()} DHQ.`,
+@@ -1368,19 +1380,22 @@
+       });
+     }
+
++    // Keep actual history visible. Adjust rankings only once the existing
++    // medium-confidence sample is reached, including for cached profiles.
++    const enoughHistory = tradeCount >= TRADE_MEDIUM_SAMPLE;
+     const tags = [];
+-    if (activityRatio >= 1.6) tags.push('active-trader');
+-    if (activityRatio <= 0.55 && tradeCount > 0) tags.push('low-liquidity');
+-    if (winRate >= 0.5 && totalGraded >= 3) tags.push('value-hunter');
+-    if (fairRate >= 0.5 && totalGraded >= 3) tags.push('fair-dealer');
+-    if (lossRate >= 0.45 && totalGraded >= 3) tags.push('soft-market');
+-    if (pickAppetite >= 0.35) tags.push('pick-collector');
+-    if (pickAppetite <= -0.35) tags.push('pick-spender');
+-    if ((timing.late || 0) > Math.max(timing.early || 0, timing.mid || 0) && tradeCount >= 2) tags.push('late-season-mover');
+-
+-    const liquidityScore = clamp(Math.round(35 + activityRatio * 32), 5, 95);
+-    const valueDemandScore = clamp(Math.round(50 + winRate * 35 - lossRate * 25 + avgValueDiff / 120), 5, 95);
+-    const confidence = tradeCount >= 6 ? 'high' : tradeCount >= 3 ? 'medium' : tradeCount > 0 ? 'low' : 'low';
++    if (enoughHistory && activityRatio >= 1.6) tags.push('active-trader');
++    if (enoughHistory && activityRatio <= 0.55) tags.push('low-liquidity');
++    if (enoughHistory && winRate >= 0.5 && totalGraded >= 3) tags.push('value-hunter');
++    if (enoughHistory && fairRate >= 0.5 && totalGraded >= 3) tags.push('fair-dealer');
++    if (enoughHistory && lossRate >= 0.45 && totalGraded >= 3) tags.push('soft-market');
++    if (enoughHistory && pickAppetite >= 0.35) tags.push('pick-collector');
++    if (enoughHistory && pickAppetite <= -0.35) tags.push('pick-spender');
++    if ((timing.late || 0) > Math.max(timing.early || 0, timing.mid || 0) && enoughHistory) tags.push('late-season-mover');
++
++    const liquidityScore = enoughHistory ? clamp(Math.round(35 + activityRatio * 32), 5, 95) : null;
++    const valueDemandScore = enoughHistory ? clamp(Math.round(50 + winRate * 35 - lossRate * 25 + (avgValueDiff ?? 0) / 120), 5, 95) : null;
++    const confidence = tradeCount >= 6 ? 'high' : enoughHistory ? 'medium' : 'low';
+     const offerFrame = tags.includes('pick-collector')
+       ? 'Lead with picks or young assets; asking for picks back fights their observed behavior.'
+       : tags.includes('pick-spender')
+@@ -1391,7 +1406,7 @@
+             ? 'Do not lowball; they historically need visible surplus to move.'
+             : tags.includes('low-liquidity')
+               ? 'Expect slow movement; make one clean offer with a clear need fit.'
+-              : 'Use roster need and value clarity; no strong behavioral constraint dominates.';
++              : '';
+
+     return {
+       schemaVersion: VERSION,
+@@ -1437,7 +1452,8 @@
+   function evaluateBehaviorTradeFit(input) {
+     const data = input || {};
+     const profile = data.behaviorProfile || data.profile || {};
+-    const tags = new Set(profile.inferences || []);
++    const qualified = profile.sample?.trades >= TRADE_MEDIUM_SAMPLE && profile.confidence !== 'low';
++    const tags = new Set(qualified ? profile.inferences || [] : []);
+     const givePicks = data.givePicks || [];
+     const receivePicks = data.receivePicks || [];
+     const givePlayers = data.givePlayers || [];
+@@ -1451,47 +1467,47 @@
+
+     if (tags.has('active-trader')) {
+       acceptanceDelta += 6; scoreDelta += 5;
+-      addReason('partner_liquidity', `${profile.ownerName || 'This manager'} trades more than the league baseline, so outreach friction is lower.`, 0.9);
++      addReason('partner_liquidity', `${profile.ownerName || 'This manager'} trades above the league average.`, 0.9);
+     }
+     if (tags.has('low-liquidity')) {
+       acceptanceDelta -= 10; scoreDelta -= 6;
+-      addReason('partner_liquidity', `${profile.ownerName || 'This manager'} trades below the league baseline; acceptance needs a cleaner offer.`, -0.8);
++      addReason('partner_liquidity', `${profile.ownerName || 'This manager'} trades below the league average.`, -0.8);
+     }
+     if (tags.has('pick-collector')) {
+       if (givePicks.length > receivePicks.length) {
+         acceptanceDelta += 8; scoreDelta += 7;
+-        addReason('pick_behavior', 'They historically collect picks; this offer leans into that preference.', 1);
++        addReason('pick_behavior', 'They acquire more picks than they send.', 1);
+       } else if (receivePicks.length > givePicks.length) {
+         acceptanceDelta -= 9; scoreDelta -= 7;
+-        addReason('pick_behavior', 'They historically collect picks, so asking for picks back creates behavior friction.', -1);
++        addReason('pick_behavior', 'They usually acquire picks. This offer asks them to send picks.', -1);
+       }
+     }
+     if (tags.has('pick-spender')) {
+       if (givePlayers.length > receivePlayers.length && receivePicks.length >= givePicks.length) {
+         acceptanceDelta += 6; scoreDelta += 5;
+-        addReason('pick_behavior', 'They historically spend picks for players; proven-player framing fits their pattern.', 0.8);
++        addReason('pick_behavior', 'They send more picks than they acquire.', 0.8);
+       }
+     }
+-    if ((tags.has('value-hunter') || num(profile.scores?.valueDemand, 0) >= 70) && userGain > 0) {
++    if (qualified && (tags.has('value-hunter') || num(profile.scores?.valueDemand, 0) >= 70) && userGain > 0) {
+       acceptanceDelta -= Math.min(12, Math.max(4, Math.round(userGain / 350)));
+       scoreDelta -= 5;
+-      addReason('price_behavior', 'Their trade history shows value discipline, so a user-favorable deal needs extra justification.', -0.9);
++      addReason('price_behavior', 'They typically gain value. This offer favors you.', -0.9);
+     }
+     if (tags.has('fair-dealer') && Math.abs(userGain) <= 500) {
+       acceptanceDelta += 5; scoreDelta += 4;
+-      addReason('trade_tendency', 'Their history favors fair deals; this proposal stays inside that comfort zone.', 0.7);
++      addReason('trade_tendency', 'Their trade history favors even value.', 0.7);
+     }
+     if (tags.has('late-season-mover')) {
+-      addReason('trade_tendency', 'They have a late-season trade pattern; timing can matter as deadline pressure builds.', 0.4);
++      addReason('trade_tendency', 'Most of their trades come late in the season.', 0.4);
+     }
+
+     evidence.push(buildSourceEvidence({
+       sourceKey: 'owner_behavior',
+       source: 'Owner behavior',
+       signal: 'observed_tags',
+-      value: profile.inferences || [],
++      value: [...tags],
+       freshness: 'derived',
+-      present: !!(profile.inferences || []).length,
++      present: tags.size > 0,
+       detail: (profile.observedFacts || []).slice(0, 2).map(f => f.detail).join(' '),
+     }));
+     evidence.push(buildSourceEvidence({
+@@ -1508,7 +1524,7 @@
+       scoreDelta: clamp(scoreDelta, -12, 12),
+       reasons,
+       evidence,
+-      framing: profile.strategy?.offerFrame || '',
++      framing: qualified ? profile.strategy?.offerFrame || '' : '',
+       confidence: profile.confidence || 'low',
+     };
+   }
+@@ -1619,7 +1635,7 @@
+     const reasons = adjusted.reasons;
+     const evidence = adjusted.evidence;
+
+-    return {
++    const recommendation = {
+       schemaVersion: VERSION,
+       id: data.id || '',
+       type: data.type || 'general',
+@@ -1642,123 +1658,181 @@
+         summary: data.alexSummary || '',
+       },
+     };
++    recommendationOrigins.set(recommendation, recommendationIdentity());
++    return recommendation;
++  }
++
++  // Missing values, measured zero, and negative impacts must remain distinct.
++  function measured(value) {
++    if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
++    return Number.isFinite(Number(value)) ? Number(value) : null;
++  }
++
++  function signed(value) {
++    return (value > 0 ? '+' : '') + value.toLocaleString('en-US', { maximumFractionDigits: 2 });
++  }
++
++  function recommendationValueLabel(data) {
++    if (data.valueLabel) return data.valueLabel;
++    const type = data.profile?.type;
++    return type === 'keeper' ? 'Blend' : type && type !== 'dynasty' ? 'Season value' : 'DHQ';
+   }
+
+   function buildWaiverRecommendation(input) {
+     const data = input || {};
+     const player = data.player || data.subject || {};
++    const pid = data.pid ?? player.id ?? data.id ?? '';
+     const pos = String(data.pos || player.position || player.pos || '').toUpperCase();
+-    const name = data.name || player.full_name || player.name || [player.first_name, player.last_name].filter(Boolean).join(' ') || String(data.id || data.pid || 'Player');
++    const name = data.name || playerDisplayName(player, String(pid || 'Player'));
+     const fit = data.fit || {};
+-    const faab = data.faab || null;
+-    const playerContext = data.playerContext || buildPlayerContext({
+-      ...data,
+-      player,
+-      pos,
+-      fit,
+-      dhq: data.dhq || data.value,
+-    });
+-    const formatReasons = data.formatReasons || playerContext.formatReasons || buildPlayerFormatReasons({ player, pos, profile: data.profile });
+-    const ppg = num(data.ppg, 0);
+-    const dhq = num(data.dhq || data.value, 0);
+-    const score = data.score != null
+-      ? data.score
+-      : Math.min(100, Math.round((num(fit.score, 2) * 18) + Math.min(35, dhq / 180) + Math.min(15, ppg * 1.2)));
+-    const needDetail = fit.need
+-      ? `Addresses your ${pos || 'roster'} ${fit.need.urgency || 'need'} and keeps the bid disciplined.`
+-      : data.windowDetail || 'Adds depth without forcing a major FAAB commitment.';
+-    const reasons = [
+-      { code: fit.need ? 'roster_need' : 'age_window', detail: needDetail, weight: fit.need ? 1.3 : 0.8 },
+-    ].concat(formatReasons || []);
+-    if (faab) reasons.push({ code: 'faab_efficiency', detail: `Suggested bid range ${faab.lo != null ? `$${faab.lo}-${faab.hi}` : 'is controlled'} against remaining FAAB.`, weight: 0.8 });
+-    if (ppg > 0) reasons.push({ code: 'production_signal', detail: `${ppg.toFixed ? ppg.toFixed(1) : ppg} PPG adds a production floor to the recommendation.`, weight: 0.7 });
+-    const evidence = [
+-      buildSourceEvidence({ sourceKey: 'league_roster', source: 'league.roster', signal: 'fit', value: fit.short || fit.label || (fit.need ? 'need' : 'depth'), freshness: 'live' }),
+-      buildSourceEvidence({ sourceKey: 'dhq', source: 'DHQ', signal: 'player_value', value: dhq, freshness: data.valueFreshness || 'live', present: dhq > 0, entityId: data.pid || player.id || '' }),
+-      buildSourceEvidence({ sourceKey: 'player_stats', source: 'stats', signal: 'ppg', value: ppg || null, freshness: data.statsFreshness || (ppg ? 'season' : 'missing'), present: ppg > 0, entityId: data.pid || player.id || '' }),
+-      buildSourceEvidence({ sourceKey: 'league_scoring', source: 'league.scoring_settings', signal: 'format_context', value: data.profile?.formatTags || [], freshness: 'live', present: !!data.profile }),
+-    ];
+-    if (faab) evidence.push(buildSourceEvidence({ sourceKey: 'league_roster', source: 'league.faab', signal: 'bid_range', value: `${faab.lo}-${faab.hi}`, freshness: 'live' }));
++    const value = measured(data.dhq ?? data.value);
++    const ppg = measured(data.ppg);
++    const unit = recommendationValueLabel(data);
++    const playerContext = data.playerContext || buildPlayerContext({ ...data, player, pos, fit, dhq: value });
++    const formatReasons = data.formatReasons || playerContext.formatReasons || [];
++    const dropPid = fit.dropPid ?? null;
++    const partial = !!fit.partialWeekly;
++    const terms = {
++      pid, name, pos, value, unit, dropPid, dropName: fit.dropName || null, dropValue: measured(fit.dropValue),
++      weeklyGain: measured(fit.weeklyGain), partialWeekly: partial,
++      beforeWeekly: measured(fit.beforeWeekly?.total ?? fit.beforeWeekly),
++      afterWeekly: measured(fit.afterWeekly?.total ?? fit.afterWeekly),
++      rosGain: measured(fit.rosGain), seasonGain: measured(fit.seasonGain),
++      ...(fit.weeklyChanges ? { weeklyChanges: fit.weeklyChanges } : {}),
++      ...(fit.seasonChanges ? { seasonChanges: fit.seasonChanges } : {}),
++      benchGain: measured(fit.benchGain), valueGain: measured(fit.valueGain),
++      conditional: !!fit.conditional, requiresLockCheck: !!fit.requiresLockCheck,
++      availabilityNote: fit.availabilityNote || null,
++    };
++    const changes = [
++      ['weeklyGain', partial ? 'pts this week (partial)' : 'pts this week'],
++      ['rosGain', 'ROS lineup pts'],
++      ['seasonGain', unit + ' starter value'],
++      ['benchGain', 'dynasty roster value'],
++      ['valueGain', unit + ' net'],
++    ].filter(([key]) => terms[key] != null);
++    const verified = !!pid && value > 0 && fit.score > 0 && fit.dropPid !== undefined
++      && changes.some(([key]) => terms[key] > 0);
++    const score = data.score ?? Math.min(100, Math.round(num(fit.score, 0) * 18
++      + Math.min(35, (value ?? 0) / 180) + Math.min(15, (ppg ?? 0) * 1.2)));
++    const move = dropPid ? 'Drop ' + (terms.dropName || dropPid) : fit.dropPid === null ? 'Open roster spot' : '';
++    const reasons = [], evidence = [];
++    if (move && verified) reasons.push({ code: 'roster_move', detail: move });
++    for (const [key, label] of changes) {
++      const points = key === 'weeklyGain' || key === 'rosGain';
++      const detail = signed(terms[key]) + ' ' + label;
++      reasons.push({ code: points ? 'lineup_change' : 'value_change', detail, weight: terms[key] < 0 ? -1 : 1 });
++      evidence.push(buildSourceEvidence({ sourceKey: points ? 'league_roster' : 'dhq', source: 'roster comparison',
++        signal: key, value: terms[key], freshness: 'derived', detail, entityId: pid }));
++    }
++    if (terms.availabilityNote) reasons.push({ code: 'schedule_signal', detail: terms.availabilityNote, weight: -1 });
++    if (terms.requiresLockCheck) reasons.push({ code: 'lock_check', detail: 'Verify player locks.' });
++    if (fit.need) reasons.push({ code: 'roster_need', detail: pos + ' ' + (fit.need.urgency || 'need') });
++    const lo = measured(data.faab?.lo), hi = measured(data.faab?.hi);
++    if (lo != null && hi != null && lo >= 0 && hi >= lo) {
++      const bid = '$' + lo + (hi > lo ? '–$' + hi : '') + ' FAAB';
++      terms.faab = { lo, hi };
++      reasons.push({ code: 'faab_efficiency', detail: bid });
++      evidence.push(buildSourceEvidence({ sourceKey: 'league_roster', source: 'league.faab', signal: 'bid_range', value: bid, freshness: 'live' }));
++    }
++    evidence.push(buildSourceEvidence({ sourceKey: 'dhq', source: unit, signal: 'player_value', value, freshness: data.valueFreshness || 'live', entityId: pid }));
++    if (ppg != null) evidence.push(buildSourceEvidence({ sourceKey: 'player_stats', source: 'stats', signal: 'ppg', value: ppg, freshness: data.statsFreshness || 'season', entityId: pid }));
++    if (data.profile) evidence.push(buildSourceEvidence({ sourceKey: 'league_scoring', source: 'league.scoring_settings', signal: 'format_context', value: data.profile.formatTags || [], freshness: 'live' }));
++    const detail = fit.label || data.detail || reasons.map(reason => reason.detail).join(' · ');
+     return createRecommendation({
+-      id: data.id || `waiver_${data.pid || player.id || name}`,
++      id: data.id || 'waiver_' + pid,
+       type: 'waiver',
+-      subject: { id: data.pid || player.id || data.id || '', name, pos },
+-      action: data.action || 'add',
++      subject: { id: pid, name, pos },
++      action: verified ? data.action || 'add' : 'review',
+       score,
+-      reasons,
++      reasons: reasons.concat(formatReasons),
+       evidence,
+       headline: name,
+-      detail: data.detail || [needDetail, (formatReasons || [])[0]?.detail].filter(Boolean).join(' '),
+-      badge: data.badge || fit.short || fit.label || 'Add',
+-      alexSummary: data.alexSummary || `${name} is a ${pos || 'roster'} add candidate because ${needDetail}`,
++      detail,
++      badge: verified ? data.badge || fit.short || 'Add' : 'Review',
++      alexSummary: [name, detail].filter(Boolean).join(' · '),
+       clickTarget: data.clickTarget || null,
+-      context: {
+-        player: playerContext,
+-        leagueProfile: data.profile || playerContext.leagueProfile || null,
+-      },
++      context: { player: playerContext, leagueProfile: data.profile || playerContext.leagueProfile || null, terms },
+     });
++  }
++
++  // Keep ownership and prices attached to the exact package priced by the desk.
++  function tradeSide(data, key) {
++    const totals = data.totals?.[key];
++    const total = measured(totals?.total);
++    const players = (data[key + 'Players'] || []).map(p => ({ pid: p.pid ?? p.id, name: p.name, value: measured(p.value) }));
++    const picks = (data[key + 'Picks'] || []).map(p => ({ id: p.id, label: p.label, via: p.via, value: measured(p.value) }));
++    const faab = measured(data[key + 'Faab'] ?? totals?.faab ?? 0);
++    const faabValue = measured(totals?.faabValue ?? (faab === 0 ? 0 : null));
++    if (!(total > 0) || players.some(p => !p.pid || !(p.value > 0)) || picks.some(p => !p.id || !(p.value > 0))
++        || faab == null || faab < 0 || faabValue == null || faabValue < 0 || (faab > 0) !== (faabValue > 0)) return null;
++    const sum = [...players, ...picks].reduce((n, p) => n + p.value, faabValue);
++    if (Math.abs(sum - total) > 0.000001) return null;
++    return { players, picks, faab, faabValue, total };
+   }
+
+   function buildTradeRecommendation(input) {
+     const data = input || {};
+     const partner = data.partner || {};
+-    const partnerName = data.partnerName || partner.ownerName || partner.teamName || 'trade partner';
+-    const userGain = num(data.userGain, 0);
+-    const likelihood = num(data.likelihood, 0);
+-    const fit = num(data.fit, 0);
+-    const confidenceScore = data.confidenceScore != null
+-      ? data.confidenceScore
+-      : Math.round(Math.max(0, Math.min(100, likelihood * 0.45 + fit * 0.25 + (50 + Math.max(-35, Math.min(35, userGain / 120))) * 0.30)));
+-    const formatReasons = data.formatReasons || [];
+-    const behaviorFit = data.behaviorFit || {};
+-    const behaviorProfile = data.behaviorProfile || {};
+-    const posture = data.posture || {};
++    const name = data.partnerName || partner.ownerName || partner.teamName || 'Trade partner';
++    const rosterId = data.partnerRosterId ?? partner.rosterId;
++    const ownerId = data.partnerOwnerId ?? partner.ownerId;
++    const subject = { id: rosterId ?? ownerId ?? '', name, label: 'Trade with ' + name };
++    const give = tradeSide(data, 'give'), receive = tradeSide(data, 'receive');
++    const unit = recommendationValueLabel(data);
++    const interest = measured(data.interest ?? data.likelihood);
++    const gain = give && receive ? receive.total - give.total : null;
++    const valid = gain != null && rosterId != null && interest != null && interest >= 0 && interest <= 100
++      && (data.userGain == null || measured(data.userGain) === gain);
++    const context = { leagueProfile: data.profile || null, partnerBehavior: data.behaviorProfile || null,
++      partnerTeam: data.partnerContext || null, userTeam: data.userContext || null };
++    if (!valid) {
++      // A complementary roster alone establishes neither terms nor interest.
++      return createRecommendation({
++        id: data.id || 'scout_' + subject.id, type: 'trade', subject, action: 'review',
++        score: data.score ?? 0, reasons: data.reasons || [], evidence: data.evidence || [],
++        headline: 'Scout ' + name, badge: 'Scouting', detail: data.detail || '',
++        alexSummary: [name, data.detail].filter(Boolean).join(' · '), context,
++      });
++    }
++
++    const fit = measured(data.fit);
++    const behavior = data.behaviorFit || {};
++    const profile = data.behaviorProfile;
++    const net = signed(gain) + ' ' + unit;
++    const indicator = 'Interest ' + interest + '/100';
+     const reasons = [
+-      { code: userGain >= 0 ? 'value_edge' : 'deal_balance', detail: userGain >= 0 ? `You gain ${Math.round(userGain).toLocaleString()} DHQ in value.` : `You pay ${Math.abs(Math.round(userGain)).toLocaleString()} DHQ for fit or window leverage.` },
+-      { code: 'acceptance_fit', detail: `${likelihood}% modeled acceptance based on value, fit, and manager posture.` },
+-    ].concat(formatReasons, behaviorFit.reasons || data.behaviorReasons || []);
+-    if (posture.label || data.dnaLabel) reasons.push({ code: 'owner_behavior', detail: `${partnerName} profiles as ${posture.label || data.dnaLabel}; adjust offer framing accordingly.` });
+-    if (behaviorFit.framing) reasons.push({ code: 'trade_tendency', detail: behaviorFit.framing });
++      { code: gain > 0 ? 'value_edge' : 'deal_balance', detail: net, weight: gain < 0 ? -1 : 1 },
++      { code: 'negotiation_interest', detail: indicator },
++    ];
+     if (data.whyAccept) reasons.push({ code: 'roster_need', detail: data.whyAccept });
+-    if (data.whyYou) reasons.push({ code: 'roster_surplus', detail: data.whyYou });
++    if (data.whyYou && data.whyYou !== data.whyAccept) reasons.push({ code: 'roster_surplus', detail: data.whyYou });
+     const evidence = [
+-      buildSourceEvidence({ sourceKey: 'dhq', source: 'DHQ', signal: 'give_total', value: data.totals?.give?.total, freshness: 'live', present: data.totals?.give?.total > 0 }),
+-      buildSourceEvidence({ sourceKey: 'dhq', source: 'DHQ', signal: 'receive_total', value: data.totals?.receive?.total, freshness: 'live', present: data.totals?.receive?.total > 0 }),
+-      buildSourceEvidence({ sourceKey: 'owner_behavior', source: 'Owner DNA', signal: 'posture', value: posture.label || data.dnaLabel || null, freshness: 'derived', present: !!(posture.label || data.dnaLabel) }),
+-      buildSourceEvidence({ sourceKey: 'dhq', source: 'trade-engine', signal: 'acceptance_likelihood', value: likelihood, freshness: 'live', present: likelihood > 0 }),
+-      buildSourceEvidence({ sourceKey: 'league_scoring', source: 'league.scoring_settings', signal: 'format_context', value: data.profile?.formatTags || [], freshness: 'live', present: !!data.profile }),
+-    ].concat(behaviorFit.evidence || data.behaviorEvidence || []);
+-    if (behaviorProfile.sample?.trades != null) {
+-      evidence.push(buildSourceEvidence({
+-        sourceKey: 'owner_behavior',
+-        source: 'Owner behavior',
+-        signal: 'trade_sample',
+-        value: behaviorProfile.sample.trades,
+-        freshness: 'derived',
+-        present: behaviorProfile.sample.trades > 0,
+-        detail: (behaviorProfile.observedFacts || []).slice(0, 2).map(f => f.detail).join(' '),
+-      }));
+-    }
++      buildSourceEvidence({ sourceKey: 'dhq', source: unit, signal: 'give_total', value: give.total, freshness: 'live' }),
++      buildSourceEvidence({ sourceKey: 'dhq', source: unit, signal: 'receive_total', value: receive.total, freshness: 'live' }),
++      buildSourceEvidence({ sourceKey: 'dhq', source: 'trade-engine', signal: 'negotiation_interest', value: interest, freshness: 'derived', detail: indicator }),
++    ];
++    if (data.profile) evidence.push(buildSourceEvidence({ sourceKey: 'league_scoring', source: 'league.scoring_settings',
++      signal: 'format_context', value: data.profile.formatTags || [], freshness: 'live' }));
++    if (profile?.sample?.trades != null) evidence.push(buildSourceEvidence({
++      sourceKey: 'owner_behavior', source: 'Owner behavior', signal: 'trade_sample', value: profile.sample.trades,
++      freshness: 'derived', detail: (profile.observedFacts || [])[0]?.detail || '',
++    }));
++    const posture = data.posture?.label || data.dnaLabel;
++    if (posture && posture !== 'Not set') evidence.push(buildSourceEvidence({ sourceKey: 'owner_behavior',
++      source: 'Owner DNA', signal: 'posture', value: posture, freshness: 'derived' }));
++    const terms = { give, receive, unit, net: gain, interest, fit, partnerRosterId: rosterId, partnerOwnerId: ownerId };
++    const summary = [name, net, indicator].join(' · ');
+     return createRecommendation({
+-      id: data.id || `trade_${String(partnerName).replace(/\W+/g, '_').toLowerCase()}`,
+-      type: 'trade',
+-      subject: { id: data.partnerRosterId || data.partnerOwnerId || '', name: partnerName, label: `Trade with ${partnerName}` },
++      id: data.id || 'trade_' + rosterId,
++      type: 'trade', subject,
+       action: data.action || 'propose',
+-      score: data.score != null ? data.score : confidenceScore,
++      score: data.score ?? data.confidenceScore ?? interest,
+       confidence: data.confidence ? String(data.confidence).toLowerCase() : undefined,
+-      reasons,
+-      evidence,
+-      headline: `Trade with ${partnerName}`,
+-      detail: data.detail || data.whyYou || data.whyAccept || 'Structured trade idea from DHQ and owner-fit signals.',
+-      badge: data.badge || `${likelihood}% accept`,
+-      alexSummary: data.alexSummary || `Trade with ${partnerName}: ${data.whyAccept || data.whyYou || 'value and fit are close enough to explore.'}`,
+-      clickTarget: data.clickTarget || null,
+-      context: {
+-        leagueProfile: data.profile || null,
+-        partnerBehavior: behaviorProfile || null,
+-        partnerTeam: data.partnerContext || null,
+-        userTeam: data.userContext || null,
+-      },
++      reasons: reasons.concat(behavior.reasons || data.behaviorReasons || [], data.formatReasons || []),
++      evidence: evidence.concat((behavior.evidence || data.behaviorEvidence || []).filter(item => item.present !== false)),
++      headline: subject.label, detail: data.detail || data.whyYou || data.whyAccept || net, badge: indicator,
++      alexSummary: summary, clickTarget: data.clickTarget || null, context: { ...context, terms },
+     });
+   }
+
+@@ -1941,6 +2015,7 @@
+     const reasonLines = (item.reasons || [])
+       .map(reason => reason.detail || reason.label)
+       .filter(Boolean);
++    if (item.type === 'trade' || item.type === 'waiver') return unique(reasonLines).slice(0, limit || 4);
+     const evidenceLines = (item.evidence || [])
+       .filter(ev => ev.present !== false)
+       .map(evidenceLabel)
+@@ -1968,6 +2043,10 @@
+       summary: item.alex?.summary || summarizeRecommendation(item),
+       reasonCodes: item.reasonCodes || reasons.map(reason => reason.code),
+       primary: primaryReason,
++      // The desk already shows net value, interest, roster fit and format.
++      supplemental: item.type === 'trade' ? unique(reasons
++        .filter(reason => ['partner_liquidity','pick_behavior','price_behavior','trade_tendency','stale_data'].includes(reason.code))
++        .map(reason => reason.detail)).slice(0, opts.limit || 4) : lines,
+       chips: reasons.slice(0, opts.chipLimit || 4).map(reason => ({
+         code: reason.code,
+         label: reason.label,
+@@ -2058,27 +2137,180 @@
+     };
+   }
+
++  // Capture the principal when the row is built. A delayed React effect must
++  // never be able to publish a previous league's work in the current league.
++  function recommendationIdentity() {
++    try {
++      const s = root.S || App.S;
++      if (!s) return null;
++      const principal = App.AccountStorage?.owner?.();
++      if (App.AccountStorage?.owner && !principal) return null;
++      return JSON.stringify([principal, s.platform, s.currentLeagueId ?? leagueIdFor(s.currentLeague),
++        s.season, s.myRosterId ?? root.myRoster?.roster_id, s.myUserId, s.user?.user_id,
++        s.currentWeek, s.nflState?.season, s.nflState?.week, App.WeeklyProj?.currentWeek?.()]);
++    } catch { return null; }
++  }
++
++  function rosterStamp(rosters) {
++    const ids = values => [...(values || [])].map(String).sort();
++    return JSON.stringify(rosters.map(r => [String(r.roster_id), String(r.owner_id), ids(r.players),
++      r.starters, ids(r.reserve), ids(r.ir), ids(r.taxi), ids(r.keepers), ids(r.locked_players),
++      ids(r.protected_players), r.settings?.waiver_budget, r.settings?.waiver_budget_used]));
++  }
++
++  function recommendationScope() {
++    try {
++      const identity = recommendationIdentity();
++      if (!identity || (typeof root.wrIsPro === 'function' && !root.wrIsPro())) return null;
++      const s = root.S || App.S;
++      const id = String(s.currentLeagueId ?? leagueIdFor(s.currentLeague));
++      const league = s.leagues?.find(l => leagueIdFor(l) === id) || s.currentLeague;
++      if (!id || leagueIdFor(league) !== id || !(league.season || s.season)
++          || (league.season && s.season && String(league.season) !== String(s.season))) return null;
++      const rosters = s.rosters || league.rosters;
++      if (!rosters?.length) return null;
++      const membership = rosterStamp(rosters);
++      if (league.rosters && league.rosters !== rosters && rosterStamp(league.rosters) !== membership) return null;
++      const userId = s.myUserId ?? s.user?.user_id;
++      const rosterId = s.myRosterId ?? (root.myR || App.myR)?.()?.roster_id ?? root.myRoster?.roster_id;
++      const mine = rosters.find(r => rosterId != null ? String(r.roster_id) === String(rosterId)
++        : userId != null && String(r.owner_id) === String(userId));
++      if (!mine?.owner_id || (userId != null && String(mine.owner_id) !== String(userId))
++          || (s.user?.user_id && String(s.user.user_id) !== String(mine.owner_id))) return null;
++      const platform = s.platform || league._platform || (league._mfl ? 'mfl' : league._espn ? 'espn' : league._yahoo ? 'yahoo' : 'sleeper');
++      const gm = root.WR?.GmMode?.effects?.(id) || {};
++      const protectedIds = new Set([...(gm.untouchable || []), ...(league.locked_players || [])].map(String));
++      const week = App.WeeklyProj?.currentWeek?.() ?? s.currentWeek ?? s.nflState?.week;
++      const skin = App.LeagueSkin?.build?.({ league }) || { type: detectLeagueType(league) };
++      const key = JSON.stringify([identity, platform, league.season, mine.roster_id, membership, league.status,
++        league.settings, league.scoring_settings, league.roster_positions, league.locked_players, skin.type,
++        App.LI?.sourceLeagueId, App.LI?.season, App.LI?.builtAt, App.LI?._projectedYear, App.PlayerValue?.rosState?.()?.calculatedAt,
++        gm.mode, gm.acceptanceFloor, gm.faFilters, gm.marketPosture, gm.sellRules,
++        [...(gm.targetPositions || [])].sort(), [...(gm.sellPositions || [])].sort(), [...protectedIds].sort(), root._playerTags,
++        s.tradedPicks, s._mflFuturePicks]);
++      return { key, identity, id, platform, league: { ...league, rosters }, mine, protectedIds, week, skin, s, checks: {} };
++    } catch { return null; }
++  }
++
++  function recommendationCurrent(rec, scope) {
++    const { league, mine, s, id, skin, week, protectedIds } = scope;
++    const profile = leagueProfileFromRecommendation(rec, {});
++    if ((profile?.leagueId && String(profile.leagueId) !== id)
++        || (profile?.season && String(profile.season) !== String(league.season ?? s.season))) return false;
++    const type = rec.type;
++    const owns = (roster, pid) => roster?.players?.some(p => String(p) === String(pid));
++    const available = (roster, pid) => owns(roster, pid)
++      && ![roster.reserve, roster.ir, roster.taxi, roster.locked_players, roster.keepers,
++        roster.protected_players, league.locked_players].some(list => list?.some(p => String(p) === String(pid)))
++      && (roster !== mine || (!protectedIds.has(String(pid))
++        && !['untouchable', 'protected', 'keeper', 'locked', 'taxi'].includes(String(root._playerTags?.[pid]).toLowerCase())));
++    const priced = (pid, value) => {
++      if (value == null) return false;
++      if (App.PlayerValue?.quote) return App.PlayerValue.quote(pid, { league, skin, week })?.value === value;
++      return skin.type === 'dynasty' && App.LI?.playerScores?.[pid] === value;
++    };
++    if (type === 'roster') {
++      const pid = rec.subject?.id;
++      if ((rec.action === 'sell' && !available(mine, pid)) || (rec.action === 'target' && owns(mine, pid))) return false;
++      return priced(pid, rec.evidence?.find(ev => ev.signal === 'player_value')?.value);
++    }
++    if (type !== 'trade' && type !== 'waiver') return true;
++    const terms = rec.context?.terms;
++    if (!terms || rec.action === 'review' || week == null || (App.LI?._projectedYear && ['dynasty', 'keeper'].includes(skin.type))) return false;
++    const permission = scope.checks[type] ||= App.RecommendationEligibility?.check?.(league, mine, type);
++    if (!permission?.ok || (rec.evidence || []).some(ev => ev.present && ev.stale)) return false;
++    if (type === 'waiver') {
++      const { pid, dropPid, pos, value, dropValue } = terms;
++      const reserves = new Set([...(mine.reserve || []), ...(mine.ir || []), ...(mine.taxi || [])].map(String));
++      if (owns(mine, pid) || reserves.has(String(pid)) || league.locked_players?.map(String).includes(String(pid))
++          || (permission.owners?.[pid] || 0) >= (permission.copies || 1) || !priced(pid, value)) return false;
++      const capacity = league.roster_positions.filter(slot => !['IR','TAXI','RES','RESERVE'].includes(slot)).length;
++      const count = mine.players.filter(p => !reserves.has(String(p))).length;
++      if (count > capacity || !!dropPid !== (count === capacity)) return false;
++      const locked = playerId => ['live','locked','final'].includes(App.WeeklyProj?.gameStatusFor?.(s.players?.[playerId]?.team, week));
++      if (terms.weeklyGain != null && (locked(pid) || mine.players.some(locked))) return false;
++      if (dropPid && (!available(mine, dropPid) || !priced(dropPid, dropValue)
++          || App.WaiverDropPolicy?.dropRestriction?.(dropPid, mine, league)
++          || App.WaiverDropPolicy?.replacementConflict?.(pos, s.players?.[dropPid]))) return false;
++      if (terms.faab) {
++        const balance = App.FaabPolicy?.read(league, mine);
++        if (!balance?.bidEligible || terms.faab.hi > balance.remaining || terms.faab.lo < balance.floor) return false;
++      }
++      return true;
++    }
++    const partner = league.rosters.find(r => String(r.roster_id) === String(terms.partnerRosterId));
++    if (!partner?.owner_id || partner === mine || (terms.partnerOwnerId != null
++        && String(terms.partnerOwnerId) !== String(partner.owner_id))) return false;
++    return [[mine, terms.give], [partner, terms.receive]].every(([roster, side]) =>
++      side.players.every(p => available(roster, p.pid) && priced(p.pid, p.value)));
++  }
++
++  function currentRecommendations(scope = recommendationScope()) {
++    const entries = Object.create(null);
++    for (const [key, bucket] of Object.entries(recommendationBuckets)) {
++      if (!scope || bucket.key !== scope.key) {
++        delete recommendationBuckets[key];
++        continue;
++      }
++      bucket.entry.recommendations = bucket.entry.recommendations.filter(rec => {
++        try { return recommendationCurrent(rec, scope); } catch { return false; }
++      });
++      if (!bucket.entry.recommendations.length) delete recommendationBuckets[key];
++      else entries[key] = { ...bucket.entry, recommendations: bucket.entry.recommendations.slice() };
++    }
++    return entries;
++  }
++
+   function publishRecommendations(scope, recommendations, options) {
+     const key = String(scope || 'global');
+-    const ranked = rankRecommendations((recommendations || []).filter(Boolean));
+-    recommendationStore[key] = {
+-      scope: key,
+-      updatedAt: new Date().toISOString(),
+-      recommendations: ranked,
+-      meta: options || {},
+-    };
+-    App.IntelligenceRecommendations = recommendationStore;
+-    return ranked;
++    const live = recommendationScope();
++    const rows = (recommendations || []).filter(Boolean);
++    if (!live || !rows.length) {
++      delete recommendationBuckets[key];
++      return [];
++    }
++    const current = rows.filter(rec => recommendationOrigins.get(rec) === live.identity);
++    if (!current.length) return [];
++    const ordered = key === 'trade' || key === 'waiver' ? current : rankRecommendations(current);
++    recommendationBuckets[key] = { key: live.key, entry: {
++      scope: key, updatedAt: new Date().toISOString(), recommendations: ordered, meta: options || {},
++    } };
++    return currentRecommendations(live)[key]?.recommendations || [];
+   }
+
+   function getRecommendations(scope) {
+-    if (scope) return (recommendationStore[String(scope)]?.recommendations || []).slice();
+-    return Object.values(recommendationStore).flatMap(entry => entry.recommendations || []);
++    const entries = currentRecommendations();
++    if (scope) return entries[String(scope)]?.recommendations || [];
++    return Object.values(entries).flatMap(entry => entry.recommendations);
+   }
+
+   function topRecommendations(options) {
+     const opts = options || {};
+-    return rankRecommendations(getRecommendations(opts.scope)).slice(0, opts.limit || 8);
++    const playerId = opts.playerId ?? opts.pid ?? opts.targetPid;
++    const partnerId = opts.partnerRosterId;
++    const live = recommendationScope();
++    const entries = currentRecommendations(live);
++    if (!live || (opts.leagueId != null && String(opts.leagueId) !== live.id)
++        || (opts.season != null && String(opts.season) !== String(live.league.season ?? live.s.season))
++        || (opts.rosterId != null && String(opts.rosterId) !== String(live.mine.roster_id))) return [];
++    const inView = rec => {
++      if (opts.recommendationId && String(rec.id) !== String(opts.recommendationId)) return false;
++      const terms = rec.context?.terms;
++      if (partnerId != null && (rec.type !== 'trade' || String(terms?.partnerRosterId) !== String(partnerId))) return false;
++      if (playerId == null) return true;
++      if (rec.type === 'trade') return [...terms.give.players, ...terms.receive.players].some(p => String(p.pid) === String(playerId));
++      return String(rec.subject?.id) === String(playerId);
++    };
++    const groups = Object.values(entries).filter(entry => !opts.scope || entry.scope === opts.scope)
++      .map(entry => entry.recommendations.filter(inView));
++    // Compare each board's current leader. Preserve the board's own order.
++    const result = [];
++    while (result.length < (opts.limit ?? 8)) {
++      const next = rankRecommendations(groups.map(group => group[0]).filter(Boolean))[0];
++      if (!next) break;
++      result.push(groups.find(group => group[0] === next).shift());
++    }
++    return result;
+   }
+
+   function sourceSummaryForEvidence(evidence) {
+@@ -2099,6 +2331,7 @@
+       confidence: rec.confidence,
+       summary: rec.alex?.summary || summarizeRecommendation(rec),
+       why: recommendationWhyLines(rec, 3),
++      ...(rec.context?.terms ? { terms: rec.context.terms } : {}),
+       sources: sourceSummaryForEvidence(rec.evidence),
+       stale: (rec.evidence || []).map(normalizeEvidence).some(ev => ev.stale),
+     }));
+@@ -2135,12 +2368,15 @@
+     return block;
+   }
+
++  Object.defineProperty(App, 'IntelligenceRecommendations', {
++    get: () => currentRecommendations(), configurable: true, enumerable: true,
++  });
+   App.IntelligenceSources = SOURCE_REGISTRY;
+   App.Intelligence = {
+     VERSION,
+     REASON_LABELS,
+     SOURCE_REGISTRY,
+-    recommendationStore,
++    get recommendationStore() { return currentRecommendations(); },
+     getSourceRegistry,
+     getSourceDefinition,
+     normalizeSourceKey,

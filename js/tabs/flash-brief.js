@@ -58,8 +58,6 @@ const BRIEF_VOICE = {
         (rank, hs) => "You're rebuilding from " + ordinal(rank) + " with a health score of " + hs + " — the goal right now is assets, not wins.",
         (rank, hs) => "Ranked " + ordinal(rank) + ", health score " + hs + ". Rebuilds reward patience — stack picks and youth.",
     ],
-    waiver: (name, pos, dhq) => "I've been watching the wire — " + name + " is sitting out there unclaimed.",
-    trade: (count) => "I've mapped out the owners in your league. A few look ripe for a deal.",
     draft: (days, date) => "Draft is " + days + " day" + (days !== 1 ? 's' : '') + " out. Time to sharpen your board.",
     rank: (rank, tier) => "You're #" + rank + " in the league pecking order right now.",
 };
@@ -109,7 +107,7 @@ function IntelligenceBriefWidget({
     const elites = rosterState.isUsable && typeof window.App?.countElitePlayers === 'function' ? window.App.countElitePlayers(myRoster?.players || []) : 0;
     const myRank = rosterState.isUsable ? ((rankedTeams || []).findIndex(t => t.userId === sleeperUserId) + 1) : 0;
     const scores = window.App?.LI?.playerScores || {};
-    const ownerProfiles = window.App?.LI?.ownerProfiles || {};
+    const tradeEligible = canTrade && window.App?.RecommendationEligibility?.check?.(currentLeague, myRoster, 'trade')?.ok === true;
 
     // FAAB
     const { remaining:faabRemaining=null } = window.App?.FaabPolicy?.read(currentLeague,myRoster) || {};
@@ -145,7 +143,7 @@ function IntelligenceBriefWidget({
 	                pid: actionTarget.pid,
 	                dropPid: actionTarget.fit?.dropPid || null,
 	                name: actionTarget.name || actionTarget.p?.full_name || '',
-	                dhq: actionTarget.dhq || 0,
+	                dhq: actionTarget.dhq ?? null,
 	                pos: actionTarget.pos || '',
 	                team: actionTarget.p?.team || actionTarget.team || '',
 	                why: actionTarget.why,
@@ -184,11 +182,15 @@ function IntelligenceBriefWidget({
     // reader is Alex's AI digest ([TOP_RECOMMENDATIONS]), so the same gap the
     // brief shows gets offered up in Alex chat with zero reader changes.
     useEffect(() => {
-        if (readOnly || !lineupAlert) return;
+        if (readOnly) return;
         if (typeof window.wrIsPro === 'function' && !window.wrIsPro()) return; // free publishes nothing app-wide
         const I = window.App?.Intelligence;
         if (!I || typeof I.buildLineupRecommendation !== 'function' || typeof I.publishRecommendations !== 'function') return;
         try {
+            if (!lineupAlert) {
+                I.publishRecommendations('lineup', [], { surface: 'intel-brief' });
+                return;
+            }
             const rec = I.buildLineupRecommendation({
                 week: lineupAlert.week,
                 delta: lineupAlert.delta,
@@ -200,11 +202,9 @@ function IntelligenceBriefWidget({
         } catch (e) { /* the brief renders fine without the bus */ }
     }, [readOnly, lineupAlert, gm.hasStrategy, gm.mode, myRoster?.roster_id]);
 
-    // Sell-rule trips — rostered players whose position/age trips a GM sell
-    // rule or sell-position (untouchables excluded). Feeds the 'GM plan says
-    // move them' action below; same parse the My Roster nudge uses.
+    // Review the owner's sell criteria without implying an offer exists.
     const sellRuleTrips = useMemo(() => {
-        if (!gm.hasStrategy || !rosterState.isUsable) return [];
+        if (!tradeEligible || !gm.hasStrategy || !rosterState.isUsable) return [];
         const normPos = window.App?.normPos || (p => p);
         const parseRule = window.GMStrategy?.parseSellRule;
         const rules = (gm.sellRules || [])
@@ -214,7 +214,8 @@ function IntelligenceBriefWidget({
         const unt = gm.untouchable instanceof Set ? gm.untouchable : new Set();
         if (!rules.length && !sellPos.size) return [];
         return (myRoster?.players || []).map(pid => {
-            if (unt.has(String(pid))) return null;
+            if (unt.has(String(pid)) || window.App?.WaiverDropPolicy?.dropRestriction?.(pid, myRoster, currentLeague)
+                || (myRoster?.protected_players || []).map(String).includes(String(pid))) return null;
             const p = playersData?.[pid];
             if (!p) return null;
             const pos = normPos(p.position) || p.position;
@@ -222,17 +223,14 @@ function IntelligenceBriefWidget({
             if (!trips) return null;
             return { pid, name: p.full_name || pid, pos, dhq: scores[pid] || 0 };
         }).filter(Boolean).sort((a, b) => b.dhq - a.dhq).slice(0, 3);
-    }, [gm.hasStrategy, gm.sellRules, gm.sellPositions, gm.untouchable, myRoster, playersData, scores, rosterState.isUsable]);
+    }, [tradeEligible, currentLeague, timeRecomputeTs, gm.hasStrategy, gm.sellRules, gm.sellPositions, gm.untouchable, myRoster, playersData, scores, rosterState.isUsable]);
 
-    // Trade-scope warm (owner ask 2026-07-12) — the brief eagerly seeds the
-    // shared intelligence bus's 'trade' scope the way it already warms
-    // 'waiver'. The real deal engine is desk-bound (component state inside
-    // trade-calc), so the warm publishes PARTNER-FIT intel — their needs ×
-    // your surplus, GM-plan target overlap, owner liquidity — not fabricated
-    // deals. A Deal HQ visit overwrites the scope with real deals; the warm
-    // never clobbers those (meta.surface guard in the publish effect below).
+    // Positional overlap is scouting only. The trade desk owns priced offers.
     const tradeWarm = useMemo(() => {
-        if (!canTrade || !rosterState.isUsable || !myAssess) return [];
+        if (!tradeEligible || !rosterState.isUsable || !myAssess) return [];
+        const source = window.App?.LI;
+        if (source?.sourceLeagueId && String(source.sourceLeagueId) !== String(currentLeague?.league_id || currentLeague?.id)) return [];
+        if (source?.season && currentLeague?.season && String(source.season) !== String(currentLeague.season)) return [];
         if (typeof window.wrIsPro === 'function' && !window.wrIsPro()) return [];
         if (typeof window.assessTeamFromGlobal !== 'function') return [];
         const myNeeds = new Set((myAssess.needs || []).map(n => String(typeof n === 'string' ? n : n?.pos || '').toUpperCase()).filter(Boolean));
@@ -240,61 +238,26 @@ function IntelligenceBriefWidget({
         const gmTargets = gm.hasStrategy && gm.targetPositions instanceof Set ? gm.targetPositions : new Set();
         const fits = [];
         (currentLeague?.rosters || []).forEach(r => {
-            if (!r || String(r.roster_id) === String(myRoster?.roster_id)) return;
+            if (!r?.owner_id || String(r.roster_id) === String(myRoster?.roster_id)) return;
             let a = null;
             try { a = window.assessTeamFromGlobal(r.roster_id); } catch (e) { a = null; }
-            if (!a) return;
+            if (!a || (a.ownerId && String(a.ownerId) !== String(r.owner_id))) return;
             const theirNeeds = (a.needs || []).map(n => String(typeof n === 'string' ? n : n?.pos || '').toUpperCase()).filter(Boolean);
             const theirStrengths = (a.strengths || []).map(s => String(typeof s === 'string' ? s : s?.pos || '').toUpperCase()).filter(Boolean);
             const iCanSell = theirNeeds.filter(pos => myStrengths.has(pos));
             const iCanGet = theirStrengths.filter(pos => myNeeds.has(pos));
-            const planHits = theirStrengths.filter(pos => gmTargets.has(pos));
+            const planHits = theirStrengths.filter(pos => gmTargets.has(pos) && !myNeeds.has(pos));
             if (!iCanSell.length && !iCanGet.length && !planHits.length) return;
-            const prof = ownerProfiles[r.owner_id] || {};
-            const liquidity = Math.min(15, (Number(prof.trades) || Number(prof.tradeCount) || 0) * 3);
             fits.push({
                 rosterId: r.roster_id,
                 ownerId: r.owner_id,
-                name: a.ownerName || a.teamName || prof.name || ('Roster ' + r.roster_id),
+                name: a.ownerName || a.teamName || ('Roster ' + r.roster_id),
                 iCanSell, iCanGet, planHits,
-                liquidity,
-                score: Math.min(96, 40 + iCanSell.length * 12 + iCanGet.length * 12 + planHits.length * 8 + liquidity),
+                score: iCanSell.length * 12 + iCanGet.length * 12 + planHits.length * 8,
             });
         });
         return fits.sort((a, b) => b.score - a.score).slice(0, 3);
-    }, [canTrade, rosterState.isUsable, myAssess, currentLeague, myRoster, ownerProfiles, gm.hasStrategy, gm.targetPositions, timeRecomputeTs]);
-
-    useEffect(() => {
-        if (readOnly || !tradeWarm.length) return;
-        const I = window.App?.Intelligence;
-        if (!I || typeof I.buildTradeRecommendation !== 'function' || typeof I.publishRecommendations !== 'function') return;
-        // Never overwrite REAL desk deals with warm partner fits — the desk's
-        // publish (meta.surface 'trade-desk') is strictly richer intel.
-        const cur = I.recommendationStore?.trade;
-        if (cur?.meta?.surface === 'trade-desk') return;
-        try {
-            const recs = tradeWarm.map(f => I.buildTradeRecommendation({
-                id: 'trade_warm_' + f.rosterId,
-                partnerName: f.name,
-                partnerRosterId: f.rosterId,
-                partnerOwnerId: f.ownerId,
-                score: f.score,
-                reasons: [
-                    f.iCanSell.length ? { code: 'roster_need', detail: 'They need ' + f.iCanSell.join('/') + ' — you have the surplus.' } : null,
-                    f.iCanGet.length ? { code: 'roster_surplus', detail: 'They are deep at ' + f.iCanGet.join('/') + ' — your gap.' } : null,
-                    f.planHits.length ? { code: 'gm_plan', detail: 'They hold ' + f.planHits.join('/') + ' — positions your GM plan targets.' } : null,
-                    f.liquidity > 0 ? { code: 'partner_liquidity', detail: 'Active trader — deals get answered.' } : null,
-                ].filter(Boolean),
-                headline: f.name + ' — complementary roster',
-                detail: [
-                    f.iCanSell.length ? 'needs ' + f.iCanSell.join('/') : null,
-                    f.iCanGet.length ? 'deep at ' + f.iCanGet.join('/') : null,
-                ].filter(Boolean).join(' · ') || 'Roster shapes line up.',
-                badge: 'Partner fit',
-            }));
-            if (recs.length) I.publishRecommendations('trade', recs, { surface: 'intel-brief-warm' });
-        } catch (e) { /* warm is best-effort */ }
-    }, [readOnly, tradeWarm]);
+    }, [tradeEligible, rosterState.isUsable, myAssess, currentLeague, myRoster, gm.hasStrategy, gm.targetPositions, timeRecomputeTs]);
 
     // Key drops (high-value players dropped in last 3 weeks)
     const keyDrops = useMemo(() => {
@@ -304,7 +267,7 @@ function IntelligenceBriefWidget({
         const curWeek = window.S?.currentWeek || 1;
         for (let w = curWeek; w >= Math.max(1, curWeek - 2); w--) {
             ((transactions['w' + w]) || []).forEach(t => {
-                if (t.type !== 'free_agent' && t.type !== 'waiver') return;
+                if ((t.type !== 'free_agent' && t.type !== 'waiver') || (t.status && t.status !== 'complete' && t.status !== 'completed')) return;
                 Object.keys(t.drops || {}).forEach(pid => {
                     if (rostered.has(String(pid))) return;
                     const dhq = scores[pid] || 0;
@@ -333,10 +296,10 @@ function IntelligenceBriefWidget({
         const curWeek = window.S?.currentWeek || 1;
         let n = 0;
         for (let w = curWeek; w >= Math.max(0, curWeek - 2); w--) {
-            ((txns['w' + w]) || []).forEach(t => { if (t.type === 'trade' && !t._fromDHQ) n++; });
+            ((txns['w' + w]) || []).forEach(t => { if (t.type === 'trade' && !t._fromDHQ && (!t.status || t.status === 'complete' || t.status === 'completed')) n++; });
         }
         return n;
-    }, []);
+    }, [currentLeague, timeRecomputeTs]);
 
     // Greeting based on time of day — one canonical Alex voice (2026-07-08):
     // the GM_VOICE_TO_BRIEF / wr_alex_style persona selection is retired.
@@ -435,52 +398,46 @@ function IntelligenceBriefWidget({
     if (alexFocus.waivers !== false && waiverTarget) {
         actions.push({
             icon: '🎯', tab: 'fa', priority: 80,
-
-	            acquisition: { pid: waiverTarget.pid, dropPid: waiverTarget.dropPid, position: waiverTarget.pos, reason: waiverTarget.why || ('Improve your ' + waiverTarget.pos + ' coverage.'), source: 'home-briefing', leagueId: currentLeague?.league_id || currentLeague?.id },
-	            title: p.waiver(waiverTarget.name, waiverTarget.pos, waiverTarget.dhq),
-	            detail: [
-	                React.createElement('span', { key: 'n', style: { color: 'var(--gold)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: '2px' }, onClick: e => { e.stopPropagation(); if (typeof window.openPlayerModal === 'function' && waiverTarget.pid) window.openPlayerModal(waiverTarget.pid); } }, waiverTarget.name),
-	                ` · ${waiverTarget.pos} · DHQ ${waiverTarget.dhq.toLocaleString()} · ${waiverTarget.why || ('Fills your ' + waiverTarget.pos + ' gap.')}${waiverIsGmTarget ? ' · GM plan: target position' : ''}`,
-	            ],
-	        });
+            acquisition: { pid: waiverTarget.pid, dropPid: waiverTarget.dropPid, position: waiverTarget.pos, reason: waiverTarget.why || '', source: 'home-briefing', leagueId: currentLeague?.league_id || currentLeague?.id },
+            title: [waiverTarget.name, waiverTarget.pos].filter(Boolean).join(' · '),
+            detail: [
+                Number.isFinite(waiverTarget.dhq) ? (leagueSkin?.vocabulary?.valueShortLabel || 'DHQ') + ' ' + waiverTarget.dhq.toLocaleString() : null,
+                waiverTarget.why, waiverIsGmTarget ? 'GM target' : null,
+            ].filter(Boolean).join(' · '),
+        });
     }
     if (alexFocus.waivers !== false && keyDrops.length > 0) {
         actions.push({
             icon: '⚠️', tab: 'fa', priority: 70,
             acquisition: { pid: keyDrops[0]?.pid, position: keyDrops[0]?.pos, reason: 'A recently dropped player is available in your league.', source: 'home-recent-drop', leagueId: currentLeague?.league_id || currentLeague?.id },
-            title: `Heads up — ${keyDrops.length > 1 ? 'some high-value players hit' : 'a high-value player hit'} the wire recently.`,
+            title: 'Recent drops',
             detail: [
                 ...keyDrops.map((d, i) => [
                     i > 0 ? ', ' : '',
                     React.createElement('span', { key: d.pid || i, style: { color: 'var(--gold)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: '2px' }, onClick: e => { e.stopPropagation(); if (typeof window.openPlayerModal === 'function' && d.pid) window.openPlayerModal(d.pid); } }, `${d.name} (${d.pos}, ${d.dhq.toLocaleString()})`),
                 ]).flat(),
-                '. Might be worth scooping up before someone else does.',
             ],
         });
     }
     // Sell-rule urgency follows the chosen plan, below immediate deadlines.
-    if (canTrade && alexFocus.trades !== false && sellRuleTrips.length > 0) {
+    if (tradeEligible && alexFocus.trades !== false && sellRuleTrips.length > 0) {
         const sellAction = {
             icon: '📉', tab: 'myteam', priority: gm.mode === 'rebuild' || gm.marketPosture === 'sell_high' ? 85 : 65,
-            title: sellRuleTrips.length + ' rostered player' + (sellRuleTrips.length > 1 ? 's trip' : ' trips') + ' your sell rules.',
-            detail: sellRuleTrips.map(t => t.name + ' (' + t.pos + ')').join(', ') + ' — your GM plan says move ' + (sellRuleTrips.length > 1 ? 'them' : 'him') + ' while the value holds.',
+            title: 'Review sell rules',
+            detail: sellRuleTrips.map(t => t.name + ' (' + t.pos + ')').join(', '),
         };
         actions.push(sellAction);
     }
-    if (canTrade && alexFocus.trades !== false) {
-        // Warm partner-fit intel upgrades the generic CTA into a named call:
-        // best complementary roster + why, straight from the tradeWarm scan.
-        const topFit = tradeWarm[0] || null;
-        if (topFit) actions.push({
+    if (tradeEligible && alexFocus.trades !== false && tradeWarm.length) {
+        const topFit = tradeWarm[0];
+        actions.push({
             icon: '🔄', tab: 'trades', priority: 60,
-            title: topFit ? (topFit.name + ' looks like your best call.') : p.trade(Object.keys(ownerProfiles).length),
-            detail: topFit
-                ? [
-                    topFit.iCanSell.length ? 'They need ' + topFit.iCanSell.join('/') + ' — you’re deep.' : null,
-                    topFit.iCanGet.length ? 'They’re stacked at ' + topFit.iCanGet.join('/') + ' — your gap.' : null,
-                    topFit.planHits.length ? 'GM plan: they hold ' + topFit.planHits.join('/') + '.' : null,
-                  ].filter(Boolean).join(' ') + ' Open Deal HQ and I’ll build it.'
-                : 'Let me show you who needs what — and what you could get in return.',
+            title: 'Scout ' + topFit.name,
+            detail: [
+                topFit.iCanSell.length ? 'They need your ' + topFit.iCanSell.join('/') + ' depth' : null,
+                topFit.iCanGet.length ? 'You need their ' + topFit.iCanGet.join('/') + ' depth' : null,
+                topFit.planHits.length ? 'GM targets ' + topFit.planHits.join('/') : null,
+            ].filter(Boolean).join(' · '),
         });
     }
     if (alexFocus.draft !== false && draftCountdown) {
