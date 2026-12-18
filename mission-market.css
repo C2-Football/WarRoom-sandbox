@@ -192,3 +192,28 @@
 .fa-page .mc-claim-empty button { padding: 8px 12px; cursor: pointer; font: inherit; color: var(--gold); background: transparent; border: 1px solid var(--ov-6, rgba(170, 196, 232, .18)); border-radius: 8px; }
 .fa-saved-targets summary { align-content: center; }
 .fa-saved-targets > details article + article { margin-top: 8px; }
+
+/* One move, including the price of taking it on a different timeline. */
+.mc-waiver-board .mc-horizon{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);align-items:stretch}
+.mc-waiver-board .mc-horizon button{min-width:0;min-height:44px;font-size:13px;line-height:1.25;font-weight:600;white-space:normal;padding:5px}
+.mc-waiver-board .mc-waiver-pick-details{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 14px;overflow-wrap:anywhere}
+.mc-waiver-board .mc-waiver-pick-details p{flex-basis:100%;margin:0;line-height:1.4;font-size:13px}
+.mc-waiver-pick-details strong{font-weight:650;color:var(--white,#fcfcfd)}
+.mc-waiver-board .mc-waiver-effect,.mc-waiver-board .mc-bid-read{margin:0;font-variant-numeric:tabular-nums;font-size:12px;color:var(--silver,#d7d8db)}
+.mc-waiver-board [data-loss="true"],.mc-waiver-board .mc-waiver-pick-details .mc-risk{color:var(--warn,#e9bb64);font-weight:600;font-size:13px}
+.mc-waiver-impact{grid-column:1/-1;font-size:13px;line-height:1.4;color:var(--silver,#cbced4);min-width:0}
+.mc-waiver-impact summary{display:list-item;min-height:44px;padding:12px 0;box-sizing:border-box;color:var(--gold);cursor:pointer;font-weight:600;width:fit-content}
+.mc-waiver-impact>div{padding:0 0 12px;max-width:40rem}
+.mc-waiver-impact p{font-size:inherit;color:inherit;line-height:1.45;margin:0 0 5px}
+.mc-waiver-impact ol{list-style:none;padding:0;margin:6px 0;font-variant-numeric:tabular-nums}
+.mc-waiver-impact li{display:grid;grid-template-columns:3em minmax(0,1fr) max-content;gap:6px;align-items:baseline;padding:6px 0;border-top:1px solid var(--ov-6, #ffffff14);overflow-wrap:anywhere}
+.mc-waiver-impact li strong{color:var(--good,#77d1a6)}
+.mc-waiver-pick .mc-waiver-pick-actions>button{font-size:13px;min-height:44px}
+@media(max-width:767px){
+  .mc-waiver-board .mc-waiver-pick-head strong{font-size:16px}
+  .mc-waiver-board .mc-waiver-pick-head small,.mc-waiver-board .mc-waiver-pick-actions>button{font-size:12px}
+  .mc-waiver-board .mc-waiver-pick-actions{margin-top:0}
+}
+@media(max-width:360px){
+ .mc-waiver-board .mc-waiver-pick-actions>button{padding-inline:5px}
+}

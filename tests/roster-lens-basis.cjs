@@ -195,7 +195,9 @@ test('trade eligibility and legal lineup totals use the selected basis, with iso
 });
 test('waiver fit and incoming asset use average before optimization, with no false ROS or prior-season PPG', () => {
     const f = fixture(), projected = f.waiver.evaluate({ ...f.args, week: 6 });
-    assert.equal(projected.status, 'empty');
+    assert.equal(f.waiver.rank(projected,'week').length,0, 'No projected weekly improvement');
+    assert.equal(f.waiver.rank(projected,'season').length,0, 'No season forecast');
+    assert.equal(f.waiver.rank(projected,'dynasty')[0].dynasty.delta,1000, 'A dynasty asset can improve without adding scoring points');
     const average = f.waiver.evaluate({ ...f.args, basis: 'average', week: 6 });
     assert.equal(average.status, 'ready'); const candidate = average.candidates.find(c => c.pid === 'add'); assert(candidate);
     assert.equal(candidate.weekly.before, 5); assert.equal(candidate.weekly.after, 12); assert.equal(candidate.weekly.delta, 7);

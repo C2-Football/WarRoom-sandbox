@@ -89,7 +89,7 @@
         const rp = rosterPositions || [];
         const set = new Set();
         rp.forEach(slot => {
-            const s = String(slot).toUpperCase();
+            const s = window.App?.StartSit?.normSlot?.(slot) || String(slot).toUpperCase();
             if (['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB'].includes(s)) set.add(s);
             else if (s === 'FLEX' || s === 'WRRB_FLEX' || s === 'WRRBTE_FLEX') { set.add('RB'); set.add('WR'); set.add('TE'); }
             else if (s === 'REC_FLEX') { set.add('WR'); set.add('TE'); }
@@ -280,7 +280,19 @@
         const week=args.week ?? WP?.currentWeek?.() ?? window.S?.nflState?.week ?? null;
         const memo=new Map(), evidence=new Map();
         const gm=window.WR?.GmMode?.effects?.(league.league_id || league.id);
-        return { week, protectedPids: [...(gm?.untouchable || []), ...(args.protectedPids || [])],
+        const lens=window.App?.RosterWaiverLens;
+        const type=window.App?.LeagueSkin?.build?.({league})?.type || args.leagueSkin?.type || ({0:'redraft',1:'keeper',2:'dynasty',3:'chopped'})[league.settings?.type];
+        const intel=window.App?.LI;
+        const priceUnavailable=['dynasty','keeper'].includes(type) && (intel?._projectedYear || (intel?.sourceLeagueId && window.App?.LI_LOADED === false)
+            || (intel?.sourceLeagueId && String(intel.sourceLeagueId)!==String(league.league_id || league.id))
+            || (intel?.season && league.season && String(intel.season)!==String(league.season)));
+        const conditionalPids=new Set(), rosEvidenceByPid=Object.create(null);
+        const model={league,week,players:args.playersData,statsData:args.statsData,priorData:args.prevStatsData,
+            projectionsData:args.projectionsData || window.S?.projectionsData,skin:{type},
+            valuesByPid:priceUnavailable ? {} : intel?.playerScores,rosState:args.rosState};
+        const rosState = args.scoringHorizon && type !== 'chopped' && !priceUnavailable ? lens?.seasonBoard?.(model) : null;
+        const rosProject = rosState ? lens.verifiedRos({...model,rosState,conditionalPids,rosEvidenceByPid},week) : null;
+        return { week, priceUnavailable, allowPartialWeekly:true, rosState, rosProject, conditionalPids, protectedPids: [...(gm?.untouchable || []), ...(args.protectedPids || [])],
             projectionEvidence:pid=>evidence.get(pid) || null,
             project(pid) {
                 if (memo.has(pid)) return memo.get(pid);
@@ -288,21 +300,29 @@
                 try {
                     if (typeof args.project === 'function') value=args.project(pid);
                     else if (WP?.projectPlayer && week != null) {
-                        const r=WP.projectPlayer(pid,{playersData:args.playersData,statsData:args.statsData,priorData:args.prevStatsData,
-                            projectionsData:args.projectionsData,providerProjections:args.providerProjections,leagueId:league.league_id || league.id,
+                        const forecast=WP.projectPlayer(pid,{playersData:args.playersData,statsData:args.statsData,priorData:args.prevStatsData,
+                            projectionsData:model.projectionsData,providerProjections:args.providerProjections,leagueId:league.league_id || league.id,
                             scoring:league.scoring_settings || {},season:league.season,week});
+                        const r=window.App?.RosterForecastScenario?.adapt?.(forecast) || forecast;
+                        if (r?.conditionalParticipation) conditionalPids.add(String(pid));
                         if (r) evidence.set(pid,{source:r.source,coverage:r.coverage,fallback:r.fallback});
                         if (r?.available && Number.isFinite(r.points?.median)) value=r.points.median;
                     }
                 } catch (_) { /* Missing evidence stays unknown. */ }
+                if (Number.isFinite(value)) rosEvidenceByPid[pid]=true;
                 memo.set(pid,value); return value;
             } };
     }
-    function waiverValue(pid, league, skin) {
+    function waiverValue(pid, league, skin, options) {
         const PV=window.App?.PlayerValue;
         const type=window.App?.LeagueSkin?.build?.({league})?.type || skin?.type || ({0:'redraft',1:'keeper',2:'dynasty',3:'chopped'})[league?.settings?.type];
         // Trade and future-year scenarios never price a current waiver move.
         if ((!type || type === 'keeper' || type === 'dynasty') && window.App?.LI?._projectedYear) return null;
+        if (PV?.quote && options?.rosState && ['keeper','redraft','best_ball'].includes(type)) {
+            const intel=window.App?.LI;
+            if (type !== 'keeper' || (intel?.sourceLeagueId && !options.priceUnavailable))
+                return PV.quote(pid,{league,skin:{type},board:options.rosState,week:options.week,intel}).value;
+        }
         if (PV?.quote) return PV.quote(pid, {league,skin:{type}}).value;
         if (type === 'keeper') return PV?.getKeeperValue?.(pid,{league,skin:{type}}) ?? null;
         if (['redraft','chopped','best_ball','dfs'].includes(type)) return PV?.getSeasonValue ? PV.getSeasonValue(pid) : PV?.getValue?.(pid,{skin:skin || {type}}) ?? null;
@@ -335,10 +355,9 @@
 
         const normPos = window.App?.normPos || (p => p);
 
-        const rawAssess = typeof window.assessTeamFromGlobal === 'function' ? window.assessTeamFromGlobal(myRoster?.roster_id) : null;
-        const faValue = pid => waiverValue(pid, currentLeague, leagueSkin);
-        const rosterRead = buildFaRosterRead(myRoster, currentLeague, playersData, faValue, waiverRosterOptions(args));
-        const assess = { ...(rawAssess || {}), needs: rosterRead.known ? rosterRead.rows.filter(r => r.fillsStarter).map(r => ({ pos: r.pos, urgency: 'deficit' })) : [] };
+        const options = waiverRosterOptions({...args,scoringHorizon:faIsPro});
+        const faValue = pid => waiverValue(pid, currentLeague, leagueSkin, options);
+        const rosterRead = buildFaRosterRead(myRoster, currentLeague, playersData, faValue, options);
 
         const scoring = currentLeague?.scoring_settings || {};
         const leagueProfile = typeof window.App?.Intelligence?.buildLeagueProfile === 'function'
@@ -385,18 +404,16 @@
             if (valueYrs >= 1) return { label: valueYrs + 'yr value', short: 'Vet', color: 'var(--k-f0a500, #f0a500)', peakYrs, valueYrs };
             return { label: 'short term', short: 'Post', color: 'var(--k-e74c3c, #e74c3c)', peakYrs, valueYrs };
         }
-        function fitRead(pos, dhq, candidate) { return rosterRead.fit(pos, dhq, candidate); }
         function faabSuggest() {
             // Player scores do not translate into dollars. The bid panel uses
             // observed league transactions and keeps unknown prices unknown.
             return null;
         }
-        function decorateFaCandidate(x) {
+        function decorateFaCandidate(x, fit) {
             const pos = x.pos || normPos(x.p?.position) || x.p?.position || '';
 
             const ppg = x.ppg != null ? x.ppg : seasonPpgFor(x.pid);
             const win = leagueSkin?.type === 'dynasty' ? windowRead(pos,x.p?.age) : {label:'This season',short:'Season',color:'var(--silver)',peakYrs:null,valueYrs:null};
-            const fit = fitRead(pos, x.dhq, x);
             const faab = x.faab || faabSuggest(x.dhq, pos, x.p?.age);
             const formatReasons = leagueProfile && typeof window.App?.Intelligence?.buildPlayerFormatReasons === 'function'
                 ? window.App.Intelligence.buildPlayerFormatReasons({ player: x.p, pos, profile: leagueProfile }).slice(0, 2)
@@ -446,35 +463,52 @@
         const faRosteredCount = {};
         // Dedupe per roster — taxi/reserve ids are also in players[], so a raw count
         // would double-count a taxi/IR stash toward the copy cap.
-        (currentLeague?.rosters || []).forEach(r => new Set((r.players || []).concat(r.taxi || [], r.reserve || []).map(String)).forEach(k => { faRosteredCount[k] = (faRosteredCount[k] || 0) + 1; }));
+        (currentLeague?.rosters || []).forEach(r => new Set((r.players || []).concat(r.taxi || [], r.reserve || [], r.ir || []).map(String)).forEach(k => { faRosteredCount[k] = (faRosteredCount[k] || 0) + 1; }));
         const rostered = { has: (pid) => (faRosteredCount[String(pid)] || 0) >= faCopies };
         const availablePlayers = Object.entries(playersData || {})
-            .filter(([pid, p]) => !rostered.has(pid) && p.team && p.status !== 'Inactive' && p.status !== 'Retired' && p.active !== false && !isDraftProspect(pid, p))
-            .map(([pid, p]) => ({ pid, p, dhq: faValue(pid), pos: normPos(p.position) || p.position }))
-            .filter(x => x.dhq > 0)
-            .sort((a, b) => b.dhq - a.dhq)
-            .slice(0, 300);
-
-        // GM-Office filters scope the recommendation surfaces (not the market pool).
+            .filter(([pid,p]) => !rostered.has(pid) && p?.team && !['FA','FA*'].includes(p.team) && !['Inactive','Retired'].includes(p.status)
+                && p.active !== false && (p.full_name || p.first_name || p.last_name) && !isDraftProspect(pid,p))
+            .map(([pid,p])=>({pid,p,dhq:faValue(pid),pos:normPos(p.position) || p.position}))
+            .filter(x=>x.dhq != null && x.dhq > 0)
+            .sort((a,b)=>b.dhq-a.dhq || a.pid.localeCompare(b.pid));
         const gmFa = getGmFaFilters(currentLeague);
-        const recPool = (args.skipGmFilters ? availablePlayers : applyGmFaFilters(availablePlayers, gmFa))
-            .filter(x => waiverRoleRead(x.p, currentLeague, leagueSkin).eligible);
-        // GM Strategy target positions float relevant FA adds to the top
-        // (gmEff resolved above, next to the rebuild/contend posture reads).
-
-        // Market posture biases candidate ordering: buy_low floats dipped-value
-        // adds (negative trend, real DHQ); sell_high/hold tighten the board by
-        // fading speculative low-value candidates.
-
-        const actionBoardPlayers = recPool
-            .map(decorateFaCandidate)
-            .filter(x => x.fitScore > 0 && !rosterRead.owned.some(p => p.pid === String(x.pid)))
-            .sort((a,b) => (b.fit.weeklyGain ?? 0)-(a.fit.weeklyGain ?? 0) || (b.fit.seasonGain ?? 0)-(a.fit.seasonGain ?? 0));
-        const priorityAdds = actionBoardPlayers.slice(0,5);
+        const positions = new Set(rosterRead.rows.map(row=>row.pos));
+        const recPool = (args.skipGmFilters ? availablePlayers : applyGmFaFilters(availablePlayers,gmFa))
+            .filter(x=>positions.has(x.pos) && waiverRoleRead(x.p,currentLeague,leagueSkin).eligible);
+        const horizons = { week:[], season:[], dynasty:[], both:[] };
+        const fallback = [];
+        const dynasty = leagueSkin?.type === 'dynasty' || Number(currentLeague?.settings?.type) === 2;
+        for (const item of recPool) {
+            const read = horizon => rosterRead.fit(item.pos,item.dhq,item,horizon);
+            const weekly = read('week');
+            if (weekly.score) horizons.week.push({...item,fit:weekly});
+            const seasonal = options.rosState && read('season');
+            if (seasonal?.score) horizons.season.push({...item,fit:seasonal});
+            if (weekly.score || seasonal?.score) {
+                const both = read('both');
+                if (both.score) horizons.both.push({...item,fit:both});
+            }
+            const long = dynasty && read('dynasty');
+            if (long?.score) horizons.dynasty.push({...item,fit:long});
+            // The reference-price view remains available outside a scoring week.
+            if (!weekly.score && !seasonal?.score && !long?.score && !options.rosState) {
+                const price = read();
+                if (price.score) fallback.push({...item,fit:price});
+            }
+        }
+        for (const rows of [...Object.values(horizons),fallback]) rows.sort((a,b)=>b.fit.gain-a.fit.gain
+            || (b.fit.rosGain ?? -Infinity)-(a.fit.rosGain ?? -Infinity)
+            || (b.fit.weeklyGain ?? -Infinity)-(a.fit.weeklyGain ?? -Infinity) || a.pid.localeCompare(b.pid));
+        const seen = new Set();
+        const actionBoardPlayers = [...horizons.week,...horizons.season,...horizons.dynasty,...fallback].filter(row=>{
+            if (seen.has(row.pid)) return false;
+            seen.add(row.pid); return true;
+        }).map(row=>decorateFaCandidate(row,row.fit));
+        const priorityAdds=actionBoardPlayers.slice(0,5);
         if (!args.readOnly && faIsPro && typeof window.App?.Intelligence?.publishRecommendations === 'function') {
             window.App.Intelligence.publishRecommendations('waiver', priorityAdds.map(x => x.intelligence).filter(Boolean), { surface: 'free-agency-action-board' });
         }
-        return { priorityAdds, actionBoardPlayers, availablePlayers, rosterRead, gmFaFilters: gmFa, gmHiddenCount: Math.max(0, availablePlayers.length - recPool.length) };
+        return { priorityAdds, actionBoardPlayers, availablePlayers, rosterRead, horizons, gmFaFilters: gmFa, gmHiddenCount: Math.max(0, availablePlayers.length - recPool.length) };
     }
 
     // ── UDFA craze ────────────────────────────────────────────────────────────
@@ -754,6 +788,7 @@
         const setFaSection = onViewChange || setLocalSection;
         const acquisitionLeagueId = String(currentLeague?.league_id || currentLeague?.id || '');
         const [streamHorizon, setStreamHorizon] = useState('week');
+        useEffect(() => { setStreamHorizon('week'); }, [acquisitionLeagueId]);
         const metricPreference = window.WR?.PlayerMetrics?.useMetrics?.((window.App?.OD || window.OD)?.getCurrentUserId?.() || sleeperUserId, acquisitionLeagueId);
         const preferenceKey = waiverPreferenceKey(currentLeague);
         const [missionVotes, setMissionVotes] = useState(() => ({ key: preferenceKey, values: readWaiverPreferences(preferenceKey) }));
@@ -763,7 +798,7 @@
         const claimScope = claimStore?.scope(currentLeague);
         const claimAccount = claimStore?.account();
         const claimAccountRef = React.useRef(claimAccount);
-        const [claimPlanRevision, setClaimPlanRevision] = useState(0);
+        const [, setClaimPlanRevision] = useState(0);
         const claimPlans = claimStore?.list(currentLeague) || [];
         useEffect(() => {
             if (claimAccountRef.current !== claimAccount) {
@@ -802,7 +837,6 @@
         }, [acquisitionLeagueId]);
         const resolvedLeagueSkin = leagueSkin || window.App?.LeagueSkin?.getCurrent?.() || null;
         const skinFeatures = resolvedLeagueSkin?.features || {};
-        const weeklyWaivers = ['redraft', 'chopped'].includes(resolvedLeagueSkin?.type);
         const skinVocabulary = resolvedLeagueSkin?.vocabulary || {};
         // Scout-free vs Pro (gate map row 7): recommendation surfaces (Action
         // HQ, priority adds, FAAB bids, fit/window reads, UDFA craze) are Pro;
@@ -899,7 +933,7 @@
             if (!valid.length || legacyDefaults.some(cols => cols.join('|') === valid.join('|'))) return faTierCols(FA_COLUMN_PRESETS.default);
             return faTierCols(valid);
         });
-        const [faColPreset, setFaColPreset] = useState('default');
+        const [, setFaColPreset] = useState('default');
         // Derive the ACTIVE view from the PERSISTED columns (my-team idiom) —
         // faColPreset is session-only and snapped to 'default' on reload, which
         // froze the phone stat slots + VIEW pill no matter which view was saved
@@ -924,7 +958,7 @@
         // placeholder — mixed/flex views keep the generic label since no
         // single stat pair applies to every row shown.
         const marketSeason = String(statsSeason || currentLeague?.season || new Date().getFullYear());
-        const marketWeek = window.App?.WeeklyProj?.currentWeek?.() || 1;
+        const marketWeek = window.App?.WeeklyProj?.currentWeek?.() || window.S?.nflState?.week || null;
         const marketIsCurrent = marketSeason === String(window.S?.nflState?.season || new Date().getFullYear());
         const faSigStats = [0, 1].map(index => window.App?.FAMarketData?.signature(faFilter, index, {}));
         const faColumns = useMemo(() => ({
@@ -1042,7 +1076,7 @@
             const copies = Math.max(1, Number(currentLeague?.settings?.player_copies) || 1);
             const count = {};
             // Dedupe per roster — taxi/reserve ids are also in players[].
-            (currentLeague.rosters || []).forEach(r => new Set((r.players || []).concat(r.taxi || [], r.reserve || []).map(String)).forEach(k => { count[k] = (count[k] || 0) + 1; }));
+            (currentLeague.rosters || []).forEach(r => new Set((r.players || []).concat(r.taxi || [], r.reserve || [], r.ir || []).map(String)).forEach(k => { count[k] = (count[k] || 0) + 1; }));
             return { has: (pid) => (count[String(pid)] || 0) >= copies };
         }, [currentLeague]);
 
@@ -1080,22 +1114,6 @@
                 .sort((a, b) => b.dhq - a.dhq);
         }, [rosterState.isUsable, playersData, statsData, prevStatsData, currentLeague, rostered, timeRecomputeTs, isDraftProspect, leaguePosSet, marketIsCurrent, marketSeason, marketWeek, marketDataVersion]);
 
-        // Compare the same legal add/drop across both scoring horizons.
-        const streamCandidates = useMemo(() => {
-            if (!isPro) return [];
-            const state = window.App?.PlayerValue?.rosState?.();
-            const validRos = state && String(state.leagueId) === acquisitionLeagueId && Number(state.week) === Number(marketWeek) && marketIsCurrent;
-            const options = { ...waiverRosterOptions({currentLeague,playersData,statsData,prevStatsData}), horizon: streamHorizon, allowPartialWeekly: true,
-                rosProject: pid => validRos ? state.points?.[pid] ?? null : null };
-            const read=buildFaRosterRead(myRoster,currentLeague,playersData,pid=>waiverValue(pid,currentLeague,resolvedLeagueSkin),options);
-            return applyGmFaFilters(availablePlayers, getGmFaFilters(currentLeague)).slice(0, 300).filter(x=>waiverRoleRead(x.p,currentLeague,resolvedLeagueSkin).eligible).map(fa=>({fa,fit:read.fit(fa.pos,fa.dhq,fa)}))
-                .filter(({fit}) => streamHorizon === 'season' ? fit.rosGain > 0 : streamHorizon === 'both' ? fit.weeklyGain != null && fit.rosGain != null && fit.weeklyGain >= 0 && fit.rosGain >= 0 && (fit.weeklyGain > 0 || fit.rosGain > 0) : fit.weeklyGain > 0)
-                .map(({fa,fit})=>({pos:fa.pos,fa,worstName:read.beforeWeekly.partial ? 'scored starters' : 'best available lineup',partial:read.beforeWeekly.partial,worstProj:read.beforeWeekly.total,delta:fit.weeklyGain,rosGain:fit.rosGain,rosPoints:fit.candidateRosPoints,dropPid:fit.dropPid,dropName:fit.dropName}))
-                .sort((a,b)=>streamHorizon === 'season' ? b.rosGain-a.rosGain : (b.delta ?? -Infinity)-(a.delta ?? -Infinity));
-        },[isPro,skinFeatures.showStreaming,availablePlayers,myRoster,playersData,statsData,prevStatsData,currentLeague,resolvedLeagueSkin,timeRecomputeTs,marketDataVersion,streamHorizon,acquisitionLeagueId,marketWeek,marketIsCurrent]);
-        const streaming = streamCandidates.filter(o => o.delta > 0 && Number.isFinite(o.fa.proj));
-        const streamPosSet = new Set(streaming.map(o => o.pos));
-
         // GM-Office FA filters scope the recommendation surfaces (priority adds +
         // action board). The market explorer (sortedPlayers) keeps the full pool.
         const [gmFilterTick, setGmFilterTick] = useState(0);
@@ -1105,12 +1123,31 @@
             return () => window.removeEventListener('wr:gm-mode-changed', h);
         }, []);
         const gmFa = useMemo(() => getGmFaFilters(currentLeague), [currentLeague, gmFilterTick]);
+        const waiverBoard = useMemo(() => buildFreeAgencyActionBoard({
+            currentLeague, myRoster, playersData, statsData, prevStatsData, leagueSkin: resolvedLeagueSkin, rosterState, briefDraftInfo,
+            week:marketWeek, projectionsData:window.S?.projectionsData,
+        }), [currentLeague,myRoster,playersData,statsData,prevStatsData,resolvedLeagueSkin,timeRecomputeTs,marketDataVersion,gmFilterTick,
+            marketWeek,briefDraftInfo,rosterState.isUsable,isPro,window.S?.projectionsData]);
+        // Rankings, player cards and claim handoffs share one legal transaction.
+        const streamCandidates = useMemo(() => {
+            if (!isPro || !waiverBoard.rosterRead) return [];
+            const read = waiverBoard.rosterRead;
+            const market = new Map(availablePlayers.map(p=>[p.pid,p]));
+            return (waiverBoard.horizons?.[streamHorizon] || []).map(({fit,...row})=>({
+                pos:row.pos, fa:{...market.get(row.pid),...row,fit}, fit,
+                worstName:read.beforeWeekly.partial ? 'scored starters' : 'best available lineup',
+                partial:read.beforeWeekly.partial, worstProj:fit.beforeWeekly,
+                delta:fit.weeklyGain, rosGain:fit.rosGain, rosPoints:fit.candidateRosPoints,
+                dropPid:fit.dropPid,dropName:fit.dropName,
+            }));
+        },[isPro,skinFeatures.showStreaming,waiverBoard,availablePlayers,streamHorizon]);
+        const streaming = streamCandidates.filter(o => o.delta > 0 && Number.isFinite(o.fa.proj));
+        const streamPosSet = new Set(streaming.map(o => o.pos));
         const recPool = useMemo(() => applyGmFaFilters(availablePlayers, gmFa), [availablePlayers, gmFa]);
         const gmHiddenCount = Math.max(0, availablePlayers.length - recPool.length);
         const gmFiltersOn = gmFaFiltersActive(gmFa);
 
         const posColors = window.App.POS_COLORS;
-        const faPosOrder = { QB:0, RB:1, WR:2, TE:3, K:4, DEF:5, DL:6, LB:7, DB:8 };
 
         // League-specific position chips (only groups this league rosters),
         // plus league-derived flex groups (FLEX / SFLEX / IDP FLEX…, owner ask
@@ -1277,7 +1314,7 @@
 
         // Compute roster needs for recommendations
         const rawAssess = useMemo(() => typeof window.assessTeamFromGlobal === 'function' ? window.assessTeamFromGlobal(myRoster?.roster_id) : null, [myRoster, currentLeague, timeRecomputeTs]);
-        const rosterRead = buildFaRosterRead(myRoster, currentLeague, playersData, pid => waiverValue(pid,currentLeague,resolvedLeagueSkin), waiverRosterOptions({currentLeague,playersData,statsData,prevStatsData}));
+        const rosterRead = waiverBoard.rosterRead || buildFaRosterRead(myRoster, currentLeague, playersData, pid => waiverValue(pid,currentLeague,resolvedLeagueSkin), waiverRosterOptions({currentLeague,playersData,statsData,prevStatsData}));
         const assess = { ...(rawAssess || {}), needs: rosterRead.known ? rosterRead.rows.filter(r => r.fillsStarter).map(r => ({ pos: r.pos, urgency: 'deficit' })) : [] };
         const peaks = window.App.peakWindows || {};
         const ageCurveFor = pos => typeof window.App?.getAgeCurve === 'function'
@@ -1362,10 +1399,6 @@
 
         // Free skips the rec pipeline entirely: nothing to render (Action HQ is
         // gated below) and nothing published to the shared Intelligence stream.
-        // Market posture biases ordering — mirrors buildFreeAgencyActionBoard.
-        const waiverBoard = useMemo(() => buildFreeAgencyActionBoard({
-            currentLeague, myRoster, playersData, statsData, prevStatsData, leagueSkin: resolvedLeagueSkin, rosterState, briefDraftInfo,
-        }), [currentLeague,myRoster,playersData,statsData,prevStatsData,resolvedLeagueSkin,timeRecomputeTs,marketDataVersion,gmFilterTick]);
         const actionBoardPlayers = isPro ? waiverBoard.actionBoardPlayers : [];
         const priorityAdds = isPro ? waiverBoard.priorityAdds : [];
         const dropCandidates = [...new Set(actionBoardPlayers.map(x=>x.fit.dropPid).filter(Boolean))].map(pid=>{
@@ -1444,9 +1477,11 @@
         function recommendationBasis(fit) {
             const fresh = window.App?.WeeklyProj?.freshness?.(marketWeek, currentLeague.season);
             const before = fit?.beforeWeekly, after = fit?.afterWeekly;
-            return 'Lineup ' + (before == null ? 'unknown' : before.toFixed(1)) + ' → ' + (after == null ? 'unknown' : after.toFixed(1))
-                + '. ' + (fresh?.fetchedAt ? 'Weekly input fetched ' + new Date(fresh.fetchedAt).toLocaleTimeString() : 'Season/history fallback; weekly fetch unavailable')
-                + '; provider as-of unavailable. Verify platform locks.';
+            return [
+                before == null || after == null ? 'Lineup unknown' : 'Week ' + marketWeek + ' · ' + before.toFixed(1) + ' → ' + after.toFixed(1) + ' pts',
+                fit?.projectionEvidence?.source || null,
+                fresh?.fetchedAt ? 'Retrieved ' + new Date(fresh.fetchedAt).toLocaleString() : null,
+            ].filter(Boolean).join(' · ');
         }
 
         function renderCandidateRow(x, i, isPrimary) {
@@ -1600,37 +1635,30 @@
             </section>;
         }
 
-        function renderWeeklyStreams() {
-            if (!weeklyWaivers || skinFeatures.showStreaming === false) return null;
-            if (!isPro) {
-                const GatedRow = window.WrGatedMoreRow;
-                return GatedRow ? <GatedRow title="This week’s streaming plays" sub="Compare available players with your best lineup. Streaming recommendations are Pro." feature="faab_intelligence" /> : null;
-            }
-            const choices = streamCandidates;
-            const signed = n => Number.isFinite(n) ? (n > 0 ? '+' : '') + n.toFixed(1) : '—';
-            const points = n => Number.isFinite(n) ? n.toFixed(1) : '—';
-            const row = o => <button type="button" className="fa-weekly-stream" key={o.fa.pid}
-                onClick={() => window.WR?.openAcquisition ? window.WR.openAcquisition({ pid: o.fa.pid, dropPid: o.dropPid, position: o.pos, leagueId: acquisitionLeagueId, source: 'weekly-streams', reason: signed(o.delta) + ' lineup pts this week; ' + signed(o.rosGain) + ' projected ROS lineup pts' }) : openFaPlayer(o.fa.pid)}>
-                <span className="fa-weekly-stream-player"><strong>{playerName(o.fa.p, o.fa.pid)}</strong><span>{o.pos} · {o.fa.p.team}</span><span>{o.dropName ? 'Suggested drop: ' + o.dropName : 'Use an open roster spot'}</span></span>
-                <span className="fa-weekly-stream-stats"><span><strong>{points(o.fa.proj)}</strong>Week proj</span><span><strong>{points(o.rosPoints)}</strong>ROS pts</span><span><strong style={{color:o.delta < 0 ? 'var(--bad, #ef7777)' : undefined}}>{signed(o.delta)}</strong>{o.partial ? 'Scored slots gain' : 'Week lineup gain'}</span><span><strong style={{color:o.rosGain < 0 ? 'var(--bad, #ef7777)' : undefined}}>{signed(o.rosGain)}</strong>ROS lineup gain</span></span>
-                <span className="fa-weekly-stream-action">Plan claim →</span>
-            </button>;
-            return <section className="fa-weekly-streams" aria-label="This week’s streaming plays">
-                <h2>Streaming &amp; season upgrades</h2>
-                <label>Improve my lineup for <select aria-label="Streaming improvement priority" value={streamHorizon} onChange={e=>setStreamHorizon(e.target.value)}><option value="week">This week</option><option value="season">Rest of season</option><option value="both">Both</option></select></label>
-                <p data-mobile-caption>Week {marketWeek} · Available upgrades to your best projected lineup.</p>
-                {choices.length ? <>{choices.slice(0, 3).map(row)}{choices.length > 3 && <details><summary>See {choices.length - 3} more streaming options</summary>{choices.slice(3).map(row)}</details>}<details><summary>How gains are calculated</summary><p>Gains compare your best projected lineup before and after this add/drop. ROS is a fixed-roster estimate, not a week-by-week schedule simulation. Each option is a separate move; confirm locks on your league platform.</p></details></>
-                    : <p>{!marketIsCurrent || !availablePlayers.some(p => Number.isFinite(p.proj)) ? 'Weekly projections are unavailable. Browse available players below.' : 'No confirmed upgrades for this priority with the available projections. Missing forecasts can limit comparisons.'}</p>}
-                <button type="button" className="fa-mobile-more" onClick={() => { setFaSection('market'); setFaSort({ key: 'proj', dir: -1 }); }}>Browse all available players</button>
-            </section>;
-        }
-
         function renderMissionWaiverBoard() {
             if (!isPro) return renderActionHqTeaser();
-            const seasonRows = streamCandidates.filter(row => row.rosGain > 0).map(row => ({ ...row.fa, fit: { beforeWeekly: row.worstProj, afterWeekly: row.delta == null ? null : row.worstProj + row.delta, weeklyGain: row.delta, rosGain: row.rosGain, dropPid: row.dropPid, dropName: row.dropName }, basis: 'ROS lineup points', gain: row.rosGain }));
+            const dynasty = resolvedLeagueSkin?.type === 'dynasty';
+            const chopped = resolvedLeagueSkin?.type === 'chopped';
+            const outlooks = [['week','Win this week'],...(!chopped ? [['season','Season outlook']] : []),...(dynasty ? [['dynasty','Dynasty value']] : [])];
             const rows = streamHorizon === 'week'
                 ? actionBoardPlayers.filter(row => row.fit.weeklyGain > 0).map(row => ({ ...row, basis: 'lineup points this week', gain: row.fit.weeklyGain }))
-                : seasonRows.length ? seasonRows : resolvedLeagueSkin?.type === 'dynasty' ? actionBoardPlayers.filter(row => row.fit.seasonGain > 0 || row.fit.benchGain > 0).map(row => ({ ...row, basis: row.fit.seasonGain > 0 ? 'starter dynasty value' : 'bench dynasty value', gain: row.fit.seasonGain > 0 ? row.fit.seasonGain : row.fit.benchGain })) : [];
+                : streamCandidates.map(({fa,fit}) => ({...fa,fit,
+                    basis:streamHorizon === 'dynasty' ? 'dynasty roster value' : 'ROS lineup points',
+                    gain:streamHorizon === 'dynasty' ? fit.benchGain : fit.rosGain,
+                })).filter(row => row.gain > 0);
+            const points = n => Number.isFinite(n) ? n.toFixed(n !== 0 && Math.abs(n) < .1 ? 2 : 1) : '—';
+            const signed = n => (n > 0 ? '+' : '') + points(n);
+            const cost = ({fit}) => {
+                const currentOnly = fit.weeks?.length === 1 && fit.weeks[0] === marketWeek;
+                const values = [];
+                if (streamHorizon !== 'week' && !(streamHorizon === 'season' && currentOnly)) {
+                    values.push(['This week',fit.weeklyGain]);
+                }
+                if (!chopped && streamHorizon !== 'season' && !currentOnly) values.push(['Rest of season',fit.rosGain]);
+                return values;
+            };
+            const planReason = row => ['+' + row.gain + ' ' + row.basis, ...cost(row)
+                .map(([period,value])=>period+' '+(value == null ? 'unknown' : signed(value)+' pts'))].join(' · ');
             const boardRows = rows.slice(0, 3);
             const leadWithTopPick = _faPhone || standardLeague;
             const feedback = (row, action) => {
@@ -1645,6 +1673,9 @@
                 const plans = (row ? [row] : boardRows).map(pick => ({
                     pid:pick.pid, name:playerName(pick.p), position:pick.pos || pick.p.position,
                     gain:pick.gain, gainUnit:pick.basis, weeklyGain:pick.fit.weeklyGain ?? null, rosGain:pick.fit.rosGain ?? null,
+                    weeklyChanges:pick.fit.weeklyChanges, seasonChanges:pick.fit.seasonChanges, weeks:pick.fit.weeks,
+                    beforeWeekly:pick.fit.beforeWeekly, afterWeekly:pick.fit.afterWeekly, beforeRos:pick.fit.beforeRos, afterRos:pick.fit.afterRos,
+                    dropValue:pick.fit.dropValue, candidateValue:pick.fit.candidateValue, dynastyGain:pick.fit.benchGain ?? null,
                     dropPid:pick.fit.dropPid || null, dropName:pick.fit.dropName || null,
                     possibleDrop:pick.fit.dropPid ? { pid:pick.fit.dropPid, name:pick.fit.dropName, position:playersData?.[pick.fit.dropPid]?.position || null } : null,
                     injury:pick.p.injury_status || null, projectionEvidence:pick.fit.projectionEvidence || null,
@@ -1668,19 +1699,45 @@
                     const evidence = waiverBidEvidence(bidHistory?.leagueId === acquisitionLeagueId ? bidHistory.txns : [], currentLeague, myRoster, playersData, row.pos);
                     const vote = activeVotes[streamHorizon + ':' + row.pid];
                     const risk = row.p.injury_status ? 'Injury: ' + row.p.injury_status : Number(row.p.depth_chart_order) > 1 ? 'Depth-chart role may limit opportunity.' : null;
-                    const compactBasis = row.basis === 'lineup points this week' ? 'lineup pts · week' : row.basis === 'ROS lineup points' ? 'ROS lineup pts' : row.basis === 'starter dynasty value' ? 'starter value' : 'bench value';
-                    return <article key={row.pid} className="mc-waiver-pick"><div className="mc-waiver-pick-head"><span className="mc-pick-rank">{index + 1}</span><button type="button" onClick={() => openFaPlayer(row.pid)}><strong>{playerName(row.p)}</strong><small>{row.pos} · {row.p.team || 'FA'} · {byeRead(row.p)}</small></button><div className="mc-waiver-gain"><b>+{row.gain.toLocaleString(undefined, { maximumFractionDigits: 1 })}</b><small><span className="mc-waiver-basis-full">{row.basis}</span><span className="mc-waiver-basis-short" aria-hidden="true">{compactBasis}</span></small></div></div>
-                        <div className="mc-waiver-pick-details"><p>{row.fit.dropName ? 'Possible drop: ' + row.fit.dropName : 'Uses an open roster spot'}{streamHorizon === 'season' ? row.fit.weeklyGain == null ? ' · This-week effect unknown; conditional scenario' : ' · This week ' + (row.fit.weeklyGain > 0 ? '+' : '') + row.fit.weeklyGain.toFixed(1) : ''}</p>
-                        {hasFAAB && <small className="mc-bid-read">{evidence.low == null ? 'Bid range unavailable' : 'Past ' + row.pos + ' bids: $' + evidence.low + '–$' + evidence.high + ' · historical'}</small>}</div>
-                        <p className="mc-risk">{risk ? risk + '. ' : ''}{recommendationBasis(row.fit)}</p>
-                        <div className="mc-waiver-pick-actions"><button type="button" className="mc-primary-action" onClick={() => { window.WR?.openAcquisition?.({ pid: row.pid, dropPid: row.fit.dropPid, position: row.pos, leagueId: acquisitionLeagueId, source: 'mission-waiver-board', reason: '+' + row.gain + ' ' + row.basis }); }}>Plan add</button><button type="button" onClick={() => chat(row)}>Why this move?</button><span className="mc-feedback"><button type="button" aria-label={'Useful suggestion for ' + playerName(row.p)} aria-pressed={vote === 'up'} onClick={() => feedback(row, 'up')}><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M7 10v11H3V10zm0 0 5-8a3 3 0 0 1 2 3l-1 5h6a2 2 0 0 1 2 2l-2 7a2 2 0 0 1-2 2H7"/></svg></button><button type="button" aria-label={'Unhelpful suggestion for ' + playerName(row.p)} aria-pressed={vote === 'down'} onClick={() => feedback(row, 'down')}><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M7 14V3H3v11zm0 0 5 8a3 3 0 0 0 2-3l-1-5h6a2 2 0 0 0 2-2l-2-7a2 2 0 0 0-2-2H7"/></svg></button></span></div>
+                    const compactBasis = streamHorizon === 'week' ? 'lineup pts · week' : streamHorizon === 'season' ? 'ROS lineup pts' : 'dynasty value';
+                const {fit} = row;
+                const others = cost(row);
+                const weeks = fit.seasonChanges || [];
+                const changed = fit.weeklyChanges;
+                const names = ids => ids?.map(pid=>playersData?.[pid] ? playerName(playersData[pid]) : pid).join(', ');
+                const status = fit.availabilityNote || risk;
+                const projectedWeeks = fit.weeks?.length;
+                return <article key={row.pid} className="mc-waiver-pick"><div className="mc-waiver-pick-head"><span className="mc-pick-rank">{index + 1}</span><button type="button" onClick={() => openFaPlayer(row.pid)}><strong>{playerName(row.p)}</strong><small>{row.pos} · {row.p.team || 'FA'} · {byeRead(row.p)}</small></button><div className="mc-waiver-gain"><b>+{row.gain.toLocaleString(undefined, { maximumFractionDigits: row.gain < .1 ? 2 : 1 })}</b><small><span className="mc-waiver-basis-full">{row.basis}</span><span className="mc-waiver-basis-short" aria-hidden="true">{compactBasis}</span></small></div></div>
+                        <div className="mc-waiver-pick-details">
+                            <p>{fit.dropName ? <>Possible drop: <strong>{fit.dropName}</strong></> : 'Uses an open roster spot'}</p>
+                            {others.map(([period,value])=><span key={period} className="mc-waiver-effect" data-loss={value < 0}>
+                                {period + ' ' + (value == null ? 'unknown' : signed(value) + ' pts')}
+                            </span>)}
+                            {hasFAAB && evidence.low != null && <small className="mc-bid-read">Past {row.pos} bids · ${evidence.low}{evidence.high !== evidence.low ? '–$' + evidence.high : ''}</small>}
+                            {status && <p className="mc-risk">{status}</p>}
+                        </div>
+                        <details className="mc-waiver-impact">
+                            <summary>Lineup impact</summary>
+                            <div>
+                                {!weeks.length && changed?.entered?.length > 0 && <p><strong>Starts</strong> {names(changed.entered)}{changed.left?.length ? ' for ' + names(changed.left) : ''}</p>}
+                                <p>{recommendationBasis(fit)}</p>
+                                {fit.rosGain != null && projectedWeeks > 1 && <p>{projectedWeeks} weeks · {points(fit.beforeRos)} → {points(fit.afterRos)} pts</p>}
+                                {weeks.length > 0 && <ol aria-label="Weekly changes">{weeks.map(w=><li key={w.week}>
+                                    <b>W{w.week}</b><span>{names(w.entered) || '—'}{w.left?.length ? ' for ' + names(w.left) : ''}</span>
+                                    <strong data-loss={w.delta < 0}>{signed(w.delta)}</strong>
+                                </li>)}</ol>}
+                                {dynasty && fit.benchGain != null && <p>Dynasty value · {(fit.dropValue ?? 0).toLocaleString()} → {fit.candidateValue?.toLocaleString() || '—'}</p>}
+                                {hasFAAB && evidence.low == null && <p>Bid range unavailable</p>}
+                            </div>
+                        </details>
+                        <div className="mc-waiver-pick-actions"><button type="button" className="mc-primary-action" onClick={() => { window.WR?.openAcquisition?.({ pid: row.pid, dropPid: row.fit.dropPid, position: row.pos, leagueId: acquisitionLeagueId, source: 'mission-waiver-board', reason: planReason(row) }); }}>Plan add</button><button type="button" onClick={() => chat(row)}>Why this move?</button><span className="mc-feedback"><button type="button" aria-label={'Useful suggestion for ' + playerName(row.p)} aria-pressed={vote === 'up'} onClick={() => feedback(row, 'up')}><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M7 10v11H3V10zm0 0 5-8a3 3 0 0 1 2 3l-1 5h6a2 2 0 0 1 2 2l-2 7a2 2 0 0 1-2 2H7"/></svg></button><button type="button" aria-label={'Unhelpful suggestion for ' + playerName(row.p)} aria-pressed={vote === 'down'} onClick={() => feedback(row, 'down')}><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M7 14V3H3v11zm0 0 5 8a3 3 0 0 0 2-3l-1-5h6a2 2 0 0 0 2-2l-2-7a2 2 0 0 0-2-2H7"/></svg></button></span></div>
                     </article>;
             };
             return <section className="mc-waiver-board" aria-label="Alex’s waiver board">
-                <div className="mc-horizon" role="group" aria-label="Waiver outlook">{[['week','Win this week'],['season','Season outlook']].map(([key,label]) => <button type="button" key={key} aria-pressed={streamHorizon === key} onClick={() => setStreamHorizon(key)}>{label}</button>)}</div>
+                {outlooks.length > 1 && <div className="mc-horizon" role="group" aria-label="Waiver outlook">{outlooks.map(([key,label]) => <button type="button" key={key} aria-pressed={streamHorizon === key} onClick={() => setStreamHorizon(key)}>{label}</button>)}</div>}
                 {boardRows.length ? <>{(leadWithTopPick ? boardRows.slice(0, 1) : boardRows).map(renderPick)}{leadWithTopPick && boardRows.length > 1 && <details className="mc-waiver-more-ideas"><summary>{boardRows.length - 1} more waiver {boardRows.length === 2 ? 'idea' : 'ideas'}</summary>{boardRows.slice(1).map((row, index) => renderPick(row, index + 1))}</details>}</> : <div className="mc-waiver-hold"><strong>{rosterRead.known ? 'No confirmed upgrade in this outlook.' : rosterRead.reason || waiverBoard.reason || 'Roster evidence is incomplete.'}</strong><button type="button" onClick={() => window.wrNavigateTab?.('lineup')}>Review your best lineup →</button></div>}
                 {missionNotice && <p className="mc-board-notice" role="status">{missionNotice}</p>}
-                <details className="mc-board-method"><summary>Waiver model</summary><button type="button" onClick={() => chat(null)}>Ask Alex about waivers</button><p>Each move compares a legal add/drop against your best lineup, protecting marked players and roster coverage. Projections vary with role and game script. Gains are separate alternatives and cannot be added together. Season scoring is a fixed-roster estimate; dynasty value is not a scoring forecast. League bid ranges describe completed transactions. Player locks and claims are confirmed on your league platform.</p></details>
+                <details className="mc-board-method"><summary>Waiver model</summary><button type="button" onClick={() => chat(null)}>Ask Alex about waivers</button><p>Moves are alternatives. Each week uses the best eligible starters. Future weeks use healthy scoring estimates and scheduled byes. Bids reflect completed claims. Verify locks before submitting.</p></details>
             </section>;
         }
         function renderMissionCoverageDetails() {
@@ -1944,7 +2001,6 @@
             let _faHeroEl = null;
             if (_heroPro) {
                 const heroFaab = _heroPro.faab || null;
-                const faabBits = hasFAAB && remaining != null ? ' · $' + remaining + ' of $' + budget + ' left · #' + (myFaabRank || '—') + ' FAAB' : '';
                 _faHeroEl = React.createElement(window.WR.HeroCard, {
                     kicker: 'Top add',
                     headline: playerName(_heroPro.p, _heroPro.pid).toUpperCase() + (heroFaab ? ' — BID $' + heroFaab.lo + '–' + heroFaab.hi : ''),

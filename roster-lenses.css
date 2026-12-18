@@ -181,3 +181,9 @@
   .wr-roster-lens-active .wr-roster-sort-header .mc-sort-static{min-height:36px;padding-block:0;font-size:9px}
   .wr-roster-lens-active .wr-roster-sort-header .mc-sort-arrow{font-size:8px}
 }
+
+.wr-lens-tools:has(.wr-lens-horizons>button:nth-child(3)){flex-wrap:wrap}
+@media(max-width:767px){
+  .wr-lens-tools:has(.wr-lens-horizons>button:nth-child(3)){grid-template-columns:minmax(0,1fr)}
+  .wr-lens-horizons:has(>button:nth-child(3)){grid-template-columns:repeat(3,minmax(0,1fr));grid-column:1/-1}
+}

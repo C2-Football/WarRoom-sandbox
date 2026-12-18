@@ -10,7 +10,7 @@
     const compactNumber = value => finite(value) ? value.toLocaleString(undefined, { maximumFractionDigits: 1 }) : '—';
     const pidOf = asset => text(asset?.pid || asset?.id);
     const nameOf = asset => asset?.name || asset?.player?.full_name || 'Player';
-    const metricOf = (candidate, horizon) => candidate?.[horizon === 'season' ? 'season' : 'weekly'];
+    const metricOf = (candidate, horizon) => candidate?.[horizon === 'season' ? 'season' : horizon === 'dynasty' ? 'dynasty' : 'weekly'];
     const normalizeBasis = (basis, league) => basis === 'idp-average' && root.App?.RosterLensBasis?.hasIdp?.(league) ? 'idp-average' : basis === 'average' ? 'average' : 'projected';
     const normalizeWindow = value => ['3', '5'].includes(String(value)) ? String(value) : 'season';
     const averageWindowOf = (lens, asset) => normalizeWindow(asset?.averageWindow || lens.ui.averageWindow);
@@ -108,8 +108,9 @@
         const scopedUi = state.scope === scope ? state : initial(scope);
         const basis = normalizeBasis(scopedUi.basis, input.league);
         const firstWeek = currentWeek(input);
+        const allowDynasty = scopedUi.mode === 'waivers' && input.skin?.type === 'dynasty' && basis === 'projected';
         const allowSeasonView = scopedUi.mode !== 'lineup' && input.skin?.type !== 'chopped' && (basis === 'projected' || scopedUi.mode === 'trades' && dynastyOf(input));
-        const ui = { ...scopedUi, basis, averageWindow: normalizeWindow(scopedUi.averageWindow), week: Math.max(firstWeek, Math.min(18, Number(scopedUi.week) || firstWeek)), horizon: allowSeasonView ? scopedUi.horizon : 'week' };
+        const ui = { ...scopedUi, basis, averageWindow: normalizeWindow(scopedUi.averageWindow), week: Math.max(firstWeek, Math.min(18, Number(scopedUi.week) || firstWeek)), horizon: allowSeasonView && (scopedUi.horizon !== 'dynasty' || allowDynasty) ? scopedUi.horizon : 'week' };
         const allowed = !!input.isPro && !!input.roster && !!account(input);
         const canTrade = input.skin?.features?.showTrades !== false && input.skin?.type !== 'chopped' && Number(input.league?.settings?.disable_trades || 0) !== 1;
         const mode = allowed && (ui.mode !== 'trades' || canTrade) ? ui.mode : 'off';
@@ -119,7 +120,8 @@
         const result = load.key === key ? load.value : null;
         const lineup = mode === 'lineup' ? lineupChoices(result) : null;
         const rankedOptions = lineup ? lineup.options : mode === 'trades' && ui.horizon === 'week' ? (result?.candidates || []) : ranked(result?.candidates, ui.horizon);
-        const options = mode === 'waivers' ? rankedOptions.filter(candidate => deltaOf(candidate, ui.horizon) > 0) : rankedOptions;
+        const options = mode === 'waivers' ? (root.App?.RosterWaiverLens?.rank?.(result, ui.horizon)
+            || rankedOptions.filter(candidate => deltaOf(candidate, ui.horizon) > 0)) : rankedOptions;
         const selectionPool = lineup ? [...lineup.byAnchor.values()].flat() : mode === 'waivers' ? result?.candidates || [] : options;
         const baseSelected = selectionPool.find(candidate => candidate.id === ui.selected) || null;
         const seasonKey = JSON.stringify([key, baseSelected?.id]);
@@ -272,7 +274,7 @@
         return { input, scope, key, ui, mode, enabled: allowed, canTrade, firstWeek, result, options, selected, byAnchor,
             loading: mode !== 'off' && (!result || result.status === 'loading'), seasonLoading: seasonNeeded && selected?.season?.status === 'loading',
             setMode, choose, clear, openReview, savePlan, openModule, openIncoming,
-            setHorizon: horizon => update({ horizon: allowSeasonView ? horizon : 'week', selected: selected?.id || '', notice: '', error: false }),
+            setHorizon: horizon => update({ horizon: allowSeasonView && (horizon !== 'dynasty' || allowDynasty) ? horizon : 'week', selected: selected?.id || '', notice: '', error: false }),
             setBasis: next => update({ basis: normalizeBasis(next, input.league), horizon: 'week', selected: null, review: false, bid: '', notice: '', error: false }),
             setAverageWindow: next => update({ averageWindow: normalizeWindow(next), selected: null, review: false, bid: '', notice: '', error: false }),
             setWeek: next => { if (mode === 'lineup') update({ week: Math.max(firstWeek, Math.min(18, Number(next) || firstWeek)), selected: null, review: false, notice: '', error: false }); },
@@ -290,6 +292,7 @@
         const suffix = (inline ? ' is-inline' : '') + (conditional ? ' is-conditional' : '');
         const condition = conditional ? <small className="wr-lens-gain-condition">If they play</small> : null;
         if (lens.mode === 'lineup' && delta == null) return <strong className={'wr-lens-gain wr-lens-coverage' + suffix}>Cover<small>{candidate.slotName || 'slot'}</small>{condition}</strong>;
+        if (lens.ui.horizon === 'dynasty') return <strong className={'wr-lens-gain' + suffix}>{finite(delta) ? (delta > 0 ? '+' : '') + compactNumber(delta) : '—'}<small>dynasty value</small></strong>;
         const label = lens.ui.horizon === 'season' && candidate.season?.conditionalParticipation ? 'ROS pts if they play'
             : lens.ui.horizon !== 'season' && candidate.conditionalParticipation ? 'pts if they play' : gainLabel(lens);
         return <strong className={'wr-lens-gain' + (delta != null && delta < 0 ? ' is-loss' : '') + suffix}>{signed(delta)}<small>{label}</small>{condition}</strong>;
@@ -299,11 +302,11 @@
         if (candidate && futureView(lens)) return <div className="wr-lens-impact" aria-live="polite"><div><span>Average age · Preview</span><strong>{finite(candidate.futureFit?.outgoingAverageAge) && finite(candidate.futureFit?.incomingAge) ? compactNumber(candidate.futureFit.outgoingAverageAge) + ' → ' + compactNumber(candidate.futureFit.incomingAge) : 'Age unavailable'}</strong></div><Gain candidate={candidate} lens={lens} /></div>;
         const usable = finite(metric?.before) && finite(metric?.after) && deltaOf(candidate, lens.ui.horizon) != null;
         const week = lens.result?.timing?.fromWeek || lens.result?.week;
-        const label = lens.ui.horizon === 'season' ? 'Season lineup' : lens.ui.basis === 'average' ? averageLabel(lens) + ' lineup'
+        const label = lens.ui.horizon === 'dynasty' ? 'Dynasty value' : lens.ui.horizon === 'season' ? 'Season lineup' : lens.ui.basis === 'average' ? averageLabel(lens) + ' lineup'
             : lens.ui.basis === 'idp-average' ? averageLabel(lens) + ' IDP + projections' : week ? 'Week ' + week + ' lineup' : 'Projected lineup';
         return <div className="wr-lens-impact" aria-live="polite">
             <div><span>{label}{metric?.partial ? ' · Scored slots' : ''} · Preview</span>
-                {usable ? <strong>{number(metric.before)} <span aria-hidden="true">→</span> {number(metric.after)}</strong> : <strong className="wr-lens-unavailable">{lens.seasonLoading ? 'Comparing the season…' : candidate ? 'Comparison unavailable' : '—'}</strong>}
+                {usable ? <strong>{lens.ui.horizon === 'dynasty' ? compactNumber(metric.before) : number(metric.before)} <span aria-hidden="true">→</span> {lens.ui.horizon === 'dynasty' ? compactNumber(metric.after) : number(metric.after)}</strong> : <strong className="wr-lens-unavailable">{lens.seasonLoading ? 'Comparing the season…' : candidate ? 'Comparison unavailable' : '—'}</strong>}
             </div>{candidate && <Gain candidate={candidate} lens={lens} />}
         </div>;
     }
@@ -333,7 +336,7 @@
                     <div className={"wr-lens-tools" + (lens.ui.basis !== 'projected' ? ' has-average-window' : '')}><select className="wr-lens-basis" aria-label="Point comparison basis" value={lens.ui.basis} onChange={event => lens.setBasis(event.target.value)}><option value="projected">Projected</option><option value="average">Avg points</option>{root.App?.RosterLensBasis?.hasIdp?.(lens.input.league) && <option value="idp-average">IDP avg</option>}</select>
                         {lens.ui.basis !== 'projected' && <select className="wr-lens-average-window" aria-label="Average points window" value={normalizeWindow(lens.ui.averageWindow)} onChange={event => lens.setAverageWindow(event.target.value)}><option value="3">Last 3 games</option><option value="5">Last 5 games</option><option value="season">Season</option></select>}
                         {lineup && <select className="wr-lens-week" aria-label="Lineup week" value={lens.ui.week} onChange={event => lens.setWeek(event.target.value)}>{Array.from({ length: 19 - lens.firstWeek }, (_, index) => lens.firstWeek + index).map(week => <option key={week} value={week}>Wk {week}{week === lens.firstWeek ? ' · Now' : ''}</option>)}</select>}
-                        {showHorizon && <div className="wr-lens-horizons" role="group" aria-label="Acquisition projection horizon"><button type="button" aria-pressed={lens.ui.horizon === 'week'} onClick={() => lens.setHorizon('week')}>{lens.mode === 'trades' ? 'Next full week' : 'This week'}</button><button type="button" aria-pressed={lens.ui.horizon === 'season'} onClick={() => lens.setHorizon('season')}>{lens.mode === 'trades' && dynasty ? 'Future fit' : 'Season'}</button></div>}
+                        {showHorizon && <div className="wr-lens-horizons" role="group" aria-label="Acquisition projection horizon"><button type="button" aria-pressed={lens.ui.horizon === 'week'} onClick={() => lens.setHorizon('week')}>{lens.mode === 'trades' ? 'Next full week' : 'This week'}</button><button type="button" aria-pressed={lens.ui.horizon === 'season'} onClick={() => lens.setHorizon('season')}>{lens.mode === 'trades' && dynasty ? 'Future fit' : 'Season'}</button>{lens.mode === 'waivers' && lens.input.skin?.type === 'dynasty' && <button type="button" aria-pressed={lens.ui.horizon === 'dynasty'} onClick={() => lens.setHorizon('dynasty')}>Dynasty</button>}</div>}
                     </div>
                 </div>
                 {result?.comparisonNote && <p className="wr-lens-note" role="status">{result.comparisonNote}</p>}
@@ -389,6 +392,7 @@
                 {trade && candidate.price && finite(candidate.price.delta) && <p className="wr-lens-price"><span>Value change</span> {candidate.price.delta > 0 ? '+' : ''}{compactNumber(candidate.price.delta)} {candidate.price.unit || 'value'}</p>}
             </div>
             {inlineSource && <Impact lens={lens} />}
+            {!trade && lens.ui.horizon === 'dynasty' && candidate.weekly?.delta < 0 && <p className="wr-lens-other-horizon is-loss">This week: {signed(candidate.weekly.delta)} lineup pts</p>}
             {!trade && lens.input.skin?.type !== 'chopped' && otherDelta < 0 && <p className="wr-lens-other-horizon is-loss">{lens.ui.horizon === 'season' ? 'This week' : 'Rest of season'}: {signed(otherDelta)} lineup pts</p>}
             {!futureView(lens) && (!finite(metric?.before) || !finite(metric?.after)) && <p className="wr-lens-note">{metric?.reason || 'Projection unavailable.'}</p>}
             {trade && <div className="wr-lens-trade-facts" aria-label="Trade value and negotiation score">
@@ -400,7 +404,7 @@
             <div className="wr-lens-actions"><button type="button" className="wr-lens-primary" onClick={() => lens.openReview(candidate)} aria-expanded={lens.ui.review}>{trade ? 'Review trade' : 'Review claim'}</button><button type="button" onClick={lens.clear}>Close</button></div>
             {lens.ui.review && <section className="wr-lens-review" aria-label={trade ? 'Review trade package' : 'Review waiver claim plan'}>
                 {!trade && lens.input.skin?.type !== 'chopped' && otherDelta != null && otherDelta >= 0 && <p className="wr-lens-other-horizon">{lens.ui.horizon === 'season' ? 'This week' : 'Rest of season'}: {signed(otherDelta)} lineup pts</p>}
-                {!trade && futureView(lens) && <p className="wr-lens-note">Age fit only; future performance is not forecast.</p>}
+                {!trade && lens.ui.horizon === 'dynasty' && candidate.weekly?.delta != null && candidate.weekly.delta >= 0 && <p className="wr-lens-other-horizon">This week: {signed(candidate.weekly.delta)} lineup pts</p>}
                 {!trade && candidate.cautions?.length > 0 && <ul>{candidate.cautions.map((caution, index) => <li key={index}>{typeof caution === 'string' ? caution : caution.text || caution.reason || ''}</li>)}</ul>}
                 {!trade && usesBids(lens.input) && <label className="wr-lens-bid">Planned max bid <span>$<input type="number" min="0" max={left == null ? undefined : left} step="1" inputMode="numeric" aria-label="Planned maximum waiver bid" placeholder="Not set" value={lens.ui.bid} onChange={event => lens.setBid(event.target.value)} /></span><small>{left == null ? 'Remaining budget unavailable' : '$' + left + ' remaining'}</small></label>}
                 <div className="wr-lens-actions">{!trade && <button type="button" className="wr-lens-primary" onClick={() => lens.savePlan(candidate)}>Save claim plan</button>}<button type="button" className={trade ? 'wr-lens-primary' : ''} onClick={() => lens.openModule(candidate)}>{trade ? 'Open in Trade Builder' : 'Open in Waivers'}</button></div>

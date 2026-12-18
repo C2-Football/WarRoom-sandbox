@@ -71,9 +71,23 @@
     }
     function rosMatches(args, week) {
         const state=args.rosState;
-        return !!state && String(state.leagueId) === idOf(args.league) && number(state.week) === week
+        return !!state && String(state.leagueId) === idOf(args.league) && number(state.week) === Number(week)
+            && (!state.format || state.format === typeOf(args))
             && (state.season == null || String(state.season) === String(args.league?.season || ''))
             && (state.scope == null || state.scope === scope(args));
+    }
+    function seasonBoard(args) {
+        if (basisOf(args) !== 'projected') return null;
+        const {league, week} = args, PV = App.PlayerValue;
+        if (args.rosState) return rosMatches(args,week) ? args.rosState : null;
+        if (root.S?.nflState?.season && String(root.S.nflState.season) !== String(league?.season)) return null;
+        try {
+            const cached = PV?.rosState?.();
+            if (cached && rosMatches({...args,rosState:cached},week)) return cached;
+            const board = PV?.computePrices?.({league,leagueId:idOf(league),week,playersData:args.players,statsData:args.statsData,
+                priorData:args.priorData,projectionsData:args.projectionsData,playerScores:args.valuesByPid || {},noMarketFetch:true});
+            return board && rosMatches({...args,rosState:board},week) ? {...board,scope:scope(args),season:league.season} : null;
+        } catch (_) { return null; }
     }
     function verifiedRos(args, week) {
         if (basisOf(args) !== 'projected') return () => null;
@@ -82,7 +96,7 @@
         return pid => {
             // Reuse the verified healthy ROS baseline only for the same explicit
             // participation scenario used by the weekly preview. Never fill unknowns with zero.
-            const conditional=args.projectionsByPid?.[pid]?.conditionalParticipation === true;
+            const conditional=args.projectionsByPid?.[pid]?.conditionalParticipation === true || args.conditionalPids?.has(String(pid));
             if (!own(state.points,pid) && !conditional) return null;
             const value=number(state.points?.[pid]) ?? (conditional ? number(state.healthyPoints?.[pid]) : null);
             // The seasonal value engine zero-pins unprojectable players. A
@@ -106,10 +120,11 @@
     function rank(input, options) {
         const candidates=Array.isArray(input) ? input : input?.candidates || [];
         const horizon=typeof options === 'string' ? options : options?.horizon || 'week';
-        const score=c => horizon === 'season' ? c.season?.delta : c.weekly?.delta;
-        return candidates.filter(c => horizon === 'both'
+        const score=c => horizon === 'season' ? c.season?.delta : horizon === 'dynasty' ? c.dynasty?.delta : c.weekly?.delta;
+        return candidates.filter(c => !c.selectedFor || horizon === 'both' || c.selectedFor.includes(horizon)).filter(c => horizon === 'both'
             ? c.weekly.delta != null && c.season.delta != null && c.weekly.delta >= 0 && c.season.delta >= 0 && (c.weekly.delta > 0 || c.season.delta > 0)
-            : score(c) > 0).slice().sort((a,b) => (score(b) ?? -Infinity)-(score(a) ?? -Infinity) || a.id.localeCompare(b.id));
+            : score(c) > 0).slice().sort((a,b) => (score(b) ?? -Infinity)-(score(a) ?? -Infinity) || (b.season?.delta ?? -Infinity)-(a.season?.delta ?? -Infinity)
+            || (b.weekly?.delta ?? -Infinity)-(a.weekly?.delta ?? -Infinity) || a.id.localeCompare(b.id));
     }
     function evaluate(input) {
         const args={...input,rosters:normalizeReleasedRosters(input.league,input.rosters),priorData:input.priorData || input.priorStatsData || {}};
@@ -131,20 +146,20 @@
         const conditionalPids=new Set(Object.keys(args.projectionsByPid || {}).filter(pid => args.projectionsByPid[pid]?.conditionalParticipation));
         // Missing averages can coexist with a verified gain in other lineup slots.
         const allowPartialWeekly=true;
-        const options={week,protectedPids,project,rosProject:ros,allowPartialWeekly,conditionalPids};
-        const horizons=type === 'chopped' ? ['week'] : ['week','season'];
-        const reads=horizons.map(horizon => App.buildFaRosterRead(args.roster,{...args.league,rosters:args.rosters},players,valueOf,{...options,horizon}));
-        const read=reads[0];
+        const options={week,protectedPids,project,rosProject:ros,allowPartialWeekly,conditionalPids,
+            rosState:type!=='chopped' && basis==='projected' && rosMatches(args,week) ? args.rosState : null};
+        const horizons=type === 'chopped' ? ['week'] : ['week','season',...(type==='dynasty' && basis==='projected'?['dynasty']:[])];
+        const read=App.buildFaRosterRead(args.roster,{...args.league,rosters:args.rosters},players,valueOf,options);
         if (!read.known) return result(args,'unavailable','The legal starting lineup could not be verified.');
         const copies=Math.max(1,number(args.league.settings?.player_copies) || 1), counts={};
         args.rosters.forEach(r => ids(r).forEach(pid => { counts[pid]=(counts[pid] || 0)+1; }));
-        const candidates=[], seen=new Set(), filters=effects.faFilters || gm.faFilters || {};
+        const candidates=[], seen=new Map(), filters=effects.faFilters || gm.faFilters || {};
         const excluded=new Set((filters.excludePositions || []).map(norm));
         const partial=read.beforeWeekly.partial;
         const beforeWeek=read.beforeWeekly.complete || partial ? number(read.beforeWeekly.total) : null;
         const beforeRos=read.beforeRos?.complete ? number(read.beforeRos.total) : null;
         const reserve=new Set([...(args.roster.reserve || []),...(args.roster.ir || []),...(args.roster.taxi || [])].map(String));
-        const missingRos=type === 'chopped' ? [] : ids(args.roster).filter(pid => !reserve.has(pid) && ros(pid) == null);
+        const missingRos=type === 'chopped' || read.beforeRos?.complete ? [] : read.beforeRos?.missing || ids(args.roster).filter(pid => !reserve.has(pid) && ros(pid) == null);
         const seasonReason=basis !== 'projected'
             ? 'Current-season averages are historical benchmarks, not rest-of-season forecasts. Choose Projected for a season comparison.'
             : missingRos.length ? 'ROS forecast unavailable for ' + missingRos.map(pid => players[pid]?.full_name || pid).join(', ') + '.' : null;
@@ -156,7 +171,7 @@
         const {remaining=null,minBid=null,minimumSource} = App.FaabPolicy?.read(args.league,args.roster) || {};
         Object.entries(players).forEach(([pid,p]) => {
             const pos=norm(p.position), value=valueOf(pid);
-            if (owned.has(pid) || (counts[pid] || 0) >= copies || !read.rows.some(r => r.pos === pos)
+            if (!(value > 0) || owned.has(pid) || (counts[pid] || 0) >= copies || !read.rows.some(r => r.pos === pos)
                 || !p.team || ['FA','FA*'].includes(p.team) || ['Inactive','Retired'].includes(p.status) || p.active === false
                 || !(p.full_name || p.first_name || p.last_name) || rookieLocked(args,pid,p) || excluded.has(pos)
                 || number(filters.minDhq) > 0 && !(value >= Number(filters.minDhq))
@@ -164,21 +179,22 @@
                 || filters.requirePrimeYears && !((App.getAgeCurve?.(pos)?.peak?.[1] || App.peakWindows?.[pos]?.[1] || 29) > (number(p.age) ?? 25))) return;
             if (['redraft','keeper','chopped','best_ball'].includes(type) && pos === 'QB'
                 && !(String(p.depth_chart_position || p.position).toUpperCase() === 'QB' && number(p.depth_chart_order) === 1)) return;
-            reads.forEach(comparison => {
-                const fit=comparison.fit(pos,value,{pid});
-                if (!(fit.weeklyGain > 0 || fit.rosGain > 0)) return;
+            horizons.forEach(horizon => {
+                const fit=read.fit(pos,value,{pid},horizon);
+                if (!(fit.score > 0)) return;
                 const dropPid=fit.dropPid || null, id=pid+':'+(dropPid || 'open');
-                if (seen.has(id)) return;
-                seen.add(id);
+                if (seen.has(id)) { seen.get(id).push(horizon); return; }
+                const selectedFor=[horizon];
+                seen.set(id,selectedFor);
                 const asset=(key,player) => ({pid:key,name:player.full_name || [player.first_name,player.last_name].filter(Boolean).join(' ') || key,
                     position:norm(player.position),team:player.team || null,value:valueOf(key),projection:project(key),comparisonBasis:args.projectionsByPid?.[key]?.comparisonBasis || 'projected',
                     averageGames:args.projectionsByPid?.[key]?.averageGames ?? null,averageSeason:args.projectionsByPid?.[key]?.averageSeason ?? null,averageSource:args.projectionsByPid?.[key]?.averageSource ?? null,averageWindow:args.projectionsByPid?.[key]?.averageWindow ?? null});
                 const incoming=asset(pid,p), outgoing=dropPid ? asset(dropPid,players[dropPid]) : null;
                 const delta=number(fit.weeklyGain), rosDelta=number(fit.rosGain);
                 const weekly={status:delta != null && beforeWeek != null ? 'ready':'unavailable',before:beforeWeek,after:delta != null && beforeWeek != null ? +(beforeWeek+delta).toFixed(2):null,delta,basis,averageWindow:windowOf(args),partial};
-                const season={status:rosDelta != null && beforeRos != null ? 'ready':'unavailable',before:beforeRos,after:rosDelta != null && beforeRos != null ? +(beforeRos+rosDelta).toFixed(1):null,delta:rosDelta,basis:'fixed-roster ROS lineup points',
+                const season={status:rosDelta != null && beforeRos != null ? 'ready':'unavailable',before:beforeRos,after:rosDelta != null && beforeRos != null ? +(beforeRos+rosDelta).toFixed(2):null,delta:rosDelta,basis:'fixed-roster ROS lineup points',
                     conditionalParticipation:ids(args.roster).filter(key => !reserve.has(key)).concat(pid).some(conditionalRos),
-                    reason:seasonReason || (ros(pid) == null ? 'ROS forecast unavailable for ' + incoming.name + '.' : null)};
+                    reason:rosDelta != null ? null : seasonReason || (ros(pid) == null ? 'ROS forecast unavailable for ' + incoming.name + '.' : null)};
                 const cautions=[];
                 if (p.injury_status) cautions.push('Injury: '+p.injury_status);
                 if (number(p.depth_chart_order) > 1) cautions.push('Depth-chart role may limit opportunity.');
@@ -186,10 +202,12 @@
                 if (basis !== 'projected') cautions.push('Current-season averages describe past games and do not forecast next week.');
                 if (rosDelta < 0) cautions.push('Lowers projected ROS lineup points by '+Math.abs(rosDelta).toFixed(1)+'.');
                 const price={bid:null,remaining,minimum:minBid,minimumSource,basis:'No winning bid is predicted.'};
-                candidates.push({id,pid,dropPid,anchorPlayerId:dropPid,player:p,drop:dropPid ? players[dropPid]:null,
+                candidates.push({id,pid,dropPid,selectedFor,anchorPlayerId:dropPid,player:p,drop:dropPid ? players[dropPid]:null,
                     incoming:[incoming],outgoing:outgoing ? [outgoing]:[],weekly,season,price,cautions,requiresLockCheck:true,
-                    basis,averageWindow:windowOf(args),reason:partial && delta > 0 ? '+'+delta.toFixed(1)+' points across compared lineup slots.' : delta > 0 ? '+'+delta.toFixed(1)+(basis === 'average' ? (windowOf(args) === 'season' ? ' current-season average lineup points.' : ' last '+windowOf(args)+' games average lineup points.'):basis === 'idp-average' ? ' mixed-basis lineup points.':' projected lineup points this week.') : '+'+rosDelta.toFixed(1)+' projected ROS lineup points.',
-                    handoff:{pid,dropPid,position:pos,leagueId:idOf(args.league),week,basis,averageWindow:windowOf(args),source:'roster-waiver-lens',reason:'Compare '+incoming.name+(outgoing ? ' for '+outgoing.name : ' using an open roster spot')+'. '+(delta == null ? 'Lineup comparison unavailable.' : (partial ? 'Change across compared lineup slots ' : basis === 'projected' ? 'Week lineup gain ':'Average-basis lineup change ')+(delta>0?'+':'')+delta.toFixed(1)+'.')+(basis !== 'projected' ? ' Historical averages are not forecasts.':rosDelta == null ? ' ROS gain unavailable.' : ' ROS lineup gain '+(rosDelta>0?'+':'')+rosDelta.toFixed(1)+'.')}});
+                    weeklyChanges:fit.weeklyChanges,seasonChanges:fit.seasonChanges,weeks:fit.weeks,
+                    dynasty:type === 'dynasty' && fit.benchGain != null ? {delta:fit.benchGain,before:fit.dropValue ?? 0,after:value} : null,
+                    basis,averageWindow:windowOf(args),reason:partial && delta > 0 ? '+'+delta.toFixed(1)+' points across compared lineup slots.' : delta > 0 ? '+'+delta.toFixed(1)+(basis === 'average' ? (windowOf(args) === 'season' ? ' current-season average lineup points.' : ' last '+windowOf(args)+' games average lineup points.'):basis === 'idp-average' ? ' mixed-basis lineup points.':' projected lineup points this week.') : rosDelta > 0 ? '+'+rosDelta.toFixed(1)+' projected ROS lineup points.' : '+'+fit.benchGain+' dynasty roster value.',
+                    handoff:{pid,dropPid,position:pos,leagueId:idOf(args.league),week,basis,averageWindow:windowOf(args),source:'roster-waiver-lens',reason:'Compare '+incoming.name+(outgoing ? ' for '+outgoing.name : ' using an open roster spot')+'. '+(delta == null ? 'Lineup comparison unavailable.' : (partial ? 'Change across compared lineup slots ' : basis === 'projected' ? 'Week lineup gain ':'Average-basis lineup change ')+(delta>0?'+':'')+delta.toFixed(1)+'.')+(basis !== 'projected' ? ' Historical averages are not forecasts.':rosDelta == null ? ' ROS gain unavailable.' : ' ROS lineup gain '+(rosDelta>0?'+':'')+rosDelta.toFixed(1)+'.')+(type==='dynasty' && fit.benchGain!=null ? ' Dynasty roster value '+(fit.benchGain>0?'+':'')+fit.benchGain+'.' : '')}});
             });
         });
         return result(args,candidates.length ? 'ready':'empty',candidates.length ? null:basis !== 'projected' ? 'No upgrade found with the available scores.' : 'No confirmed upgrade with the available forecasts.',{
@@ -243,15 +261,9 @@
             });
         }
         const PV=App.PlayerValue;
-        if (!args.rosState && current && sameSeason && seasonal) {
-            const cached=PV?.rosState?.();
-            if (cached && (!cached.format || cached.format === format) && rosMatches({ ...args, rosState:cached },args.week)) args.rosState=cached;
-        }
         if (!args.rosState) {
-            try {
-                args.rosState=PV?.computePrices?.({league:args.league,leagueId:idOf(args.league),week:args.week,playersData:args.players,statsData:args.statsData,priorData:args.priorData,projectionsData:args.projectionsData,playerScores:args.valuesByPid || leagueScores || {},noMarketFetch:true});
-                if (args.rosState) args.rosState={...args.rosState,scope:initialScope,season:args.league.season};
-            } catch (_) { /* ROS is optional; weekly evidence remains usable. */ }
+            args.rosState=seasonBoard({...args,basis:'projected',valuesByPid:args.valuesByPid || leagueScores});
+            if (args.rosState?.scope && args.rosState.scope !== initialScope) args.rosState={...args.rosState,scope:initialScope};
         }
         if (!args.valuesByPid) {
             args.valuesByPid={};
@@ -317,7 +329,7 @@
             dhq:c.incoming[0].value ?? null, dropPid:c.dropPid, handoff:c.handoff, candidate:c,
         }));
     }
-    const api={load,evaluate,rank,scope,restrictions,usePreview,targets};
+    const api={load,evaluate,rank,scope,restrictions,usePreview,targets,seasonBoard,verifiedRos};
     App.RosterWaiverLens=api;
     root.WR=root.WR || {}; root.WR.RosterWaiverLens=api;
     if (typeof module !== 'undefined' && module.exports) module.exports=api;

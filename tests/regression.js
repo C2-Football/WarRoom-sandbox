@@ -835,7 +835,7 @@ test('Intel Brief waiver card uses the Free Agency Action HQ source', () => {
   const candidateEnd = freeAgencySrc.indexOf(';', candidateStart);
   ok(candidateStart >= 0 && candidateEnd > candidateStart, 'shared FA candidate pipeline missing');
   const candidates = vm.runInNewContext(freeAgencySrc.slice(candidateStart, candidateEnd + 1) + '\navailablePlayers', {
-    playersData: Object.fromEntries(['valued', 'zero', 'negative', 'missing', 'owned'].map(pid => [pid, { position: 'WR', team: 'BUF' }])),
+    playersData: Object.fromEntries(['valued', 'zero', 'negative', 'missing', 'owned'].map(pid => [pid, { full_name:pid, position: 'WR', team: 'BUF' }])),
     rostered: { has: pid => pid === 'owned' }, isDraftProspect: () => false,
     faValue: pid => ({ valued: 500, zero: 0, negative: -1, owned: 1000 }[pid]), normPos: pos => pos,
   });

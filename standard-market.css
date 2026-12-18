@@ -89,3 +89,12 @@
 }
 
 [data-league-market] .fa-market-no-results { margin: 0; padding: 16px; color: var(--silver); }
+
+@media(min-width:768px){
+ [data-league-market] .mc-waiver-board>.mc-horizon:first-child{grid-column:1/-1;justify-self:start;width:min(100% - 16px,26rem)}
+}
+@container waiver-board (min-width:42rem){
+ [data-league-market] .mc-waiver-board>.mc-waiver-pick>.mc-waiver-impact{grid-area:2/2;align-self:start}
+ [data-league-market] .mc-waiver-board>.mc-waiver-pick>.mc-waiver-impact[open]{grid-area:3/1/4/-1}
+ [data-league-market] .mc-waiver-pick-details{margin-block:5px}
+}
