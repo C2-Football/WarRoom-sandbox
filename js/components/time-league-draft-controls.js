@@ -174,29 +174,24 @@
         if (league.settings.draftFormat !== 'auction') return null;
         return h('section', { className: 'tl-auction-room', 'aria-label': 'Auction floor' },
             h('div', { className: 'tl-auction-stage' },
-                h('div', { className: 'tl-auction-heading' }, h('span', { className: 'tl-label' }, 'THE AUCTION FLOOR'),
-                    h('span', { className: 'tl-pill' }, paused ? 'DRAFT PAUSED' : nomination ? 'BIDDING OPEN' : 'NEXT NOMINATION')),
                 !onlineMeta && humanTeams.length > 1 && h('label', { className: 'tl-field' }, h('span', { className: 'tl-label' }, 'You are bidding as'),
                     h('select', { className: 'tl-select', 'aria-label': 'Local auction manager', value: ownerId, disabled: saving, onChange: event => {
                         if (!humanTeams.some(team => team.teamId === event.target.value)) return;
                         setLocalViewer({ leagueId: league.leagueId, teamId: event.target.value }); setTarget(''); setQuery(''); setAmount(minimum);
                     } }, humanTeams.map(team => h('option', { key: team.teamId, value: team.teamId }, team.name)))),
-                nomination
-                    ? h('div', { className: 'tl-auction-lot' },
-                        h('div', null, h('span', { className: 'tl-pill' }, nomination.position), h('h2', null, nomination.name),
-                            h('p', { className: 'tl-hint' }, league.settings.hiddenYears ? 'Hidden year · discover it through recorded games' : 'Mystery season · revealed after the draft')),
-                        h('div', { className: 'tl-auction-high-bid' }, h('span', null, 'HIGH BID'), h('strong', { className: 'tabular' }, `$${nomination.highBid}`), h('span', null, highTeam?.name || 'No bidder')))
-                    : h('div', { className: 'tl-auction-next' }, h('h2', null, isNominating ? 'Bring a legend to the floor.' : `${nominator?.name || 'The next manager'} nominates next.`), h('p', { className: 'tl-hint' }, 'A nomination opens the bidding to every eligible team.')),
+                nomination && h('div', { className: 'tl-auction-lot' },
+                        h('div', null, h('span', { className: 'tl-pill' }, nomination.position), h('h2', null, nomination.name)),
+                        h('div', { className: 'tl-auction-high-bid' }, h('span', null, 'HIGH BID'), h('strong', { className: 'tabular' }, `$${nomination.highBid}`), h('span', null, highTeam?.name || 'No bidder'))),
                 isNominating && h('form', { className: 'tl-auction-nominate', onSubmit: event => { event.preventDefault(); if (enabled && selected && validBid) onAction({ type: 'auction-nominate', teamId: viewer.teamId, identity: selected.identity, amount }); } },
-                    h('label', null, h('span', null, 'Find a player to nominate'), h('input', { className: 'tl-input', type: 'search', placeholder: 'Search available legends', value: query, onChange: event => { setQuery(event.target.value); setTarget(''); } })),
+                    h('div', { className:'tl-auction-buying-power' }, h('span', null, 'Max bid'), h('strong', { className: 'tabular' }, '$' + maximum), h('small', null, '$1 reserved per open spot')),
+                    h('label', null, h('input', { className: 'tl-input', type: 'search', 'aria-label':'Find a player to nominate', placeholder: 'Search players…', value: query, onChange: event => { setQuery(event.target.value); setTarget(''); } })),
                     h('select', { className: 'tl-select', 'aria-label': 'Choose nomination', value: target, onChange: event => setTarget(event.target.value), disabled: !enabled },
                         h('option', { value: '' }, eligible.length ? 'Choose a player' : 'No eligible players'), eligible.map(item => h('option', { key: item.identity, value: item.identity }, `${item.name} · ${item.position}`))),
                     h('div', { className: 'tl-auction-bid-input' },
                         h('label', null, h('span', null, 'Opening bid'), h('input', { className: 'tl-input', 'aria-label': 'Opening bid', type: 'number', min: 1, max: maximum, step: 1, value: amount, onChange: event => setAmount(event.target.value === '' ? '' : Number(event.target.value)) })),
-                        h('button', { type: 'submit', className: 'tl-btn primary', disabled: !enabled || !selected || !validBid }, 'Nominate')),
-                    h('p', { className: 'tl-hint' }, 'Or nominate directly from the draft board. Search narrows these options.')),
+                        h('button', { type: 'submit', className: 'tl-btn primary', disabled: !enabled || !selected || !validBid }, 'Nominate'))),
                 nomination && h('div', { className: 'tl-auction-response' },
-                    viewer && h('div', { className: 'tl-auction-buying-power' }, h('span', null, 'YOUR MAX BID'), h('strong', { className: 'tabular' }, `$${maximum}`), h('small', null, 'Reserves $1 per remaining roster spot.')),
+                    viewer && h('div', { className: 'tl-auction-buying-power' }, h('span', null, 'Max bid'), h('strong', { className: 'tabular' }, `$${maximum}`), h('small', null, '$1 reserved per open spot')),
                     canBid && h('form', { className: 'tl-auction-bid-input', onSubmit: event => { event.preventDefault(); if (enabled && validBid) onAction({ type: 'auction-bid', teamId: viewer.teamId, amount }); } },
                         h('label', null, h('span', null, `Bid $${minimum} or more`), h('input', { className: 'tl-input', 'aria-label': 'Your auction bid', type: 'number', min: minimum, max: maximum, step: 1, value: amount, onChange: event => setAmount(event.target.value === '' ? '' : Number(event.target.value)) })),
                         h('button', { type: 'submit', className: 'tl-btn primary', disabled: !enabled || !validBid }, 'Place bid')),

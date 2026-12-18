@@ -358,7 +358,7 @@
 
             h(SetupStep, { id: 'vault-setup-2', active: step === 2 },
                 h('section', { className: 'tl-draft-setup-rules', 'aria-label': 'Draft rules' },
-                    h('div', null, h('h4', null, 'How will you draft?'), h('p', { className: 'tl-hint' }, 'Keep the same mystery seasons with any draft format.')),
+                    h('h4', null, 'Draft format'),
                     h('div', { className: 'tl-draft-format-options' }, DRAFT_FORMATS.map(option => h('button', {
                         key: option.id, type: 'button', className: `tl-draft-format${draftFormat === option.id ? ' selected' : ''}`,
                         'aria-pressed': draftFormat === option.id, onClick: () => setDraftFormat(option.id),
@@ -368,9 +368,9 @@
                             h('select', { className: 'tl-select', 'aria-label': 'Draft order mode', value: draftOrderMode, onChange: event => setDraftOrderMode(event.target.value) },
                                 h('option', { value: 'random' }, 'Randomize all teams'), h('option', { value: 'manual' }, 'Set the order'))),
                         h('p', { className: 'tl-hint' }, draftOrderMode === 'random'
-                            ? 'Every team has the same chance at each position. The order is drawn when you create the league.'
-                            : draftFormat === 'auction' ? 'Choose who nominates first. Every manager can still bid.'
-                                : draftFormat === 'snake' ? 'Set round one below. The order reverses each round.' : 'Set the order used in every round.'),
+                            ? 'Order drawn at league creation.'
+                            : draftFormat === 'auction' ? 'Nomination order doesn’t restrict bidding.'
+                                : draftFormat === 'snake' ? 'Order reverses each round.' : 'Same order each round.'),
                         draftOrderMode === 'manual' && h('ol', { className: 'tl-draft-order-list', 'aria-label': draftFormat === 'auction' ? 'Nomination order' : 'Round one draft order' }, orderedSeats.map((seatIndex, position) => {
                             const seat = seats[seatIndex];
                             const seatName = seat.name.trim() || (seatIndex === 0 ? 'My Team' : `Team ${seatIndex + 1}`);
@@ -389,10 +389,9 @@
                         draftFormat === 'auction' && h('label', { className: 'tl-field' }, h('span', { className: 'tl-label' }, 'Auction budget per team'),
                             h('input', { className: 'tl-input', 'aria-label': 'Auction budget per team', type: 'number', min: 50, max: 1000, step: 1, value: draftAuctionBudget,
                                 onChange: event => setDraftAuctionBudget(Math.max(50, Math.min(1000, Math.round(Number(event.target.value) || 200)))) }))),
-                    h('p', { className: 'tl-hint' }, draftFormat === 'auction'
-                        ? `Each team starts with $${draftAuctionBudget}. Keep $1 for every unfilled roster spot. Bids restart the clock.`
-                        : draftPickSeconds ? 'When time runs out, the next legal pick comes from your queue or the available board.' : 'Make each pick when you are ready.',
-                    playMode === 'solo' ? ' You can pause the countdown and change the AI pace in the draft room.' : 'The commissioner can pause or change the draft clock for the room.'))),
+                    (draftFormat === 'auction' || draftPickSeconds > 0) && h('p', { className: 'tl-hint' }, draftFormat === 'auction'
+                        ? 'Reserve $1 per open spot.' + (draftPickSeconds ? ' Each bid resets the clock.' : '')
+                        : 'At timeout, auto-pick uses your queue first, then the board.'))),
 
             h(SetupStep, { id: 'vault-setup-3', active: step === 3 },
                 h('div', { className: 'tl-identity-grid' },
@@ -455,7 +454,7 @@
                         h('div', { className: 'tl-custom-grid' }, window.App.TimeLeagueRoster.ROSTER_SLOT_IDS.filter(slot => !['DL', 'LB', 'DB', 'IDP_FLEX', 'IR', 'TAXI', 'REC_FLEX'].includes(slot)).map(slot => h('label', { key: slot }, h('span', null, slot),
                             h('input', { className: 'tl-input', type: 'number', min: 0, max: 12, step: 1, value: settings.rosterSlots[slot] || 0, onChange: event => setCustomSlots({ ...settings.rosterSlots, [slot]: Math.max(0, Math.min(12, Math.floor(Number(event.target.value) || 0))) }) })))),
                         h('label', null, 'Maximum quarterbacks on a roster', h('input', { className: 'tl-input', type: 'number', min: Math.max(0, settings.rosterSlots.QB || 0), max: 12, value: settings.maxQuarterbacks, onChange: event => setQbLimit(Math.max(0, Math.min(12, Number(event.target.value) || 0))) })),
-                        h('p', { className: 'tl-hint' }, 'Set any slot to zero to leave it out. Kicker and team defense eras start in 2000.')),
+                        h('p', { className: 'tl-hint' }, 'Kickers and team defenses start in 2000.')),
                     h('details', { className: 'tl-custom-rules' }, h('summary', null, 'Customize scoring · points per stat'),
                         h('div', { className: 'tl-custom-grid' }, [
                             ['passYd','Passing yard',scoringOption.scoring.passingYd], ['passTd','Passing TD',scoringOption.scoring.passTd], ['passInt','Interception thrown',scoringOption.scoring.turnover],
@@ -667,7 +666,7 @@
                     h('button', { type: 'button', className: 'tl-btn primary', onClick: openNew }, 'Start new')),
                 onlineIndexState === 'signed-out' && h('p', { className: 'tl-hint' }, 'Solo seasons stay in this browser. ', h('a', { href: 'login.html?vault=1' }, 'Sign in'), ' to see your friends leagues.')),
             view === 'join' && h('section', { className: 'tl-entry-page', 'aria-label': 'Join a Vault league' },
-                h('p', { className: 'tl-hint' }, 'A guest pass restores your existing seat.'),
+                h('p', { className: 'tl-hint' }, 'Guest passes are tied to the original seat.'),
                 h(JoinLeague, { onJoinInvite }, joinPanel)),
             view === 'settings' && h('section', { className: 'tl-entry-page', 'aria-label': 'Vault settings' }, settingsPanel));
     }

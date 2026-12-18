@@ -70,19 +70,23 @@
                 h('span', { style: { fontSize: 20 } }, '🏆'),
                 h('div', null, h('span', { className: 'tl-label', style: { display: 'block' } }, 'Champion'), h('strong', { style: { fontFamily: 'var(--font-title)', fontSize: 16 } }, champion.name))),
             h('div', { className: 'tl-standings-mobile', 'aria-label': 'League standings' },
-                h('div', { className: 'tl-standings-mobile-head', 'aria-hidden': true }, h('span', null, '#'), h('span', null, 'Team'), h('span', null, 'Record'), h('span', { title: 'Points for' }, 'PF')),
+                h('div', { className: 'tl-standings-mobile-head', 'aria-hidden': true }, h('span', null, '#'), h('span', null, 'Team'), h('span', null, 'Record'),
+                    h('span', { className: 'tl-standings-allplay' }, 'All-play'), h('span', { title: 'Points for' }, 'PF'), h('span', { className: 'tl-standings-against', title: 'Points against' }, 'PA')),
                 standings.map((row, position) => {
                     const team = teamOf(row.teamId);
                     const record = formatRecord(row);
                     const streak = streakFor(league, row.teamId, league.settings.regularSeasonWeeks);
                     return h('button', { key: row.teamId, type: 'button', className: `tl-standings-mobile-row${selectedId === row.teamId ? ' is-selected' : ''}`,
-                        'aria-label': `${position + 1}. ${team?.name ?? row.teamId}, ${record}, ${formatPoints(row.pointsFor)} points for. View team details`,
+                        'aria-label': `${position + 1}. ${team?.name ?? row.teamId}, ${record}, ${formatPoints(row.pointsFor)} points for, ${formatPoints(row.pointsAgainst)} points against. View team details`,
                         'aria-expanded': selectedId === row.teamId, onClick: event => selectTeam(row.teamId, event) },
                     h('span', { className: 'tl-standings-rank' }, position + 1),
                     h('span', { className: 'tl-standings-team' },
                         h(window.TimeLeagueHelmetIcon, { helmet: team?.helmet, letter: window.App.TimeLeagueHelmet.monogramFor(team?.name || row.teamId), size: 26 }),
                         h('span', null, h('strong', null, team?.name ?? row.teamId), h('small', null, league.championTeamId === row.teamId ? 'Champion' : streak ? `${streak.kind}${streak.count} streak` : team?.manager === 'ai' ? 'CPU' : 'Human'))),
-                    h('span', { className: 'tabular' }, record), h('strong', { className: 'tabular' }, formatPoints(row.pointsFor)));
+                    h('span', { className: 'tabular' }, record),
+                    h('span', { className: 'tl-standings-allplay tabular' }, row.allPlayWins + '–' + row.allPlayLosses),
+                    h('strong', { className: 'tabular' }, formatPoints(row.pointsFor)),
+                    h('span', { className: 'tl-standings-against tabular' }, formatPoints(row.pointsAgainst)));
                 })),
             h('div', { className: 'tl-standings-desktop', style: { overflowX: 'auto' } }, h('table', { className: 'tl-tbl' },
                 h('thead', null, h('tr', null,
@@ -105,6 +109,7 @@
                 !profileOnly && h('div', { className: 'tl-card-title' }, h('span', null, `${selected.name} · Team details`), h('button', { className: 'tl-btn icon', 'aria-label': 'Close team details', onClick: () => { setSelectedId(''); onCloseProfile?.(); selectedTrigger.current?.focus?.(); } }, '×')),
                 h('div', { className: 'tl-command-metrics' },
                     metric('Regular season', formatRecord(selectedRow)),
+                    metric('Points against', formatPoints(selectedRow.pointsAgainst)),
                     metric('Point differential', formatPoints(selectedRow.pointsFor - selectedRow.pointsAgainst)),
                     metric('All-play', `${selectedRow.allPlayWins}–${selectedRow.allPlayLosses}`)),
                 profileOnly && children,

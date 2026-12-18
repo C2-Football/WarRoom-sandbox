@@ -149,8 +149,8 @@
             const confirmedNomination = isAuction && nomination?.identity === activeReceipt.identity;
             if (!confirmedPick && !confirmedNomination) return;
             const belongsToYou = confirmedPick ? confirmedPick.teamId === humanTeam?.teamId : nomination.nominatedBy === humanTeam?.teamId;
-            const message = confirmedPick ? belongsToYou ? `${activeReceipt.name} is drafted. The saved roster confirms your pick.` : `${activeReceipt.name} was drafted by ${league.teams.find(team => team.teamId === confirmedPick.teamId)?.name || 'another team'}. Choose another player.`
-                : belongsToYou ? `${activeReceipt.name} is nominated. The room confirms bidding is open.` : `${activeReceipt.name} is already on the auction floor. Check the current bidding.`;
+            const message = confirmedPick ? belongsToYou ? `Drafted ${activeReceipt.name}` : `${activeReceipt.name} was drafted by ${league.teams.find(team => team.teamId === confirmedPick.teamId)?.name || 'another team'}. Choose another player.`
+                : belongsToYou ? `Nominated ${activeReceipt.name}` : `Bidding has already started for ${activeReceipt.name}.`;
             if (activeReceipt.message !== message) setPickReceipt({ ...activeReceipt, status: belongsToYou ? 'confirmed' : 'rejected', message });
         }, [activeReceipt, league.draftPicks, league.draftAuction?.nomination, humanTeam?.teamId, isAuction]);
 
@@ -424,13 +424,13 @@
                 }
                 if (!current()) return;
                 if (saved === false) {
-                    setPickReceipt({ ...attempt, status: 'rejected', message: `${card.name} was not confirmed. Your selection and filters are kept; check the room status before trying again.` });
+                    setPickReceipt({ ...attempt, status: 'rejected', message: `Check the draft room for ${card.name} before trying again.` });
                     return;
                 }
-                setPickReceipt({ ...attempt, status: 'confirmed', message: isAuction ? `${card.name} is nominated. Bidding is open.` : `${card.name} is drafted. Your roster is updated.` });
+                setPickReceipt({ ...attempt, status: 'confirmed', message: isAuction ? `Nominated ${card.name}` : `Drafted ${card.name}` });
                 setSelectedIdentity(null); setScoutOpen(false);
             } catch {
-                if (current()) setPickReceipt({ ...attempt, status: 'rejected', message: `${card.name} could not be confirmed. Your selection and filters are kept; reconnect and check the roster before trying again.` });
+                if (current()) setPickReceipt({ ...attempt, status: 'rejected', message: `For ${card.name}, reconnect and check the roster before trying again.` });
             } finally {
                 if (draftAttemptRef.current === attempt) {
                     draftAttemptRef.current = null;
@@ -575,6 +575,16 @@
                 subtitle: `${row.position} · ${availableYears(seasons)} · ${league.settings.gameDeckVersion === 1 ? 'NFL regular-season archive' : 'Legacy archive · W1–14'}`,
                 summary,
                 reason,
+                scoringPeriod: league.settings.gameDeckVersion === 1 ? 'Regular season' : 'Legacy W1–14',
+                publicRows: [
+                    ['Eligible years', availableYears(seasons)],
+                    ['Seasons', points.length === seasons.length ? String(seasons.length) : points.length + ' of ' + seasons.length + ' scored'],
+                    ['Games', games ? String(games) : '—'],
+                    ['Archive PPG', row.ppg == null ? '—' : row.ppg.toFixed(1)],
+                    ['Season pts', totalRange ?? '—'],
+                    ['Roster fit', row.drafted ? reason : !humanTeam ? 'No seat' : (slot ? label.toUpperCase() : 'No open slot')],
+                    ...(!row.drafted && humanTeam ? [['On roster', owned + ' ' + row.position]] : []),
+                ],
                 metrics: [
                     { label: 'Eligible archive PPG', value: row.ppg == null ? '—' : row.ppg.toFixed(1) },
                     { label: 'Peak season pts', value: high == null ? '—' : high.toFixed(1) },
@@ -873,8 +883,8 @@
                     h('div', { className: 'tl-draft-current-manager' },
                         onClockTeam && h(window.TimeLeagueHelmetIcon, { helmet: onClockTeam.helmet, letter: window.App.TimeLeagueHelmet.monogramFor(onClockTeam.name), size: 32, title: onClockTeam.name }),
                         h('div', null,
-                            h('strong', null, isAuction && league.draftAuction?.nomination ? league.draftAuction.nomination.name : onClockTeam?.name || 'Draft complete'),
-                            h('small', { className: 'tl-draft-seat-label' }, isAuction && league.draftAuction?.nomination ? 'Nominated by ' + teamName(league.draftAuction.nomination.nominatedBy)
+                            h('strong', null, isAuction && league.draftAuction?.nomination ? teamName(league.draftAuction.nomination.nominatedBy) : onClockTeam?.name || 'Draft complete'),
+                            h('small', { className: 'tl-draft-seat-label' }, isAuction && league.draftAuction?.nomination ? 'Nominator'
                                 : seat ? (isAuction ? 'Nomination ' : 'Pick ') + seat.overall + ' of ' + league.draftOrder.length
                                     + (isAuction ? '' : ' · ' + pickLabel(league.draftOrder, seat.overall, seat.round)) : league.draftPicks.length + ' picks recorded'))),
                     roomRun ? h('div', { className: 'tl-draft-room-run is-active' },
@@ -887,7 +897,7 @@
                         h('button', { className: 'tl-btn', disabled: !clockReady, onClick: simToMyPick }, '⏭ Sim to my pick'))),
                 note && h('p', { className: 'tl-pick-feedback', role: 'status', style: { fontSize: 12, color: 'var(--warn)', marginTop: 8 } }, note)),
             auctionControls,
-            league.phase === 'draft' && selectedCard && !scoutOpen && (!GameDraftTable || selectedIdentity === selectedCard.identity) && h('div', { className: 'tl-draft-dock' },
+            league.phase === 'draft' && selectedCard && !scoutOpen && !GameDraftTable && h('div', { className: 'tl-draft-dock' },
                 humanTeam && DraftRoster && h('button', { type: 'button', className: 'tl-dock-roster', 'aria-label': 'View my drafted team', onClick: viewMyDraft }, h('small', null, 'My team'), h('strong', { className: 'tabular' }, `${humanTeam.roster.length}/${Engine.rosterCapacity(league.settings)}`)),
                 h('button', { className: 'tl-dock-player', onClick: (event) => openScout(selectedCard, event), 'aria-label': `Scout ${selectedCard.name}` },
                     h('span', { className: `tl-pos-badge tl-pos-${selectedCard.position}` }, selectedCard.position), h('span', null, h('small', null, turn.label), h('b', null, selectedCard.name))),

@@ -29,7 +29,28 @@
             info.confidence && h('p', { className: 'game-draft-confidence' }, h('strong', null, 'Evidence: '), scalar(info.confidence)),
             !omitMetrics && Array.isArray(info.metrics) && h('dl', null, info.metrics.slice(0, 12).map((metric, index) => h('div', { key: index }, h('dt', null, scalar(metric.label)), h('dd', null, scalar(metric.value))))));
     }
-    function comparisonCards({ rows, columns, scoutingForRow, onSelect, onRemove }) {
+    function draftMeasures(rows, scoutingForRow, onSelect, onRemove) {
+        const profiles = rows.map(row => scoutingForRow?.(row));
+        if (!profiles.length || profiles.some(data => !data?.publicRows)) return null;
+        const columns = profiles.map(data => new Map(data.publicRows));
+        const labels = [...new Set(columns.flatMap(values => [...values.keys()]))];
+        const comparing = Boolean(onRemove);
+        return h('div', { className: 'game-draft-measures' },
+            h('div', { className: 'game-draft-comparison-scroll', role: 'region', tabIndex: rows.length === 3 ? 0 : undefined,
+                'aria-label': comparing ? 'Side-by-side player comparison' : 'Scouting metrics' },
+                h('table', { 'data-columns': rows.length },
+                    comparing && h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Player'),
+                        rows.map(row => h('th', { scope: 'col', key: row.id },
+                            h('button', { type: 'button', className: 'game-draft-player-link', onClick: event => onSelect?.(row, event) }, row.name),
+                            h('span', { className: 'game-draft-position game-draft-position-' + row.position }, row.position))))),
+                    h('tbody', null, labels.map(label => h('tr', { key: label }, h('th', { scope:'row' }, label),
+                        columns.map((values, i) => h('td', { key: rows[i].id }, values.get(label) ?? '—'))))),
+                    comparing && h('tfoot', null, h('tr', null, h('td', null),
+                        rows.map(row => h('td', { key: row.id }, h('button', { type: 'button', 'aria-label': 'Remove ' + row.name + ' from comparison', onClick: () => onRemove(row) }, 'Remove'))))))),
+            h('small', null, profiles[0].scoringPeriod + ' · Reference scoring'));
+    }
+    function comparisonCards({ rows, columns, scoutingForRow, onSelect, onRemove, compactTools }) {
+        if (compactTools) return draftMeasures(rows, scoutingForRow, onSelect, onRemove);
         return h('div', { className: 'game-draft-comparison-scroll', role: 'region', tabIndex: 0, 'aria-label': 'Side-by-side player comparison' }, h('div', { className: 'game-draft-comparison-grid', style: { '--compare-count': Math.max(1, rows.length) } }, rows.map(row => h('article', { key: row.id },
             h('button', { type: 'button', className: 'game-draft-player-link', onClick: event => onSelect?.(row, event) }, row.name), h('small', null, row.position, row.drafted ? ' · Drafted' : ''),
             h('dl', null, columns.map(column => h('div', { key: column.key }, h('dt', null, column.label), h('dd', null, renderedValue(row, column))))), scoutingDetails(row, scoutingForRow, true),
@@ -143,7 +164,7 @@
         const openCard = (row, event) => { scoutTrigger.current = event?.currentTarget; if (scoutingForRow && !compactTools) updateResearch({ inspectorId: String(row.id) }); onSelect?.(row, event); };
         const inspect = (row, event) => { setShowInspector(true); scoutTrigger.current = event?.currentTarget; updateResearch({ inspectorId: String(row.id) }); setFocusTarget('inspector'); };
         const closeInspector = () => { setShowInspector(false); updateResearch({ inspectorId: '' }); scoutTrigger.current?.focus?.(); };
-        const scouting = row => scoutingDetails(row, scoutingForRow);
+        const scouting = row => compactTools ? draftMeasures([row], scoutingForRow) : scoutingDetails(row, scoutingForRow);
         const compareButton = row => enableComparison && h('button', { type: 'button', className: 'game-draft-compare-toggle', 'aria-label': `${workspace.compareIds.includes(String(row.id)) ? 'Remove' : 'Compare'} ${row.name}${workspace.compareIds.includes(String(row.id)) ? ' from comparison' : ''}`, 'aria-pressed': workspace.compareIds.includes(String(row.id)), disabled: !workspace.compareIds.includes(String(row.id)) && workspace.compareIds.length >= 3, title: 'Compare up to three players', onClick: stop(toggleCompare, row) }, workspace.compareIds.includes(String(row.id)) ? '✓ Compare' : 'Compare');
         const sortTools = [
                 h('label', { key: 'sort', className: 'game-draft-sort-picker' }, h('span', null, 'Sort by'), h('select', { 'aria-label': 'Sort draft players', value: activeSort, onChange: event => { const key = event.target.value; updatePreferences({ sortKey: key, direction: allColumns.find(column => column.key === key)?.defaultDirection || 'asc' }); } },
@@ -181,9 +202,9 @@
             statusText && h('p', { className: 'game-draft-context' }, statusText),
             enableComparison && workspace.compareIds.length > 0 && (!compactTools || showCompare) && h('section', { className: 'game-draft-comparison', 'aria-label': 'Player comparison' },
                 h('header', null, h('h4', { ref: compareRef, tabIndex: -1 }, `Compare players · ${workspace.compareIds.length}/3`), h('button', { type: 'button', onClick: () => { updateResearch({ compareIds: [] }); setShowCompare(false); setFocusTarget('compare'); } }, 'Clear comparison')),
-                h('p', { className: 'game-draft-context' }, compactTools ? 'Range across eligible seasons · reference scoring' : 'Compare the same public archive measures. A range of possible seasons is not a probability.'),
+                !compactTools && h('p', { className: 'game-draft-context' }, 'Compare the same public archive measures. A range of possible seasons is not a probability.'),
                 compareRows.length < workspace.compareIds.length && h('p', { role: 'status' }, 'Some selections are outside this board view. ', h('button', { type: 'button', onClick: () => updateResearch({ compareIds: compareRows.map(row => String(row.id)) }) }, 'Remove selections outside this view')),
-                comparisonCards({ rows: compareRows, columns, scoutingForRow, onSelect: openCard, onRemove: row => { toggleCompare(row); setFocusTarget('compare'); } })),
+                comparisonCards({ rows: compareRows, columns, scoutingForRow, compactTools, onSelect: openCard, onRemove: row => { toggleCompare(row); setFocusTarget('compare'); } })),
             h('div', { className: 'game-draft-workspace' + (inspector ? ' has-inspector' : '') },
             h('div', { className: 'game-draft-list' },
             h('div', { className: 'game-draft-table-scroll', role: 'region', tabIndex: 0, 'aria-label': 'Draft player table' },

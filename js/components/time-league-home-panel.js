@@ -177,7 +177,7 @@
                 'aria-label': `Message ${opponent.name}. ${tell}` }, h('small', null, `${opponent.name} · Message`), h('strong', null, tell), arrow()));
     }
 
-    function WrTimeLeagueHomePanel({ league, onNavigate, onInspectScore, onOpenMail, onOpenTrade, seatTeamId, cards, logIndex, eraFactors, throughWeek }) {
+    function WrTimeLeagueHomePanel({ league, onlineMeta, onNavigate, onInspectScore, onOpenMail, onOpenTrade, seatTeamId, cards, logIndex, eraFactors, throughWeek }) {
         const viewport = window.WR?.useViewport?.();
         // Never derive a playoff pair, a record or a recap from the week the
         // player is still watching, even when the save has already advanced.
@@ -243,6 +243,7 @@
                 complete && !hasCeremony && visible.championTeamId && h('h2', null, `${name(visible.championTeamId)} wins the title`),
                 !final && !observer && h(Planning, { league: visible, team: myTeam, opponent, offers, onOpenMail, onOpenTrade, onNavigate }),
                 final && result && !titleGame && h(SavedResultExplanation, { league: visible, week: final, result, match, team: myTeam, inspect, bye }),
+                !onlineMeta && final && window.WrTimeLeagueDuelFinal && h(window.WrTimeLeagueDuelFinal, { league: visible, week: final, teamId: id }),
                 next && (nextOpponent || nextRound || next.kind === 'bye') && h('div', { className: 'tl-home-next' },
                     h('small', null, `Up next · Week ${visible.currentWeek}`),
                     h('strong', null, nextOpponent ? `${nextRound ? `${nextRound} · ` : ''}${nextOpponent.name}` : nextRound || 'Regular-season bye')),

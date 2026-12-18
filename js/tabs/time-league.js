@@ -1946,7 +1946,7 @@
                 activeTab === 'home' && watching && !playback.replay ? h('section', { className: 'tl-card' },
                     h('h2', null, `Week ${playback.week} is still in progress`), h('p', null, 'Your week recap opens after the final whistle.'),
                     h('button', { className: 'tl-btn primary', onClick: () => navigateTab('gameday') }, 'Watch game'))
-                    : activeTab === 'home' && HomePanel ? h(HomePanel, { league, onNavigate: navigateTab,
+                    : activeTab === 'home' && HomePanel ? h(HomePanel, { league, onlineMeta, onNavigate: navigateTab,
                         onInspectScore: inspectScore, onOpenMail: openMail, onOpenTrade: openTrade,
                         seatTeamId: responseTeam, cards, logIndex, eraFactors, throughWeek: mailThroughWeek }) : null,
                 activeTab === 'desk' && (desk && window.WrTimeLeaguePostseasonDesk

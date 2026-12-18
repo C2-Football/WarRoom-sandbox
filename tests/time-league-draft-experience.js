@@ -666,10 +666,13 @@ assert.equal(find(feedbackPage, node => node.type === WrTimeLeagueDraftRoster)[0
 assert.equal(find(feedbackPage, node => node.props.role === 'dialog').length, 0, 'Only a confirmed save closes the player card');
 const recoveredRender = mount({ league: tableLeague, cards: tableCards, onUpdate() {}, onDraftAction: async () => false });
 const recoveredTable = tableOf(recoveredRender()).props;
+assert(!find(recoveredRender(), node => node.props.className === 'tl-draft-dock').length, 'The shared table has only player-specific pick actions');
 await recoveredTable.onDraft(recoveredTable.rows[0]);
 const recoveredLeague = Engine.applyDraftPick(tableLeague, tableCards.get('archive-rb'), { madeBy: 'human', createdAt: '2026-01-01T00:00:01.000Z' });
 recoveredRender({ league: recoveredLeague });
-assert(text(find(recoveredRender(), node => node.props.className === 'tl-draft-receipt')[0]).includes('saved roster confirms your pick'), 'A retry or reconnect reconciles a rejected receipt with the saved draft result');
+const recoveredReceipt = find(recoveredRender(), node => node.props.className === 'tl-draft-receipt')[0];
+assert.equal(recoveredReceipt.props['data-state'], 'confirmed', 'Reconnect reconciles a rejected receipt against the saved draft result');
+assert(text(recoveredReceipt).includes('Drafted ' + tableCards.get('archive-rb').name));
 let finishOld;
 const oldRoomRender = mount({ league: tableLeague, cards: tableCards, onUpdate() {}, onDraftAction: () => new Promise(resolve => { finishOld = resolve; }) });
 const oldRoomTable = tableOf(oldRoomRender()).props;
