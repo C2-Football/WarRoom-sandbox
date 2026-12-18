@@ -70,7 +70,8 @@
             h('span', { className: 'tabular' }, clamped));
     }
 
-    function PersonalityGuide() {
+    const scoutTell = (format, seat) => (format === 'auction' && AI.auctionTell?.(null, seat)) || AI.AI_PERSONAS[seat.aiPersona]?.tell;
+    function PersonalityGuide({ draftFormat } = {}) {
         const personas = Object.entries(AI.AI_PERSONAS);
         const [selected, setSelected] = useState(personas[0][0]);
         const persona = AI.AI_PERSONAS[selected] || personas[0][1];
@@ -80,7 +81,7 @@
                 h('label', { className: 'tl-field' }, h('span', { className: 'tl-label' }, 'Explore a personality'),
                     h('select', { className: 'tl-select', value: selected, onChange: event => setSelected(event.target.value) },
                         personas.map(([id, item]) => h('option', { key: id, value: id }, item.label)))),
-                h('p', null, persona.tell),
+                h('p', null, scoutTell(draftFormat, { manager: 'ai', aiPersona: selected })),
                 h('div', { className: 'tl-personality-guide-meters' },
                     h(PersonaMeterRow, { label: 'AGGRESSION', value: persona.aggression }),
                     h(PersonaMeterRow, { label: 'PATIENCE', value: persona.patience }),
@@ -445,7 +446,7 @@
                 window.App.TimeLeagueProfile && h('div', { className: 'tl-identity-actions' }, h('button', { type: 'button', className: 'tl-btn', onClick: useSavedIdentity }, 'Use saved team design'), identityStatus && h('span', { role: 'status', className: 'tl-hint' }, identityStatus)),
                 h('div', { className: 'tl-rival-preview' },
                     h('div', null, h('span', { className: 'tl-label' }, playMode === 'friends' ? 'Your league' : 'Your AI rivals'), h('b', null, `${seats.length} teams · ${capacity} roster spots each`)),
-                    playMode === 'solo' ? h(RivalList, { seats: opponentSeats }) : null,
+                    playMode === 'solo' ? h(RivalList, { seats: opponentSeats, draftFormat }) : null,
                     h('div', { className: 'tl-team-count' },
                         h('button', { type: 'button', disabled: seats.length <= 2, 'aria-label': 'Remove last team', onClick: () => removeSeat(seats.length - 1) }, '−'),
                         h('strong', { className: 'tabular' }, seats.length),
@@ -485,7 +486,7 @@
                             return h('button', { key: id, type: 'button', className: `tl-opt-chip${aiDifficulty === id ? ' selected' : ''}`, onClick: () => setAiDifficulty(id) },
                                 h('strong', null, tier.label), h('span', { className: 'tl-opt-detail' }, tier.blurb));
                         })),
-                        h(PersonalityGuide)),
+                        h(PersonalityGuide, { draftFormat })),
                     h('div', { className: 'tl-rules-grid' },
                         h('label', { className: 'tl-field' }, h('span', { className: 'tl-label' }, 'Roster size'),
                             h('select', { className: 'tl-select', value: rosterPreset, onChange: (event) => { setRosterPreset(event.target.value); setCustomSlots(null); discardEdits('roster-'); } }, ROSTER_PRESET_OPTIONS.map((option) => h('option', { key: option.id, value: option.id }, option.label))),
@@ -589,7 +590,7 @@
             tradesEnabled: true, aiDifficulty: room.difficulty, advancementMode: 'commissioner', gateHours: 24,
         } };
     }
-    function RivalList({ seats }) {
+    function RivalList({ seats, draftFormat }) {
         const opponents = seats.filter(seat => seat.manager === 'ai');
         if (!opponents.length) return null;
         const helmet = (seat, size) => h(window.TimeLeagueHelmetIcon, { helmet: seat.helmet,
@@ -599,7 +600,7 @@
                 opponents.slice(0, 5).map((seat, i) => h('span', { key: i }, helmet(seat, 36)))),
             'Scout rivals', h('span', { 'aria-hidden': true }, '⌄')),
             h('ul', null, opponents.map((seat, i) => h('li', { key: i }, helmet(seat, 43),
-                h('div', null, h('strong', null, seat.name), h('span', null, AI.AI_PERSONAS[seat.aiPersona]?.tell))))));
+                h('div', null, h('strong', null, seat.name), h('span', null, scoutTell(draftFormat, seat)))))));
     }
     function OpeningPlay({ index, onOpen, onCreate, guestResume, onlineIndex, onOpenOnline }) {
         const stamp = row => row.playedAt || Date.parse(row.updatedAt || row.createdAt) || 0;
@@ -662,7 +663,7 @@
                     h('svg', { width: 18, height: 18, viewBox: '0 0 18 18', fill: 'currentColor', 'aria-hidden': true }, h('path', { d: 'M3 2Q3 0 5 1L16 8Q17.5 9 16 10L5 17Q3 18 3 16Z' })),
                     busy ? 'Opening…' : quick ? 'Play solo' : draft ? 'Continue draft' : 'Continue season'),
                 error && h('p', { role: 'alert' }, error),
-                quick ? h(RivalList, { key: room.title, seats: quick.seats })
+                quick ? h(RivalList, { key: room.title, seats: quick.seats, draftFormat: room.format })
                     : resume?.helmet && h('div', { className: 'tl-return-mark', 'aria-hidden': true },
                         h(window.TimeLeagueHelmetIcon, { helmet: resume.helmet, letter: window.App.TimeLeagueHelmet.monogramFor(resume.teamName || title), size: 62 }))));
     }

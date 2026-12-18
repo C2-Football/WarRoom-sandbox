@@ -246,8 +246,9 @@
         sentinel:   { depth: .56, premium: 1.06, tell: 'Holds cash for uncovered positions.' },
     };
     const bidStyle = team => AUCTION_STYLE[team.aiPersona] || AUCTION_STYLE.steward;
+    // Setup previews a new room before a league object exists.
     const auctionTell = (state, team) => team?.manager === 'ai'
-        ? modern(state) ? bidStyle(team).tell : personaFor(team).tell : null;
+        ? !state || modern(state) ? bidStyle(team).tell : personaFor(team).tell : null;
 
     function publicAuctionValue(state, card) {
         const years = hidden(state) && App.TimeLeagueHiddenYears ? App.TimeLeagueHiddenYears.eligibleSeasons(state, card)

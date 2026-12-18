@@ -90,6 +90,9 @@ const Builder = walk(Setup).find(node => node.type?.name === 'LeagueBuilder').ty
     tree = render(() => Guide());
     assert(text(tree).includes(App.TimeLeagueAI.AI_PERSONAS[lastPersona].tell));
     assert.equal(walk(tree).filter(node => node.type?.name === 'PersonaMeterRow').length, 3);
+    const auction = render(() => Guide({ draftFormat: 'auction' }));
+    assert(text(auction).includes(App.TimeLeagueAI.auctionTell(null, { manager: 'ai', aiPersona: lastPersona })));
+    assert(!text(auction).includes(App.TimeLeagueAI.AI_PERSONAS[lastPersona].tell));
     console.log('ok the collapsed personality guide exposes the full catalog with one profile at a time');
     console.log('PASS: Vault beta setup interaction and error recovery');
 })().catch(error => { console.error(error); process.exitCode = 1; });
