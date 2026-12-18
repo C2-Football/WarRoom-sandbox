@@ -93,13 +93,13 @@ async function fileClaim(page,target,drop,bid,{capture=false}={}){
         await shot(page,'claim-decision',true);await textScale(page,1.25);
         assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Enlarged modal has no horizontal overflow');
         await touchTarget(dialog.getByRole('button',{name:'Close',exact:true}));await phoneShot(page,'claim-enlarged-close');
-        await touchTarget(dialog.getByRole('button',{name:'⚖ FILE CLAIM',exact:true}));await phoneShot(page,'claim-enlarged-submit');
+        await touchTarget(dialog.getByRole('button',{name:'File claim',exact:true}));await phoneShot(page,'claim-enlarged-submit');
         await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
         assert.equal(await page.getByRole('button',{name:'Claim '+target,exact:true}).evaluate(el=>el===document.activeElement),true,'Native Escape restores focus to the target');
         await textScale(page,1);dialog=await buildClaim(page,target,drop,bid);
         evidence.checks.push('At125% text the claim modal fits without horizontal overflow, Close and submit remain44px touch targets; native Escape closes and returns focus to the selected player');
     }
-    await repeated(dialog.getByRole('button',{name:'⚖ FILE CLAIM',exact:true}));
+    await repeated(dialog.getByRole('button',{name:'File claim',exact:true}));
     await page.waitForFunction(target=>{const p=JSON.parse(localStorage.getItem('wr-time-league-ui-v1'));return App.TimeLeagueStorage.decode(localStorage.getItem(App.TimeLeagueTypes.timeLeagueStorageKey(p.leagueId))).pendingClaims.some(c=>c.addName===target);},target);
     assert.match(await dialog.innerText(),/Claim filed for/);
     await dialog.getByRole('button',{name:'Review pending claims',exact:true}).click();await dialog.waitFor({state:'hidden'});

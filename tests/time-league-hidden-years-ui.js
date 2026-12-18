@@ -44,8 +44,8 @@ walk(tree).find(node => node.props['aria-label'] === 'Move Steve Young').props.o
 const sheet = classes(tree, 'tl-roster-move-sheet')[0];
 assert(text(sheet).includes('8.0') && text(sheet).includes('3 possible years')); assert(!text(sheet).includes('1993'));
 state = []; tree = render('waivers');
-assert(text(tree).includes('1990s · hidden year')); assert(!text(tree).includes('1993 season'));
-assert(text(tree).includes('Archive est. / game') && text(tree).includes('Across possible years'), 'Unplayed waiver players show an explicitly labeled comparable PPG estimate inline');
+assert(text(tree).includes('1990s · 3 possible years')); assert(!text(tree).includes('1993 season'));
+assert(text(tree).includes('Archive est. / game') && text(tree).includes('3 possible years'), 'Unplayed waiver players show an explicitly labeled comparable PPG estimate inline');
 walk(tree).find(node => node.props['aria-label'] === 'Claim Free Quarterback').props.onClick(); tree = render('waivers');
 assert(classes(tree, 'tl-hidden-year-research').length, 'The waiver decision includes the candidate-year explorer');
 assert(text(tree).includes('one year from the displayed decade') && text(tree).includes('If only one year remains, it is identified.'));
@@ -118,7 +118,7 @@ assert.equal(infer({ league: initialSingle, logIndex: null }), 1994);
 assert.equal(infer({ league: initialSingle, cards: new Map(), logIndex: null }), 1994, 'An explicit original public singleton remains known while archive records load');
 state = []; tree = render('waivers', { league: initialSingle, logIndex: null });
 assert(text(classes(tree, 'tl-waiver-edition')).includes('1994'));
-assert(text(tree).includes('1994 archive'), 'Single-season estimates are labeled as that archive, not across possible years');
+assert(classes(tree, 'tl-player-average').some(node => node.props.title.includes('identified 1994 season')) && !text(tree).includes('Across possible years'), 'The estimate is attributed to the season beside the player');
 walk(tree).find(node => node.props['aria-label'] === 'Claim Free Quarterback').props.onClick(); tree = render('waivers', { league: initialSingle, logIndex: null });
 assert(text(classes(tree, 'tl-hidden-year-research')).includes('1994'));
 assert(text(tree).includes('Complete game records are not available'), 'Identification does not hide missing scoring/archive evidence');
@@ -130,7 +130,7 @@ assert.equal(infer({ league: inconsistent }), null, 'Zero loaded matches never f
 state = []; tree = render('roster', { league: inconsistent, logIndex: distinctLogs });
 assert(!text(classes(tree, 'tl-lineup-row')[0]).includes('identified'));
 walk(tree).find(node => node.props['aria-label'] === "Explore Steve Young's history").props.onClick(); tree = render('roster', { league: inconsistent, logIndex: distinctLogs });
-assert(text(classes(tree, 'tl-hidden-year-research')).includes('No candidate in the loaded archive matches'), 'Zero-match recovery remains explicit');
+assert(text(classes(tree, 'tl-hidden-year-research')).includes('No year matches all recorded games'), 'Zero-match recovery remains explicit');
 for (const overrides of [{ logIndex: null }, { cards: new Map() }]) {
     state = []; tree = render('roster', overrides);
     assert(!text(classes(tree, 'tl-lineup-row')).includes('identified'), 'Loading ambiguity is never presented as identification');

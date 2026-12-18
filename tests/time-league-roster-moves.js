@@ -87,9 +87,8 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     await fillControl.props.onClick();
     assert.equal(applied.length, callsBeforeNoOp, 'No-op fills never write a save');
     league = { ...filled, settings: { ...filled.settings, rosterSlots: { ...filled.settings.rosterSlots, DEF: 0 } } };
-    reset(); assert(button(render(), 'Fill empty slots').props.disabled);
+    reset(); assert(!button(render(), 'Fill empty slots'), 'A full lineup has no fill action');
     assert.equal(byClass(render(), 'tl-roster-fill-help').length, 0, 'A full lineup does not add occupied-slot filler');
-    assert(button(render(), 'Fill empty slots').props.title.includes('Every starting slot is occupied'), 'The disabled action retains its accessible explanation');
     league = { ...originalLeague, weekStage: 'ready' };
     reset(); assert(button(render(), 'Fill empty slots').props.disabled);
     await button(render(), 'Fill empty slots').props.onClick();
@@ -101,7 +100,7 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     assert(byClass(render(), 'tl-lineup-ytd').length === entries.length, 'Starters and bench each show a YTD points column');
     const signals = byClass(render(), 'tl-roster-signals');
     assert.equal(signals.length, entries.length, 'Every starter and bench player has an always-visible metric group');
-    assert(signals.every(row => text(row).includes('Avg pts / game') && text(row).includes('2.1') && text(row).includes('W3 game rating')));
+    assert(signals.every(row => text(row).includes('Avg pts / game') && text(row).includes('2.1') && text(row).includes('W3') && byClass(row, 'tl-outlook-label').some(label => label.props['aria-label'] === 'W3 game rating')));
     assert.equal(byClass(render(), 'tl-roster-mobile-detail').length, 0, 'Primary player signals never require opening a details element');
     let compareControl = walk(render()).find(node => node.type === 'button' && node.children?.[0] === 'Compare players');
     compareControl.props.onClick(); render();
@@ -130,8 +129,8 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     assert.deepEqual(choices(tree), ['Swap Steve Young with Joe Montana', 'Swap Steve Young with Ken Stabler']);
     assert(text(byClass(tree, 'tl-roster-move-sheet')).includes('1994 · Bench'));
     assert(text(byClass(tree, 'tl-roster-move-sheet')).includes('of 5 stars this week'));
-    assert(text(byClass(tree, 'tl-roster-current-player')).includes('Steve Young') && text(byClass(tree, 'tl-roster-current-player')).includes('2.1'), 'The current player remains visible for direct comparison');
-    assert(byClass(tree, 'tl-candidate-signals').every(row => text(row).includes('2.1') && text(row).includes('W3 game rating')), 'Each replacement shows the same average and game rating without another click');
+    assert(text(byClass(tree, 'tl-move-player')).includes('Move Steve Young') && text(byClass(tree, 'tl-roster-current-player')).includes('2.1'), 'The current player remains visible for direct comparison');
+    assert(byClass(tree, 'tl-candidate-signals').every(row => text(row).includes('2.1') && text(row).includes('W3') && byClass(row, 'tl-outlook-label').some(label => label.props['aria-label'] === 'W3 game rating')), 'Each replacement shows the same average and game rating without another click');
     await button(tree, 'Swap Steve Young with Ken Stabler').props.onClick();
     let last = applied.at(-1);
     assert.equal(last.action.targetEntryId, 'stabler');
@@ -264,7 +263,7 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     assert(scope.includes('Recorded GP') && scope.includes('NFL schedule') && scope.includes('16 games') && scope.includes('14 weeks'), 'NFL schedule, logged appearances and Vault length remain distinct');
     assert(scope.includes('Full NFL season') && scope.includes('320.0 pts') && scope.includes('Legacy Vault · W1–14') && scope.includes('200.0 pts'), 'Old saves show full historical totals separately from preserved league pricing');
     const youngRow = byClass(tree, 'tl-lineup-row').find(row => text(row).includes('Steve Young'));
-    const left = App.TimeLeaguePlayerStats.scouting(league, entries[0], E.cardsFor(league, cards), logs).remainingPoints;
+    const left = App.TimeLeaguePlayerStats.scouting(league, entries[0], E.cardsFor(league, cards), logs).playableRemaining;
     assert(text(byClass(youngRow, 'tl-lineup-remaining')).includes(left.toFixed(1)), 'The roster now shows remaining points from the preserved legacy game pool');
     assert(!scope.includes('NFL GP'), 'Recorded games are not claimed to be verified official participation');
     const currentKey = S.gameLogKey(entries[0].identity, 1994, 3), currentLog = logs.get(currentKey);
@@ -327,7 +326,7 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     assert(!text(wire).includes('G LEFT'), 'Free agency does not disclose future game counts');
     const waiverSignals = byClass(wire, 'tl-player-signals');
     assert.equal(waiverSignals.length, 3);
-    assert(waiverSignals.every(row => text(row).includes('Avg pts / game') && text(row).includes('W3 game rating')), 'Free agents carry directly visible comparable game average and rating');
+    assert(waiverSignals.every(row => text(row).includes('Avg pts / game') && text(row).includes('W3') && byClass(row, 'tl-outlook-label').some(label => label.props['aria-label'] === 'W3 game rating')), 'Free agents carry directly visible comparable game average and rating');
     assert(text(waiverSignals).includes('100.0') && text(waiverSignals).includes('No games yet'), 'Waiver averages use completed games, with no-game players shown honestly');
     const wireRemaining = byClass(wire, 'tl-waiver-score').filter(node => node.type === 'td');
     assert.deepEqual(wireRemaining.map(node => node.children[0]), ['20.0', '5.0', '-2.0'], 'Free agents rank by points still playable, including negative scores');
@@ -341,7 +340,7 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     assert.equal(byClass(tree, 'tl-waiver-drop-option').filter(node => node.props['aria-label']).length, entries.length);
     assert.equal(byClass(tree, 'tl-waiver-target-signals').length, 1, 'The add target retains its average and game rating beside drop candidates');
     assert(byClass(tree, 'tl-waiver-drop-option').filter(node => node.props['aria-label']).every(row => byClass(row, 'tl-player-signals').length === 1), 'Every drop choice carries the same always-visible player signals');
-    assert(text(byClass(tree, 'tl-waiver-drop-option')).includes('Est. pts left') && text(byClass(tree, 'tl-waiver-drop-option')).includes('W3'), 'Drop choices carry remaining points and weekly outlook');
+    assert(text(byClass(tree, 'tl-waiver-drop-option')).includes('Pts left') && !text(byClass(tree, 'tl-waiver-drop-option')).includes('recent pace') && text(byClass(tree, 'tl-waiver-drop-option')).includes('W3'), 'Drop choices carry remaining points and weekly outlook');
     assert(text(claimDialog).includes('Vault W3 vs'), 'The claim includes the actual current Vault opponent');
     const roomySettings = league.settings;
     league = { ...league, settings: { ...league.settings, rosterSlots: { QB: 1, WR: 1, BN: 4 } } };
@@ -351,7 +350,7 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     button(tree, 'Drop Joe Montana').props.onClick(); tree = render({ section: 'waivers' });
     assert(button(tree, 'Drop Joe Montana').props['aria-pressed']);
     saveResult = false;
-    const file = page => walk(page).find(node => node.type === 'button' && text(node.children).includes('FILE CLAIM'));
+    const file = page => walk(page).find(node => node.type === 'button' && text(node.children).includes('File claim'));
     await file(tree).props.onClick(); tree = render({ section: 'waivers' });
     assert(text(tree).includes('Claim was not saved'));
     assert(button(tree, 'Drop Joe Montana').props['aria-pressed'], 'Failed saves retain the selected drop');
@@ -367,7 +366,7 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     league = { ...league, settings: { ...league.settings, gameDeckVersion: 1 } };
     tree = render({ section: 'waivers' });
     assert(text(byClass(tree, 'tl-waiver-table')).includes('EST. PTS LEFT'));
-    assert(text(byClass(tree, 'tl-waiver-preview')).includes('Estimated points left') && text(byClass(tree, 'tl-waiver-preview')).includes('Recorded season total'), 'New deck estimates are not represented as guaranteed future points');
+    assert(text(byClass(tree, 'tl-waiver-preview')).includes('Est. pts left') && text(byClass(tree, 'tl-waiver-preview')).includes('Recorded season total'), 'New deck estimates are not represented as guaranteed future points');
     league = legacyLeague; E.waiverPreview = legacyPreview;
     tree = render({ section: 'waivers', logIndex: null });
     assert(byClass(tree, 'tl-waiver-score').filter(node => node.type === 'td').every(node => node.children[0] === '—'), 'Missing scoring data stays unknown rather than showing career-best points');

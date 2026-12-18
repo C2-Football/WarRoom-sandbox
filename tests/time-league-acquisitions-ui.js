@@ -49,15 +49,44 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         league = { ...league, settings: { ...league.settings, maxQuarterbacks: 1 } };
         button(render(), 'Claim Free Passer').props.onClick();
         let tree = render(), dialog = region(tree, 'Waiver claim');
-        assert(button(dialog, '⚖ FILE CLAIM').props.disabled);
+        assert(button(dialog, 'File claim').props.disabled);
         assert(text(dialog).includes(E.waiverClaimProblem(league, { teamId: 't1', addIdentity: 'player:Free-Passer', addPosition: 'QB', dropEntryId: '' })));
+        assert(button(dialog, 'Drop 0 Reserve').props.disabled, 'A spare bench slot cannot bypass the QB cap');
+        assert(button(dialog, 'Drop 0 RB').props.disabled);
         button(dialog, 'Drop 0 QB').props.onClick(); tree = render(); dialog = region(tree, 'Waiver claim');
-        const file = button(dialog, '⚖ FILE CLAIM'); assert(!file.props.disabled);
+        const file = button(dialog, 'File claim'); assert(!file.props.disabled);
         await Promise.all([file.props.onClick(), file.props.onClick()]);
         assert.equal(writes.length, 1); assert.equal(league.pendingClaims.length, 1);
         assert(text(region(render(), 'Waiver claim')).includes('0 QB stays on your roster unless this claim wins.'));
         assert(button(render(), 'Review pending claim for Free Passer'));
         assert(button(region(render(), 'Waiver claim'), 'Review pending claims'));
+    });
+    await test('claim review keeps zero bids, rejects fractional, blank, negative and excessive bids without rounding, and reserves only on submission', async () => {
+        reset(create({ waiverMode: 'faab', faabBudget: 100 }));
+        button(render(), 'Claim Free Runner').props.onClick();
+        const dialog = () => region(render(), 'Waiver claim');
+        button(dialog(), 'Drop 0 Reserve').props.onClick();
+        const amount = value => region(dialog(), 'FAAB bid').props.onChange({ target: { value } });
+        const submit = () => button(dialog(), 'File claim');
+        const initial = submit(); assert(!initial.props.disabled);
+        for (const input of ['', '3.6', '-1', '101']) {
+            amount(input);
+            assert(submit().props.disabled);
+            assert(region(dialog(), 'FAAB bid').props['aria-invalid']);
+            await submit().props.onClick();
+            assert.equal(writes.length, 0);
+        }
+        amount('17');
+        const review = region(dialog(), 'FAAB bid').props;
+        assert.equal(review.value, 17); assert(!review['aria-invalid']);
+        assert(text(dialog()).includes('$83 left'));
+        assert(text(dialog()).includes('Drop 0 Reserve')); assert(text(dialog()).includes('Add Free Runner → Bench'));
+        await initial.props.onClick(); assert.equal(writes.length, 0);
+        amount('0');
+        assert.equal(region(dialog(), 'FAAB bid').props.value, 0);
+        assert(text(dialog()).includes('$100 left')); assert(!submit().props.disabled);
+        await submit().props.onClick();
+        assert.equal(writes.length, 1); assert.equal(league.pendingClaims[0].bidAmount, 0);
     });
     await test('failed filing retains drop and labeled bid for a real retry', async () => {
         reset(create({ waiverMode: 'faab', faabBudget: 100 }));
@@ -65,19 +94,19 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         button(region(render(), 'Waiver claim'), 'Drop 0 Reserve').props.onClick();
         walk(region(render(), 'Waiver claim')).find(node => node.props['aria-label'] === 'FAAB bid').props.onChange({ target: { value: '17' } });
         saved = false;
-        await button(region(render(), 'Waiver claim'), '⚖ FILE CLAIM').props.onClick();
+        await button(region(render(), 'Waiver claim'), 'File claim').props.onClick();
         let dialog = region(render(), 'Waiver claim');
         assert(text(dialog).includes('Claim was not saved'));
         assert(button(dialog, 'Drop 0 Reserve').props['aria-pressed']);
         assert.equal(walk(dialog).find(node => node.props['aria-label'] === 'FAAB bid').props.value, 17);
-        assert(!button(dialog, '⚖ FILE CLAIM').props.disabled);
-        saved = true; await button(dialog, '⚖ FILE CLAIM').props.onClick(); assert.equal(league.pendingClaims[0].bidAmount, 17);
+        assert(!button(dialog, 'File claim').props.disabled);
+        saved = true; await button(dialog, 'File claim').props.onClick(); assert.equal(league.pendingClaims[0].bidAmount, 17);
     });
     await test('native close honors the chosen pending-list destination while Escape restores its trigger', async () => {
         let focused;
         const trigger = { focus: () => { focused = 'trigger'; } };
         button(render(), 'Claim Free Passer').props.onClick({ currentTarget: trigger });
-        await button(region(render(), 'Waiver claim'), '⚖ FILE CLAIM').props.onClick();
+        await button(region(render(), 'Waiver claim'), 'File claim').props.onClick();
         let tree = render(), dialog = region(tree, 'Waiver claim');
         region(tree, 'Your pending claims').props.ref.current = { focus: () => { focused = 'pending'; }, scrollIntoView() {} };
         dialog.props.ref.current = { open: true, close() { this.open = false; } };
@@ -98,7 +127,7 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         assert(text(queue).includes('Shared drop: only the first successful claim'));
         assert(!text(queue).includes('$40'), 'Rival bids are never listed in the own queue');
         button(queue, 'Review pending claim').props.onClick();
-        const dialog = region(render(), 'Waiver claim'); assert(text(dialog).includes('new filing position')); assert(!button(dialog, '⚖ FILE CLAIM'));
+        const dialog = region(render(), 'Waiver claim'); assert(text(dialog).includes('new filing position')); assert(!button(dialog, 'File claim'));
         const cancel = button(dialog, 'Cancel pending claim');
         await Promise.all([cancel.props.onClick(), cancel.props.onClick()]);
         assert.equal(writes.length, 1); assert.equal(league.pendingClaims.filter(row => row.teamId === 't1').length, 1);
@@ -114,7 +143,7 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         assert.equal(league.pendingClaims.length, 2); assert(text(queue).includes('Cancellation was not saved'));
         assert(!button(queue, 'Cancel claim for Free Passer').props.disabled);
         const onlineDesk = region(render('waivers', { onlineMeta: { seatTeamId: 't1', role: 'member' } }), 'Your pending claims');
-        assert(text(onlineDesk).includes('2 pending · Your desk')); assert(!text(onlineDesk).includes('league quiet'), 'An own-only snapshot makes no claim about rival activity');
+        assert(text(onlineDesk).includes('Your claims · 2')); assert(!text(onlineDesk).includes('league quiet'), 'An own-only snapshot makes no claim about rival activity');
     });
     await test('settled receipt uses saved awards and verbatim activity, with a real lineup route', () => {
         league = { ...league, weekStage: 'lineup', waiverResults: [{ week: 1, identity: 'player:Free-Passer', name: 'Free Passer', winnerTeamId: 't1', contenderTeamIds: ['t1'] },

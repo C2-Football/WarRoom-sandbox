@@ -99,18 +99,22 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
     });
     await test('wire removes only a duplicated hidden-year estimate and retains a distinct unused archive pool', () => {
         const S = App.TimeLeagueSeason, card = cards.get('player:Free-Runner');
-        league = { ...league, settings: { ...league.settings, hiddenYears: true }, publicSnapshotVersion: 1 };
+        league = { ...league, settings: { ...league.settings, gameDeckVersion: 1, hiddenYears: true }, publicSnapshotVersion: 1 };
         cards.set(card.identity, { ...card, seasons: [{ season: 2000, games: 1, points: 10 }, { season: 2001, games: 1, points: 20 }] });
         let logs = S.buildGameLogIndex([{ identity: card.identity, season: 2000, week: 1, stats: { ...S.emptyStatLine(), rushYd: 100 } },
             { identity: card.identity, season: 2001, week: 1, stats: { ...S.emptyStatLine(), rushYd: 200 } }]);
         let tree = render('waivers', { logIndex: logs }), row = walk(tree).find(node => node.type === 'tr' && copy(node).includes('Free Runner'));
-        assert(copy(row).includes('45.0 est. pts left')); assert(!walk(row).some(node => hasClass(node, 'tl-player-remaining')));
+        // Three unknown weeks drawn without replacement from 14 slots.
+        assert(copy(row).includes((15 * 3 / 14).toFixed(1) + ' est. pts left')); assert(!walk(row).some(node => hasClass(node, 'tl-player-remaining')));
         cards.set(card.identity, { ...card, seasons: [{ season: 2000, games: 2, points: 30 }] }); states = []; refs = [];
         logs = S.buildGameLogIndex([{ identity: card.identity, season: 2000, week: 1, stats: { ...S.emptyStatLine(), rushYd: 100 } },
             { identity: card.identity, season: 2000, week: 2, stats: { ...S.emptyStatLine(), rushYd: 200 } }]);
         tree = render('waivers', { logIndex: logs }); row = walk(tree).find(node => node.type === 'tr' && copy(node).includes('Free Runner'));
-        const archive = walk(row).find(node => hasClass(node, 'tl-player-remaining'));
-        assert(copy(archive).includes('30.0')); assert(copy(archive).includes('Unused archive pts')); assert(copy(row).includes('45.0 est. pts left'));
+        button(row, "Explore Free Runner's history").props.onClick({ currentTarget: {} });
+        const report = region(render('waivers', { logIndex: logs }), 'Player history · Free Runner');
+        const archive = walk(report).find(node => hasClass(node, 'tl-archive-balance'));
+        assert(copy(report).includes((30 * 3 / 14).toFixed(1))); assert.equal(writes.length, 0);
+        assert(copy(archive).includes('30.0')); assert(copy(archive).includes('Unused archive pts')); assert(copy(row).includes((30 * 3 / 14).toFixed(1) + ' est. pts left'));
     });
     await test('roster handoff includes the intended replacement, while an empty slot sends null', () => {
         button(render('roster'), 'Move 0 RB').props.onClick(); button(render('roster'), 'Find eligible RB free agents →').props.onClick();
@@ -125,7 +129,7 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         assert(!button(tree, 'Claim Free Passer'), 'The current slot filters the available choices');
         button(tree, 'Claim Free Runner').props.onClick(); tree = render('waivers', props);
         assert(button(region(tree, 'Waiver claim'), 'Drop 0 RB').props['aria-pressed']); assert.equal(writes.length, 0); assert.equal(league.pendingClaims.length, 0);
-        assert(!button(region(tree, 'Waiver claim'), '⚖ FILE CLAIM').props.disabled);
+        assert(!button(region(tree, 'Waiver claim'), 'File claim').props.disabled);
     });
     await test('manual drop and bid survive closing the same target, including a failed save', async () => {
         const props = { waiverContext: context() };
@@ -136,7 +140,7 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         let dialog = region(render('waivers', props), 'Waiver claim');
         assert(button(dialog, 'Drop 0 Reserve').props['aria-pressed']); assert.equal(region(dialog, 'FAAB bid').props.value, 17);
         assert(copy(dialog).includes('Your current drop choice is kept')); saved = false;
-        await button(dialog, '⚖ FILE CLAIM').props.onClick(); dialog = region(render('waivers', props), 'Waiver claim');
+        await button(dialog, 'File claim').props.onClick(); dialog = region(render('waivers', props), 'Waiver claim');
         assert(copy(dialog).includes('Claim was not saved')); assert(button(dialog, 'Drop 0 Reserve').props['aria-pressed']); assert.equal(region(dialog, 'FAAB bid').props.value, 17);
         assert(region(render('waivers', props), 'Replacement context')); assert.equal(league.pendingClaims.length, 0); assert.equal(writes.length, 1);
     });
@@ -144,7 +148,7 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         league = E.submitWaiverClaim(league, { teamId: 't1', addIdentity: 'player:Free-Runner', addName: 'Free Runner', addPosition: 'RB', dropEntryId: '0-Reserve', bidAmount: 23 }, stamp);
         const props = { waiverContext: context() }; button(render('waivers', props), 'Review pending claim for Free Runner').props.onClick();
         const dialog = region(render('waivers', props), 'Waiver claim'); assert(button(dialog, 'Drop 0 Reserve').props['aria-pressed']); assert.equal(region(dialog, 'FAAB bid').props.value, 23);
-        assert(copy(dialog).includes('replacement context does not edit it')); assert(!button(dialog, '⚖ FILE CLAIM')); assert.equal(writes.length, 0);
+        assert(copy(dialog).includes('replacement context does not edit it')); assert(!button(dialog, 'File claim')); assert.equal(writes.length, 0);
         button(dialog, 'Close').props.onClick(); button(render('waivers', props), 'Clear replacement context').props.onClick();
         button(render('waivers', props), 'Review pending claim for Free Runner').props.onClick();
         assert(button(region(render('waivers', props), 'Waiver claim'), 'Drop 0 Reserve').props['aria-pressed']); assert.equal(league.pendingClaims[0].bidAmount, 23);
@@ -170,7 +174,7 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         assert.equal(E.waiverLandingSlot(league, league.teams[0], 'RB', '0-QB'), null);
         button(render('waivers', props), 'Claim Free Runner').props.onClick(); const dialog = region(render('waivers', props), 'Waiver claim');
         assert(!button(dialog, 'Drop 0 QB').props['aria-pressed']); assert(copy(dialog).includes('0 QB cannot be the drop for this player'));
-        assert(button(dialog, '⚖ FILE CLAIM').props.disabled); assert(!button(dialog, 'Drop 0 RB').props.disabled); assert.equal(writes.length, 0);
+        assert(button(dialog, 'File claim').props.disabled); assert(!button(dialog, 'Drop 0 RB').props.disabled); assert.equal(writes.length, 0);
     });
     await test('empty-slot context suggests no drop, and clearing context preserves explicit choices', () => {
         const props = { waiverContext: context({ replacementEntryId: null }) };
@@ -211,18 +215,18 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         for (const change of ['week', 'vault', 'manager']) {
             reset(); const props = { waiverContext: context() };
             button(render('waivers', props), 'Claim Free Runner').props.onClick();
-            const oldFile = button(region(render('waivers', props), 'Waiver claim'), '⚖ FILE CLAIM'); assert(!oldFile.props.disabled);
+            const oldFile = button(region(render('waivers', props), 'Waiver claim'), 'File claim'); assert(!oldFile.props.disabled);
             if (change === 'week') league = { ...league, currentWeek: 2 };
             if (change === 'vault') league = { ...league, leagueId: 'another-vault' };
             const freshProps = { waiverContext: null, activeTeamId: change === 'manager' ? 't2' : 't1' };
             let dialog = region(render('waivers', freshProps), 'Waiver claim');
-            assert(copy(dialog).includes('Review a current drop before filing')); assert(button(dialog, '⚖ FILE CLAIM').props.disabled);
+            assert(copy(dialog).includes('Review a current drop before filing')); assert(button(dialog, 'File claim').props.disabled);
             assert(!button(dialog, change === 'manager' ? 'Drop 1 RB' : 'Drop 0 RB').props['aria-pressed']);
-            await oldFile.props.onClick(); await button(dialog, '⚖ FILE CLAIM').props.onClick();
+            await oldFile.props.onClick(); await button(dialog, 'File claim').props.onClick();
             assert.equal(writes.length, 0, `${change}: both the held old callback and newly disabled action reject the old automatic drop`);
             button(dialog, change === 'manager' ? 'Drop 1 RB' : 'Drop 0 RB').props.onClick();
-            dialog = region(render('waivers', freshProps), 'Waiver claim'); assert(!button(dialog, '⚖ FILE CLAIM').props.disabled);
-            await button(dialog, '⚖ FILE CLAIM').props.onClick();
+            dialog = region(render('waivers', freshProps), 'Waiver claim'); assert(!button(dialog, 'File claim').props.disabled);
+            await button(dialog, 'File claim').props.onClick();
             assert.equal(writes.length, 1); assert.equal(league.pendingClaims[0].week, league.currentWeek);
             assert.equal(league.pendingClaims[0].teamId, freshProps.activeTeamId);
         }
@@ -231,21 +235,21 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         const props = { waiverContext: context() }; button(render('waivers', props), 'Claim Free Runner').props.onClick();
         button(region(render('waivers', props), 'Waiver claim'), 'Drop 0 Reserve').props.onClick();
         region(render('waivers', props), 'FAAB bid').props.onChange({ target: { value: '11' } });
-        const oldFile = button(region(render('waivers', props), 'Waiver claim'), '⚖ FILE CLAIM');
+        const oldFile = button(region(render('waivers', props), 'Waiver claim'), 'File claim');
         league = { ...league, currentWeek: 2 }; const dialog = region(render('waivers', { waiverContext: null }), 'Waiver claim');
         assert(button(dialog, 'Drop 0 Reserve').props['aria-pressed']); assert.equal(region(dialog, 'FAAB bid').props.value, 11);
         await oldFile.props.onClick(); assert.equal(writes.length, 0);
     });
     await test('filing rechecks current free-agent ownership even before another render', async () => {
         const props = { waiverContext: context() }; button(render('waivers', props), 'Claim Free Runner').props.onClick();
-        const file = button(region(render('waivers', props), 'Waiver claim'), '⚖ FILE CLAIM'); assert(!file.props.disabled);
+        const file = button(region(render('waivers', props), 'Waiver claim'), 'File claim'); assert(!file.props.disabled);
         league.teams[1].roster.push(entry('Free-Runner', 'RB', 'BN'));
         await file.props.onClick(); assert.equal(writes.length, 0); assert.equal(league.pendingClaims.length, 0);
         assert(copy(region(render('waivers', props), 'Waiver claim')).includes('no longer a free agent'));
     });
     await test('a held filing callback is inert after waivers are disabled', async () => {
         const props = { waiverContext: context() }; button(render('waivers', props), 'Claim Free Runner').props.onClick();
-        const file = button(region(render('waivers', props), 'Waiver claim'), '⚖ FILE CLAIM');
+        const file = button(region(render('waivers', props), 'Waiver claim'), 'File claim');
         league = { ...league, settings: { ...league.settings, waiversEnabled: false } }; render('waivers', { waiverContext: null });
         await file.props.onClick(); assert.equal(writes.length, 0); assert.equal(league.pendingClaims.length, 0);
     });

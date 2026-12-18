@@ -39,14 +39,26 @@
     window.WrTimeLeagueIdentifiedYear = identifiedYear;
     window.WrTimeLeagueYearLabel = yearLabel;
 
+    const editionSummary = (league, entry, cards, read) => {
+        if (!league.seasonsRevealed) return 'Sealed';
+        if (!league.settings.hiddenYears || league.yearsRevealed) return entry.drawnSeason ?? '—';
+        if (Number.isInteger(read?.identifiedYear)) return String(read.identifiedYear);
+        const decade = window.App.TimeLeagueHiddenYears?.decadeFor(league, entry, cards) || 'Unknown decade';
+        return Number.isInteger(read?.candidateCount) && read.candidateCount > 1
+            ? `${decade} · ${read.candidateCount} possible years` : `${decade} · hidden year`;
+    };
     const scoutingRead = (league, entry, cards, logIndex, eraFactors, throughWeek) =>
         window.App.TimeLeaguePlayerStats?.scouting?.(league, entry, cards, logIndex, eraFactors, throughWeek)
         || window.App.TimeLeaguePlayerStats?.signals?.(league, entry, logIndex, eraFactors, throughWeek)
         || { average: null, games: null, currentStars: null, currentAvailable: null, status: league.seasonsRevealed ? 'unavailable' : 'sealed' };
-    const remainingLabel = read => read.remainingEstimated ? 'Est. pts left' : 'Pts left';
-    const remainingTitle = read => read.remainingEstimated
-        ? 'Estimated points left, based on the available archive or completed-game pace. Future game assignments remain sealed.'
-        : 'Points in the unused historical game pool, using league scoring. The Vault draws without repeats; some games may fall outside this Vault season.';
+    const remainingLabel = read => read.playableRemainingEstimated ? 'Est. pts left' : 'Pts left';
+    const remainingTitle = read => read.playableRemainingEstimated
+        ? 'Estimated points over the remaining Vault weeks using available game records and this week’s availability. Later draws stay sealed.'
+        : 'Points available through the final Vault week under league scoring.';
+    const unusedPool = read => read.remainingEstimated === false && Number.isFinite(read.remainingPoints)
+        && (!Number.isFinite(read.playableRemaining) || fmt1(read.remainingPoints) !== fmt1(read.playableRemaining))
+        && h('span', { className: 'tl-player-remaining tl-archive-balance', title: 'Unused historical games can outnumber the weeks left in this season.' },
+            h('small', null, 'Unused archive pts'), h('strong', null, fmt1(read.remainingPoints)));
 
     // The same completed-game denominator and current-week clue travel with a
     // player through the roster, replacement chooser, and free-agent wire.
@@ -60,7 +72,9 @@
         const averageTitle = estimated
             ? `Archive estimate ${year == null ? 'across the possible years' : `for the identified ${year} season`}. ${research.candidates.every(row => row.basis === 'league scoring') ? 'Your league scoring' : 'Reference scoring'}; no completed Vault games yet.`
             : `Average points per recorded completed Vault game in your league scoring, including bench games and observed games before acquisition. ${averageLabel}.`;
-        const averageBasis = estimated ? `Archive estimate · ${research.candidates.every(row => row.basis === 'league scoring') ? 'League scoring' : research.candidates.every(row => row.basis === 'reference scoring') ? 'Reference scoring' : 'Mixed scoring'}` : 'Completed games · League scoring';
+        const averageBasis = estimated && !research.candidates.every(row => row.basis === 'league scoring')
+            ? research.candidates.every(row => row.basis === 'reference scoring') ? 'Archive estimate · Reference scoring' : 'Archive estimate · Mixed scoring'
+            : null;
         let outlook = 'Unavailable', outlookLabel = `W${league.currentWeek} game rating`, outlookTitle = 'The current game report is unavailable.';
         if (read.status === 'sealed') { outlook = 'Sealed'; outlookTitle = 'Game ratings open after the season reveal.'; }
         else if (read.status === 'complete') { outlook = 'Complete'; outlookLabel = 'Vault season'; outlookTitle = 'This Vault season is complete.'; }
@@ -75,16 +89,14 @@
                 h('small', { className: 'tl-signal-label-full' }, estimated ? 'Archive est. / game' : 'Avg pts / game'),
                 h('strong', { className: 'tabular' }, average),
                 h('small', { className: 'tl-signal-label-compact' }, estimated ? 'Est. PPG' : 'PPG'),
-                h('small', { className: `tl-player-signal-context${estimated ? ' is-estimate-context' : ''}` }, averageLabel),
-                (Number.isFinite(read.average) || estimated) && h('small', { className: 'tl-decision-basis' }, averageBasis)),
+                !estimated && read.average == null && h('small', { className: 'tl-player-signal-context' }, averageLabel),
+                averageBasis && h('small', { className: 'tl-decision-basis' }, averageBasis)),
             h('span', { className: `tl-player-outlook${read.currentAvailable === false ? ' no-game' : ''}`, title: outlookTitle },
-                h('small', { className: 'tl-outlook-label' }, outlookLabel), h('strong', { className: 'tl-week-stars', 'aria-label': outlookTitle }, outlook),
-                read.currentStars != null && read.currentAvailable === true && h('small', { className: 'tl-player-signal-context' }, `${read.currentStars}/5 · this week`),
-                research && year == null && h('small', { className: 'tl-player-signal-context tl-signal-candidates' }, `${research.candidateYears.length} possible years`)),
+                h('small', { className: 'tl-outlook-label', 'aria-label': outlookLabel }, read.currentAvailable === false || read.status === 'complete' ? outlookLabel : `W${league.currentWeek}`),
+                h('strong', { className: 'tl-week-stars', 'aria-label': outlookTitle }, outlook)),
             !omitRemaining && h('span', { className: 'tl-player-remaining', title: remainingTitle(read) },
-                h('small', { className: 'tl-signal-label-full' }, read.remainingEstimated ? remainingLabel(read) : 'Unused archive pts'),
-                h('strong', null, Number.isFinite(read.remainingPoints) ? fmt1(read.remainingPoints) : '—'),
-                h('small', { className: 'tl-signal-label-compact' }, read.remainingEstimated ? remainingLabel(read) : 'Unused archive pts')));
+                h('small', { className: 'tl-metric-label' }, remainingLabel(read)),
+                h('strong', { className: 'tabular' }, Number.isFinite(read.playableRemaining) ? fmt1(read.playableRemaining) : '—')));
     }
 
     function SeasonGameTable({ entry, rows, label = 'Historical season games', historical = true }) {
@@ -120,26 +132,23 @@
                 h('div', { className: 'tl-archive-stat', key }, h('small', null, fields.find(([id]) => id === key)?.[1] || key), h('strong', null, value))));
         return h('section', { className: 'tl-hidden-year-research', 'aria-label': `${entry.name || 'Player'} hidden-year research` },
             h('h3', null, year == null ? `${read.decade || 'Eligible'} archive · ${read.candidateYears.length} possible year${read.candidateYears.length === 1 ? '' : 's'}` : String(year)),
-            h('p', { className: 'tl-hint' }, year == null ? 'Your player has one fixed year. Its games are shuffled without repeats. Compare the completed stat lines with the candidate seasons; an exact match can identify a year early.'
-                : `${year} is the only year matching the public archive and visible completed games. Games are still shuffled without repeats; their future order remains sealed.`),
             !read.evidenceComplete && h('p', { className: 'tl-hint' }, 'Complete game records are not available for every candidate. Missing records never rule a year out.'),
-            !read.candidates.length && h('p', { role: 'status', className: 'tl-hint' }, 'No candidate in the loaded archive matches every recorded game. The evidence may be incomplete; no replacement year has been invented.'),
+            !read.candidates.length && h('p', { role: 'status', className: 'tl-hint' }, 'No year matches all recorded games. The archive may be incomplete.'),
             h('div', { className: 'tl-hidden-year-candidates' }, read.candidates.map(row => {
                 const archive = logIndex ? Season.sourceGames({ identity: entry.identity, drawnSeason: row.season }, Season.dataIndexFor(league, logIndex)) : [];
                 return h('details', { key: row.season },
-                h('summary', null, `${row.season} · ${row.average == null ? '—' : fmt1(row.average)} pts/game · ${row.games ?? '—'} recorded games`),
-                h('p', { className: 'tl-hint' }, `${Number.isFinite(row.points) ? fmt1(row.points) : 'Unavailable'} season points · ${row.basis}. ${year == null ? 'This is a possible historical season, not your confirmed year.' : 'This is your identified historical season; future Vault game assignments remain sealed.'}`),
+                h('summary', null, `${row.season} · ${row.average == null ? '—' : fmt1(row.average)} PPG · ${row.games ?? '—'} ${row.games === 1 ? 'game' : 'games'}`),
+                h('p', { className: 'tl-hint' }, `${Number.isFinite(row.points) ? fmt1(row.points) : '—'} season points · ${row.basis}`),
                 h('div', { className: 'tl-archive-stats' }, fields.filter(([key]) => row[key] != null).map(([key, label]) => h('div', { className: 'tl-archive-stat', key }, h('small', null, label), h('strong', null, row[key])))),
                 archive.length > 0 && h('details', { className: 'tl-candidate-game-archive', open: year === row.season }, h('summary', null, `${row.season} game archive · ${archive.length} records`),
-                    h('p', { className: 'tl-hint' }, 'Historical NFL weeks for this candidate season. They do not disclose your shuffled Vault order.'),
                     h(SeasonGameTable, { entry, label: `${row.season} NFL game log`, rows: archive.map(game => ({ ...game, points: row.basis === 'league scoring' ? Math.round(Season.scoreStatLine(game.stats, league.settings.scoring, Season.REFERENCE_EXTENDED_SCORING) * (league.settings.eraAdjusted ? Season.eraFactorFor(eraFactors, row.season, entry.position) : 1) * 100) / 100 : null })) })));
             })),
-            h('h3', null, 'Completed game log'),
-            !read.observed.length ? h('p', { className: 'tl-hint' }, 'The first completed game begins your trail of evidence.') :
+            read.observed.length > 0 && h('h3', null, 'Completed game log'),
+            read.observed.length > 0 &&
                 h('div', { className: 'tl-hidden-year-game-log' }, read.observed.map(row => h('details', { key: row.week },
-                    h('summary', null, `Vault W${row.week} · ${fmt1(row.points)} pts${row.available ? '' : ' · No recorded game'}`),
+                    h('summary', null, `Vault W${row.week} · ${Number.isFinite(row.points) ? fmt1(row.points) : '—'} pts${row.available ? '' : ' · No recorded game'}`),
                     row.available ? statGrid(row.stats)
-                        : h('p', { className: 'tl-hint' }, 'No recorded game scored zero. This does not establish an injury or a historical calendar date.')))));
+                        : h('p', { className: 'tl-hint' }, 'Zero points. The reason for the absence is unknown.')))));
     }
     window.WrTimeLeagueHiddenYearResearch = HiddenYearResearch;
 
@@ -147,17 +156,14 @@
         const [chosenTab, setChosenTab] = useState(null);
         const read = scoutingRead(league, entry, cards, logIndex, eraFactors, throughWeek);
         const weeklyAdvice = read.status === 'ready' && read.currentAvailable === false
-            ? { title: 'Bench this week', detail: `No recorded game in Vault W${league.currentWeek}: this player will score zero. Use an eligible alternative with a game.`, basis: 'Confirmed current-week availability' }
-            : read.status === 'ready' && read.currentAvailable === true
-                ? { title: read.currentStars >= 4 ? 'Strong game clue' : read.currentStars != null && read.currentStars <= 2 ? 'Check your alternatives' : read.currentStars === 3 ? 'Mid-range game clue' : 'Game available',
-                    detail: read.currentStars != null ? `${read.currentStars}/5 ranks this game within the player’s own historical season. Compare completed-game PPG with your other starters; stars do not compare player strength.` : 'A recorded game is available. Its rating is unavailable, so compare completed-game PPG and your legal lineup options.',
-                    basis: `Vault W${league.currentWeek} · current public game report` }
-                : { title: read.status === 'complete' ? 'Season complete' : read.status === 'sealed' ? 'Game clue sealed' : 'Awaiting a current game clue',
-                    detail: read.status === 'complete' ? 'There are no remaining lineup decisions in this Vault season.' : 'A start or bench recommendation needs this week’s public availability report. Completed-game averages remain historical evidence.',
-                    basis: 'No current-week recommendation' };
+            ? 'Bench this week. A player without a game will score zero.'
+            : read.status === 'ready' && read.currentStars != null
+                ? `Vault W${league.currentWeek} stars rank this game within the player’s own historical season.`
+                : read.status === 'sealed' ? 'Game clue sealed' : read.status === 'awaiting-week' ? 'Awaiting a current game clue' : null;
         const concealed = league.settings.hiddenYears && !league.yearsRevealed;
         const year = league.seasonsRevealed ? concealed ? read.identifiedYear ?? identifiedYear(league, entry, cards, logIndex, eraFactors, throughWeek) : entry.drawnSeason : null;
-        const tab = chosenTab || (year == null ? 'research' : 'season');
+        const reports = [...(year == null ? [] : [['season', 'Season games']]), ['vault', 'Vault games'], ...(concealed ? [['research', 'Year clues']] : [])];
+        const tab = reports.some(([id]) => id === chosenTab) ? chosenTab : year == null && concealed ? 'research' : reports[0][0];
         const card = (archiveCards || cards)?.get(entry.identity);
         const selectedSeason = year != null ? card?.seasons.find(row => row.season === year) : null;
         const legacyReference = league.settings.gameDeckVersion !== 1 && selectedSeason?.sourceWeekKind;
@@ -171,38 +177,30 @@
                 const game = (!saved || !Object.hasOwn(saved, 'stats')) && logIndex ? Season.resolveGameLog(league, entry, week, logIndex, Engine.seasonEndWeek(league)) : null;
                 return { week, stats: saved?.stats ?? game?.stats, points: saved ? Number.isFinite(saved.points) ? saved.points : null : game ? Season.gamePoints(league, entry, game, league.settings.scoring, league.settings.eraAdjusted ? eraFactors : null) : null };
             });
-        const history = Number.isInteger(year) && card ? window.App.TimeLeaguePlayerCards.beforeSeason(card, year) : null;
+        const history = Number.isInteger(year) && card ? window.App.TimeLeaguePlayerCards?.beforeSeason(card, year) : null;
         const fields = [['College', card?.bio?.college], ['Born', card?.bio?.birthDate], ['Size', [card?.bio?.height, card?.bio?.weight].filter(Boolean).join(' · ')], ['NFL draft', [card?.bio?.draftYear, card?.bio?.draftTeam].filter(Boolean).join(' · ')]].filter(([, value]) => value);
         return h(React.Fragment, null,
-            h('div', { className: 'tl-dossier-kicker' }, 'THE VAULT · SCOUTING REPORT'),
             h('div', { className: 'tl-dossier-title' }, h('span', { className: `tl-pos-badge tl-pos-${entry.position}` }, entry.position),
                 h('div', null, h('h2', null, entry.name), h('strong', { className: `tl-scouting-year${year != null ? ' is-known' : ''}` }, year ?? (league.seasonsRevealed ? yearLabel(league, entry, cards, logIndex, eraFactors, throughWeek) : 'Sealed edition'))),
                 h('button', { type: 'button', className: 'tl-btn', onClick: onClose, 'aria-label': 'Close player history' }, 'Close')),
             h(PlayerSignals, { league, entry, cards, logIndex, eraFactors, throughWeek, className: 'tl-dossier-signals' }),
-            h('section', { className: 'tl-lineup-guidance', 'aria-label': 'Start or bench guidance' },
-                h('strong', null, weeklyAdvice.title), h('p', null, weeklyAdvice.detail), h('small', null, weeklyAdvice.basis),
+            weeklyAdvice && h('section', { className: 'tl-lineup-guidance', 'aria-label': 'Start or bench guidance' },
+                h('span', null, weeklyAdvice),
                 onMove && read.status === 'ready' && (read.currentAvailable === false || read.currentStars != null && read.currentStars <= 2) && h('button', {
                     type: 'button', className: 'tl-btn', 'aria-label': `Review lineup options for ${entry.name}`, onClick: onMove,
                 }, 'Compare replacements')),
             h('div', { className: 'tl-scouting-season-meta' },
                 h('span', null, `${Number.isFinite(read.points) ? fmt1(read.points) : '—'} YTD pts`),
                 h('span', null, `${Math.max(0, Engine.seasonEndWeek(league) - league.currentWeek + 1)} Vault weeks left`),
-                Number.isFinite(read.remainingGames) && h('span', null, `${read.remainingGames} archive games left`)),
-            h('nav', { className: 'tl-player-card-tabs', 'aria-label': 'Player report views' },
-                [['season', 'Season games'], ['vault', 'Vault games'], ...(concealed ? [['research', 'Year clues']] : [])].map(([id, label]) => h('button', { key: id, type: 'button', disabled: !league.seasonsRevealed, 'aria-pressed': tab === id, onClick: () => setChosenTab(id) }, label))),
+                Number.isFinite(read.remainingGames) && h('span', null, `${read.remainingGames} archive games left`), unusedPool(read)),
+            league.seasonsRevealed && h('nav', { className: 'tl-player-card-tabs', 'aria-label': 'Player report views' },
+                reports.map(([id, label]) => h('button', { key: id, type: 'button', disabled: !league.seasonsRevealed, 'aria-pressed': tab === id, onClick: () => setChosenTab(id) }, label))),
             !league.seasonsRevealed && h('p', { className: 'tl-hint' }, 'Your edition is sealed. Season-specific history unlocks at the reveal.'),
             league.seasonsRevealed && tab === 'season' && h('section', { className: 'tl-player-card-section', 'aria-label': 'Season games' },
-                year == null ? h('p', { className: 'tl-hint' }, 'The year is still hidden. Open Year clues to compare the possible seasons.')
-                    : h(React.Fragment, null,
-                        h('div', { className: 'tl-player-card-section-heading' }, h('h3', null, `${year} season`), h('span', null, `${archive.length} recorded games`)),
-                        h('p', { className: 'tl-hint' }, league.settings.gameDeckVersion === 1 ? 'Historical NFL weeks · league scoring. Your Vault draws these games in a shuffled order.' : 'Historical game archive · league scoring. This saved league plays its original weeks 1–14.'),
-                        archive.length ? h(SeasonGameTable, { entry, rows: archive, label: `${entry.name} · ${year} NFL season games` }) : h('p', { role: 'status', className: 'tl-hint' }, 'Season game records are not available yet.'),
-                        h('p', { className: 'tl-hint tl-scouting-pool-note' }, remainingTitle(read)),
-                        read.playableRemainingEstimated && Number.isFinite(read.playableRemaining) && h('p', { className: 'tl-hint' }, `Estimated return over the remaining ${read.remainingWeeks} Vault weeks: ${fmt1(read.playableRemaining)} points.`))),
+                archive.length ? h(SeasonGameTable, { entry, rows: archive, label: `${year} NFL weeks · league scoring` })
+                    : h('p', { role: 'status', className: 'tl-hint' }, 'Season game records unavailable.')),
             league.seasonsRevealed && tab === 'vault' && h('section', { className: 'tl-player-card-section', 'aria-label': 'Completed Vault games' },
-                h('h3', null, 'Completed Vault games'),
-                h('p', { className: 'tl-hint' }, 'Only games you have reached are shown. Future weeks stay sealed.'),
-                completed.length ? h(SeasonGameTable, { entry, rows: completed, historical: false, label: 'Completed Vault game log' }) : h('p', { className: 'tl-hint' }, 'No completed games yet.')),
+                completed.length ? h(SeasonGameTable, { entry, rows: completed, historical: false, label: 'Completed Vault game log · Future weeks stay sealed' }) : h('p', { className: 'tl-hint' }, 'No completed games yet.')),
             league.seasonsRevealed && tab === 'research' && h(HiddenYearResearch, { league, entry, cards, logIndex, eraFactors, throughWeek }),
             (fields.length > 0 || history?.seasons.length > 0 || selectedSeason) && h('details', { className: 'tl-player-background' }, h('summary', null, 'Player background & earlier seasons'),
                 selectedSeason && h('div', { className: 'tl-archive-stats tl-archive-season-scope' },
@@ -341,11 +339,10 @@
             return moved.length ? { next, moved, remaining: emptyStarterSlots(nextTeam) } : null;
         }, [league, team, cards, editable, emptyCount]);
         const fillHelpId = `vault-fill-help-${league.leagueId}-${team.teamId}`;
-        const fillHelp = league.phase === 'complete' ? 'This season is complete. Your saved lineup can be reviewed here.'
-            : participation.kind === 'observer' ? 'Your team is not in this playoff round. Its lineup does not block kickoff; you can review your roster here.'
+        const fillHelp = league.phase === 'complete' ? 'Season complete.'
+            : participation.kind === 'observer' ? 'No lineup required this round.'
             : recoveryNeed && ['lineup', 'ready'].includes(league.weekStage) && !fillPlan ? `${!editable ? 'Lineups are locked. This roster needs changes before kickoff.' : emptyCount ? `No eligible bench player can fill ${emptyCount === 1 ? 'the empty starting slot' : `these ${emptyCount} empty starting slots`}.` : 'This roster needs changes before kickoff.'} Review the roster recovery notice above; moving the current players cannot fill every required slot.`
             : !editable ? 'Lineups are locked. Empty slots can be filled during the next planning gate.'
-            : !emptyCount ? 'Every starting slot is occupied. Use Move to compare and swap players.'
                 : !fillPlan ? `No eligible bench player can fill ${emptyCount === 1 ? 'the empty starting slot' : `these ${emptyCount} empty starting slots`}. Select + Add player in an empty slot to review your roster options.`
                     : `Fill ${fillPlan.moved.length} empty starting slot${fillPlan.moved.length === 1 ? '' : 's'} from your bench. Existing starters stay in place.${fillPlan.remaining ? ` ${fillPlan.remaining} other slot${fillPlan.remaining === 1 ? ' needs' : 's need'} an eligible player.` : ''}`;
         const fillEmptySlots = async () => {
@@ -372,10 +369,10 @@
             const previous = document.activeElement;
             const oldOverflow = document.body.style.overflow;
             document.body.style.overflow = 'hidden';
-            moveRef.current?.focus();
+            moveRef.current?.focus({ preventScroll: true });
             return () => {
                 document.body.style.overflow = oldOverflow;
-                (moveTrigger.current?.isConnected ? moveTrigger.current : previous)?.focus?.();
+                (moveTrigger.current?.isConnected ? moveTrigger.current : previous)?.focus?.({ preventScroll: true });
             };
         }, [Boolean(moveChoice)]);
         const openMove = (choice, event) => {
@@ -411,8 +408,8 @@
             { key: 'outlook', label: `Vault W${league.currentWeek} outlook`, getValue: row => row.outlook },
             { key: 'average', label: 'Completed-game PPG', getValue: row => row.read.average, render: row => Number.isFinite(row.read.average) ? fmt1(row.read.average) : '—' },
             { key: 'games', label: 'Completed games', getValue: row => row.read.games },
-            { key: 'remaining', label: 'Points left', getValue: row => row.read.remainingPoints,
-                render: row => Number.isFinite(row.read.remainingPoints) ? `${row.read.remainingEstimated ? 'Est. ' : ''}${fmt1(row.read.remainingPoints)}` : '—' },
+            { key: 'remaining', label: 'Points left', getValue: row => row.read.playableRemaining,
+                render: row => Number.isFinite(row.read.playableRemaining) ? `${row.read.playableRemainingEstimated ? 'Est. ' : ''}${fmt1(row.read.playableRemaining)}` : '—' },
         ];
         const comparisonScouting = row => {
             const eligible = STARTER_SLOTS.filter(slot => Number(league.settings.rosterSlots[slot]) > 0 && Roster.SLOT_ELIGIBILITY[slot]?.includes(row.position)).map(slotName);
@@ -501,7 +498,7 @@
                             phone && rating && h('span', { className: 'tl-roster-week-rating' }, ` · ${rating}`))
                         : h('span', { className: 'tl-pill warn', style: { marginLeft: 6 } }, 'SEALED')),
                 h('span', { className: 'tl-lineup-pts tl-lineup-remaining tabular', title: remainingTitle(scouting) },
-                    Number.isFinite(scouting.remainingPoints) ? fmt1(scouting.remainingPoints) : '—', h('small', null, remainingLabel(scouting))),
+                    Number.isFinite(scouting.playableRemaining) ? fmt1(scouting.playableRemaining) : '—', h('small', null, remainingLabel(scouting))),
                 h('span', { className: 'tl-lineup-pts tl-lineup-ppg tabular', title: 'Average points per completed Vault game' },
                     Number.isFinite(scouting.average) ? fmt1(scouting.average) : '—'),
                 h('span', { className: 'tl-lineup-pts tl-lineup-ytd tabular', title: 'Player points through completed Vault weeks, including bench games' }, ytd.get(entry.entryId) == null ? '—' : fmt1(ytd.get(entry.entryId)), h('small', null, 'YTD PTS')),
@@ -535,7 +532,13 @@
             h(PlayerScoutingCard, { key: selected.entryId, league, entry: selected, cards, archiveCards, logIndex, eraFactors, throughWeek,
                 onClose: () => setSelectedId(null), onMove: editable ? event => openMove({ entryId: selected.entryId }, event) : null }));
         const movingEntry = team.roster.find(entry => entry.entryId === moveChoice?.entryId);
-        const sortCandidates = (a, b) => (a.slot === 'BN' ? 0 : 1) - (b.slot === 'BN' ? 0 : 1) || a.name.localeCompare(b.name);
+        const readings = new Map();
+        const decisionRead = entry => {
+            if (!readings.has(entry)) readings.set(entry, scoutingRead(league, entry, cards, logIndex, eraFactors, throughWeek));
+            return readings.get(entry);
+        };
+        const inactive = entry => decisionRead(entry).currentAvailable === false ? 2 : decisionRead(entry).currentAvailable === true ? 0 : 1;
+        const sortCandidates = (a, b) => inactive(a) - inactive(b) || Number(b.slot === 'BN') - Number(a.slot === 'BN') || a.name.localeCompare(b.name);
         // Exact target IDs make swaps atomic even with a full bench or several occupants in one slot.
         const replacements = movingEntry ? team.roster.filter(candidate => candidate.entryId !== movingEntry.entryId &&
             Engine.setEntrySlot(league, team.teamId, movingEntry.entryId, candidate.slot, candidate.entryId) !== league).sort(sortCandidates) : [];
@@ -552,20 +555,19 @@
                 onClick: () => isSwap ? moveEntry(movingEntry.entryId, candidate.slot, candidate.entryId) : moveEntry(candidate.entryId, destination) },
                 h('span', { className: `tl-pos-badge tl-pos-${candidate.position}` }, candidate.position),
                 h('span', { className: 'tl-roster-candidate-player' }, h('strong', null, candidate.name),
-                    h('small', null, `${concealed ? `${yearLabel(league, candidate, cards, logIndex, eraFactors, throughWeek)} · ` : revealed ? `${candidate.drawnSeason} · ` : 'Sealed edition · '}${slotName(candidate.slot)} → ${slotName(destination)}`),
+                    h('small', null, `${editionSummary(league, candidate, cards, decisionRead(candidate))} · ${slotName(candidate.slot)} → ${slotName(destination)}`),
                     isSwap && h('small', null, `${movingEntry.name} → ${slotName(candidate.slot)}`)),
                 h('span', { className: 'tl-roster-candidate-action' }, isSwap ? 'Swap ↔' : 'Start →'),
-                h(PlayerSignals, { league, cards, entry: candidate, logIndex, eraFactors, throughWeek, className: 'tl-candidate-signals' }));
+                h(PlayerSignals, { league, cards, entry: candidate, logIndex, eraFactors, throughWeek, className: 'tl-candidate-signals', read: decisionRead(candidate) }));
         };
         const moveSheet = moveChoice && (movingEntry || moveChoice.slot) && h('div', { className: 'tl-roster-move-backdrop', onClick: event => { if (event.target === event.currentTarget) closeMove(); } },
             h('section', { className: 'tl-roster-move-sheet', role: 'dialog', 'aria-modal': true, 'aria-label': movingEntry ? `Move ${movingEntry.name}` : `Fill ${slotName(moveChoice.slot)}`, ref: moveRef, tabIndex: -1, onKeyDown: onMoveKeys },
-                h('header', null, h('div', null, h('small', { className: 'tl-label' }, 'YOUR LINEUP'), h('h2', null, movingEntry ? `Move ${movingEntry.name}` : `Fill ${slotName(moveChoice.slot)}`)),
+                h('header', { className: 'tl-move-player' }, h('div', null, movingEntry && h('small', { className: 'tl-label' }, `${slotName(movingEntry.slot)} · ${editionSummary(league, movingEntry, cards, decisionRead(movingEntry))}`), h('h2', null, movingEntry ? `Move ${movingEntry.name}` : `Fill ${slotName(moveChoice.slot)}`)),
                     h('button', { type: 'button', className: 'tl-btn', onClick: closeMove, disabled: moving, 'aria-label': 'Close lineup choices' }, 'Close')),
                 !editable ? h('p', { className: 'tl-hint' }, 'Lineups are locked until the next roster gate.') :
                     h(React.Fragment, null,
-                        h('p', { className: 'tl-hint' }, movingEntry ? `Choose a player to swap with ${movingEntry.name}. Both moves happen together.` : 'Choose an eligible player from your roster. Their current slot is shown below.'),
-                        movingEntry && h('div', { className: 'tl-roster-current-player' }, h('small', null, 'CURRENT PLAYER'), h('strong', null, `${movingEntry.name} · ${slotName(movingEntry.slot)}`),
-                            h(PlayerSignals, { league, cards, entry: movingEntry, logIndex, eraFactors, throughWeek })),
+                        movingEntry && h('div', { className: 'tl-roster-current-player' },
+                            h(PlayerSignals, { league, cards, entry: movingEntry, logIndex, eraFactors, throughWeek, read: decisionRead(movingEntry) })),
                         h('div', { className: 'tl-roster-candidates' }, (movingEntry ? replacements : openCandidates).map(candidate => candidateButton(candidate, Boolean(movingEntry)))),
                         (movingEntry ? !replacements.length : !openCandidates.length) && h('p', { className: 'tl-empty' }, movingEntry ? 'No compatible players to swap with.' : 'No eligible players on your roster for this slot.'),
                         emptyTargets.length > 0 && h('div', { className: 'tl-roster-empty-targets' }, h('h3', null, 'Move into an open slot'), emptyTargets.map(slot => h('button', {
@@ -585,15 +587,16 @@
                     h('div', { className: 'tl-roster-toolbar-actions' }, h('span', { className: `tl-roster-lineup-status ${optimal || participation.kind === 'observer' ? 'good' : 'warn'}` }, participation.kind === 'observer' ? 'No lineup required this round' : editable ? optimal ? 'Lineup legal' : `${problems.length} lineup issue${problems.length === 1 ? '' : 's'}` : league.phase === 'complete' ? 'Season complete' : 'Lineup locked'),
                         PlayerComparison && h('button', { type: 'button', className: 'tl-btn', 'aria-expanded': comparisonOpen, onClick: () => setComparisonOpen(value => !value) }, comparisonOpen ? 'Hide comparison' : 'Compare players'),
                         onStats && h('button', { type: 'button', className: 'tl-btn', onClick: onStats }, 'Player stats'),
-                        h('button', { type: 'button', className: 'tl-btn', 'aria-label': 'Fill empty slots', 'aria-describedby': emptyCount > 0 || !editable ? fillHelpId : undefined, title: !emptyCount && editable ? fillHelp : undefined,
+                        emptyCount > 0 && h('button', { type: 'button', className: 'tl-btn', 'aria-label': 'Fill empty slots', 'aria-describedby': fillHelpId,
                             disabled: !editable || moving || !fillPlan, onClick: fillEmptySlots }, moving && fillInFlightRef.current ? 'Filling slots…' : 'Fill empty slots'))),
-                (emptyCount > 0 || !editable) && h('p', { className: 'tl-roster-fill-help', id: fillHelpId }, fillHelp),
+                (emptyCount > 0 || (!editable && league.phase === 'season' && participation.kind !== 'observer')) && h('p', { className: 'tl-roster-fill-help', id: fillHelpId }, fillHelp),
                 noGameStarters.length > 0 && h('section', { className: 'tl-roster-game-warning', 'aria-label': 'Current no-game starters' },
                     h('h3', null, `W${league.currentWeek} · ${noGameStarters.length} starter${noGameStarters.length === 1 ? '' : 's'} with no game · 0 pts`),
                     h('ul', null, noGameStarters.map(entry => h('li', { key: entry.entryId },
                         h('span', null, `${entry.name} · ${slotName(entry.slot)}`),
                         editable && h('button', { type: 'button', className: 'tl-btn', disabled: moving, 'aria-label': `Compare replacements for ${entry.name}`, onClick: event => openMove({ entryId: entry.entryId }, event) }, 'Compare replacements'))))),
                 comparisonOpen && PlayerComparison && h('div', { className: 'tl-roster-comparison' }, h(PlayerComparison, {
+                    emptyMessage: null,
                     rows: comparisonRows, columns: comparisonColumns, scoutingForRow: comparisonScouting,
                     workspaceKey: `vault-lineup:${league.leagueId}:${team.teamId}`, title: 'Compare lineup options', onSelect: row => setSelectedId(row.id),
                 })),
@@ -624,7 +627,7 @@
             moveSheet);
     }
 
-    function WaiversSection({ league, cards, team, standings, apply, waiverSlot, waiverContext, onClearWaiverContext, logIndex, eraFactors, throughWeek, onNavigate }) {
+    function WaiversSection({ league, cards, archiveCards, team, standings, apply, waiverSlot, waiverContext, onClearWaiverContext, logIndex, eraFactors, throughWeek, onNavigate }) {
         const concealed = league.settings.hiddenYears && !league.yearsRevealed;
         const phone = window.WR?.useViewport ? window.WR.useViewport().isPhone : false;
         const rowCap = phone ? 20 : WIRE_ROW_CAP;
@@ -639,6 +642,10 @@
         const contextDrop = validContext?.replacementEntryId ? team.roster.find(entry => entry.entryId === validContext.replacementEntryId) : null;
         const requestedSlot = waiverContext ? validContext?.slot : waiverSlot;
         const [query, setQuery] = useState('');
+        const [thisWeekOnly, setThisWeekOnly] = useState(false);
+        const [scoutChoice, setScoutChoice] = useState(null);
+        const scoutDialog = React.useRef(null);
+        const scoutTrigger = React.useRef(null);
         const [pos, setPos] = useState(requestedSlot && Roster.SLOT_ELIGIBILITY[requestedSlot] ? requestedSlot : 'ALL');
         const [visibleCount, setVisibleCount] = useState(rowCap);
         const [targetIdentity, setTargetIdentity] = useState('');
@@ -682,11 +689,27 @@
 
         const pool = useMemo(() => Engine.freeAgents(league, cards), [league, cards]);
         const previews = useMemo(() => new Map(pool.map(card => [card.identity, Engine.waiverPreview(league, card, logIndex, eraFactors, league.currentWeek, throughWeek)])), [pool, league, logIndex, eraFactors, throughWeek]);
+        const scout = !claimOpen && scoutChoice?.scope === currentClaimScope && pool.find(card => card.identity === scoutChoice.identity);
+        const closeScout = () => {
+            scoutDialog.current?.close?.();
+            setScoutChoice(null);
+            scoutTrigger.current?.focus?.({ preventScroll: true });
+        };
+        React.useEffect(() => {
+            const dialog = scoutDialog.current;
+            if (!scout || !dialog) return;
+            if (!dialog.open) dialog.showModal?.();
+            const previous = document.body.style.overflow;
+            document.body.style.overflow = 'hidden';
+            return () => { document.body.style.overflow = previous; };
+        }, [scout]);
         const estimatedPreviews = league.settings.gameDeckVersion === 1;
         React.useEffect(() => {
             if (requestedSlot && Roster.SLOT_ELIGIBILITY[requestedSlot]) { setPos(requestedSlot); setVisibleCount(rowCap); }
         }, [requestedSlot, contextKey]);
         const faab = league.settings.waiverMode === 'faab';
+        const arrival = (position, drop) => Engine.waiverDropProblem(league, team, position, drop)
+            ? null : Engine.waiverLandingSlot(league, team, position, drop);
         const chooseTarget = (identity, event) => {
             if (claimBusy.current) return;
             returnToPending.current = false;
@@ -695,7 +718,7 @@
             const scope = currentClaimScope;
             const newTarget = identity !== targetIdentity || selectionScope.current !== scope;
             const card = pool.find(candidate => candidate.identity === identity);
-            const suggestedDrop = contextDrop && card && Engine.waiverLandingSlot(league, team, card.position, contextDrop.entryId) ? contextDrop.entryId : '';
+            const suggestedDrop = contextDrop && card && arrival(card.position, contextDrop.entryId) ? contextDrop.entryId : '';
             if (pending || newTarget) {
                 setDropEntryId(pending?.dropEntryId || (pending ? '' : suggestedDrop)); setBidAmount(pending?.bidAmount || 0);
                 automaticDrop.current = !pending && suggestedDrop ? { identity, entryId: suggestedDrop, scope } : null;
@@ -716,14 +739,13 @@
         };
 
         if (!league.settings.waiversEnabled) {
-            return h('div', { className: 'tl-card' },
-                h('div', { className: 'tl-card-title' }, h('span', null, 'Free agent wire'), h('small', null, 'OFFLINE')),
-                h('span', { className: 'tl-pill bad' }, 'DISABLED'),
-                h('p', { style: { marginTop: 8, fontSize: 12.5, color: 'var(--text-secondary)' } }, "Waivers are switched off in this league's settings. The wire stays dark all season."));
+            return h('p', { className: 'tl-empty' }, 'Waivers are off for this league.');
         }
         const wireOpen = league.phase === 'season' && league.weekStage === 'claims';
         const positions = [...POSITION_ORDER.filter((p) => pool.some((c) => c.position === p)), ...['FLEX', 'SUPER_FLEX'].filter(slot => league.settings.rosterSlots[slot] > 0)];
-        const filtered = pool.filter((c) => (pos === 'ALL' || Roster.SLOT_ELIGIBILITY[pos]?.includes(c.position)) && (!query.trim() || c.name.toLowerCase().includes(query.trim().toLowerCase())))
+        const showAvailability = wireOpen && pool.some(card => typeof previews.get(card.identity)?.currentAvailable === 'boolean');
+        const filtered = pool.filter((c) => (!showAvailability || !thisWeekOnly || previews.get(c.identity)?.currentAvailable === true)
+            && (pos === 'ALL' || Roster.SLOT_ELIGIBILITY[pos]?.includes(c.position)) && (!query.trim() || c.name.toLowerCase().includes(query.trim().toLowerCase())))
             .sort((a, b) => (previews.get(b.identity)?.remainingPoints ?? -Infinity) - (previews.get(a.identity)?.remainingPoints ?? -Infinity) || a.name.localeCompare(b.name));
         const shown = filtered.slice(0, visibleCount);
         const target = targetIdentity ? cards.get(targetIdentity) : undefined;
@@ -736,32 +758,25 @@
         const staleAutomaticDrop = !alreadyClaimed && automaticDrop.current?.identity === targetIdentity
             && automaticDrop.current.entryId === dropEntryId && automaticDrop.current.invalid;
         const currentDropEntryId = staleAutomaticDrop ? '' : dropEntryId;
-        const contextMessage = contextProblem || (validContext?.replacementEntryId && !contextDrop ? 'The player you meant to replace is no longer on this roster. Choose a drop after selecting a free agent.'
-            : contextDrop ? `Replacing ${contextDrop.name} · ${slotName(validContext.slot)}. A compatible claim starts with this suggested drop; review it before filing.`
-                : validContext ? `Finding ${slotName(validContext.slot)}-eligible free agents. Choose a player, then review whether a drop is needed.` : '');
-        const claimContextMessage = !validContext || !target ? contextMessage : alreadyClaimed ? 'This claim is already filed. Its saved drop and bid are shown; replacement context does not edit it.'
+        const contextMessage = contextProblem || (validContext?.replacementEntryId && !contextDrop ? 'This player is no longer on this roster. Choose another drop.' : '');
+        const claimContextMessage = !validContext || !target ? contextMessage : alreadyClaimed ? 'Filed claim · replacement context does not edit it.'
             : validContext.replacementEntryId && !contextDrop ? contextMessage
-                : contextDrop && !Engine.waiverLandingSlot(league, team, target.position, contextDrop.entryId) ? `${contextDrop.name} cannot be the drop for this player: it does not open an eligible slot. Choose another drop.`
-                    : contextDrop && currentDropEntryId !== contextDrop.entryId ? `Your current drop choice is kept. ${contextDrop.name} was the original replacement need.` : contextMessage;
-        const benchCap = league.settings.rosterSlots.BN ?? 0;
-        const mustDrop = Boolean(target) && !Engine.waiverLandingSlot(league, team, target.position, '');
-        const dropEntry = team.roster.find((e) => e.entryId === currentDropEntryId);
-        const landingSlot = target ? Engine.waiverLandingSlot(league, team, target.position, currentDropEntryId) : null;
+                : contextDrop && !arrival(target.position, contextDrop.entryId) ? `${contextDrop.name} cannot be the drop for this player. ${Engine.waiverDropProblem(league, team, target.position, contextDrop.entryId) || 'No matching slot.'}`
+                    : contextDrop && currentDropEntryId !== contextDrop.entryId ? `Your current drop choice is kept. Original replacement · ${contextDrop.name}.` : '';
+        const mustDrop = Boolean(target) && !arrival(target.position, '');
+        const dropEntry = team.roster.find(e => e.entryId === currentDropEntryId);
+        const landingSlot = target ? arrival(target.position, currentDropEntryId) : null;
         const dropBlocks = Boolean(target) && !landingSlot;
-        const dropOptions = [...team.roster].sort((l, r) => (l.slot === 'BN' ? 0 : 1) - (r.slot === 'BN' ? 0 : 1) || l.name.localeCompare(r.name));
-        const endWeek = Engine.seasonEndWeek(league);
-        const factors = league.settings.eraAdjusted ? eraFactors : null;
-        const matchup = (league.schedule || []).find(row => row.week === league.currentWeek)?.pairs?.find(pair => pair.includes(team.teamId));
-        const opponent = matchup && league.teams.find(item => item.teamId === matchup.find(id => id !== team.teamId));
-        const matchupLabel = opponent ? 'Vault W' + league.currentWeek + ' vs ' + opponent.name : 'Vault W' + league.currentWeek + ' · Matchup not scheduled';
-        const dropRead = entry => {
-            if (concealed) {
-                const read = window.App.TimeLeagueHiddenYears?.read(league, entry, cards, logIndex, throughWeek, eraFactors);
-                return { remaining: read?.estimatedAverage == null ? null : read.estimatedAverage * Math.max(0, endWeek - league.currentWeek + 1) };
-            }
-            const outlook = Season.rosterOutlook(entry, league.currentWeek, endWeek, logIndex, league.settings.scoring, factors, league);
-            return { remaining: outlook?.estimatedRemaining };
-        };
+        const dropOptions = target && claimOpen ? team.roster.map(entry => {
+            const slot = arrival(target.position, entry.entryId);
+            const read = scoutingRead(league, entry, cards, logIndex, eraFactors, throughWeek);
+            return { entry, slot, read };
+        }).sort((l, r) => Number(!!r.slot) - Number(!!l.slot) || Number(r.entry.slot === 'BN') - Number(l.entry.slot === 'BN')
+            || (l.read.playableRemaining ?? Infinity) - (r.read.playableRemaining ?? Infinity) || l.entry.name.localeCompare(r.entry.name)) : [];
+        const targetRead = target && scoutingRead(league, waiverEntry(target), cards, logIndex, eraFactors, throughWeek);
+        const matchup = Engine.weekParticipation(league, team.teamId);
+        const opponent = matchup.pair && league.teams.find(item => item.teamId !== team.teamId && matchup.pair.includes(item.teamId));
+        const matchupLabel = opponent ? `Vault W${league.currentWeek} vs ${opponent.name}` : matchup.kind === 'bye' ? `Vault W${league.currentWeek} · Bye` : null;
 
         const mine = league.pendingClaims.filter((c) => c.teamId === team.teamId).slice().sort((a, b) =>
             (faab ? (b.bidAmount ?? 0) - (a.bidAmount ?? 0) : 0) || Number(a.claimId.replace(/^w/, '')) - Number(b.claimId.replace(/^w/, '')));
@@ -771,16 +786,21 @@
         const budgetReserved = mine.reduce((sum, c) => sum + (c.bidAmount ?? 0), 0);
         const budgetAvailable = Math.max(0, budgetRemaining - budgetReserved);
         const claimInput = { teamId: team.teamId, addIdentity: targetIdentity, addPosition: target?.position, dropEntryId: currentDropEntryId, bidAmount };
+        const invalidBid = faab && !alreadyClaimed && (!Number.isInteger(bidAmount) || bidAmount < 0);
+        const overBudget = faab && !alreadyClaimed && !invalidBid && bidAmount > budgetAvailable;
         const claimProblem = target ? staleAutomaticDrop ? 'The suggested drop was for another Vault, manager, or week. Review a current drop before filing.'
             : !pool.some(card => card.identity === targetIdentity) ? 'This player is no longer a free agent.'
-            : Engine.waiverClaimProblem(league, claimInput) || (dropBlocks ? 'Choose a drop that opens an eligible slot for this player.' : null) : null;
+            : invalidBid ? 'Enter a whole-dollar bid of $0 or more.'
+            : Engine.waiverClaimProblem(league, claimInput) || (dropBlocks && (!mustDrop || currentDropEntryId) ? 'Choose a drop that opens an eligible slot for this player.' : null) : null;
+        const chooseFirstDrop = mustDrop && !currentDropEntryId && !claimProblem;
         const filedKey = `${league.currentWeek}:${targetIdentity}`;
-        const canFile = !filing && !cancelling && wireOpen && Boolean(target) && !claimProblem && lastFiled.current !== filedKey;
+        const canFile = !filing && !cancelling && wireOpen && Boolean(target) && !dropBlocks && !claimProblem && lastFiled.current !== filedKey;
         const claimForm = { league, team, targetIdentity, dropEntryId: currentDropEntryId, bidAmount };
         latestClaimForm.current = claimForm;
         const reviewPending = () => {
             if (claimBusy.current) return;
             returnToPending.current = true;
+            if (lastFiled.current) setClaimMessage('');
             closeClaim();
         };
         const cancelClaim = async claim => {
@@ -799,7 +819,7 @@
             if (latestClaimForm.current !== claimForm || claimBusy.current || !canFile || staleAutomaticDrop) return;
             const currentTarget = Engine.freeAgents(league, cards).find(card => card.identity === targetIdentity);
             const problem = !currentTarget ? 'This player is no longer a free agent.' : Engine.waiverClaimProblem(league, { ...claimInput, addPosition: currentTarget.position })
-                || (!Engine.waiverLandingSlot(league, team, currentTarget.position, currentDropEntryId) ? 'Choose a drop that opens an eligible slot for this player.' : null);
+                || (!arrival(currentTarget.position, currentDropEntryId) ? 'Choose a drop that opens an eligible slot for this player.' : null);
             if (problem) { setClaimMessage(problem); return; }
             claimBusy.current = true; setFiling(true); setClaimMessage('');
             try {
@@ -818,24 +838,31 @@
         };
 
         return h('div', { className: 'tl-waiver-desk' },
-            h('header', { className: 'tl-waiver-heading' },
-                h('h2', null, 'Free agents'),
-                h('span', { className: 'tl-pill' }, wireOpen ? `W${league.currentWeek} · CLAIMS OPEN` : league.phase === 'draft' ? 'OPENS AFTER DRAFT' : league.phase === 'season' ? `W${league.currentWeek} · CLAIMS CLOSED` : 'SEASON COMPLETE')),
+            scout && h('dialog', { className: 'tl-action-dialog tl-wire-scout tl-scouting-card', ref: scoutDialog,
+                'aria-label': `Player history · ${scout.name}`, onCancel: event => { event.preventDefault(); closeScout(); } },
+                h('div', { className: 'tl-wire-report' },
+                    h(PlayerScoutingCard, { key: scout.identity, league, entry: waiverEntry(scout), cards, archiveCards, logIndex, eraFactors, throughWeek, onClose: closeScout })),
+                wireOpen && h('div', { className: 'tl-wire-offer' }, h('button', { type: 'button', className: 'tl-btn primary', disabled: filing || Boolean(cancelling),
+                    onClick: () => { closeScout(); chooseTarget(scout.identity, { currentTarget: scoutTrigger.current }); } },
+                    mine.some(claim => claim.addIdentity === scout.identity) ? 'Review pending claim' : `Claim ${scout.name}`))),
+            !wireOpen && h('div', { className: 'tl-waiver-heading' }, league.phase === 'draft' ? 'Claims open after the draft' : league.phase === 'season' ? `W${league.currentWeek} · Claims closed` : 'Season complete'),
             context && h('aside', { className: 'tl-waiver-context', 'aria-label': 'Replacement context' },
-                h('div', null, h('strong', null, contextDrop ? `Replacing ${contextDrop.name}` : validContext ? `Need ${slotName(validContext.slot)}` : 'Replacement context unavailable'), h('p', null, contextMessage)),
-                h('button', { type: 'button', className: 'tl-btn', onClick: clearContext }, 'Clear replacement context')),
+                h('div', null, h('strong', null, contextDrop ? `Replacing ${contextDrop.name} · ${slotName(validContext.slot)}` : validContext ? `Finding ${slotName(validContext.slot)}-eligible free agents` : 'Replacement unavailable'), contextMessage && h('p', null, contextMessage)),
+                h('button', { type: 'button', className: 'tl-btn', onClick: clearContext, 'aria-label': 'Clear replacement context' }, 'Clear')),
             h('div', { className: 'tl-waiver-summary', 'aria-label': 'Waiver desk status' },
                 h('div', { className: 'tl-waiver-summary-item' }, h('span', { className: 'tl-label' }, 'Priority'), h('strong', null, myPriority ? `#${myPriority}` : '—')),
-                h('div', { className: 'tl-waiver-summary-item' }, h('span', { className: 'tl-label' }, 'Pending'), h('strong', null, mine.length)),
-                faab && h('div', { className: 'tl-waiver-summary-item' }, h('span', { className: 'tl-label' }, 'FAAB available'), h('strong', { className: 'tabular' }, `$${budgetAvailable}`))),
+                h(mine.length ? 'button' : 'div', { className: 'tl-waiver-summary-item', ...(mine.length ? { type: 'button', onClick: reviewPending, 'aria-label': `Pending claims · ${mine.length}` } : {}) }, h('span', { className: 'tl-label' }, 'Pending'), h('strong', null, mine.length)),
+                faab && h('div', { className: 'tl-waiver-summary-item' }, h('span', { className: 'tl-label', title: 'FAAB available after reserved bids' }, 'FAAB'), h('strong', { className: 'tabular' }, `$${budgetAvailable}`))),
             h('div', { className: 'tl-waiver-layout' },
             h('section', { className: 'tl-card tl-waiver-market' },
-                h('p', { className: 'tl-waiver-list-count' }, `${filtered.length} players · ${estimatedPreviews ? 'Est. points left' : 'Points left'} ↓`),
-                h('div', { className: 'tl-waiver-search' },
-                    h('input', { ref: searchInput, className: 'tl-input', placeholder: 'Search player name…', 'aria-label': 'Search free agents', value: query, onChange: e => { setQuery(e.target.value); setVisibleCount(rowCap); } })),
-                h('nav', { className: 'tl-waiver-filters', 'aria-label': 'Free agent positions' },
-                    ['ALL', ...positions].map(position => h('button', { key: position, className: `tl-btn${pos === position ? ' primary' : ''}`, 'aria-pressed': pos === position, onClick: () => { setPos(position); setVisibleCount(rowCap); } }, slotName(position)))),
-                h('p', { className: 'tl-waiver-reference' }, league.phase === 'complete' ? 'Season complete. No points remain to play.' : concealed ? 'Compare possible years and completed games · each awarded player keeps one fixed year' : `Avg pts per completed game · W${league.currentWeek} game rating`),
+                h('div', { className: 'tl-waiver-tools' },
+                    h('div', { className: 'tl-waiver-search' },
+                        h('input', { ref: searchInput, type: 'text', inputMode: 'search', enterKeyHint: 'search', className: 'tl-input', placeholder: 'Search players', 'aria-label': 'Search free agents', value: query, onChange: e => { setQuery(e.target.value); setVisibleCount(rowCap); } }),
+                        showAvailability && h('button', { type: 'button', className: `tl-btn${thisWeekOnly ? ' primary' : ''}`, 'aria-pressed': thisWeekOnly, 'aria-label': `Plays W${league.currentWeek} · Recorded game this week`,
+                            onClick: () => { setThisWeekOnly(value => !value); setVisibleCount(rowCap); } }, `Plays W${league.currentWeek}`)),
+                    h('nav', { className: 'tl-waiver-filters', 'aria-label': 'Free agent positions' },
+                        ['ALL', ...positions].map(position => h('button', { key: position, className: `tl-btn${pos === position ? ' primary' : ''}`, 'aria-pressed': pos === position, onClick: () => { setPos(position); setVisibleCount(rowCap); } }, slotName(position)))),
+                    h('p', { className: 'tl-waiver-list-count', role: 'status' }, `${filtered.length.toLocaleString('en-US')} ${filtered.length === 1 ? 'player' : 'players'} · ${estimatedPreviews ? 'Est. points left' : 'Points left'} ↓`)),
                 (!logIndex || (league.settings.eraAdjusted && !eraFactors?.size)) && h('p', { className: 'tl-hint', role: 'status' }, 'Scoring data is unavailable. Point totals will appear when it loads.'),
                 shown.length === 0 ? h('p', { className: 'tl-empty' }, 'No players match these filters.') :
                     h('div', { className: 'tl-waiver-table-scroll' }, h('table', { className: 'tl-waiver-table' },
@@ -848,99 +875,97 @@
                             const selected = card.identity === targetIdentity;
                             const entry = waiverEntry(card);
                             const read = scoutingRead(league, entry, cards, logIndex, eraFactors, throughWeek);
-                            const repeatedEstimate = preview?.hiddenYear && preview.estimated && read.remainingEstimated
-                                && Number.isFinite(read.remainingPoints) && Number.isFinite(preview.remainingPoints) && fmt1(read.remainingPoints) === fmt1(preview.remainingPoints);
                             return h('tr', { key: card.identity, className: `tl-decision-row${selected ? ' is-selected' : ''}` },
                                 h('td', { className: 'tl-waiver-rank' }, index + 1),
-                                h('td', { className: 'tl-waiver-player' }, h('strong', null, card.name), h('small', { className: 'tl-waiver-edition' }, `${card.position} · ${concealed ? yearLabel(league, waiverEntry(card), cards, logIndex, eraFactors, throughWeek) : `${preview?.drawnSeason ?? '—'} season`}`),
-                                    h(PlayerSignals, { league, cards, entry, logIndex, eraFactors, throughWeek, read, omitRemaining: repeatedEstimate }),
+                                h('td', { className: 'tl-waiver-player' },
+                                    h('div', { className: 'tl-wire-read' },
+                                        h('button', { type: 'button', className: 'tl-wire-name', 'aria-label': `Explore ${card.name}'s history`, onClick: event => {
+                                            scoutTrigger.current = event.currentTarget;
+                                            setScoutChoice({ scope: currentClaimScope, identity: card.identity });
+                                        } }, h('strong', null, card.name), h('small', { className: 'tl-waiver-edition' }, `${card.position} · ${editionSummary(league, entry, cards, read)}${!concealed && preview?.drawnSeason ? ' season' : ''}`)),
+                                        h(PlayerSignals, { league, cards, entry, logIndex, eraFactors, throughWeek, read, omitRemaining: true })),
                                     h('div', { className: 'tl-waiver-mobile-totals' },
                                         h('span', { className: 'tl-waiver-mobile-scored', title: 'Visible completed Vault points · league scoring' }, h('b', null, previewPoints(read.points)), h('small', null, 'PTS')),
                                         h('small', { className: 'tl-waiver-mobile-points' }, previewPoints(preview?.remainingPoints) + (preview?.estimated ? ' est. pts left' : ' pts left')))),
                                 h('td', { className: 'tl-waiver-position' }, h('span', { className: `tl-pos-badge tl-pos-${card.position}` }, card.position)),
                                 h('td', { className: 'tl-waiver-points tabular', title: 'Visible completed Vault points · league scoring' }, previewPoints(read.points)),
                                 h('td', { className: 'tl-waiver-score tabular' }, previewPoints(preview?.remainingPoints), !concealed && h('small', null, `${previewPoints(preview?.totalPoints)} total`)),
-                                h('td', { className: 'tl-waiver-action' }, h('button', { className: `tl-btn${selected ? ' primary' : ''}`, disabled: !wireOpen || filing || Boolean(cancelling), 'aria-label': `${mine.some(claim => claim.addIdentity === card.identity) ? 'Review pending claim for' : 'Claim'} ${card.name}`, 'aria-pressed': selected, onClick: event => chooseTarget(card.identity, event) }, mine.some(claim => claim.addIdentity === card.identity) ? 'Pending' : '+ Claim')));
+                                h('td', { className: 'tl-waiver-action' }, h('button', { className: `tl-btn${selected ? ' primary' : ''}`, disabled: !wireOpen || filing || Boolean(cancelling), 'aria-label': `${mine.some(claim => claim.addIdentity === card.identity) ? 'Review pending claim for' : 'Claim'} ${card.name}`, 'aria-pressed': selected, onClick: event => chooseTarget(card.identity, event) }, mine.some(claim => claim.addIdentity === card.identity) ? 'Pending' : 'Claim')));
                         })))),
                 h('div', { className: 'tl-waiver-market-foot' }, h('span', null, `${shown.length} of ${filtered.length} shown`),
                     filtered.length > shown.length && h('button', { className: 'tl-btn', onClick: () => setVisibleCount(count => count + rowCap) }, 'Show more')),
-                h('details', { className: 'tl-waiver-scoring-help' }, h('summary', null, 'How player scores work'),
-                    h('p', null, concealed ? 'Avg pts / game uses completed games observed for this edition. Before an edition plays, the candidate-year archive provides a comparison. When only one year remains, it is identified.' : 'Avg pts / game uses completed Vault games in your league scoring, including games before acquisition. Stars rate the current game against that player’s historical season; they are not a probability.'),
-                    h('p', null, concealed ? 'Estimates use the visible game average or all possible years in the archive. Before any recorded games, the archive comparison uses reference scoring if league-scoring data is unavailable. Future games and availability remain unknown.' : estimatedPreviews
-                        ? `Estimated points left use the recorded-season average across W${league.currentWeek}–W${Engine.seasonEndWeek(league)}. Future weekly scores and availability stay sealed. Totals use your league scoring.`
-                        : `Points left cover W${league.currentWeek}–W${Engine.seasonEndWeek(league)}, if started each week. Totals use your league scoring${Engine.playoffCount(league) ? ' and include playoff weeks' : ''}.`))),
+                h('details', { className: 'tl-waiver-scoring-help' }, h('summary', null, 'Scoring & claim rules'),
+                    h('p', null, 'PPG counts completed games, including bench games and games before acquisition. Est. PPG uses the eligible archive until a game is recorded.'),
+                    h('p', null, estimatedPreviews ? 'Estimates use the unused games, this week’s availability and the Vault weeks left. Some games stay undrawn.'
+                        : `Points left cover weeks ${league.currentWeek}–${Engine.seasonEndWeek(league)} under league scoring.`),
+                    h('p', null, concealed ? 'A winning claim locks one year from the displayed decade. If only one year remains, it is identified.' : 'The displayed year locks on award. Unclaimed players refresh each week.'),
+                    h('p', null, faab ? 'Highest blind bid wins. Ties go to the lower-ranked team. Your equal bids run in filing order.' : 'Lower-ranked teams pick first.'))),
             h('aside', { className: 'tl-waiver-command' },
                 h('dialog', { ref: claimDialog, className: 'tl-action-dialog tl-waiver-claim', 'aria-label': 'Waiver claim', onCancel: event => { event.preventDefault(); closeClaim(); }, onClose: () => { setClaimOpen(false); focusClosedClaim(); } },
-                    h('header', { className: 'tl-action-dialog-head' }, h('h2', null, target ? 'Claim ' + target.name : 'Waiver claim'), h('button', { type: 'button', className: 'tl-btn', disabled: filing, onClick: closeClaim }, 'Close')),
-
-                    claimMessage ? h('p', { className: 'tl-acq-notice', role: 'status', 'aria-atomic': true }, claimMessage) : null,
-                    context && h('p', { className: 'tl-waiver-context tl-waiver-claim-context', role: 'status' }, claimContextMessage),
-                    h('p',{className:'tl-hint'},concealed ? 'A winning claim fixes one year from the displayed decade. If only one year remains, it is identified. The year stays with the player for the rest of this season.' : 'The displayed season is the one you receive if your claim wins. Editions refresh each waiver week.'),
-                    !wireOpen && h('div', { className: 'tl-feedrow caution' }, h('time', null, 'HOLD'), h('p', null, league.phase === 'draft' ? 'The wire opens after the first game day.' : league.phase === 'complete' ? 'Season complete — no more claims.' : 'Advance from the postgame recap to open waiver planning.')),
-                    benchCap <= 0 && h('div', { className: 'tl-feedrow caution' }, h('time', null, 'WARN'), h('p', null, 'No bench configured — choose a drop that opens an eligible starting slot.')),
-                    target ? h(React.Fragment, null,
-                        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0' } },
-                            h('span', { className: `tl-pos-badge tl-pos-${target.position}` }, target.position),
-                            h('span', { style: { flex: 1 } }, h('strong', { style: { display: 'block', fontSize: 12.5 } }, target.name), h('small', { style: { color: 'var(--text-muted)' } }, concealed ? yearLabel(league, waiverEntry(target), cards, logIndex, eraFactors, throughWeek) : `${targetPreview?.drawnSeason ?? '—'} SEASON`))),
-                        h(PlayerSignals, { league, cards, entry: waiverEntry(target), logIndex, eraFactors, throughWeek, className: 'tl-waiver-target-signals' }),
-                        concealed && h(HiddenYearResearch, { league, entry: waiverEntry(target), cards, logIndex, eraFactors, throughWeek }),
-                        h('div', { className: 'tl-waiver-preview' },
-                            h('div', null, h('small', null, targetPreview?.estimated ? 'Estimated points left · Vault season' : 'Points left · Vault season'), h('strong', null, previewPoints(targetPreview?.remainingPoints))),
-                            !concealed && h('div', null, h('small', null, league.settings.gameDeckVersion === 1 ? 'Recorded season total' : `W1–${Engine.seasonEndWeek(league)} total`), h('strong', null, previewPoints(targetPreview?.totalPoints))),
-                            h('div', null, h('small', null, 'Vault weeks left'), h('strong', null, Math.max(0, Engine.seasonEndWeek(league) - league.currentWeek + 1)))),
-                        h('p', { className: 'tl-hint' }, matchupLabel),
-                        h('fieldset', { className: 'tl-waiver-drop-list', disabled: filing || Boolean(cancelling) || alreadyClaimed },
-                            h('legend', null, mustDrop ? 'Choose a player to drop' : 'Choose a drop (optional)'),
-                            !mustDrop && h('button', { type: 'button', className: 'tl-waiver-drop-option', 'aria-pressed': !currentDropEntryId, onClick: () => chooseDrop('') }, 'Keep everyone · open slot'),
-                            dropOptions.map(entry => {
-                                const read = dropRead(entry);
-                                const eligible = Boolean(Engine.waiverLandingSlot(league, team, target.position, entry.entryId));
-                                return h('button', { key: entry.entryId, type: 'button', className: 'tl-waiver-drop-option' + (entry.entryId === currentDropEntryId ? ' is-selected' : ''),
-                                    'aria-label': 'Drop ' + entry.name, 'aria-pressed': entry.entryId === currentDropEntryId, disabled: !eligible, onClick: () => chooseDrop(entry.entryId) },
-                                    h('span', null, h('strong', null, entry.name), h('small', null, entry.position + ' · ' + (concealed ? yearLabel(league, entry, cards, logIndex, eraFactors, throughWeek) : entry.drawnSeason) + ' · ' + entry.slot)),
-                                    h('span', null, h('b', null, previewPoints(read.remaining)), h('small', null, 'Est. pts left · recent pace')),
-                                    h(PlayerSignals, { league, cards, entry, logIndex, eraFactors, throughWeek }),
-                                    !eligible && h('small', { className: 'tl-waiver-drop-ineligible' }, 'Does not open a matching slot'));
-                            })),
-                        h('p', { className: 'tl-hint' }, estimatedPreviews ? 'Roster estimates use completed-game pace; free-agent estimates use recorded-season average. Future NFL game assignments stay sealed.' : 'Roster estimates use completed-game pace. Free-agent points left use the remaining archive weeks.'),
-                        faab && h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 } },
-                            h('span', { className: 'tl-label' }, 'Bid'),
-                            h('span', { style: { color: 'var(--text-muted)' } }, '$'),
-                            h('input', {
-                                className: 'tl-input', type: 'number', 'aria-label': 'FAAB bid', min: 0, max: budgetAvailable, style: { width: 90 }, value: bidAmount, disabled: filing || Boolean(cancelling) || alreadyClaimed,
-                                onChange: (e) => setBidAmount(Math.max(0, Math.round(Number(e.target.value)) || 0)),
-                            }),
-                            h('span', { className: 'tabular', style: { color: 'var(--text-muted)', fontSize: 11 } }, `of $${budgetAvailable} available`)),
-                        target && landingSlot && h('p',{className:'tl-hint'},`If awarded: ${target.name} enters ${landingSlot}${dropEntry ? ', replacing '+dropEntry.name : ''}.`),
-                        alreadyClaimed && h('div', { className: 'tl-acq-problem' }, h('p', null, 'This claim is pending. To change its drop or bid, cancel it and file a new claim; the new claim receives a new filing position.'),
-                            h('button', { type: 'button', className: 'tl-btn', disabled: filing || Boolean(cancelling), onClick: () => cancelClaim(pendingTarget) }, cancelling === pendingTarget.claimId ? 'Cancelling…' : 'Cancel pending claim')),
+                    h('header', { className: 'tl-action-dialog-head' },
+                        h('div', { id: 'vault-claim-add' },
+                            h('h2', null, target ? `Add ${target.name}${landingSlot ? ' → ' + slotName(landingSlot) : ''}` : 'Waiver claim'),
+                            target && h('small', null, [target.position, editionSummary(league, waiverEntry(target), cards, targetRead), matchupLabel].filter(Boolean).join(' · '))),
+                        h('button', { type: 'button', className: 'tl-btn', disabled: filing, onClick: closeClaim }, 'Close')),
+                    target && h(React.Fragment, null,
+                        h('div', { className: 'tl-claim-body', key: target.identity },
+                            h('div', { className: 'tl-waiver-preview' },
+                                h(PlayerSignals, { league, cards, entry: waiverEntry(target), logIndex, eraFactors, throughWeek, read: targetRead, className: 'tl-waiver-target-signals' }),
+                                h('details', { className: 'tl-waiver-research' }, h('summary', null, concealed ? 'Year clues & game log' : 'Season totals'),
+                                    h('div', { className: 'tl-waiver-season-totals' },
+                                        h('span', null, `Vault weeks left · ${Math.max(0, Engine.seasonEndWeek(league) - league.currentWeek + 1)}`),
+                                        !concealed && h('span', null, `${estimatedPreviews ? 'Recorded season total' : 'Vault season total'} · ${previewPoints(targetPreview?.totalPoints)}`),
+                                        unusedPool(targetRead)),
+                                    concealed && h(HiddenYearResearch, { league, entry: waiverEntry(target), cards, logIndex, eraFactors, throughWeek }))),
+                            h('div', { className: 'tl-waiver-choices' },
+                                context && claimContextMessage && h('p', { className: 'tl-waiver-claim-context', role: 'status' }, claimContextMessage),
+                                !wireOpen && h('p', { className: 'tl-acq-problem' }, 'Claims are closed.'),
+                                alreadyClaimed && h('div', { className: 'tl-acq-problem' }, h('p', null, 'To change a filed claim, cancel and refile. The new claim gets a new filing position.'),
+                                    h('button', { type: 'button', className: 'tl-btn', disabled: filing || Boolean(cancelling), onClick: () => cancelClaim(pendingTarget) }, cancelling === pendingTarget.claimId ? 'Cancelling…' : 'Cancel pending claim')),
+                                h('fieldset', { className: 'tl-waiver-drop-list', disabled: filing || Boolean(cancelling) || alreadyClaimed },
+                                    h('legend', { id: 'vault-claim-choices' }, alreadyClaimed ? 'Filed drop' : mustDrop ? 'Drop a player' : 'Optional drop'),
+                                    !mustDrop && !alreadyClaimed && h('button', { type: 'button', className: 'tl-waiver-drop-option', 'aria-pressed': !currentDropEntryId, onClick: () => chooseDrop('') }, 'Keep everyone'),
+                                    dropOptions.filter(({ entry }) => !alreadyClaimed || entry.entryId === currentDropEntryId).map(({ entry, read, slot }) =>
+                                        h('button', { key: entry.entryId, type: 'button', className: 'tl-waiver-drop-option' + (entry.entryId === currentDropEntryId ? ' is-selected' : ''),
+                                            'aria-label': 'Drop ' + entry.name, 'aria-pressed': entry.entryId === currentDropEntryId, disabled: !slot, onClick: () => chooseDrop(entry.entryId) },
+                                            h('span', { className: 'tl-drop-player' }, h('strong', null, entry.name),
+                                                h('small', null, [entry.position, editionSummary(league, entry, cards, read), entry.position !== entry.slot ? slotName(entry.slot) : null].filter(Boolean).join(' · '))),
+                                            h(PlayerSignals, { league, cards, entry, logIndex, eraFactors, throughWeek, read }),
+                                            !slot && h('small', { className: 'tl-waiver-drop-ineligible' }, Engine.waiverDropProblem(league, team, target.position, entry.entryId) ? 'Quarterback limit' : 'No matching slot')))))),
                         h('div', { className: 'tl-waiver-submit' },
-                            !alreadyClaimed && claimProblem && h('p', { className: 'tl-acq-problem tl-claim-submit-problem', id: 'vault-claim-problem', role: 'status' }, claimProblem),
-                            h('small', { role: 'status' }, dropEntry ? 'Add ' + target.name + ' · Drop ' + dropEntry.name : mustDrop ? 'Choose a compatible player to drop' : 'Add ' + target.name + ' · Keep your roster'),
-                            lastFiled.current === filedKey || alreadyClaimed
-                                ? h('button', { type: 'button', className: 'tl-btn primary', disabled: filing || Boolean(cancelling), onClick: reviewPending }, 'Review pending claims')
-                                : h('button', { className: 'tl-btn primary', disabled: !canFile, 'aria-describedby': claimProblem ? 'vault-claim-problem' : undefined, onClick: fileClaim }, filing ? 'FILING…' : '⚖ FILE CLAIM')))
-                        : null,
-                    h('p', { className: 'tl-hint', style: { marginTop: 8 } }, faab ? 'Blind bid — highest offer wins; ties break by worst record.' : 'Processing order: reverse standings — worst record first.')),
-                h('section', { className: 'tl-card tl-pending-claims', ref: pendingRef, tabIndex: -1, 'aria-label': 'Your pending claims' },
-                    h('div', { className: 'tl-card-title' }, h('span', null, 'Pending claims'), h('small', null, mine.length ? `${mine.length} pending · Your desk` : 'Your desk')),
+                            claimMessage && h('p', { className: 'tl-acq-notice', role: 'status', 'aria-atomic': true }, claimMessage),
+                            !alreadyClaimed && !chooseFirstDrop && claimProblem && h('p', { className: 'tl-acq-problem tl-claim-submit-problem', id: 'vault-claim-problem', role: 'status' }, claimProblem),
+                            h('div', { className: 'tl-claim-effect', id: 'vault-claim-effect', role: 'status' },
+                                dropEntry ? `Drop ${dropEntry.name}` : mustDrop ? null : 'Keep everyone',
+                                faab && h('span', null, alreadyClaimed ? `$${budgetAvailable} available` : invalidBid || overBudget ? `$${budgetAvailable} max` : `$${budgetAvailable - bidAmount} left`)),
+                            h('div', { className: 'tl-claim-actions' },
+                                faab && h('label', { className: 'tl-waiver-bid' }, alreadyClaimed ? 'Held $' : 'Bid $',
+                                    h('input', { className: 'tl-input', type: 'number', inputMode: 'numeric', 'aria-label': 'FAAB bid', min: 0, step: 1,
+                                        max: alreadyClaimed ? undefined : budgetAvailable, value: bidAmount, disabled: filing || Boolean(cancelling) || alreadyClaimed,
+                                        'aria-invalid': invalidBid || overBudget, 'aria-describedby': invalidBid || overBudget ? 'vault-claim-problem' : 'vault-claim-effect',
+                                        onChange: e => setBidAmount(e.target.value === '' ? '' : Number(e.target.value)) })),
+                                lastFiled.current === filedKey || alreadyClaimed
+                                    ? h('button', { type: 'button', className: 'tl-btn primary', disabled: filing || Boolean(cancelling), onClick: reviewPending }, 'Review pending claims')
+                                    : h('button', { type: 'button', className: 'tl-btn primary', disabled: !canFile, 'aria-describedby': chooseFirstDrop ? 'vault-claim-choices' : claimProblem ? 'vault-claim-problem' : 'vault-claim-add vault-claim-effect', onClick: fileClaim }, filing ? 'Filing…' : 'File claim'))))),
+                (mine.length > 0 || claimMessage) && h('section', { className: 'tl-card tl-pending-claims', ref: pendingRef, tabIndex: -1, 'aria-label': 'Your pending claims' },
+                    h('div', { className: 'tl-card-title' }, h('span', null, `Your claims · ${mine.length}`)),
                     !claimOpen && claimMessage && h('p', { className: 'tl-acq-notice', role: 'status', 'aria-atomic': true }, claimMessage),
                     mine.length ? h(React.Fragment, null,
-                        h('p', { className: 'tl-acq-help' }, faab ? `Your claims run by highest bid, then filing order. $${budgetReserved} reserved · $${budgetAvailable} available. Ties between managers use reverse standings.` : 'Your claims run in filing order within your reverse-standings priority.'),
+                        h('p', { className: 'tl-acq-help' }, faab ? `$${budgetReserved} reserved · $${budgetAvailable} available` : 'Filing order'),
                         h('ol', { className: 'tl-pending-claim-list' }, mine.map((claim, index) => {
                             const drop = team.roster.find((e) => e.entryId === claim.dropEntryId);
                             const sharesDrop = claim.dropEntryId && mine.some(other => other.claimId !== claim.claimId && other.dropEntryId === claim.dropEntryId);
-                            const destination = Engine.waiverLandingSlot(league, team, claim.addPosition, claim.dropEntryId);
+                            const destination = arrival(claim.addPosition, claim.dropEntryId);
                             return h('li', { key: claim.claimId, className: 'tl-pending-claim' },
                                 h('div', null, h('small', null, `${index + 1} · W${claim.week}${faab ? ` · $${claim.bidAmount ?? 0} reserved` : ''}`), h('strong', null, `Add ${claim.addName} · ${claim.addPosition}`),
                                     h('span', null, claim.dropEntryId ? `Drop ${drop?.name || 'player no longer on roster'}` : 'Keep everyone'),
                                     destination && h('span', null, `If awarded now: enters ${slotName(destination)}`),
                                     sharesDrop && h('p', { className: 'tl-acq-help' }, 'Shared drop: only the first successful claim using this player can land. Later claims need that player to remain on your roster.')),
                                 h('div', { className: 'tl-pending-claim-actions' },
-                                    h('button', { type: 'button', className: 'tl-btn', disabled: filing || Boolean(cancelling), onClick: event => chooseTarget(claim.addIdentity, event) }, 'Review pending claim'),
+                                    h('button', { type: 'button', className: 'tl-btn', disabled: filing || Boolean(cancelling), 'aria-label': 'Review pending claim', onClick: event => chooseTarget(claim.addIdentity, event) }, 'Review'),
                                     h('button', { type: 'button', className: 'tl-btn', disabled: filing || Boolean(cancelling), 'aria-label': `Cancel claim for ${claim.addName}`, onClick: () => cancelClaim(claim) }, cancelling === claim.claimId ? 'Cancelling…' : 'Cancel')));
-                        })), h('p', { className: 'tl-acq-help' }, 'Players and open slots are checked again as each claim runs. A filed claim is not a guaranteed addition.'))
-                        : h('p', { className: 'tl-empty' }, 'No claims on file from your desk.')),
+                        })), h('p', { className: 'tl-acq-help' }, 'Each award depends on the roster and open slots at processing time.'))
+                        : h('p', { className: 'tl-empty' }, 'No pending claims.')),
                 h(WaiverBatchReceipt, { league, team, onNavigate }),
                 team.manager === 'ai' && h(GmProfile, { team, title: 'GM profile' }))));
     }
@@ -1278,7 +1303,7 @@
             !team
                 ? h('div', { className: 'tl-card' }, h('p', { className: 'tl-empty' }, 'Join a manager seat to open your roster.'))
                 : section === 'roster' ? h(RosterSection, { key: team.teamId, league, cards, archiveCards, team, apply, logIndex, eraFactors, onBrowseWaivers, throughWeek, onStats, onNavigate, onlineMeta, onReopenPlanning })
-                    : section === 'waivers' ? h(WaiversSection, { key: team.teamId, league, cards, team, standings, apply, waiverSlot, waiverContext, onClearWaiverContext, logIndex, eraFactors, throughWeek, onNavigate })
+                    : section === 'waivers' ? h(WaiversSection, { key: team.teamId, league, cards, archiveCards, team, standings, apply, waiverSlot, waiverContext, onClearWaiverContext, logIndex, eraFactors, throughWeek, onNavigate })
                         : section === 'trades' ? h(TradesSection, { key: team.teamId, league, cards, team, apply, logIndex, eraFactors, throughWeek, onNavigate, tradeRequest })
                             : h(AchievementsSection, { key: team.teamId, league, team }));
     }

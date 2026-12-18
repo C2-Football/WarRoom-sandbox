@@ -102,13 +102,13 @@ async function fileClaim(page,target,drop,bid,{capture=false}={}){
         await shot(page,'claim-decision',true);await textScale(page,1.25);
         assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Enlarged modal has no horizontal overflow');
         await touchTarget(dialog.getByRole('button',{name:'Close',exact:true}));await phoneShot(page,'claim-enlarged-close');
-        await touchTarget(dialog.getByRole('button',{name:'⚖ FILE CLAIM',exact:true}));await phoneShot(page,'claim-enlarged-submit');
+        await touchTarget(dialog.getByRole('button',{name:'File claim',exact:true}));await phoneShot(page,'claim-enlarged-submit');
         await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
         assert.equal(await page.getByRole('button',{name:'Claim '+target,exact:true}).evaluate(el=>el===document.activeElement),true,'Native Escape restores focus to the target');
         await textScale(page,1);dialog=await buildClaim(page,target,drop,bid);
         evidence.checks.push('At125% text the claim modal fits without horizontal overflow, Close and submit remain44px touch targets; native Escape closes and returns focus to the selected player');
     }
-    await dialog.getByRole('button',{name:'⚖ FILE CLAIM',exact:true}).evaluate(el=>{el.click();el.click();});
+    await dialog.getByRole('button',{name:'File claim',exact:true}).evaluate(el=>{el.click();el.click();});
     await page.waitForFunction(target=>{const p=JSON.parse(localStorage.getItem('wr-time-league-ui-v1'));return App.TimeLeagueStorage.decode(localStorage.getItem(App.TimeLeagueTypes.timeLeagueStorageKey(p.leagueId))).pendingClaims.some(c=>c.addName===target);},target);
     assert.match(await dialog.innerText(),/Claim filed for/);
     await dialog.getByRole('button',{name:'Review pending claims',exact:true}).click();await dialog.waitFor({state:'hidden'});
@@ -119,15 +119,15 @@ async function runWaivers(page){await tab(page,'WAIVERS');await page.locator('.t
 async function preflight(){
     const{ctx,page,fixture}=await open('cap','waivers');const team=fixture.teams[0],bench=team.roster.find(e=>e.slot==='BN'),qb=team.roster.find(e=>e.slot==='QB'),target=E.freeAgents(fixture,data.cards).find(c=>c.position==='QB');
     await tab(page,'WAIVERS');await page.getByRole('textbox',{name:'Search free agents',exact:true}).fill(target.name);await page.getByRole('button',{name:'Claim '+target.name,exact:true}).click();const dialog=page.getByRole('dialog',{name:'Waiver claim',exact:true});
-    assert.match(await dialog.innerText(),/Quarterback limit reached/);await dialog.getByRole('button',{name:'Drop '+bench.name,exact:true}).click();assert.match(await dialog.innerText(),/Quarterback limit reached/);assert.equal(await dialog.getByRole('button',{name:'⚖ FILE CLAIM',exact:true}).isDisabled(),true);await shot(page,'quarterback-cap-reason',true);
-    await dialog.getByRole('button',{name:'Drop '+qb.name,exact:true}).click();assert.equal(await dialog.getByRole('button',{name:'⚖ FILE CLAIM',exact:true}).isEnabled(),true);await dialog.getByRole('button',{name:'Close',exact:true}).click();assert.deepEqual((await state(page)).teams,fixture.teams);
+    assert.match(await dialog.innerText(),/Quarterback limit reached/);await dialog.getByRole('button',{name:'Drop '+bench.name,exact:true}).click();assert.match(await dialog.innerText(),/Quarterback limit reached/);assert.equal(await dialog.getByRole('button',{name:'File claim',exact:true}).isDisabled(),true);await shot(page,'quarterback-cap-reason',true);
+    await dialog.getByRole('button',{name:'Drop '+qb.name,exact:true}).click();assert.equal(await dialog.getByRole('button',{name:'File claim',exact:true}).isEnabled(),true);await dialog.getByRole('button',{name:'Close',exact:true}).click();assert.deepEqual((await state(page)).teams,fixture.teams);
     evidence.checks.push('A current QB-cap conflict names the limit and prevents filing after a non-QB drop is selected; choosing the actual QB replacement permits the same claim without moving anyone while browsing');await ctx.close();
 }
 async function waivers(){
     const{ctx,page,fixture}=await open('waivers','waivers');const t1=fixture.teams[0],t2=fixture.teams[1],drop1=t1.roster.find(e=>e.slot==='BN'),drop2=t2.roster.find(e=>e.slot==='BN'),pool=E.freeAgents(fixture,data.cards).filter(c=>c.position==='RB'),a=pool[0],b=pool[1];
     await fileClaim(page,a.name,drop1.name,7,{capture:true});const first=(await state(page)).pendingClaims[0];assert.equal((await state(page)).teams[0].faabRemaining,100);
-    let dialog=await buildClaim(page,b.name,drop1.name,94);assert.equal(await dialog.getByRole('button',{name:'⚖ FILE CLAIM',exact:true}).isDisabled(),true);assert.match(await dialog.innerText(),/budget after pending bids are reserved/);
-    await dialog.getByRole('spinbutton',{name:'FAAB bid',exact:true}).fill('90');await dialog.getByRole('button',{name:'⚖ FILE CLAIM',exact:true}).click();await dialog.getByRole('button',{name:'Review pending claims',exact:true}).click();
+    let dialog=await buildClaim(page,b.name,drop1.name,94);assert.equal(await dialog.getByRole('button',{name:'File claim',exact:true}).isDisabled(),true);assert.match(await dialog.innerText(),/budget after pending bids are reserved/);
+    await dialog.getByRole('spinbutton',{name:'FAAB bid',exact:true}).fill('90');await dialog.getByRole('button',{name:'File claim',exact:true}).click();await dialog.getByRole('button',{name:'Review pending claims',exact:true}).click();
     const pending=page.getByRole('region',{name:'Your pending claims',exact:true});assert.match(await pending.innerText(),/\$97 reserved · \$3 available/);assert.match(await pending.innerText(),/Shared drop:/);assert.match(await pending.locator('.tl-pending-claim').first().innerText(),new RegExp(b.name));await shot(page,'pending-order-reservation',true);await textScale(page,1.25);await touchTarget(page.getByRole('button',{name:'Cancel claim for '+b.name,exact:true}));await phoneShot(page,'pending-enlarged-text');await textScale(page,1);
     await cancel(page,b.name);assert.equal((await state(page)).pendingClaims.length,1);assert.match(await pending.innerText(),/\$7 reserved · \$93 available/);
     const stale=await ctx.newPage();stale.setDefaultTimeout(30000);await stale.goto(base+'/?vault=1',{waitUntil:'domcontentloaded'});await ready(stale);await tab(stale,'WAIVERS');
@@ -144,7 +144,7 @@ async function shared(){
 }
 async function chooseTrade(page,fromName,toName){await tab(page,'TRADES');await page.getByRole('button',{name:'Trade builder',exact:true}).click();await page.getByRole('checkbox',{name:'Select '+fromName,exact:true}).check();await page.getByRole('checkbox',{name:'Select '+toName,exact:true}).check();}
 async function sendTrade(page){const sendButton=page.getByRole('button',{name:'Send offer',exact:true});await touchTarget(sendButton);await sendButton.evaluate(el=>{el.click();el.click();});await page.getByText('Offer sent. Follow the response in your inbox.',{exact:true}).waitFor();}
-async function repair(page,id){await tab(page,'ROSTER');await manager(page,id);const fill=page.getByRole('button',{name:'Fill empty slots',exact:true});if(await fill.isEnabled())await fill.click();}
+async function repair(page,id){await tab(page,'ROSTER');await manager(page,id);const fill=page.getByRole('button',{name:'Fill empty slots',exact:true});if(await fill.count()&&await fill.isEnabled())await fill.click();}
 async function trade(){
     const{ctx,page,fixture}=await open('trades'),give=fixture.teams[0].roster.find(e=>e.slot==='RB'),receive=fixture.teams[1].roster.find(e=>e.slot==='RB');
     await chooseTrade(page,give.name,receive.name);await page.getByRole('textbox',{name:'Trade offer note',exact:true}).fill('QA local exchange');await shot(page,'trade-confirm',true);await sendTrade(page);

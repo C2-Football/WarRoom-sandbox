@@ -460,9 +460,6 @@
 
 /* Market explorer and waiver command desk. */
 .tl-waiver-edition { display:block; margin-top:4px; color:#aabbd5; font-size:10px; }
-.tl-waiver-preview { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; padding:12px 0; margin-bottom:10px; border-bottom:1px solid #39475e; }
-.tl-waiver-preview small { display:block; color:#aabbd5; font-size:10px; line-height:1.4; }
-.tl-waiver-preview strong { display:block; margin-top:5px; color:#87efcf; font:700 22px/1.2 var(--font-title); font-variant-numeric:tabular-nums; }
 .tl-waiver-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px;padding:15px 18px;border:1px solid #39475e;border-radius:12px;background:#1b263b}.tl-waiver-heading h2{font-size:20px;margin:5px 0 0}.tl-waiver-layout{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(300px,1fr);gap:16px;align-items:start}.tl-waiver-layout>*{min-width:0}.tl-waiver-command{position:sticky;top:16px}.tl-waiver-search{display:flex;align-items:center;gap:12px}.tl-waiver-search .tl-input{min-width:0;flex:1}.tl-waiver-search>span{font-size:9px;white-space:nowrap}.tl-waiver-filters{display:flex;gap:5px;flex-wrap:wrap;margin-top:12px;padding-bottom:12px;border-bottom:1px solid #334259}.tl-waiver-filters .tl-btn{min-height:34px;padding:6px 11px;font-size:10px}.tl-waiver-reference{font-size:11px;color:#9cafc6;line-height:1.5;margin:10px 0 14px}.tl-waiver-table-scroll{overflow:auto;max-height:570px;scrollbar-gutter:stable}.tl-waiver-table{width:100%;border-collapse:collapse;font-size:12px}.tl-waiver-table th{position:sticky;top:0;z-index:1;background:#2a354a;color:#b6c9e3;font:9px var(--font-mono,monospace);letter-spacing:.04em;text-align:left;padding:12px 8px;white-space:nowrap}.tl-waiver-table td{padding:10px 8px;border-bottom:1px solid #2c394e}.tl-waiver-table tr:hover{background:rgba(169,203,255,.05)}.tl-waiver-table tr.is-selected{background:rgba(138,240,207,.11);box-shadow:inset 3px 0 #8af0cf}.tl-waiver-table td strong{font-size:12px}.tl-waiver-table .tl-btn{font-size:10px;min-height:34px;padding:6px 9px;white-space:nowrap}.tl-waiver-rank{color:#91a3bc;font:10px var(--font-mono,monospace)}.tl-waiver-years{color:#9cafc6;font-size:10px;white-space:nowrap}.tl-waiver-score{color:#f7dc82;text-align:right;font-size:13px}.tl-waiver-score small{display:block;color:#9cafc6;font-size:9px;margin-top:4px}.tl-waiver-table th:nth-child(5){text-align:right}.tl-waiver-market-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;font-size:11px;color:#9cafc6}.tl-waiver-claim{border-top:3px solid #8af0cf!important}.tl-waiver-claim>.tl-btn.primary{width:100%;min-height:42px}.tl-waiver-claim .tl-select{width:100%;min-width:0;font-size:11px}.tl-waiver-command .tl-card-title{flex-wrap:wrap;gap:5px}.tl-waiver-command .tl-card-title small{font-size:9px}.tl-waiver-command .tl-tbl{font-size:11px;table-layout:fixed;width:100%}.tl-waiver-command .tl-tbl td{overflow-wrap:anywhere}.tl-waiver-command .tl-tbl .tl-btn{padding:5px;font-size:9px}.tl-waiver-desk :focus-visible{outline:2px solid #8af0cf;outline-offset:3px}
 @media(max-width:1100px){.tl-waiver-layout{grid-template-columns:minmax(0,1fr)}.tl-waiver-command{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.tl-waiver-command>div:first-child{grid-column:1/-1}.tl-waiver-table-scroll{max-height:440px}}
 @media(max-width:650px){.tl-waiver-heading{align-items:flex-start;flex-direction:column;padding:14px}.tl-waiver-heading h2{font-size:18px}.tl-waiver-search{flex-wrap:wrap}.tl-waiver-search .tl-input{flex-basis:100%}.tl-waiver-command{display:block}.tl-waiver-table th,.tl-waiver-table td{padding:9px 5px}.tl-waiver-table th:nth-child(4),.tl-waiver-table td:nth-child(4){display:none}.tl-waiver-table td strong{font-size:11px}.tl-waiver-table .tl-btn{font-size:9px;padding:6px;min-height:40px}.tl-waiver-filters .tl-btn{min-height:40px}.tl-waiver-table th{font-size:8px}.tl-waiver-table-scroll{max-height:400px}}
@@ -553,22 +550,12 @@
 .tl-stats-team-link { display:block; border:0; background:none; padding:5px 0; color:#8af0cf; font-size:11px; text-align:left; white-space:normal; cursor:pointer; min-height:32px; }
 .tl-profile-roster-row { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; padding:10px 0; border-bottom:1px solid #35445c; font-size:13px; }
 .tl-profile-roster-row span { color:#acbdd4; }
-.tl-waiver-drop-list { border:0; padding:0; margin:16px 0; min-width:0; display:grid; gap:8px; }
-.tl-waiver-drop-list legend { padding:0 0 10px; font-weight:700; }
-.tl-waiver-drop-option { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(90px,.7fr); gap:8px 14px; padding:12px; width:100%; text-align:left; border:1px solid #4a5d7b; border-radius:10px; background:#26354e; color:#e3edfc; cursor:pointer; }
-.tl-waiver-drop-option > span:last-child { grid-column:1/-1; }
-.tl-waiver-drop-option small { display:block; margin-top:4px; color:#b2c1d7; font-size:11px; }
-.tl-waiver-drop-option[aria-pressed="true"] { border-color:#8af0cf; background:#234840; }
-.tl-waiver-drop-option:disabled { opacity:.5; cursor:not-allowed; }
-.tl-waiver-submit { position:sticky; bottom:-18px; padding:10px 0; background:#1c2940; border-top:1px solid #50617c; }
-.tl-waiver-submit small { display:block; margin-bottom:8px; font-size:12px; line-height:1.4; }
-.tl-waiver-submit .tl-btn.primary { width:100%; min-height:48px; }
 .tl-waiver-mobile-points { display:none; }
 .tl-team-profile-dialog .tl-command-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
 .tl-team-profile-dialog .tl-command-metric { padding:8px; }
 .tl-team-profile-dialog .tl-command-intel { margin-top:0!important; }
 @media(max-width:650px) { .tl-waiver-mobile-points { display:block; color:#f7dc82; margin-top:5px; font-size:10px; } }
-@media(max-width:600px) { .tl-action-dialog { width:calc(100vw - 16px); padding:14px; max-height:calc(100dvh - 24px); } .tl-action-dialog-head { top:-14px; } .tl-waiver-submit { bottom:-14px; } }
+@media(max-width:600px) { .tl-action-dialog { width:calc(100vw - 16px); padding:14px; max-height:calc(100dvh - 24px); } .tl-action-dialog-head { top:-14px; } }
 
 /* The final whistle leads to a dedicated recap before rollover. */
 .tl-recap-heading { margin-bottom:18px; }

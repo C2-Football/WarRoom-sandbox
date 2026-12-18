@@ -17,7 +17,7 @@
     } = App.TimeLeagueRoster;
     const {
         buildRoundRobinSchedule, eraFactorFor, isStarterSlot, scoreStatLine, REFERENCE_EXTENDED_SCORING,
-        resolveGameLog, factorsFor, sourceGames, editionKey,
+        resolveGameLog, factorsFor,
     } = App.TimeLeagueSeason;
 
     const round2 = (value) => Math.round(value * 100) / 100;
