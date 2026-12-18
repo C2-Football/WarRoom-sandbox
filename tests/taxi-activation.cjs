@@ -353,3 +353,38 @@ test('Use one fresh, uninterrupted submitted lineup for active swaps and taxi ca
         assert.equal(loaded.taxi?.candidates?.length || 0,0);
     }
 });
+
+test('Withdraw outdated permissions when any current copy changes',()=>{
+    const f=fixture();
+    f.roster.owner_id='other';f.roster.co_owners=['mine'];
+    const selected=[...f.league.rosters];
+    f.yes({rosters:selected});
+    for(const change of [{co_owners:[]},{locked:1},{settings:{locked:true}},{taxi:[]},{players:['passer']}]){
+        f.league.rosters[0]={...f.roster,...change};
+        f.no({rosters:selected});
+    }
+    f.league.rosters[0]=f.roster;
+    f.state.leagues=[{...f.league,settings:{...f.league.settings,taxi_locked:true}}];
+    f.no();
+    f.state.leagues=[];
+    f.no({skin:{type:'redraft',phase:'in_season'}});
+    delete f.league.rosters;
+    f.no();
+});
+
+test('A rendered preview cannot outlive team access or a new roster lock',()=>{
+    const f=fixture();
+    const instant=Date.now();
+    const read=f.run({now:instant,gamesUpdatedAt:instant,games:f.games.map(g=>({...g,kickoff:new Date(instant+3600000).toISOString()}))});
+    assert.equal(read.status,'ready');
+    const current=()=>f.api.currentTaxi(read,f.league,f.roster,6);
+    assert.equal(current(),true);
+    f.state.rosters=[{...f.roster,locked:true},f.rival];
+    assert.equal(current(),false);
+    f.state.rosters=undefined;
+    f.state.user.user_id='new-owner';
+    assert.equal(current(),false);
+    f.state.user.user_id='mine';
+    f.roster.taxi=[];
+    assert.equal(current(),false);
+});

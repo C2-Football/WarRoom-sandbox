@@ -344,6 +344,58 @@
             form, displaced, changes, benched };
     }
 
+    const taxiProofs = new WeakMap();
+    // All available copies of this league must still grant access. A
+    // previously selected roster cannot override a newer lock or team owner.
+    function taxiAuthority(league,roster,user,additional) {
+        const state=root.S || {}, id=idOf(league), settings=league.settings || {};
+        const active=String(state.currentLeagueId)===id;
+        const snapshots=[league,...(active ? [state.league,...(Array.isArray(state.leagues)?state.leagues:[])]
+            .filter(l=>l && l!==league && idOf(l)===id) : [])];
+        const blocked=n=>n===true || number(n)===1;
+        const lists=new Set();
+        if (additional!=null) lists.add(additional);
+        if (active && state.rosters!=null) lists.add(state.rosters);
+        for (const copy of snapshots) {
+            const rules=copy.settings || {};
+            if (copy.season!=null && String(copy.season)!==String(league.season)
+                || copy.status && ['complete','offseason','pre_draft','drafting','post_season'].includes(copy.status)
+                || [rules.taxi_locked,rules.disable_taxi_activations,rules.best_ball].some(blocked)
+                || ['type','taxi_slots','taxi_years'].some(k=>rules[k]!=null && settings[k]!=null && String(rules[k])!==String(settings[k]))
+                || copy.roster_positions && JSON.stringify(copy.roster_positions)!==JSON.stringify(league.roster_positions)
+                || ['locked_players','protected_players'].some(k=>copy[k]!=null && (!Array.isArray(copy[k])
+                    || copy[k].some(pid=>ids(roster.players).includes(String(pid)) && !ids(league[k]).includes(String(pid)))))) return null;
+            if (copy.rosters!=null) lists.add(copy.rosters);
+        }
+        if (!lists.size || !user || !roster?.roster_id) return null;
+        const shape=r=>{
+            const keys=['players','taxi','ir','reserve','locked_players','protected_players','co_owners'];
+            if (!Array.isArray(r?.players) || blocked(r.locked) || blocked(r.settings?.locked)
+                || keys.some(k=>r[k]!=null && (!Array.isArray(r[k]) || ids(r[k]).length!==r[k].length))) return null;
+            return JSON.stringify([String(r.roster_id),String(r.owner_id),...keys.map(k=>ids(r[k]).sort())]);
+        };
+        const key=shape(roster);
+        if (!key) return null;
+        for (const rosters of lists) {
+            if (!Array.isArray(rosters) || !rosters.length || rosters.some(r=>!Array.isArray(r?.players)
+                || ['taxi','ir','reserve'].some(k=>r[k]!=null && !Array.isArray(r[k])))) return null;
+            const mine=rosters.filter(r=>String(r.roster_id)===String(roster.roster_id));
+            if (mine.length!==1 || shape(mine[0])!==key) return null;
+            const verified=App.RecommendationEligibility?.check?.({...league,rosters},roster,'ownership');
+            if (verified && !verified.ok) return null;
+        }
+        return JSON.stringify([id,league.season,league.status,String(user),key,roster.starters,league.locked_players,
+            league.protected_players,league.roster_positions,league.scoring_settings,settings]);
+    }
+    function currentTaxi(taxi,league,roster,week) {
+        const state=root.S || {}, proof=taxiProofs.get(taxi);
+        if (!proof || !league || !roster || Number(week)!==Number(taxi.week) || taxi.expiresAt<=Date.now()
+            || state.currentLeagueId && String(state.currentLeagueId)!==idOf(league)
+            || state.myRosterId!=null && String(state.myRosterId)!==String(roster.roster_id)) return false;
+        try { return proof===taxiAuthority(league,roster,state.user?.user_id); }
+        catch (_) { return false; }
+    }
+
     function taxiAdvice(input, slots, startIds, now) {
         const { roster, league, week, skin, players } = input, state = root.S || {};
         const empty = (reason = null, status = 'empty') => ({ status, reason, week, candidates:[] });
@@ -352,7 +404,8 @@
         const type = App.LeagueSkin?.build?.({league})?.type || skin?.type || ({1:'keeper',2:'dynasty'})[settings.type];
         const scheduleWeek = number(state.nflState?.display_week || state.nflState?.week || state.currentWeek);
         const endWeek = number(settings.playoff_end_week || settings.end_week);
-        if (!['dynasty','keeper','empire'].includes(type) || Number(settings.type) === 3 || skin?.features?.showTaxi === false
+        if (!['dynasty','keeper','empire'].includes(type) || skin?.type && !['dynasty','keeper','empire'].includes(skin.type)
+            || settings.type!=null && ![1,2].includes(Number(settings.type)) || skin?.features?.showTaxi === false
             || settings.best_ball === true || App.Chopped?.isChopped?.(league) || ['complete','offseason','pre_draft','drafting','post_season'].includes(league.status)
             || skin?.phase && skin.phase !== 'in_season' || ['pre','post'].includes(state.nflState?.season_type)
             || input.basis !== 'projected' || week !== input.currentWeek || input.isPro === false
@@ -391,16 +444,8 @@
             || startIds.some((pid,i)=>pid && (!owned.has(pid) || taxi.has(pid) || reserve.has(pid)
                 || !players[pid]?.position || players[pid].fantasy_positions != null && !Array.isArray(players[pid].fantasy_positions)
                 || !eligiblePlayer(players[pid],slots[i].eligible)))) return empty('Check roster capacity and player assignments.','unavailable');
-        const rosters = input.rosters || league.rosters || (String(state.currentLeagueId) === id ? state.rosters : null);
-        if (rosters) {
-            const same = (left,right) => JSON.stringify(ids(left).sort()) === JSON.stringify(ids(right).sort());
-            const mine = Array.isArray(rosters) && rosters.find(r=>String(r?.roster_id) === String(roster.roster_id));
-            if (!mine || rosters.some(r => !r || !Array.isArray(r.players) || ['taxi','ir','reserve'].some(k => r[k] != null && !Array.isArray(r[k])))
-                || String(mine.owner_id) !== String(roster.owner_id) || !['players','taxi','ir','reserve','locked_players','protected_players']
-                .every(key=> !malformed(mine[key]) && same(roster[key],mine[key]))) return empty('Roster data changed.','unavailable');
-            const verified = App.RecommendationEligibility?.check?.({...league,rosters},roster,'ownership');
-            if (verified && !verified.ok) return empty(verified.reason,'unavailable');
-        }
+        const proof=taxiAuthority(league,roster,user,input.rosters);
+        if (!proof) return empty('Roster or taxi eligibility changed.','unavailable');
         const args = { ...input };
         if (!args.projectionsByPid) {
             // Reuse a fresh weekly projection cache without starting a separate fetch.
@@ -440,7 +485,9 @@
         // Do not keep a promotion on screen once the lock boundary moves.
         const kickoffs = input.games.map(game=>Date.parse(game?.kickoff)).filter(at=>at>now);
         const expiresAt = Math.min(number(input.gamesUpdatedAt)+90000, number(policy.activationDeadlineMs) ?? Infinity, ...kickoffs);
-        return { status:candidates.length ? 'ready':'empty', reason:null, week, candidates, expiresAt };
+        const preview={ status:candidates.length ? 'ready':'empty', reason:null, week, candidates, expiresAt };
+        if (candidates.length) taxiProofs.set(preview,proof);
+        return preview;
     }
 
     function evaluate(input) { return compareLineup(input, false); }
@@ -621,7 +668,7 @@
         }
         return evaluate(args);
     }
-    const api = { evaluate, evaluateTaxi, load, scope, normSlot, slotEligibility, eligiblePlayer, selectPlan };
+    const api = { evaluate, evaluateTaxi, currentTaxi, load, scope, normSlot, slotEligibility, eligiblePlayer, selectPlan };
     App.RosterLineupLens = api;
     root.WR = root.WR || {}; root.WR.RosterLineupLens = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

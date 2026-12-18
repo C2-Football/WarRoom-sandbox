@@ -33,6 +33,7 @@
             return () => { window.clearTimeout(timeout); document.removeEventListener('visibilitychange', check); };
         }, [expires]);
         if (taxi?.status !== 'ready' || (expires && expires <= Date.now()) || !activeLeague(league)
+            || !window.App?.RosterLineupLens?.currentTaxi?.(taxi,league,roster,week)
             || Number(taxi.week) !== Number(week) || (window.wrIsPro && !window.wrIsPro())) return [];
         return taxi.candidates.filter(c => String(c.leagueId) === String(league.league_id || league.id)
             && String(c.season) === String(league.season) && String(c.rosterId) === String(roster.roster_id)
