@@ -152,7 +152,7 @@
         }
         const selectedFactors = state.settings.eraAdjusted ? factors : null;
         return Object.fromEntries([...entries].map(([key, entry]) => {
-            const outlook = S.rosterOutlook(entry, state.currentWeek, end, logIndex, state.settings.scoring, selectedFactors, state);
+            const outlook = S.rosterOutlook(entry, state.currentWeek, end, logIndex, state.settings.scoring, selectedFactors, state, cards.get(entry.identity));
             const stars = S.weeklyStarOutlook(entry, state.currentWeek, end, logIndex, state.settings.scoring, selectedFactors, state);
             return [key, {
                 week: state.currentWeek, remaining: outlook.remaining, average: outlook.average, estimatedRemaining: outlook.estimatedRemaining,

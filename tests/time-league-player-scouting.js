@@ -130,4 +130,30 @@ const twinState = { ...state, publicSnapshotVersion: 1, hiddenYearCandidates: { 
     finalizedWeeks: [{ week: 1, playerProduction: [{ ...entry, stats: line({ passYd: 100 }), points: 4 }], results: [] }] };
 const twins = P.scouting(twinState, entry, twinCards, S.buildGameLogIndex(twinRows));
 assert.deepEqual(twins.archive.map(row => row.observed), [null, null]); assert.equal(twins.remainingPoints, 4);
+// The calendar edition has a 100-point game after the final. Keep it in
+// historical totals, never in a bid, drop, or rest-of-season estimate.
+{
+    const archive = [0, 4, 8, 100].map((value, i) => ({ identity, season: 2000, week: i + 1, stats: line({ passYd: value * 25 }) }));
+    const index = S.buildGameLogIndex(archive);
+    const player = { ...card, seasons: [{ season: 2000, games: 4, points: 112 }] };
+    const roster = new Map([[identity, player]]);
+    const old = { ...state, settings: { ...state.settings, hiddenYears: false, gameDeckVersion: 0 },
+        finalizedWeeks: [{ week: 1, results: [], playerProduction: [{ ...entry, points: 0, stats: archive[0].stats }] }] };
+    const legacy = P.scouting(old, entry, roster, index);
+    assert.equal(legacy.remainingPoints, 112);
+    assert.equal(legacy.playableRemaining, 12);
+    assert.equal(E.waiverPreview(old, player, index).remainingPoints, 12);
+    assert.equal(S.rosterOutlook(entry, 2, 3, index, old.settings.scoring, null, old).estimatedRemaining, 12);
+
+    const open = { ...old, settings: { ...old.settings, gameDeckVersion: 1 } };
+    const truncated = S.buildGameLogIndex(archive.slice(0, 3));
+    assert.equal(E.waiverPreview(open, player, truncated).remainingPoints, null);
+    assert.equal(P.scouting(open, entry, roster, truncated).playableRemaining, null);
+    const missing = { ...open, finalizedWeeks: [{ week: 1, results: [], playerProduction: [{ ...entry, stats: archive[0].stats, points: null }] }] };
+    assert.equal(P.totals(missing, entry, index, null, [1]).average, null);
+    const changed = { ...open, finalizedWeeks: [{ week: 1, results: [], playerProduction: [{ ...entry, stats: line({ passInt: 20 }), points: -40 }] }] };
+    assert.equal(P.scouting(changed, entry, roster, index).average, -40);
+    assert.equal(P.scouting(changed, entry, roster, index).playableRemaining, null);
+    assert.equal(E.waiverPreview(changed, player, index).remainingPoints, null);
+}
 console.log('PASS: current-only mystery scouting, public evidence identity, signed archive remainder, playable estimates, duplicate ambiguity, playback and reconnect gates.');

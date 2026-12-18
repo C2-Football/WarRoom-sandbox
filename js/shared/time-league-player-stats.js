@@ -28,6 +28,7 @@
             if (saved && !Object.hasOwn(saved, 'stats') && Number.isInteger(saved.sourceWeek) && !log) return { points: null, games: null, average: null, stats: {} };
             const line = saved && Object.hasOwn(saved, 'stats') ? saved.stats : log?.stats;
             if (!line) continue;
+            if (saved && !Number.isFinite(saved.points)) return { points: null, games: null, average: null, stats: {} };
             games++;
             points += saved ? saved.points : round(S.scoreStatLine(line, league.settings.scoring, S.REFERENCE_EXTENDED_SCORING) * S.eraFactorFor(league.settings.eraAdjusted ? S.factorsFor(league, eraFactors) : null, entry.drawnSeason, entry.position));
             for (const [key, value] of Object.entries(line)) {
@@ -87,10 +88,13 @@
         if (S.usesGameDeck(league)) {
             const forecast = hidden
                 ? H?.playable(league, entry, intel, logIndex, selectedFactors, remainingWeeks, result.currentAvailable)
-                : S.editionForecast(league, entry, logIndex, selectedFactors, visibleThrough).remainingPoints;
+                : S.editionForecast(league, entry, logIndex, selectedFactors, visibleThrough, cards?.get(entry.identity)).remainingPoints;
             result.playableRemaining = forecast ?? null;
             result.remainingPoints = result.playableRemaining;
             if (Number.isFinite(forecast)) result.remainingBasis = 'candidate archive estimate';
+        } else if (!hidden) {
+            result.playableRemaining = S.calendarForecast(league, entry, logIndex, selectedFactors, visibleThrough + 1, end).remainingPoints;
+            result.playableRemainingEstimated = false;
         }
         const season = cards?.get(entry.identity)?.seasons?.find(row => row.season === year);
         const indexed = S.dataIndexFor(league, logIndex);
@@ -102,7 +106,7 @@
             const log = S.resolveGameLog(league, entry, week, logIndex, end);
             return { week, stats: saved && Object.hasOwn(saved, 'stats') ? saved.stats : log?.stats };
         });
-        const fingerprint = H?.fingerprint || (stats => JSON.stringify(Object.entries({ ...stats, ...stats?.extra }).filter(([key, value]) => key !== 'extra' && typeof value === 'number' && Number.isFinite(value) && value !== 0).sort(([a], [b]) => a.localeCompare(b))));
+        const fingerprint = S.statLineKey;
         const counts = new Map(), poolCounts = new Map();
         for (const row of observed) if (row.stats != null) { const key = fingerprint(row.stats); counts.set(key, (counts.get(key) || 0) + 1); }
         for (const row of source) { const key = fingerprint(row.stats); poolCounts.set(key, (poolCounts.get(key) || 0) + 1); }
@@ -129,7 +133,6 @@
         result.remainingBasis = 'unused archive'; result.remainingEstimated = false;
         // The unused historical total and what can still be played in this
         // league are different quantities. Legacy weeks have no shuffled deck.
-        if (!S.usesGameDeck(league)) result.playableRemaining = remainingWeeks ? result.remainingPoints : 0;
         result.playableRemainingEstimated = S.usesGameDeck(league) && remainingWeeks > 0 &&
             S.deckSize(source, end) - observed.length > remainingWeeks;
         return result;

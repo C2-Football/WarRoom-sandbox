@@ -42,10 +42,7 @@
         }
         return rows.sort((a, b) => a.week - b.week);
     }
-    function fingerprint(stats) {
-        const flat = { ...stats, ...stats?.extra }; delete flat.extra;
-        return JSON.stringify(Object.entries(flat).filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value !== 0).sort(([a], [b]) => a.localeCompare(b)));
-    }
+    const fingerprint = stats => App.TimeLeagueSeason.statLineKey(stats);
     function read(state, entry, cards, logIndex, throughWeek = Infinity, eraFactors) {
         const card = cards?.get(entry?.identity) || { identity: entry.identity, position: entry.position, seasons: [] }, decade = decadeFor(state, entry, cards);
         const eligible = eligibleSeasons(state, card)

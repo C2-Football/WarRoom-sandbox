@@ -309,6 +309,12 @@
   .tl-root.tl-play .tl-gameday-panel .tl-gamecast-archive-row { grid-template-columns:minmax(0,1fr) auto auto; gap:5px; }
   .tl-root.tl-play .tl-gameday-panel .tl-gamecast-archive-row .tl-archive-headline { grid-column:1/-1; grid-row:2; }
 }
+@media (orientation:portrait) and (max-width:430px) {
+  /* Put the result next to the final score, before replay and matchup details. */
+  .tl-root.tl-play .tl-gameday-score-rail:has(+ .tl-duel-score) .tl-gameday-controls:has(.tl-cast-finish-actions) { order:1; }
+  .tl-root.tl-play .tl-gameday-score-rail:has(+ .tl-duel-score) .tl-cast-finish-actions { margin-top:0; }
+  .tl-root.tl-play .tl-gameday-score-rail:has(+ .tl-duel-score) .tl-cast-finish-actions .tl-btn { flex:1 1 130px; }
+}
 @media (max-width:430px) {
   .tl-root.tl-play .tl-gameday-panel .tl-hero-top { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; position:relative; }
   .tl-root.tl-play .tl-gameday-panel .tl-hero-mid { grid-column:auto; grid-row:auto; position:absolute; top:25px; left:50%; transform:translateX(-50%); }

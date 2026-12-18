@@ -16,7 +16,7 @@
         createSeededRandom, expandRosterSlots, normalizePlayerPosition, ROSTER_SLOT_IDS, SLOT_ELIGIBILITY,
     } = App.TimeLeagueRoster;
     const {
-        buildRoundRobinSchedule, eraFactorFor, gameLogKey, isStarterSlot, scoreStatLine, REFERENCE_EXTENDED_SCORING,
+        buildRoundRobinSchedule, eraFactorFor, isStarterSlot, scoreStatLine, REFERENCE_EXTENDED_SCORING,
         resolveGameLog, factorsFor, sourceGames, editionKey,
     } = App.TimeLeagueSeason;
 
@@ -195,23 +195,11 @@
         const preview = { drawnSeason, startWeek: week, endWeek, totalPoints: null, remainingPoints: null, remainingGames: null };
         if (state.settings.gameDeckVersion === 1) {
             const entry = { identity: card.identity, drawnSeason, position: card.position };
-            const forecast = S.editionForecast(state, entry, logIndex, eraFactors, through);
+            const forecast = S.editionForecast(state, entry, logIndex, eraFactors, through, card);
             return { ...preview, ...forecast, startWeek: through + 1, estimated: true };
         }
-        logIndex = App.TimeLeagueSeason.dataIndexFor(state, logIndex);
-        eraFactors = factorsFor(state, eraFactors);
-        if (!logIndex || (state.settings.eraAdjusted && !eraFactors?.size)) return preview;
-        const factor = eraFactorFor(state.settings.eraAdjusted ? eraFactors : null, drawnSeason, card.position);
-        let totalCents = 0, remainingCents = 0, remainingGames = 0;
-        for (let gameWeek = 1; gameWeek <= endWeek; gameWeek++) {
-            const log = logIndex.get(gameLogKey(card.identity, drawnSeason, gameWeek));
-            if (!log) continue;
-            // Match the per-game rounding used by finalizeCurrentWeek.
-            const cents = Math.round(scoreStatLine(log.stats, state.settings.scoring, REFERENCE_EXTENDED_SCORING) * factor * 100);
-            totalCents += cents;
-            if (gameWeek >= week) { remainingCents += cents; remainingGames++; }
-        }
-        return { ...preview, totalPoints: totalCents / 100, remainingPoints: remainingCents / 100, remainingGames };
+        const calendar = S.calendarForecast(state, { identity: card.identity, drawnSeason, position: card.position }, logIndex, eraFactors, through + 1, endWeek);
+        return { ...preview, startWeek: through + 1, ...calendar };
     }
 
     /** One line for the founding log; null unless a roulette actually dealt decades. */
@@ -889,6 +877,15 @@
             .sort((left, right) => right.peak - left.peak || left.identity.localeCompare(right.identity));
     }
 
+    function waiverDropProblem(state, team, position, dropEntryId) {
+        if (dropEntryId && !team.roster.some(entry => entry.entryId === dropEntryId)) return "The selected drop is no longer on your roster.";
+        if (position === "QB") {
+            const quarterbacks = team.roster.filter(entry => entry.position === "QB" && entry.entryId !== dropEntryId).length;
+            if (quarterbacks >= state.settings.maxQuarterbacks) return "Quarterback limit reached. Select a quarterback to drop.";
+        }
+        return null;
+    }
+
     // Public roster facts only: this validation must be safe on a sealed online
     // snapshot as well as the authoritative local state. Pool membership is
     // checked by Actions after its planning/ownership privacy gate.
@@ -898,12 +895,8 @@
         const team = state.teams.find((item) => item.teamId === claim.teamId);
         if (!team) return "Team not found.";
         if (state.pendingClaims.some((item) => item.teamId === claim.teamId && item.addIdentity === claim.addIdentity)) return "You already have a claim for this player.";
-        const dropTarget = claim.dropEntryId ? team.roster.find((entry) => entry.entryId === claim.dropEntryId) : undefined;
-        if (claim.dropEntryId && !dropTarget) return "The selected drop is no longer on your roster.";
-        if (claim.addPosition === "QB") {
-            const quarterbacks = team.roster.filter((entry) => entry.position === "QB" && entry.entryId !== claim.dropEntryId).length;
-            if (quarterbacks >= state.settings.maxQuarterbacks) return "Quarterback limit reached. Select a quarterback to drop.";
-        }
+        const dropProblem = waiverDropProblem(state, team, claim.addPosition, claim.dropEntryId);
+        if (dropProblem) return dropProblem;
         const faab = state.settings.waiverMode === "faab";
         if (faab) {
             const bidAmount = Math.floor(claim.bidAmount ?? 0);
@@ -1642,7 +1635,7 @@
         auctionMaxBid, auctionCanBid, auctionCanClose, nominateAuctionPlayer, bidAuctionPlayer, closeAuction,
         positionIsStartable, applyDraftPick, setEntrySlot, autoFillLineup, lineupProblems, weekParticipation, lineupReadiness,
         finalizeCurrentWeek, computeStandings, freeAgents, waiverClaimProblem, submitWaiverClaim, cancelWaiverClaim, publicActivityEvent, activityForDisplay,
-        playoffCount, seasonEndWeek, playoffPairs, startPlayoffs, processWaivers, waiverLandingSlot, waiverSeason, waiverPreview, rosterFeasibility, planningRecovery, reopenPlanning, tradeProblem, proposeTrade, respondToTrade, deferTrade, normalizeTimeLeague, normalizePublicTimeLeague,
+        playoffCount, seasonEndWeek, playoffPairs, startPlayoffs, processWaivers, waiverDropProblem, waiverLandingSlot, waiverSeason, waiverPreview, rosterFeasibility, planningRecovery, reopenPlanning, tradeProblem, proposeTrade, respondToTrade, deferTrade, normalizeTimeLeague, normalizePublicTimeLeague,
     };
     App.TimeLeagueEngine = api;
     /* global module */
