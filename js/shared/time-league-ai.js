@@ -508,6 +508,7 @@
         let best = null;
         for (const [position, group] of shortlist) {
             const top = group.best;
+            const openSlot = E.waiverLandingSlot(state, team, position, '');
             choices.set(top.item, top.value);
             // A different position can change the entire chain of FLEX
             // assignments. Test the best raw option too, without scoring every
@@ -516,6 +517,7 @@
             for (const [item, estimate] of choices) {
                 const read = scout(item);
                 for (const drop of cuts) {
+                    if (!App.TimeLeagueRoster.waiverReplacementAllowed(position, drop, openSlot)) continue;
                     const rawGain = read.average - (drop ? average(drop) : 0);
                     if (rawGain <= .05) continue;
                     const slot = E.waiverLandingSlot(state, team, position, drop?.entryId || '');

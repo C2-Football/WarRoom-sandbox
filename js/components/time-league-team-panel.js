@@ -767,6 +767,9 @@
         const faab = league.settings.waiverMode === 'faab';
         const arrival = (position, drop) => Engine.waiverDropProblem(league, team, position, drop)
             ? null : Engine.waiverLandingSlot(league, team, position, drop);
+        const suggestsContext = card => contextDrop && card
+            && Roster.waiverReplacementAllowed(card.position, contextDrop, arrival(card.position, ''))
+            && arrival(card.position, contextDrop.entryId);
         const chooseTarget = (identity, event) => {
             if (claimBusy.current) return;
             returnToPending.current = false;
@@ -775,7 +778,7 @@
             const scope = currentClaimScope;
             const newTarget = identity !== targetIdentity || selectionScope.current !== scope;
             const card = pool.find(candidate => candidate.identity === identity);
-            const suggestedDrop = contextDrop && card && arrival(card.position, contextDrop.entryId) ? contextDrop.entryId : '';
+            const suggestedDrop = suggestsContext(card) ? contextDrop.entryId : '';
             if (pending || newTarget) {
                 setDropEntryId(pending?.dropEntryId || (pending ? '' : suggestedDrop)); setBidAmount(pending?.bidAmount || 0);
                 automaticDrop.current = !pending && suggestedDrop ? { identity, entryId: suggestedDrop, scope } : null;
@@ -813,11 +816,12 @@
         const pendingTarget = league.pendingClaims.find(claim => claim.teamId === team.teamId && claim.addIdentity === targetIdentity);
         const alreadyClaimed = Boolean(pendingTarget);
         const staleAutomaticDrop = !alreadyClaimed && automaticDrop.current?.identity === targetIdentity
-            && automaticDrop.current.entryId === dropEntryId && (automaticDrop.current.scope !== currentClaimScope || automaticDrop.current.invalid);
+            && automaticDrop.current.entryId === dropEntryId && (automaticDrop.current.scope !== currentClaimScope || automaticDrop.current.invalid || !suggestsContext(target));
         const currentDropEntryId = staleAutomaticDrop ? '' : dropEntryId;
         const contextMessage = contextProblem || (validContext?.replacementEntryId && !contextDrop ? 'This player is no longer on this roster. Choose another drop.' : '');
         const claimContextMessage = !validContext || !target ? contextMessage : alreadyClaimed ? 'Filed claim · replacement context does not edit it.'
             : validContext.replacementEntryId && !contextDrop ? contextMessage
+                : contextDrop && !currentDropEntryId && !Roster.waiverReplacementAllowed(target.position, contextDrop, arrival(target.position, '')) ? ''
                 : contextDrop && !arrival(target.position, contextDrop.entryId) ? `${contextDrop.name} cannot be the drop for this player. ${Engine.waiverDropProblem(league, team, target.position, contextDrop.entryId) || 'No matching slot.'}`
                     : contextDrop && currentDropEntryId !== contextDrop.entryId ? `Your current drop choice is kept. Original replacement · ${contextDrop.name}.` : '';
         const mustDrop = Boolean(target) && !arrival(target.position, '');

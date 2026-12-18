@@ -144,6 +144,31 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         assert(copy(dialog).includes('Claim was not saved')); assert(button(dialog, 'Drop 0 Reserve').props['aria-pressed']); assert.equal(region(dialog, 'FAAB bid').props.value, 17);
         assert(region(render('waivers', props), 'Replacement context')); assert.equal(league.pendingClaims.length, 0); assert.equal(writes.length, 1);
     });
+    for (const position of ['K','DEF']) for (const open of [false,true]) {
+        await test('Changing a QB replacement to ' + position + (open ? ' uses space first' : ' never preselects a QB'), () => {
+            league.settings.rosterSlots[position] = 1;
+            league.teams[0].roster.push(entry('Incumbent', position));
+            league.teams[0].roster[4] = entry('Backup','QB','BN');
+            if (open) league.teams[0].roster.splice(3,1);
+            cards = cardsFor(league);
+            cards.set('player:Stream',{identity:'player:Stream',name:'Stream',position,peak:120,seasons:[{season:2000,games:14,points:110}]});
+            const props = { waiverContext:context({slot:'QB',replacementEntryId:'Backup'}) };
+            const wire = () => render('waivers',props);
+            const dialog = () => region(wire(),'Waiver claim');
+            button(region(wire(),'Free agent positions'),position === 'DEF' ? 'D/ST' : position).props.onClick();
+            button(wire(),'Claim Stream').props.onClick();
+            assert(!button(dialog(),'Drop Backup').props['aria-pressed']);
+            assert(!copy(dialog()).includes('Your current drop choice is kept'));
+            if (open) assert(button(dialog(),'Keep everyone').props['aria-pressed']);
+            else {
+                assert(button(dialog(),'File claim').props.disabled);
+                button(dialog(),'Drop Backup').props.onClick();
+                assert(button(dialog(),'Drop Backup').props['aria-pressed'],'Manager keeps control of an explicit release');
+                assert(!button(dialog(),'File claim').props.disabled);
+            }
+            assert.equal(writes.length,0);
+        });
+    }
     await test('an existing filed claim takes precedence over replacement context', () => {
         league = E.submitWaiverClaim(league, { teamId: 't1', addIdentity: 'player:Free-Runner', addName: 'Free Runner', addPosition: 'RB', dropEntryId: '0-Reserve', bidAmount: 23 }, stamp);
         const props = { waiverContext: context() }; button(render('waivers', props), 'Review pending claim for Free Runner').props.onClick();

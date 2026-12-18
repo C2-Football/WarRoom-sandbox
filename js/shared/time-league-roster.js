@@ -116,7 +116,15 @@
         };
     }
 
+    // An empty slot takes priority over cutting a player for a specialist.
+    // The owner may still choose a different legal release in the claim dialog.
+    function waiverReplacementAllowed(position, drop, openSlot) {
+        if (!drop || (position !== 'K' && position !== 'DEF')) return true;
+        return !openSlot && position === drop.position;
+    }
+
     const api = {
+        waiverReplacementAllowed,
         ROSTER_SLOT_IDS,
         SLOT_ELIGIBILITY,
         normalizeRosterSlots,

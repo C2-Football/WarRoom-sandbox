@@ -67,6 +67,18 @@ for (const persona of E.AI_PERSONA_IDS) for (const level of ['rookie', 'veteran'
         assert.deepEqual(bid, claim(need, data));
         if (bench) choices.add(claim(need, market([...wire, ['Steady', 'WR', 15], ['Flash', 'WR', 5, 24]])).addIdentity);
     }
+    for (const pos of ['K','DEF']) {
+        const test = league(persona, level);
+        test.settings.rosterSlots = { ...test.settings.rosterSlots, [pos]:1 };
+        const full = rosters(test, [], [player('Lead','QB'), player('Wide','WR'), player('Reserve','QB','BN'), player('Incumbent',pos)]);
+        const pool = incumbent => market([['Lead','QB',24],['Wide','WR',20],['Reserve','QB',1],['Incumbent',pos,incumbent],['Stream',pos,14]]);
+        assert.equal(claim(full, pool(17)),undefined, 'Do not pay for a second specialist with the reserve QB');
+        assert.equal(claim(full, pool(2))?.dropEntryId,'Incumbent');
+        const room = rosters(test, [], full.teams[1].roster.filter(row => row.slot !== 'BN'));
+        const open = claim(room, pool(2));
+        assert.equal(open?.addIdentity, 'Stream');
+        assert(!open.dropEntryId);
+    }
     checked++;
 }
 assert.equal(responses.size, 12);
