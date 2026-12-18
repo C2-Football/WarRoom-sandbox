@@ -446,6 +446,26 @@
             signal: !current ? 'Season complete' : current.available === null ? 'Awaiting next week' : !current.available ? 'No recorded game' : change === null ? 'Building form' : change > 3 ? 'Trending up' : change < -3 ? 'Cooling off' : 'Steady form' };
     }
 
+    // Same current-week clue as the roster. The simulation consumes only the
+    // presence of a game. Ranking the archive to answer that question reads
+    // future stat lines and needlessly scores every season again at kickoff.
+    function currentAvailability(league, entry, index, factors) {
+        const week = league.currentWeek;
+        const weeks = App.TimeLeagueEngine.seasonEndWeek(league);
+        if (league.phase !== 'season' || !league.seasonsRevealed || league.weekStage === 'postgame' || week > weeks) return null;
+        const concealed = league.settings.hiddenYears && league.yearsRevealed !== true;
+        if (league.publicSnapshotVersion === 1) {
+            const key = concealed ? App.TimeLeagueHiddenYears?.editionKey(entry) || entry.editionId || entry.entryId : editionKey(entry);
+            const report = league.playerReports?.[key];
+            return report?.week === week && typeof report.currentAvailable === 'boolean' ? report.currentAvailable : null;
+        }
+        if (!index?.size || (league.settings.eraAdjusted && !factors?.size)) return null;
+        if (!Number.isInteger(entry.drawnSeason)) return null;
+        const source = dataIndexFor(league, index);
+        if (usesGameDeck(league) && !sourceGames(entry, source).length) return null;
+        return !!resolveGameLog(league, entry, week, source, weeks);
+    }
+
     function weeklyStarOutlook(entry, currentWeek, weeks, index, scoring, factors, league) {
         const hidden = league?.settings.hiddenYears && league.yearsRevealed !== true;
         if (hidden && (!league.seasonsRevealed || league.phase === 'draft' || league.phase === 'complete'
@@ -490,7 +510,7 @@
     const api = {
         isStarterSlot, emptyStatLine, EXTENDED_STAT_IDS, REFERENCE_EXTENDED_SCORING, scoreExtendedStats,
         gameLogKey, parseGameLogCsv, buildGameLogIndex, scoreStatLine, scoringBreakdown, eraFactorFor,
-        buildRoundRobinSchedule, rosterOutlook, weeklyStarOutlook, usesGameDeck, dataIndexFor, factorsFor, sourceGames, gameDeck, resolveGameLog, completedProduction, editionKey, gamePoints,
+        buildRoundRobinSchedule, rosterOutlook, weeklyStarOutlook, currentAvailability, usesGameDeck, dataIndexFor, factorsFor, sourceGames, gameDeck, resolveGameLog, completedProduction, editionKey, gamePoints,
     };
     App.TimeLeagueSeason = api;
     /* global module */

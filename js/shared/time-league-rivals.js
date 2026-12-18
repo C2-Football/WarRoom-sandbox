@@ -56,13 +56,13 @@
         const human = teams.find(team => team.teamId === recipientTeamId && team.manager === 'human');
         if (!human) return [];
         const messages = [];
-        const emit = (id, ai, kind, week, context, detail, tradeId) => {
+        const emit = (id, ai, kind, week, context, detail, tradeId, response) => {
             if (!ai || ai.manager !== 'ai' || (options.throughWeek != null && week > options.throughWeek)) return;
             const voice = voices[ai.aiPersona] || voices.steward;
             const lines = voice[kind];
             let hash = 0;
             for (const char of `${state.seed || state.leagueId}:${id}`) hash = ((hash * 31) + char.charCodeAt(0)) >>> 0;
-            messages.push({ id, fromTeamId: ai.teamId, toTeamId: human.teamId, name: ai.name, persona: voice.label, kind, week, context, detail, tradeId, text: lines[hash % lines.length].replace('{player}', detail || 'that player') });
+            messages.push({ id, fromTeamId: ai.teamId, toTeamId: human.teamId, name: ai.name, persona: voice.label, kind, week, context, detail, tradeId, text: response || lines[hash % lines.length].replace('{player}', detail || 'that player') });
         };
         for (const week of state.finalizedWeeks || []) {
             if (options.throughWeek != null && week.week > options.throughWeek) continue;
@@ -72,7 +72,7 @@
             const playoff = week.week > state.settings.regularSeasonWeeks;
             const final = playoff && week.week === App.TimeLeagueEngine?.seasonEndWeek(state) && match.winner === state.championTeamId;
             const kind = final ? match.winner === human.teamId ? 'titleLost' : 'titleWon' : !match.winner ? 'tie' : match.winner === human.teamId ? playoff ? 'knockedOut' : 'loss' : playoff ? 'eliminated' : 'win';
-            emit(`game:${week.week}:${human.teamId}`, ai, kind, week.week, final ? 'Championship final' : playoff ? 'Playoff final' : 'Game final', `${teams.find(team => team.teamId === match.home)?.name}: ${match.homePoints.toFixed(1)} · ${teams.find(team => team.teamId === match.away)?.name}: ${match.awayPoints.toFixed(1)}`);
+            emit(`game:${week.week}:${human.teamId}`, ai, kind, week.week, final ? 'Championship final' : playoff ? 'Playoff final' : 'Game final', `${teams.find(team => team.teamId === match.home)?.name}: ${match.homePoints.toFixed(2)} · ${teams.find(team => team.teamId === match.away)?.name}: ${match.awayPoints.toFixed(2)}`);
         }
         for (const trade of state.trades || []) {
             if (trade.fromTeamId !== human.teamId && trade.toTeamId !== human.teamId) continue;
@@ -83,7 +83,12 @@
             const assets = receives.length && sends.length ? `You receive ${receives.join(', ')}; you send ${sends.join(', ')}` : '';
             if (trade.fromTeamId === ai?.teamId) emit(`trade:${trade.tradeId}:offer`, ai, 'offer', trade.week, 'Trade request', assets, trade.tradeId);
             const kind = trade.status === 'accepted' ? 'accepted' : trade.status === 'rejected' ? 'rejected' : null;
-            if (kind) emit(`trade:${trade.tradeId}:${kind}`, ai, kind, trade.respondedWeek ?? trade.week, `Trade ${kind}`, '', trade.tradeId);
+            if (kind) {
+                // Only reuse a documented reply. A user's own note or an AI
+                // opening pitch must not be attributed to the recipient.
+                const reply = trade.toTeamId === ai?.teamId && trade.respondedWeek && trade.note;
+                emit('trade:' + trade.tradeId + ':' + kind, ai, kind, trade.respondedWeek ?? trade.week, 'Trade ' + kind, '', trade.tradeId, reply);
+            }
             const delayedWeeks = trade.delayedWeeks || (trade.deferredUntilWeek ? [trade.deferredUntilWeek - 1] : []);
             for (const week of delayedWeeks) emit(`trade:${trade.tradeId}:delayed:${week}`, ai, 'delayed', week, `Trade held for Week ${week + 1}`, '', trade.tradeId);
         }
@@ -408,6 +413,7 @@
             const thread = messages.filter(message => message.fromTeamId === team.teamId || message.toTeamId === team.teamId);
             return { team, messages: thread, latest: thread[0] || null, relationship: team.manager === 'ai' ? relationshipFor(state, team.teamId, teamId) : null,
                 profile: team.manager === 'ai' ? App.TimeLeagueStrategy?.profileFor(team) : null,
+                scout: team.manager === 'ai' ? App.TimeLeagueStrategy?.scoutReport?.(state, team.teamId, teamId, options.throughWeek) : null,
                 strategy: team.manager === 'ai' ? App.TimeLeagueStrategy?.forTeam(state, team, options.throughWeek ?? Math.max(0, (state.currentWeek || 1) - (state.weekStage === 'postgame' ? 2 : 1))) : null };
         }).sort((a, b) => (b.latest?.week || 0) - (a.latest?.week || 0) || (b.latest?.sequence || 0) - (a.latest?.sequence || 0) || a.team.name.localeCompare(b.team.name));
     }

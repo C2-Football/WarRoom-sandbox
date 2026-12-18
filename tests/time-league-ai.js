@@ -367,8 +367,8 @@ test('a resumed six-team 72-pick season receives a fair useful offer without res
     assert.deepStrictEqual(next.teams, state.teams, 'No human trade or lineup change is automatic');
     const offer = next.trades[0];
     assert.equal(offer.toTeamId, 't1'); assert.equal(offer.status, 'pending');
-    assert(/Best-lineup archive average: \+[0-9.]+ pts\/game for you/.test(offer.note));
-    assert(/not a game forecast/.test(offer.note));
+    assert(/Best-lineup archive average · \+[0-9.]+ pts\/game for you/.test(offer.note));
+    assert(/Historical comparison only/.test(offer.note));
     const restored = Engine.normalizeTimeLeague(JSON.parse(JSON.stringify(next)));
     assert.equal(restored.trades[0].note, offer.note, 'The reason survives save/reload');
     const accepted = Engine.respondToTrade({ ...restored, weekStage: 'lineup' }, offer.tradeId, true, '', state.createdAt);

@@ -104,6 +104,71 @@
     const starterEligible = (settings, position) =>
         STARTER_SLOTS.some((slot) => (settings.rosterSlots[slot] ?? 0) > 0 && SLOT_ELIGIBILITY[slot].includes(position));
 
+    // A regular-season bye still earns points. Once the bracket starts, only
+    // an actual entrant can improve its lineup or spend a claim.
+    const competing = (state, team) => state.currentWeek <= (state.settings.regularSeasonWeeks || 12)
+        || App.TimeLeagueEngine.weekParticipation(state, team.teamId).requiresLineup;
+
+    const modern = state => state.settings.gameDeckVersion === 1;
+    const clamp = (number, low, high) => Math.min(high, Math.max(low, number));
+    const noiseFor = (state, team, event, identity) =>
+        createSeededRandom([state.leagueId, team.teamId, team.aiPersona, event, identity].join(':'))();
+
+    // Read one public scouting report per card for the entire round. For a
+    // mystery player the reported average includes only completed Vault games
+    // or the advertised years. An open edition uses the named year on the wire.
+    function scoutPool(state, cards) {
+        const cache = new Map();
+        return entry => {
+            const key = entry.entryId || 'wire:' + entry.identity;
+            if (cache.has(key)) return cache.get(key);
+            let average, spread = 0, trend = 0, prior = null, played = 0, volatility = 0;
+            if (hidden(state)) {
+                const read = observedRead(state, cards, entry);
+                const history = (read.observed || []).filter(row => row.available && Number.isFinite(row.points)).map(row => row.points);
+                const archive = (read.candidates || []).map(row => row.average).filter(Number.isFinite);
+                average = read.estimatedAverage;
+                played = history.length;
+                prior = archive.length ? archive.reduce((sum, x) => sum + x, 0) / archive.length : null;
+                spread = (read.spread || 0) / Math.sqrt(1 + played);
+                if (played >= 2) {
+                    const recent = history.slice(-3);
+                    trend = (recent[recent.length - 1] - recent[0]) / recent.length;
+                    volatility = Math.sqrt(history.reduce((sum, x) => sum + (x - average) ** 2, 0) / played);
+                }
+            } else {
+                const card = cards.get(entry.identity);
+                const year = entry.entryId ? entry.drawnSeason : App.TimeLeagueEngine.waiverSeason(state, card, state.currentWeek);
+                const season = card?.seasons.find(row => row.season === year);
+                if (Number.isFinite(season?.points)) average = season.points / Math.max(1, season.games || 16);
+            }
+            const result = { average: Number.isFinite(average) ? Math.max(0, average) : null, spread, trend, prior, played, volatility };
+            cache.set(key, result);
+            return result;
+        };
+    }
+
+    function grade(read, team, persona) {
+        if (read.average == null) return 0;
+        let mean = read.average;
+        if (team.aiPersona === 'archivist' && read.played && read.prior != null) {
+            mean = (mean * read.played + 3 * read.prior) / (3 + read.played);
+        }
+        const trend = team.aiPersona === 'scout' ? clamp(read.trend * .55, -3, 3) : 0;
+        const variance = read.spread + Math.min(read.volatility, 10) * .65;
+        const risk = (persona.riskTolerance - 50) / (team.aiPersona === 'gambler' ? 330 : 500);
+        const floor = team.aiPersona === 'grinder' ? Math.min(4, read.volatility * .24) : 0;
+        return Math.max(0, mean + trend + clamp(variance * risk, -4, 4) - floor);
+    }
+
+    // A proposed move needs only identifiers and position. Do not spread a
+    // roster entry here. That also evaluates the concealed year's getter.
+    function incomingPlayer(state, entry) {
+        return { entryId: entry.entryId, editionId: entry.editionId, identity: entry.identity,
+            name: entry.name, position: entry.position, hiddenDecade: entry.hiddenDecade, slot: 'BN',
+            ...(!hidden(state) ? { drawnSeason: entry.drawnSeason } : {}) };
+    }
+
     function draftValue(state, card, persona) {
         const seasons = hidden(state) && App.TimeLeagueHiddenYears ? App.TimeLeagueHiddenYears.eligibleSeasons(state, card)
             : App.TimeLeagueEraRules.filterSeasonsForEra(card.seasons, state.settings.eraRules, card.position);
@@ -131,16 +196,33 @@
         const persona = personaFor(team);
         const amp = (0.2 + (persona.riskTolerance / 100) * 0.3) * difficultyFor(state).noiseMult;
         let best = null;
+        const board = eraEligibleCards(state, cards);
+        const scarcity = new Map();
+        const recent = state.draftPicks.slice(-Math.max(2, state.teams.length - 1));
+        if (modern(state)) for (const card of board) {
+            if (!scarcity.has(card.position)) scarcity.set(card.position, { remaining: 0, run: recent.filter(pick => pick.position === card.position).length });
+            scarcity.get(card.position).remaining++;
+        }
         // The era-eligible board is the whole world for an AI GM: undrafted cards
         // that the league's decades can actually field.
-        for (const card of eraEligibleCards(state, cards)) {
+        for (const card of board) {
             if (!findOpenRosterSlot(card.position, assignedSlots, state.settings.rosterSlots, state.settings.maxQuarterbacks, positions)) continue;
             let openStarters = 0;
             for (const [slot, room] of openBySlot) {
                 if (SLOT_ELIGIBILITY[slot].includes(card.position)) openStarters += room;
             }
-            const score = draftValue(state, card, persona) * (openStarters > 0 ? 1 + persona.needWeight * openStarters : 0.4) * (1 + (noise() - 0.5) * amp * 0.18);
-            if (!best || score > best.score) best = { card, score };
+            const need = openStarters > 0 ? 1 + persona.needWeight * openStarters : .4;
+            const supply = scarcity.get(card.position);
+            // A tie on this board is independent of the source file's peak
+            // ordering. A late run can matter to Hollis and deter Vale.
+            const roll = supply ? noiseFor(state, team, 'pick:' + seat.overall, card.identity) : noise();
+            const edge = !supply ? 0
+                : team.aiPersona === 'contrarian' ? -Math.min(.23, supply.run * .08)
+                : team.aiPersona === 'tactician' && openStarters ? Math.min(.3, state.teams.length / supply.remaining + supply.run * .05)
+                : team.aiPersona === 'sentinel' && !positions.includes(card.position) ? .15
+                : team.aiPersona === 'steward' && positions.includes(card.position) && !openStarters ? -.1 : 0;
+            const score = draftValue(state, card, persona) * need * (1 + edge + (roll - .5) * amp * .18);
+            if (!best || score > best.score || (supply && score === best.score && card.identity < best.card.identity)) best = { card, score };
         }
         return best?.card ?? null;
     }
@@ -176,51 +258,37 @@
             const preference = draftValue(state, card, persona) / Math.max(1, value);
             const factor = 0.55 + (value / peak) * preference * 2.25 + persona.aggression / 200;
             const limit = Math.min(max, Math.max(1, Math.round(average * factor * difficultyFor(state).bidMult)));
-            return { team, limit, order: random() };
+            return { team, limit, order: random(), persona };
         }).filter(item => item.limit > n.highBid).sort((a, b) => a.order - b.order);
         if (!ranked.length) return state;
         const bidder = ranked[0];
-        const next = E.bidAuctionPlayer(state, bidder.team.teamId, n.highBid + 1, stamp, cards);
+        // Make one genuine bid per clock event. Bold managers set the market
+        // early, everyone lets the human answer near their walk-away price.
+        const room = bidder.limit - n.highBid;
+        const pace = bidder.team.aiPersona === 'showman' ? .72 : .19 + bidder.persona.aggression / 260;
+        const jump = !modern(state) || room <= 3 ? 1 : Math.ceil(room * pace);
+        const next = E.bidAuctionPlayer(state, bidder.team.teamId, Math.min(bidder.limit, n.highBid + jump), stamp, cards);
         return next === state ? state : { ...next, draftAuction: { ...next.draftAuction, lastAiAt: stamp } };
     }
 
     function aiPrepareWeek(state, cards, logIndex, eraFactors) {
         cards = App.TimeLeagueEngine.cardsFor(state, cards);
-        const currentAvailability = entry => {
-            const endWeek = App.TimeLeagueEngine.seasonEndWeek(state);
-            if (state.phase !== 'season' || !state.seasonsRevealed || state.weekStage === 'postgame' || state.currentWeek > endWeek) return null;
-            if (state.publicSnapshotVersion === 1) {
-                const key = App.TimeLeagueHiddenYears?.editionKey(entry) || entry.editionId || entry.entryId;
-                const report = state.playerReports?.[key];
-                return report?.week === state.currentWeek && typeof report.currentAvailable === 'boolean' ? report.currentAvailable : null;
-            }
-            // The same coarse clue is visible in the human roster. Missing
-            // data is unknown; it must never turn into a no-game decision.
-            if (!logIndex?.size) return null;
-            const clue = App.TimeLeagueSeason.weeklyStarOutlook(entry, state.currentWeek, endWeek, logIndex,
-                state.settings.scoring, state.settings.eraAdjusted ? eraFactors : null, state);
-            const available = clue?.schedule?.find(row => row.week === state.currentWeek)?.available;
-            return typeof available === 'boolean' ? available : null;
-        };
+        const scout = scoutPool(state, cards);
         return state.teams.reduce((next, team) => {
-            if (team.manager !== "ai") return next;
-            if (hidden(next)) {
+            if (team.manager !== 'ai' || !competing(state, team)) return next;
+            if (modern(next)) {
                 const persona = adaptivePersona(next, team);
                 const values = new Map();
                 const value = entry => {
-                    if (values.has(entry.entryId)) return values.get(entry.entryId);
-                    // Keep the persona's visible-evidence ordering, but prefer
-                    // a legal substitute over an explicitly known zero. Only
-                    // availability crosses this boundary, never the game score.
-                    if (currentAvailability(entry) === false) { values.set(entry.entryId, -1); return -1; }
-                    const read = observedRead(next, cards, entry, logIndex);
-                    const estimate = Math.max(0, (read.estimatedAverage || 0) + (read.spread || 0) * (persona.riskTolerance - 50) / 500);
-                    values.set(entry.entryId, estimate);
-                    return estimate;
+                    if (!values.has(entry.entryId)) {
+                        const available = App.TimeLeagueSeason.currentAvailability(next, entry, logIndex, eraFactors);
+                        values.set(entry.entryId, available === false ? -1 : grade(scout(entry), team, persona));
+                    }
+                    return values.get(entry.entryId);
                 };
                 const plan = tradeLineup(team.roster, next.settings, value);
                 return { ...next, teams: next.teams.map(item => item.teamId !== team.teamId ? item : repairAiLineup({ ...item, roster: item.roster.map(entry =>
-                    ['IR', 'TAXI'].includes(entry.slot) ? entry : { ...entry, slot: plan.starterSlots.get(entry.entryId) || 'BN' }) }, next.settings)) };
+                    ['IR', 'TAXI'].includes(entry.slot) ? entry : assignSlot(entry, plan.starterSlots.get(entry.entryId) || 'BN')) }, next.settings)) };
             }
             let prepared = autoFillLineup(next, team.teamId, cards);
             const current = prepared.teams.find(item => item.teamId === team.teamId);
@@ -245,9 +313,120 @@
         }, state);
     }
 
+    function depthCover(plan, roster, settings) {
+        const reserves = roster.filter(entry => !plan.starterSlots.has(entry.entryId) && !['IR', 'TAXI'].includes(entry.slot));
+        return STARTER_SLOTS.filter(slot => settings.rosterSlots[slot] &&
+            reserves.some(entry => SLOT_ELIGIBILITY[slot].includes(entry.position))).length;
+    }
+
+    // Evaluate real add/drop pairs against the best available lineup. A
+    // starter can move into FLEX, and a zero-bench league can swap directly.
+    function waiverTarget(state, team, pool, scout, demand, persona, strategy) {
+        const E = App.TimeLeagueEngine, settings = state.settings;
+        const average = entry => scout(entry).average || 0;
+        const roster = team.roster;
+        const before = tradeLineup(roster, settings, average, strategy.depthWeight);
+        const cover = depthCover(before, roster, settings);
+        const budget = difficultyFor(state);
+        const choices = new Map(), shortlist = new Map();
+        const pressure = ['bubble', 'chasing', 'playoffs'].includes(strategy.status);
+        const depth = team.aiPersona === 'sentinel' || team.aiPersona === 'steward';
+        for (const item of pool) {
+            const read = scout(item);
+            if (read.average == null) continue;
+            const roll = noiseFor(state, team, 'waiver:' + state.currentWeek, item.identity);
+            const estimate = grade(read, team, persona);
+            const value = estimate * (1 + (roll - .5) * budget.noiseMult * .07);
+            const group = shortlist.get(item.position) || { count: 0 };
+            group.count++;
+            if (!group.best || value > group.best.value) group.best = { item, value };
+            if (!group.straight || read.average > group.straight.average) group.straight = { item, average: read.average };
+            shortlist.set(item.position, group);
+        }
+        const cuts = roster.filter(entry => entry.slot !== 'IR' && entry.slot !== 'TAXI' && scout(entry).average != null);
+        if (roster.length < rosterCapacity(settings)) cuts.unshift(null);
+        const cutoff = Math.max(.2, (waiverMargin(persona, budget) - 1) * (pressure ? 2 : 3.5));
+        let best = null;
+        for (const [position, group] of shortlist) {
+            const top = group.best;
+            choices.set(top.item, top.value);
+            // A different position can change the entire chain of FLEX
+            // assignments. Test the best raw option too, without scoring every
+            // historical player against every possible cut.
+            if (group.straight.item !== top.item) choices.set(group.straight.item, grade(scout(group.straight.item), team, persona));
+            for (const [item, estimate] of choices) {
+                const read = scout(item);
+                for (const drop of cuts) {
+                    const rawGain = read.average - (drop ? average(drop) : 0);
+                    if (rawGain <= .05) continue;
+                    const slot = E.waiverLandingSlot(state, team, position, drop?.entryId || '');
+                    if (!slot) continue;
+                    const add = { entryId: 'pending:' + item.identity, identity: item.identity, position, slot };
+                    const afterRoster = [...roster.filter(entry => entry !== drop), add];
+                    const after = tradeLineup(afterRoster, settings, entry => entry === add ? read.average : average(entry), strategy.depthWeight);
+                    if (!after.legal || after.filled < before.filled || after.starters + .001 < before.starters) continue;
+                    const gain = Math.max(0, after.starters - before.starters);
+                    const starting = after.starterSlots.has(add.entryId);
+                    const safety = depthCover(after, afterRoster, settings) - cover;
+                    if (depth && safety < 0 && gain < (team.aiPersona === 'sentinel' ? 2 : 1)) continue;
+                    const urgency = team.aiPersona === 'warlord' ? 1.5 : pressure ? 1.25 : 1;
+                    const benchWeight = strategy.status === 'playoffs' ? .06 : strategy.depthWeight;
+                    const value = gain * urgency + Math.max(0, rawGain - gain) * benchWeight;
+                    if (value < cutoff && after.filled <= before.filled) continue;
+                    const newRoles = [...after.starterSlots].filter(([id, role]) => id !== add.entryId && before.starterSlots.get(id) !== role).length;
+                    const shortage = team.aiPersona === 'tactician' && starting ? 1 + Math.min(.5, 3 / group.count) : 1;
+                    const market = team.aiPersona === 'contrarian' ? 1 / (1 + (demand.get(position) || 0) * .12) : 1;
+                    const fit = team.aiPersona === 'alchemist' && starting && newRoles ? .85 : 0;
+                    const upgrade = value + (estimate - read.average) * (starting ? .86 : benchWeight)
+                        + safety * (depth ? .9 : .1) + fit;
+                    if (upgrade <= 0) continue;
+                    const score = upgrade * shortage * market * (persona.positionBias[position] || 1);
+                    if (!best || score > best.score) best = { item, drop, score, gain, starting };
+                }
+            }
+            choices.clear();
+        }
+        return best;
+    }
+
+    function competeForWaivers(state, cards, createdAt) {
+        const scout = scoutPool(state, cards);
+        const pool = freeAgents(state, cards).filter(card => card.seasons.length && starterEligible(state.settings, card.position))
+            .sort((a,b) => a.identity.localeCompare(b.identity));
+        const demand = new Map();
+        // Only settled bids are public. Do not react to this week's pending
+        // claims or peek at another manager's offer.
+        for (const award of state.waiverResults || []) {
+            if (award.week !== state.currentWeek - 1) continue;
+            const position = cards.get(award.identity)?.position;
+            if (position) demand.set(position, (demand.get(position) || 0) + award.contenderTeamIds.length);
+        }
+        const faab = state.settings.waiverMode === 'faab';
+        return state.teams.reduce((next, team) => {
+            if (team.manager !== 'ai' || !competing(state, team)) return next;
+            if (state.pendingClaims.some(claim => claim.teamId === team.teamId && claim.week === state.currentWeek)) return next;
+            const persona = waiverPersona(state, team), strategy = strategyFor(state, team);
+            const target = waiverTarget(state, team, pool, scout, demand, persona, strategy);
+            if (!target) return next;
+            const remaining = Math.max(0, team.faabRemaining || 0);
+            const impact = target.starting ? clamp(target.gain / 12, .1, 1) : 0;
+            const seasonLeft = App.TimeLeagueEngine.seasonEndWeek(state) - state.currentWeek;
+            const fraction = (.045 + persona.aggression * .0014 + impact * (team.aiPersona === 'warlord' ? .29 : .17))
+                * difficultyFor(state).bidMult * strategy.spendMultiplier;
+            const spend = !seasonLeft && target.starting ? 1 : Math.min(.85, fraction);
+            const bid = remaining ? Math.min(remaining, Math.max(1, Math.round(remaining * spend))) : 0;
+            return submitWaiverClaim(next, {
+                teamId: team.teamId, addIdentity: target.item.identity, addName: target.item.name,
+                addPosition: target.item.position, dropEntryId: target.drop?.entryId || '',
+                ...(faab ? { bidAmount: bid } : {}),
+            }, createdAt);
+        }, state);
+    }
+
     function aiSubmitWaiverClaims(state, cards, createdAt) {
         cards = App.TimeLeagueEngine.cardsFor(state, cards);
         if (state.phase !== "season" || !state.settings.waiversEnabled) return state;
+        if (modern(state)) return competeForWaivers(state, cards, createdAt);
         const capacity = rosterCapacity(state.settings);
         const faab = state.settings.waiverMode === "faab";
         const difficulty = difficultyFor(state);
@@ -262,7 +441,7 @@
             return values.get(key);
         };
         return state.teams.reduce((next, team) => {
-            if (team.manager !== "ai") return next;
+            if (team.manager !== "ai" || !competing(state, team)) return next;
             if (next.pendingClaims.some((claim) => claim.teamId === team.teamId && claim.week === next.currentWeek)) return next;
             if (faab && (team.faabRemaining ?? 0) <= 0) return next;
             const draftPersona = adaptivePersona(next, team);
@@ -312,7 +491,7 @@
         }, state);
     }
 
-    function aiTradeRead(state, trade, cards) {
+    function aiTradeRead(state, trade, cards, publicReads) {
         const from = state.teams.find((team) => team.teamId === trade.fromTeamId);
         const to = state.teams.find((team) => team.teamId === trade.toTeamId);
         if (!from || !to) return null;
@@ -322,13 +501,39 @@
         const complete = incoming.length === trade.giveEntryIds.length && outgoing.length === trade.receiveEntryIds.length;
         // A roster-fit read needs public identity, eligibility and observed
         // scoring only. Do not spread a canonical entry and read its sealed draw.
-        const moved = entry => ({ entryId: entry.entryId, editionId: entry.editionId,
-            identity: entry.identity, name: entry.name, position: entry.position,
-            hiddenDecade: entry.hiddenDecade, slot: 'BN',
-            ...(!hidden(state) ? { drawnSeason: entry.drawnSeason } : {}) });
-        const after = [...to.roster.filter(entry => !trade.receiveEntryIds.includes(entry.entryId)), ...incoming.map(moved)];
+        const after = [...to.roster.filter(entry => !trade.receiveEntryIds.includes(entry.entryId)), ...incoming.map(entry => incomingPlayer(state, entry))];
+        const threshold = acceptThreshold(persona, difficultyFor(state)) + strategy.tradeThresholdDelta
+            + relationshipFor(state, to.teamId, from.teamId).tradePremium;
+        if (modern(state)) {
+            const scout = publicReads || scoutPool(state, cards);
+            const valueOf = entry => scout(entry).average || 0;
+            const cost = entries => entries.reduce((sum, entry) => sum + grade(scout(entry), to, persona)
+                * (1 + ((persona.positionBias[entry.position] || 1) - 1) / 2), 0);
+            const before = tradeLineup(to.roster, state.settings, valueOf, strategy.depthWeight);
+            const plan = tradeLineup(after, state.settings, valueOf, strategy.depthWeight);
+            const gain = Math.round((plan.starters - before.starters) * 100) / 100;
+            const cover = depthCover(plan, after, state.settings) - depthCover(before, to.roster, state.settings);
+            const price = cost(outgoing), offer = cost(incoming);
+            // Extra depth cannot buy away a functional starter. A surplus
+            // backup *can* be valuable if the offer fills an actual hole.
+            const credit = Math.max(0, gain) * (.6 + persona.needWeight);
+            const ready = complete && plan.legal && plan.filled >= before.filled && competing(state, from) && competing(state, to);
+            const protectedDepth = cover < 0 && ((to.aiPersona === 'sentinel' && gain < 2) || (to.aiPersona === 'steward' && gain < 1));
+            const priced = [...outgoing, ...incoming].every(entry => scout(entry).average != null);
+            const accept = ready && priced && gain >= 0 && !protectedDepth && offer + credit >= price * threshold;
+            const outgoingName = bestName(cards, outgoing, 'my starter', state);
+            const amount = Math.abs(gain).toFixed(2);
+            const explanation = !ready ? 'This deal needs two active, legal rosters.'
+                : !priced ? 'I need a public value for both sides.'
+                : gain < 0 ? 'Moving ' + outgoingName + ' costs my starters ' + amount + ' pts/game.'
+                : protectedDepth ? 'I need ' + outgoingName + ' as cover at ' + outgoing.find(entry => entry.name === outgoingName)?.position + '.'
+                : !accept ? 'I need more back for ' + outgoingName + '.'
+                : gain > 0 ? 'My starters gain ' + amount + ' pts/game.'
+                : 'I keep my starting strength.';
+            return { from, to, persona, strategy, incoming, outgoing, accept, gain, explanation };
+        }
         const legal = tradeLineup(after, state.settings, entry => entryValue(cards, entry, state)).legal;
-        const accept = complete && legal && tradeValue(cards, incoming, persona, state) >= tradeValue(cards, outgoing, persona, state) * (acceptThreshold(persona, difficultyFor(state)) + strategy.tradeThresholdDelta + relationshipFor(state, to.teamId, from.teamId).tradePremium);
+        const accept = complete && legal && tradeValue(cards, incoming, persona, state) >= tradeValue(cards, outgoing, persona, state) * threshold;
         return { from, to, persona, strategy, incoming, outgoing, accept };
     }
 
@@ -354,13 +559,50 @@
                 bases.add(read.estimateBasis === 'completed Vault games' ? 'Completed Vault averages' : 'Reference archive averages');
                 return Number.isFinite(read.estimatedAverage);
             }
-            bases.add('Reference season totals');
+            bases.add(modern(state) ? 'Revealed season averages' : 'Reference season totals');
             return Number.isFinite(card.seasons.find(season => season.season === entry.drawnSeason)?.points);
         });
         if (!available) return unavailable('Archive unavailable', 'Every selected player needs an available public value.');
         const read = aiTradeRead(state, offer, cards);
         return { percent: read.accept ? 100 : 0, label: read.accept ? 'Would accept now' : 'Would decline now',
-            reason: `${[...bases].join(' + ')}. Roster fit, personality and difficulty also apply. This GM uses a fixed rule; roster changes can change the decision.` };
+            reason: read.explanation ? read.explanation + ' · ' + [...bases].join(' + ')
+                : [...bases].join(' + ') + ' · Roster fit and trade value' };
+    }
+
+    // A one-for-one counter is an editable quote, never a submitted offer.
+    // Change just one player, preferring the owner's original target. Protect
+    // both starting lineups and price the reply with the recipient's own rule.
+    function counterOffer(state, offer, cards) {
+        if (!modern(state) || state.weekStage !== 'claims' || offer?.giveEntryIds?.length !== 1
+            || offer.receiveEntryIds?.length !== 1 || previewTrade(state, offer, cards).percent !== 0) return null;
+        const from = state.teams.find(team => team.teamId === offer.fromTeamId);
+        const to = state.teams.find(team => team.teamId === offer.toTeamId);
+        if (from.manager !== 'human' || !competing(state, from) || !competing(state, to)) return null;
+        cards = App.TimeLeagueEngine.cardsFor(state, cards);
+        const scout = scoutPool(state, cards);
+        const valueOf = entry => scout(entry).average;
+        const eligible = entry => !['IR', 'TAXI'].includes(entry.slot) && valueOf(entry) != null;
+        const mine = from.roster.filter(eligible), theirs = to.roster.filter(eligible);
+        // Missing public data is not a zero-point estimate.
+        if ([...from.roster, ...to.roster].some(entry => !['IR', 'TAXI'].includes(entry.slot) && valueOf(entry) == null)) return null;
+        const original = mine.find(entry => entry.entryId === offer.giveEntryIds[0]);
+        const target = theirs.find(entry => entry.entryId === offer.receiveEntryIds[0]);
+        if (!original || !target) return null;
+        const before = tradeLineup(from.roster, state.settings, valueOf);
+        const consider = (give, receive) => {
+            const terms = { fromTeamId: from.teamId, toTeamId: to.teamId, giveEntryIds: [give.entryId], receiveEntryIds: [receive.entryId] };
+            if (App.TimeLeagueEngine.tradeProblem(state, terms)) return null;
+            const after = tradeLineup([...from.roster.filter(entry => entry !== give), incomingPlayer(state, receive)], state.settings, valueOf);
+            const gain = Math.round((after.starters - before.starters) * 100) / 100;
+            if (gain < 0 || after.filled < before.filled || after.total + .001 < before.total) return null;
+            const reply = aiTradeRead(state, terms, cards, scout);
+            if (!reply?.accept || (gain === 0 && reply.gain === 0)) return null;
+            return { terms, gain, rivalGain: reply.gain };
+        };
+        const rank = row => Math.min(row.gain, row.rivalGain) + row.gain + row.rivalGain * .5;
+        const best = rows => rows.filter(Boolean).sort((a, b) => rank(b) - rank(a))[0];
+        return best(mine.filter(entry => entry !== original).map(entry => consider(entry, target)))
+            || best(theirs.filter(entry => entry !== target).map(entry => consider(original, entry))) || null;
     }
 
     function resolveAiTrade(state, trade, cards, createdAt) {
@@ -371,7 +613,9 @@
         const { to, persona, strategy, incoming, outgoing, accept } = read;
         const inName = bestName(cards, incoming, "That package", state);
         const outName = bestName(cards, outgoing, "my starter", state);
-        const note = (accept ? `${persona.accept} ${inName} for ${outName}.` : `${persona.reject} ${outName} stays for now.`) + (strategy.reason ? ` ${strategy.reason}` : '');
+        const note = read.explanation
+            ? (accept ? persona.accept : persona.pass) + ' ' + read.explanation
+            : (accept ? persona.accept + ' ' + inName + ' for ' + outName + '.' : persona.reject + ' ' + outName + ' stays for now.') + (strategy.reason ? ' ' + strategy.reason : '');
         const resolved = respondToTrade(state, trade.tradeId, accept, note, createdAt);
         return resolved === state ? state : pushActivity(resolved, "trade", `${to.name} — ${persona.label}: "${note}"`, createdAt);
     }
@@ -392,6 +636,13 @@
     // leaving ordinary twelve-player rosters with no trade candidates at all.
     // The supported eligibility sets are nested or disjoint. Filling narrower
     // sets first, in value order, finds their best lineup without combinatorics.
+    function assignSlot(entry, slot) {
+        if (entry.slot === slot) return entry;
+        const fields = Object.getOwnPropertyDescriptors(entry);
+        fields.slot = { value: slot, enumerable: true, writable: true, configurable: true };
+        return Object.defineProperties({}, fields);
+    }
+
     function repairAiLineup(team, settings) {
         const assigned = !App.TimeLeagueEngine.lineupProblems({ settings, teams: [team] }, team.teamId).length
             && ['BN', 'IR', 'TAXI'].every(slot => team.roster.filter(entry => entry.slot === slot).length <= (settings.rosterSlots[slot] || 0));
@@ -401,7 +652,7 @@
         const slots = new Map(plan.slots.map(row => [row.entryId, row.slot]));
         // Preserve normal persona/value decisions. Only an invalid assignment
         // uses the same public legal reserve repair available to human managers.
-        return { ...team, roster: team.roster.map(entry => slots.get(entry.entryId) === entry.slot ? entry : { ...entry, slot: slots.get(entry.entryId) }) };
+        return { ...team, roster: team.roster.map(entry => assignSlot(entry, slots.get(entry.entryId))) };
     }
 
     function tradeLineup(roster, settings, valueOf, depthWeight = .2) {
@@ -443,21 +694,23 @@
             || !['claims', 'lineup'].includes(state.weekStage) || state.publicSnapshotVersion === 1) return state;
         cards = App.TimeLeagueEngine.cardsFor(state, cards);
         if (!cards?.size) return state;
-        const values = new Map(state.teams.flatMap(team => team.roster).map(entry => [entry.entryId, tradeEntryAverage(cards, entry, state)]));
+        const active = state.teams.filter(team => competing(state, team));
+        if (!active.some(team => team.manager === 'ai') || active.length < 2) return state;
+        const values = new Map(active.flatMap(team => team.roster).map(entry => [entry.entryId, tradeEntryAverage(cards, entry, state)]));
         const valueOf = entry => values.get(entry.entryId) || 0;
-        const strategies = new Map(state.teams.map(team => [team.teamId, strategyFor(state, team)]));
-        const before = new Map(state.teams.map(team => [team.teamId, tradeLineup(team.roster, state.settings, valueOf, strategies.get(team.teamId).depthWeight)]));
+        const strategies = new Map(active.map(team => [team.teamId, strategyFor(state, team)]));
+        const before = new Map(active.map(team => [team.teamId, tradeLineup(team.roster, state.settings, valueOf, strategies.get(team.teamId).depthWeight)]));
         const locked = new Set(state.trades.filter(trade => trade.status === 'pending').flatMap(trade => [...trade.giveEntryIds, ...trade.receiveEntryIds]));
         // One offer per human per week, including rejected offers. An unanswered
         // or deferred offer stays in their inbox instead of spawning new mail.
-        const humans = state.teams.filter(team => team.manager === 'human' && !state.trades.some(trade =>
+        const humans = active.filter(team => team.manager === 'human' && !state.trades.some(trade =>
             trade.toTeamId === team.teamId && state.teams.some(owner => owner.teamId === trade.fromTeamId && owner.manager === 'ai')
             && (trade.status === 'pending' || trade.week === state.currentWeek)));
         const eligible = team => team.roster.filter(entry => !locked.has(entry.entryId) && entry.slot !== 'IR' && entry.slot !== 'TAXI' && valueOf(entry) > 0);
         const candidates = [];
-        for (const proposer of state.teams.filter(team => team.manager === 'ai')) {
+        for (const proposer of active.filter(team => team.manager === 'ai')) {
             const persona = adaptivePersona(state, proposer);
-            const partners = options.humanOnly ? humans : [...humans, ...state.teams.filter(team => team.manager === 'ai' && team.teamId > proposer.teamId)];
+            const partners = options.humanOnly ? humans : [...humans, ...active.filter(team => team.manager === 'ai' && team.teamId > proposer.teamId)];
             for (const partner of partners) {
                 if (proposer.teamId === partner.teamId) continue;
                 for (const give of eligible(proposer)) for (const receive of eligible(partner)) {
@@ -466,8 +719,8 @@
                     // opening bid that only improves the AI's side of the deal.
                     const ratio = valueOf(give) / valueOf(receive);
                     if (ratio < 0.75 || ratio > 1 / 0.75) continue;
-                    const mine = tradeLineup([...proposer.roster.filter(entry => entry !== give), { ...receive, slot: 'BN' }], state.settings, valueOf, strategies.get(proposer.teamId).depthWeight);
-                    const theirs = tradeLineup([...partner.roster.filter(entry => entry !== receive), { ...give, slot: 'BN' }], state.settings, valueOf, strategies.get(partner.teamId).depthWeight);
+                    const mine = tradeLineup([...proposer.roster.filter(entry => entry !== give), incomingPlayer(state, receive)], state.settings, valueOf, strategies.get(proposer.teamId).depthWeight);
+                    const theirs = tradeLineup([...partner.roster.filter(entry => entry !== receive), incomingPlayer(state, give)], state.settings, valueOf, strategies.get(partner.teamId).depthWeight);
                     if (!mine.legal || !theirs.legal) continue;
                     const myGain = mine.total - before.get(proposer.teamId).total;
                     const theirGain = theirs.total - before.get(partner.teamId).total;
@@ -476,9 +729,11 @@
                     const premium = Math.max(0, difficultyFor(state).thresholdDelta + strategies.get(proposer.teamId).tradeThresholdDelta + relationshipFor(state, proposer.teamId, partner.teamId).tradePremium);
                     if (myGain < Math.max(0.1, valueOf(give) * premium) || theirGain < 0.1 || myStarterGain < 0 || theirStarterGain < 0) continue;
                     const tie = createSeededRandom(`${state.seed}:trade-fit:${state.currentWeek}:${give.entryId}:${receive.entryId}`)();
+                    const revisit = proposer.aiPersona === 'broker' && state.trades.some(t => t.fromTeamId === proposer.teamId
+                        && t.toTeamId === partner.teamId && t.status === 'rejected' && t.receiveEntryIds.includes(receive.entryId));
                     candidates.push({ proposer, partner, persona, give, receive, myStarterGain, theirStarterGain,
                         rank: Math.min(myGain, theirGain) * 2 + myGain * (1 + strategies.get(proposer.teamId).urgency * .35)
-                            + theirGain + (persona.positionBias[receive.position] || 1) * .15 + tie * .01 });
+                            + theirGain + (persona.positionBias[receive.position] || 1) * .15 + (revisit ? .75 : 0) + tie * .01 });
                 }
             }
         }
@@ -494,24 +749,29 @@
             // offers can promise away both players covering the same slot.
             if (engagedTeams.has(proposer.teamId) || locked.has(give.entryId) || locked.has(receive.entryId) || offeredTo.has(partner.teamId)) continue;
             if (partner.manager === 'ai' && (aiDeals >= 1 || engagedTeams.has(partner.teamId))) continue;
-            const note = `${persona.pitch} You get ${give.name} (${give.position}) for ${receive.name} (${receive.position}). `
+            const note = modern(state)
+                ? persona.pitch + ' Best-lineup ' + (hidden(state) ? 'public estimate' : 'archive average')
+                    + ' · +' + theirStarterGain.toFixed(2) + ' pts/game for you, +' + myStarterGain.toFixed(2) + ' for me.'
+                    + (hidden(state) ? '' : ' Historical comparison only.')
+                : `${persona.pitch} You get ${give.name} (${give.position}) for ${receive.name} (${receive.position}). `
                 + `Best-lineup ${hidden(state) ? 'visible-evidence estimate' : 'archive average'}: +${theirStarterGain.toFixed(1)} pts/game for you, +${myStarterGain.toFixed(1)} for ${proposer.name}. `
                 + `Both rosters can field a legal lineup. ${hidden(state) ? 'An estimate from observed games and possible years.' : 'Archive comparison, not a game forecast.'} `
                 + strategies.get(proposer.teamId).reason;
-            const proposed = proposeTrade(next, { fromTeamId: proposer.teamId, toTeamId: partner.teamId, giveEntryIds: [give.entryId], receiveEntryIds: [receive.entryId], note }, createdAt);
+            const offer = { fromTeamId: proposer.teamId, toTeamId: partner.teamId, giveEntryIds: [give.entryId], receiveEntryIds: [receive.entryId], note };
+            if (partner.manager === 'ai' && !aiTradeRead(next, offer, cards)?.accept) continue;
+            const proposed = proposeTrade(next, offer, createdAt);
             if (proposed === next || proposed.trades.length !== next.trades.length + 1) continue;
             next = proposed;
             offeredTo.add(partner.teamId); locked.add(give.entryId); locked.add(receive.entryId);
             engagedTeams.add(proposer.teamId); engagedTeams.add(partner.teamId);
             if (partner.manager === 'ai') {
-                // Both sides already passed the same roster-fit and fairness
-                // checks. Human recipients always make their own decision.
+                // Same recipient decision as a previewed or human-proposed offer.
                 next = respondToTrade(next, next.trades[next.trades.length - 1].tradeId, true, note, createdAt);
                 next = { ...next, teams: next.teams.map(team => {
                     if (![proposer.teamId, partner.teamId].includes(team.teamId)) return team;
                     const lineup = tradeLineup(team.roster, next.settings, valueOf);
                     return repairAiLineup({ ...team, roster: team.roster.map(entry => entry.slot === 'IR' || entry.slot === 'TAXI' ? entry
-                        : { ...entry, slot: lineup.starterSlots.get(entry.entryId) || 'BN' }) }, next.settings);
+                        : assignSlot(entry, lineup.starterSlots.get(entry.entryId) || 'BN')) }, next.settings);
                 }) };
                 aiDeals++;
             }
@@ -521,7 +781,7 @@
 
     const api = {
         AI_PERSONAS, AI_DIFFICULTY_LABELS, entryValueFromCard, aiDraftChoice, aiAuctionStep, aiPrepareWeek, aiSubmitWaiverClaims,
-        aiRespondToTrades, aiGenerateTrades, strategyFor, adaptivePersona, previewTrade,
+        aiRespondToTrades, aiGenerateTrades, strategyFor, adaptivePersona, previewTrade, counterOffer,
     };
     App.TimeLeagueAI = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

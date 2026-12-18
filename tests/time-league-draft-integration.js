@@ -53,8 +53,11 @@ const draft = () => nodes(render()).find(node => node.type === WrTimeLeagueDraft
     assert.equal(states[1].draftPicks.length, 1);
     now += 1000;
     panel = draft();
-    assert.equal(await panel.onDraftAction({ type: 'draft', identity: 'qb1' }), true, 'Local hotseat actions use the current human seat');
+    const available = E.eraEligibleCards(states[1], cards)[0];
+    assert(!states[1].draftPicks.some(pick => pick.identity === available.identity));
+    assert.equal(await panel.onDraftAction({ type: 'draft', identity: available.identity }), true, 'Local hotseat actions use the current human seat');
     assert.equal(states[1].draftPicks[1].teamId, 't2');
+    assert.equal(states[1].draftPicks[1].identity, available.identity);
     assert.equal(states[1].phase, 'season');
     assert.equal(states[4], 'home', 'The saved final pick hands off to Home instead of leaving the recap open');
     for (const tab of ['home', 'roster', 'waivers', 'trades', 'gameday', 'messages', 'career', 'activity']) {
