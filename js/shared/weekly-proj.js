@@ -141,6 +141,16 @@
         if (!line || typeof line !== 'object') return null;
         return Object.keys(line).some(key=>statKey.test(key) && Number.isFinite(line[key]) && (line[key] !== 0 || Number(line.gp) > 0)) ? line : null;
     }
+    // Read-only decision evidence. Checking a saved comparison must not
+    // request a new feed, initialize another league or change the clock.
+    function comparisonInputs(pid, player, week, season=providerSeason()) {
+        const row=_providers.get(providerKey(season,week));
+        const provider=row?.byPid && Date.now()-row.fetchedAt<PROJECTION_TTL_MS ? meaningfulProviderLine(row.byPid[pid]) : null;
+        const ctx=teamWeekCtx(player?.team,week), opponent=opponentTeam(player?.team,week,ctx);
+        const role=App.normPos?.(player?.position) || player?.position;
+        return [provider, weeklyHistory(pid), isByeOrOut(player,ctx,pid,week,season),
+            ctx?.weather,ctx?.vegas,ctx?.dvpMult,opponent,provider ? null : dvpMultFor(opponent,role)];
+    }
     function providerLine(pid, week) {
         const w = Number(week) || currentWeek();
         const row = _providers.get(providerKey(providerSeason(), w));
@@ -516,7 +526,7 @@
         gameStatusFor: (team, week) => App.NflContext?.gameStatus?.(teamWeekCtx(team, week)) || 'unknown',
         setContext, currentWeek, recentPPG, weeklyHistory, formStats, loadWeeklyPoints, weeklyPointsScope, buildBaseline, buildSeasonBaseline,
         projectPlayer, projectRoster, optimalForRoster, explainPlayer,
-        ensureWeekProjections, providerLine, meaningfulProviderLine, freshness, invalidate, decisionHorizon, PROJECTION_TTL_MS, RETRY_MS,
+        ensureWeekProjections, providerLine, meaningfulProviderLine, freshness, comparisonInputs, invalidate, decisionHorizon, PROJECTION_TTL_MS, RETRY_MS,
         objectiveForMode, modeFor,
         _ctx,
     };

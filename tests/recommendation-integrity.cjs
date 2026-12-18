@@ -267,6 +267,10 @@ for (const [name,change] of Object.entries({
   'changed scoring': f=>{f.league.scoring_settings.fgm=0;},
   'open roster spot': f=>{f.league.roster_positions.push('BN');},
   'changed active profile': f=>{f.S.players.qb.team='BUF';},
+  'active player forecast refresh': f=>{f.ctx.App.WeeklyProj.comparisonInputs=pid=>pid==='qb'?[{pass_yd:380}]:null;},
+  'incoming forecast refresh': f=>{f.ctx.App.WeeklyProj.comparisonInputs=pid=>pid==='addK'?[{fgm:0}]:null;},
+  'outgoing player projection refresh': f=>{f.S.projectionsData={k:{fgm:4}};},
+  'updated rest-of-season evidence': f=>{f.S.statsData={addK:{gp:9,fgm:1}};},
 })) test('registry and pending Alex request invalidate together for '+name,async()=>{
   const f=pendingWaiver();
   change(f);
@@ -279,6 +283,7 @@ for (const [name,change] of Object.entries({
 
 for (const group of [null,'reserve','ir','taxi']) test('valid '+(group || 'active')+' roster retains its original waiver terms',async()=>{
   const f=pendingWaiver(group);
+  f.S.projectionsData={unrelated:{xpm:4}};
   if(group) f.ctx.App.WeeklyProj.gameStatusFor=team=>team==='BAL'?'final':'scheduled';
   assert.equal(f.I.getRecommendations('waiver').length,1);
   await f.chat.send();

@@ -118,6 +118,16 @@
         return [player.position,player.fantasy_positions,player.team,player.injury_status,player.active,player.status,
             player.depth_chart_position,player.depth_chart_order,player.age,player.years_exp,player.bye_week,lockedGame(player,week)];
     }
+    // Store only evidence for the actual team and add. A provider refresh
+    // can change the impact without changing the price, player IDs or week.
+    function comparisonState(pid,players,week,league) {
+        const s=root.S || root.App?.S || {};
+        return [s.statsData?.[pid],s.priorData?.[pid],s.projectionsData?.[pid],
+            root.App?.WeeklyProj?.comparisonInputs?.(pid,players[pid],week,league.season)];
+    }
+    const targetState = (pid,players,week,league) => JSON.stringify([
+        playerState(players[pid],week),comparisonState(pid,players,week,league),
+    ]);
     function waiverState(league,roster,players,week) {
         const app = root.App, s = root.S || app?.S || {}, id = league.league_id || league.id;
         const gm = root.WR?.GmMode?.effects?.(id) || {};
@@ -128,7 +138,7 @@
             listKey(league,'locked_players'),listKey(league,'protected_players'),
             roster.roster_id,roster.owner_id,roster.starters,rosterLists.map(field=>listKey(roster,field)),
             roster.settings?.waiver_budget,roster.settings?.waiver_budget_used,
-            active.map(pid=>[pid,playerState(players[pid],week),root._playerTags?.[pid]]),
+            active.map(pid=>[pid,playerState(players[pid],week),root._playerTags?.[pid],comparisonState(pid,players,week,league)]),
             gm.faFilters,gm.mode,gm.marketPosture,[...(gm.untouchable || [])].map(String).sort(),
             app?.LI?.sourceLeagueId,app?.LI?.season,app?.LI?._projectedYear,
         ]);
@@ -147,7 +157,7 @@
             const expected = reviewInputs.get(handle);
             if (handle && !expected) return false;
             if (expected && (expected.pid !== id || expected.dropPid !== dropId || (horizon && expected.horizon !== horizon)
-                || expected.target !== JSON.stringify(playerState(incoming,week))
+                || expected.target !== targetState(id,players,week,league)
                 || expected.context !== waiverState(league,roster,players,week))) return false;
             if (Object.hasOwn(plan,'injury') && (incoming.injury_status || null) !== plan.injury) return false;
             if ((permission.owners?.[id] || 0) >= (permission.copies || 1)
@@ -476,7 +486,7 @@
             const handle = Object.freeze({});
             reviewHandles.set(plan,handle);
             reviewInputs.set(handle,{ pid:add.pid, dropPid:plan.dropPid, horizon,
-                target:JSON.stringify(playerState(players[add.pid],week)),
+                target:targetState(add.pid,players,week,league),
                 context:inputState ??= waiverState(league,roster,players,week) });
             return plan;
         }
