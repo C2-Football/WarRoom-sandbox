@@ -149,11 +149,11 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
             activity: [{ id: 'a1', week: 2, kind: 'waiver', message: 'Existing current-week settlement record' }] };
         const before = JSON.stringify(league);
         let receipt = region(teamView({ section: 'waivers' }), 'Week 2 waiver results'); assert(receipt);
-        assert(text(receipt).includes('First Award, Recovery Award')); assert(!text(receipt).includes('Prior Week'));
+        assert(text(receipt).includes('Added First Award') && text(receipt).includes('Added Recovery Award')); assert(!text(receipt).includes('Prior Week'));
         assert(text(receipt).includes('Existing current-week settlement record'));
         assert.equal(JSON.stringify(league), before);
         league = { ...league, currentWeek: 3, weekStage: 'postgame' }; states = []; refs = [];
-        receipt = region(teamView({ section: 'waivers' }), 'Week 2 waiver results'); assert(text(receipt).includes('First Award, Recovery Award'), 'The saved combined recovery-week record remains honestly labeled after scoring');
+        receipt = region(teamView({ section: 'waivers' }), 'Week 2 waiver results'); assert(text(receipt).includes('Added First Award') && text(receipt).includes('Added Recovery Award'), 'The saved combined recovery-week record remains honestly labeled after scoring');
         league = { ...league, currentWeek: 2, weekStage: 'claims' };
         delete league.planningRecoveryWeek; states = []; refs = [];
         receipt = region(teamView({ section: 'waivers' }), 'Latest waiver batch'); assert(text(receipt).includes('Prior Week')); assert(!text(receipt).includes('Recovery Award'));

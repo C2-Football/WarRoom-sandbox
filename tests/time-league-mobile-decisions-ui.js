@@ -9,7 +9,7 @@ let states = [], refs = [], cursor = 0, refCursor = 0;
 global.React = {
     Fragment: 'fragment', createElement: (type, props, ...children) => typeof type === 'function' ? type({ ...props, children }) : ({ type, props: props || {}, children }),
     useState: initial => { const index = cursor++; if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial; return [states[index], next => { states[index] = typeof next === 'function' ? next(states[index]) : next; }]; },
-    useMemo: fn => fn(), useRef: initial => { const index = refCursor++; return refs[index] ||= { current: initial }; }, useEffect() {},
+    useMemo: fn => fn(), useRef: initial => { const index = refCursor++; return refs[index] ||= { current: initial }; }, useEffect() {}, useLayoutEffect: effect => effect(),
 };
 require('../js/components/time-league-team-panel.js');
 const E = App.TimeLeagueEngine, stamp = '2026-10-21T00:00:00Z';
