@@ -567,7 +567,7 @@ function IntelligenceBriefWidget({
     // ── xxl (4×4, ~640×640) — full real-estate dashboard ─────────────
     if (size === 'xxl') {
         const posBars = rosterState.isUsable ? (window.App?.calcPosGrades?.(myRoster?.roster_id, currentLeague?.rosters, playersData, currentLeague) || []) : [];
-        const values = rosterState.isUsable && (myRoster?.players || []).map(pid => scores[pid]);
+        const values = rosterState.isUsable && [...new Set((myRoster?.players || []).map(String))].map(pid => scores[pid]);
         const totalValue = values?.length && values.every(Number.isFinite) ? values.reduce((a,b)=>a+b,0) : null;
         const kpis = [
             { label: 'HEALTH', value: hs ?? '—', col: hs >= 80 ? 'var(--good)' : hs >= 60 ? 'var(--gold)' : hs >= 40 ? 'var(--warn)' : 'var(--bad)' },

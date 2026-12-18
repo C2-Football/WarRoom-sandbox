@@ -1591,10 +1591,21 @@
                 {acquisitionContext.dropPid && !ownedIds.includes(acquisitionContext.dropPid) && <p role="status" style={{ color: 'var(--warn)', fontSize: '.8rem' }}>The earlier drop candidate is no longer on your roster. No drop is selected.</p>}
                 {target && isPro && !_faPhone && <FaabCommandCard league={currentLeague} myRoster={myRoster} playersData={playersData} targets={[{ pid: target.pid, name, pos: target.pos || normPos(target.p.position), dhq: target.dhq, valueRange: suggestion }]} />}
                 {target && <button type="button" className="mc-claim-save" onClick={() => {
-                    const bid = !hasFAAB || String(plannedBid).trim() === '' ? null : Number(plannedBid);
-                    if (bid != null && minBid != null && bid < minBid) { setMissionNotice('Minimum bid $' + minBid); return; }
-                    if (bid != null && (!Number.isInteger(bid) || bid < 0 || (balance != null && bid > balance))) { setMissionNotice(balance == null ? 'Enter a whole-dollar bid of $0 or more.' : 'Enter a whole-dollar bid within your remaining budget.'); return; }
-                    if (protectedDrop) { setMissionNotice(protectedDrop + '. Choose another player.'); return; }
+                    const checked = window.App.FaabPolicy.plannedBid(currentLeague,myRoster,plannedBid);
+                    if (!checked.ok) { setMissionNotice(checked.reason); return; }
+                    const {bid}=checked;
+                    const policy=window.App.WaiverDropPolicy;
+                    const restricted = policy.dropRestriction(dropId,myRoster,currentLeague);
+                    if (restricted) { setMissionNotice(restricted + '. Choose another player.'); return; }
+                    const inUse = currentLeague.rosters?.filter(r=>[r.players,r.reserve,r.taxi,r.ir].some(list=>list?.some(id=>String(id)===String(target.pid)))) || [];
+                    if (inUse.length>=Math.max(1,Number(currentLeague.settings?.player_copies)||1)
+                        || inUse.some(r=>String(r.roster_id)===String(myRoster?.roster_id))
+                        || [currentLeague.locked_players,currentLeague.protected_players].some(list=>list?.some(id=>String(id)===String(target.pid)))
+                        || !playersData[target.pid]?.position || policy.positionOf(playersData[target.pid])!==policy.positionOf(role)
+                        || dropId && (!myRoster?.players?.some(id=>String(id)===String(dropId)) || !playersData[dropId]?.position
+                            || !chosen && policy.replacementConflict(playersData[target.pid],playersData[dropId]))) {
+                        setMissionNotice('Availability changed. Review the claim.'); return;
+                    }
                     const saved = window.WR?.WaiverPlans?.save(currentLeague, { pid: target.pid, dropPid: dropId || null, bid, position: target.pos || normPos(target.p.position), reason: acquisitionContext.reason, source: acquisitionContext.source });
                     if (saved) {
                         if (_faPhone) { window.WR.acquisitionContext = null; setAcquisitionContext(null); setPlannedBid(''); }

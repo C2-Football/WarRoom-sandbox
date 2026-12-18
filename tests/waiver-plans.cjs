@@ -5,6 +5,18 @@ const window={App:{OD:{getCurrentUserId:()=>user}},S:{platform:'sleeper'},WR:{Pl
 const ctx=vm.createContext({window,console});vm.runInContext(fs.readFileSync('js/shared/waiver-roster-read.js','utf8'),ctx);vm.runInContext(fs.readFileSync('js/shared/faab-policy.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/shared/waiver-plans.js','utf8'),ctx);
 const store=window.WR.WaiverPlans,league={league_id:'league-a',season:2026,settings:{waiver_budget:100}},leagueB={...league,league_id:'league-b'};
+{
+    const check=raw=>window.App.FaabPolicy.plannedBid(league,{owner_id:'owner',settings:{waiver_budget_used:25}},raw);
+    assert.equal(check('0').bid,0,'Zero is a real bid with no specified minimum');
+    league.settings.waiver_budget_min=3;
+    assert.equal(check('').ok,true); assert.equal(check('').bid,null);
+    for(const invalid of [0,1,2,2.99,76,-1,'1e1']) assert.equal(check(invalid).ok,false);
+    for(const valid of [3,75]) assert.equal(check(valid).bid,valid);
+    window.WR.GmMode={effects:()=>({faabMinBid:7})};
+    assert.equal(check(6).ok,false); assert.equal(check(7).bid,7);
+    delete window.WR.GmMode;
+    delete league.settings.waiver_budget_min;
+}
 let saved=store.save(league,{pid:'add-a',dropPid:'drop-a',bid:14,position:'WR'});
 assert(saved);assert.equal(event.type,'wr:waiver-plans-changed');assert.equal(store.get(league,'add-a').bid,14);
 const originalId=saved.id,created=saved.createdAt;
@@ -20,7 +32,7 @@ user=null;window.S={platform:'mfl',user:{user_id:'franchise-1'}};assert.equal(st
 const source=fs.readFileSync('js/free-agency.js','utf8'),ast=babel.packages.parser.parse(source,{plugins:['jsx']});
 function take(name){let out;babel.packages.traverse.default(ast,{FunctionDeclaration(p){if(p.node.id?.name===name)out=source.slice(p.node.start,p.node.end)}});assert(out);return out;}
 const h=(type,props,...children)=>({type,props:props||{},children:children.flat(Infinity).filter(x=>x!=null&&x!==false)}),walk=n=>n&&typeof n==='object'?[n,...(n.children||[]).flatMap(walk)]:[],text=n=>n&&typeof n==='object'?(n.children||[]).map(text).join(''):String(n??''),button=(tree,label)=>walk(tree).find(n=>n.type==='button'&&text(n)===label);
-Object.assign(ctx,{React:{createElement:h,Fragment:'fragment'},currentLeague:league,acquisitionLeagueId:'league-a',playersData:{'add-a':{full_name:'Target A'},'add-b':{full_name:'Target B'},'drop-a':{full_name:'Drop A'},'drop-b':{full_name:'Drop B'}},availablePlayers:[{pid:'add-a',pos:'WR',p:{position:'WR'},dhq:500},{pid:'add-b',pos:'RB',p:{position:'RB'},dhq:400}],myRoster:{owner_id:'owner',players:['drop-a','drop-b'],settings:{waiver_budget_used:25}},hasFAAB:true,remaining:75,plannedBid:'',acquisitionContext:null,claimPlans:store.list(league),missionNotice:'',isPro:false,_faPhone:false,playerName:(p,id)=>p.full_name||id,normPos:x=>x,faabSuggest:()=>null,openFaPlayer(){},setFaFilter(){},setFaSection(){},setClaimPlanRevision(){},setPlannedBid:value=>ctx.plannedBid=value,setAcquisitionContext:value=>ctx.acquisitionContext=value,setMissionNotice:value=>ctx.missionNotice=value,renderSavedTargets:()=>h('aside',{},'Watchlist stays separate')});
+Object.assign(ctx,{React:{createElement:h,Fragment:'fragment'},currentLeague:league,acquisitionLeagueId:'league-a',playersData:{'add-a':{full_name:'Target A',position:'WR'},'add-b':{full_name:'Target B',position:'RB'},'drop-a':{full_name:'Drop A',position:'WR'},'drop-b':{full_name:'Drop B',position:'WR'}},availablePlayers:[{pid:'add-a',pos:'WR',p:{position:'WR'},dhq:500},{pid:'add-b',pos:'RB',p:{position:'RB'},dhq:400}],myRoster:{owner_id:'owner',players:['drop-a','drop-b'],settings:{waiver_budget_used:25}},hasFAAB:true,remaining:75,plannedBid:'',acquisitionContext:null,claimPlans:store.list(league),missionNotice:'',isPro:false,_faPhone:false,playerName:(p,id)=>p.full_name||id,normPos:x=>x,faabSuggest:()=>null,openFaPlayer(){},setFaFilter(){},setFaSection(){},setClaimPlanRevision(){},setPlannedBid:value=>ctx.plannedBid=value,setAcquisitionContext:value=>ctx.acquisitionContext=value,setMissionNotice:value=>ctx.missionNotice=value,renderSavedTargets:()=>h('aside',{},'Watchlist stays separate')});
 vm.runInContext(babel.transform(take('waiverBidEvidence')+'\n'+take('renderAcquisitionPlan')+'\n'+take('renderMissionClaims'),{presets:['react']}).code,ctx);
 let tree=ctx.renderMissionClaims();assert.match(text(tree),/Add Target A.*Drop Drop B.*\$9/s);
 const targetRow=walk(tree).find(n=>n.props.className==='mc-claim-row'&&text(n).includes('Target A'));

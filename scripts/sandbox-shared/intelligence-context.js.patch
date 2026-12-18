@@ -520,7 +520,7 @@
        chips: reasons.slice(0, opts.chipLimit || 4).map(reason => ({
          code: reason.code,
          label: reason.label,
-@@ -2058,27 +2137,166 @@
+@@ -2058,27 +2137,167 @@
      };
    }
 
@@ -574,7 +574,8 @@
 +        App.LI?.sourceLeagueId, App.LI?.season, App.LI?.builtAt, App.LI?._projectedYear, App.PlayerValue?.rosState?.()?.calculatedAt,
 +        gm.mode, gm.acceptanceFloor, gm.faFilters, gm.marketPosture, gm.sellRules,
 +        [...(gm.targetPositions || [])].sort(), [...(gm.sellPositions || [])].sort(), [...protectedIds].sort(), root._playerTags,
-+        s.tradedPicks, s._mflFuturePicks]);
++        s.tradedPicks, s._mflFuturePicks], (_key,value) => value && typeof value === 'object' && !Array.isArray(value)
++          ? Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])) : value);
 +      return { key, identity, id, platform, league: { ...league, rosters }, mine, protectedIds, week, skin, s, checks: {} };
 +    } catch { return null; }
 +  }
@@ -699,7 +700,7 @@
    }
 
    function sourceSummaryForEvidence(evidence) {
-@@ -2099,6 +2317,7 @@
+@@ -2099,6 +2318,7 @@
        confidence: rec.confidence,
        summary: rec.alex?.summary || summarizeRecommendation(rec),
        why: recommendationWhyLines(rec, 3),
@@ -707,7 +708,7 @@
        sources: sourceSummaryForEvidence(rec.evidence),
        stale: (rec.evidence || []).map(normalizeEvidence).some(ev => ev.stale),
      }));
-@@ -2135,12 +2354,15 @@
+@@ -2135,12 +2355,15 @@
      return block;
    }
 

@@ -207,13 +207,16 @@
                 if (rosDelta < 0) costs.push('Lowers projected ROS lineup points by '+Math.abs(rosDelta).toFixed(2)+'.');
                 if (fit.participationNotice) notes.push(fit.participationNotice);
                 const price={bid:null,remaining,minimum:minBid,minimumSource,basis:'No winning bid is predicted.'};
-                candidates.push({id,pid,dropPid,selectedFor,anchorPlayerId:dropPid,player:p,drop:dropPid ? players[dropPid]:null,
+                const candidate={id,pid,dropPid,selectedFor,anchorPlayerId:dropPid,player:p,drop:dropPid ? players[dropPid]:null,
                     incoming:[incoming],outgoing:outgoing ? [outgoing]:[],weekly,season,price,cautions:notes.concat(costs),notes,requiresLockCheck:true,
                     participationNotice:fit.participationNotice,conditionalParticipation:fit.conditionalParticipation,conditionalPids:fit.conditionalPids,
                     weeklyChanges:fit.weeklyChanges,seasonChanges:fit.seasonChanges,weeks:fit.weeks,
                     dynasty:type === 'dynasty' && fit.benchGain != null ? {delta:fit.benchGain,before:fit.dropValue ?? 0,after:value} : null,
                     basis,averageWindow:windowOf(args),reason:partial && delta > 0 ? '+'+delta.toFixed(2)+' points across compared lineup slots.' : delta > 0 ? '+'+delta.toFixed(2)+(basis === 'average' ? (windowOf(args) === 'season' ? ' current-season average lineup points.' : ' last '+windowOf(args)+' games average lineup points.'):basis === 'idp-average' ? ' mixed-basis lineup points.':' projected lineup points this week.') : rosDelta > 0 ? '+'+rosDelta.toFixed(2)+' projected ROS lineup points.' : '+'+fit.benchGain+' dynasty roster value.',
-                    handoff:{pid,dropPid,position:pos,leagueId:idOf(args.league),week,basis,averageWindow:windowOf(args),source:'roster-waiver-lens',reason:(fit.participationNotice ? fit.participationNotice+'. ' : '')+'Compare '+incoming.name+(outgoing ? ' for '+outgoing.name : ' using an open roster spot')+'. '+(delta == null ? 'Lineup comparison unavailable.' : (partial ? 'Change across compared lineup slots ' : basis === 'projected' ? 'Week lineup gain ':'Average-basis lineup change ')+(delta>0?'+':'')+delta.toFixed(2)+'.')+(basis !== 'projected' ? ' Historical averages are not forecasts.':rosDelta == null ? ' ROS gain unavailable.' : ' ROS lineup gain '+(rosDelta>0?'+':'')+rosDelta.toFixed(2)+'.')+(type==='dynasty' && fit.benchGain!=null ? ' Dynasty roster value '+(fit.benchGain>0?'+':'')+fit.benchGain+'.' : '')}});
+                    handoff:{pid,dropPid,position:pos,leagueId:idOf(args.league),week,basis,averageWindow:windowOf(args),source:'roster-waiver-lens',reason:(fit.participationNotice ? fit.participationNotice+'. ' : '')+'Compare '+incoming.name+(outgoing ? ' for '+outgoing.name : ' using an open roster spot')+'. '+(delta == null ? 'Lineup comparison unavailable.' : (partial ? 'Change across compared lineup slots ' : basis === 'projected' ? 'Week lineup gain ':'Average-basis lineup change ')+(delta>0?'+':'')+delta.toFixed(2)+'.')+(basis !== 'projected' ? ' Historical averages are not forecasts.':rosDelta == null ? ' ROS gain unavailable.' : ' ROS lineup gain '+(rosDelta>0?'+':'')+rosDelta.toFixed(2)+'.')+(type==='dynasty' && fit.benchGain!=null ? ' Dynasty roster value '+(fit.benchGain>0?'+':'')+fit.benchGain+'.' : '')}};
+                claims.set(candidate,{pid,dropPid,week,position:pos,basis,value,dropValue:outgoing?.value,
+                    injury:p.injury_status || null,horizon,handle:App.WaiverDropPolicy?.reviewHandle(fit)});
+                candidates.push(candidate);
             });
         });
         return result(args,candidates.length ? 'ready':'empty',candidates.length ? null:basis !== 'projected' ? 'No upgrade found with the available scores.' : 'No confirmed upgrade with the available forecasts.',{
@@ -332,7 +335,18 @@
             dhq:c.incoming[0].value ?? null, dropPid:c.dropPid, handoff:c.handoff, candidate:c,
         }));
     }
-    const api={load,evaluate,rank,scope,restrictions,usePreview,targets,seasonBoard,verifiedRos};
+    // Recommendations are previews. A captured handler must check the same
+    // candidate again, even if the provider updated a roster object in place.
+    const claims=new WeakMap();
+    function currentClaim({league,roster,players,skin},candidate) {
+        const proof=claims.get(candidate), policy=App.WaiverDropPolicy;
+        if (!proof?.handle || proof.pid!==candidate.pid || proof.dropPid!==candidate.dropPid
+            || proof.week!==(App.WeeklyProj?.currentWeek?.() ?? proof.week)) return false;
+        const permission=App.RecommendationEligibility?.check(league,roster,'waiver');
+        return policy.currentPlan({league,roster,players,skin,week:proof.week,permission,plan:proof,
+            handle:proof.handle,horizon:proof.horizon});
+    }
+    const api={load,evaluate,rank,currentClaim,scope,restrictions,usePreview,targets,seasonBoard,verifiedRos};
     App.RosterWaiverLens=api;
     root.WR=root.WR || {}; root.WR.RosterWaiverLens=api;
     if (typeof module !== 'undefined' && module.exports) module.exports=api;

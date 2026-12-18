@@ -134,6 +134,18 @@ console.log('PASS analyst preview computes locally without mutating draft state,
     App.PlayerValue={quote(pid,opts){ assert.equal(opts.league,current);assert.equal(opts.skin.type,'redraft');return {value:values[pid]}; }};
     const grades=()=>Array.from(App.calcPosGrades('2',rosters,players,current), g=>[g.pos,g.mySum,g.rank]);
     assert.deepEqual(grades(),[['RB',240,1],['K',0,2]],'No all-zero grades, inactive roles or false loss on a tie');
+    current.total_rosters=3;
+    assert.deepEqual(grades(),[],'An incomplete league has no position ranks');
+    current.total_rosters=2;
+    rosters[0].roster_id='2';
+    assert.deepEqual(grades(),[],'A repeated franchise cannot set the denominator');
+    rosters[0].roster_id='1';
+    rosters[0].players.push('r');
+    assert.deepEqual(grades(),[],'Repeated IDs on a single roster cannot double its value');
+    rosters[0].players.pop();
+    rosters[1].players[0]='r';
+    assert.deepEqual(grades(),[['RB',240,1],['K',0,2]],'Multiple league copies can be on different teams');
+    rosters[1].players[0]='r2';
     current.roster_positions.push('IDP_FLEX');
     values.r=null;
     assert.deepEqual(grades(),[['K',0,2],['DL',7,1]],'Use configured role groups and withhold unpriced rankings');

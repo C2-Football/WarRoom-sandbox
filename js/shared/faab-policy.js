@@ -38,6 +38,21 @@
             disabled, minimumSource:strategy ? 'strategy' : configured != null ? 'league' : floor == null ? 'invalid' : 'assumed',
             bidEligible, rate };
     }
+    // An empty field means "no planned maximum". A stated zero is a bid
+    // and must meet the configured league or strategy minimum.
+    function plannedBid(league,roster,raw) {
+        const {isFAAB,remaining,minBid,disabled,minimumSource}=read(league,roster);
+        const fail=reason=>({ok:false,bid:null,reason});
+        if (disabled) return fail('Waiver additions are disabled.');
+        if (!isFAAB || raw==null || String(raw).trim()==='') return {ok:true,bid:null};
+        if (minimumSource==='invalid') return fail('Verify the minimum bid.');
+        const bid=amount(raw), minimum=minBid ?? 0;
+        if (remaining!=null && minimum>remaining) return fail('Remaining FAAB is below the minimum bid.');
+        if (bid!=null && bid<minimum) return fail('Minimum bid $'+minimum);
+        if (remaining==null && bid==null) return fail('Enter a whole-dollar maximum of $'+minimum+' or more.');
+        if (remaining!=null && (bid==null || bid>remaining)) return fail('Use a whole-dollar maximum from $'+minimum+' to $'+remaining+' within your remaining budget.');
+        return {ok:true,bid};
+    }
     function transfer(units,budget) {
         const value = toDhq(units);
         if (value == null) return null;
@@ -74,7 +89,7 @@
         return { sampleSize:bids.length, low:bids.length>=5 ? Math.floor(quantile(.25)) : null,
             median:bids.length>=5 ? Math.round(quantile(.5)) : null, high:bids.length>=5 ? Math.ceil(quantile(.75)) : null };
     }
-    const api = Object.freeze({ amount, read, rate, toDhq, transfer, isComplete, completed, summarize });
+    const api = Object.freeze({ amount, read, rate, toDhq, plannedBid, transfer, isComplete, completed, summarize });
     (root.App = root.App || {}).FaabPolicy = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

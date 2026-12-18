@@ -12,6 +12,23 @@ const rosters=[roster,{roster_id:2,owner_id:'other',players:['held']}];
 const args={league,roster,rosters,players,userId:'owner',week:6,skin:{type:'redraft',phase:'in_season'},projectionsByPid:{w:20,r:15,b:5,add:18,held:40,backup:30},valuesByPid:{w:4000,r:3000,b:200,add:3500,held:6000,backup:5000},rosState:{leagueId:'league-a',season:2026,week:6,points:{w:200,r:180,b:75,add:210,held:500,backup:500}}};
 let out=Lens.evaluate(args), pick=out.candidates.find(x=>x.pid==='add');
 assert.equal(out.status,'ready'); assert(pick);
+{
+    const live={...league,rosters};
+    const context={...args,league:live};
+    window.App.PlayerValue={quote:pid=>({value:args.valuesByPid[pid]})};
+    const check=()=>Lens.currentClaim(context,pick);
+    assert.equal(check(),true,'A live private draft can use the original verified recommendation');
+    for(const field of ['ir','protected_players','locked_players','taxi']) {
+        roster[field]=['b']; assert.equal(check(),false,field); delete roster[field];
+    }
+    players.b.position='QB'; assert.equal(check(),false); players.b.position='RB';
+    players.add.position='K'; assert.equal(check(),false); players.add.position='RB';
+    live.locked_players=['add']; assert.equal(check(),false); delete live.locked_players;
+    rosters[1].players.push('add'); assert.equal(check(),false); rosters[1].players.pop();
+    assert.equal(check(),true);
+    assert.equal(Lens.currentClaim(context,{...pick,dropPid:'r'}),false);
+    delete window.App.PlayerValue;
+}
 assert.equal(pick.dropPid,'b'); assert.equal(pick.weekly.before,35); assert.equal(pick.weekly.after,38); assert.equal(pick.weekly.delta,3,'Whole-team FLEX gain does not equal candidate minus dropped bench player');
 assert.equal(pick.season.before,380); assert.equal(pick.season.after,410); assert.equal(pick.season.delta,30,'ROS is fantasy points, never DHQ');
 assert.equal(pick.handoff.pid,'add');assert.equal(pick.handoff.dropPid,'b');assert.equal(pick.handoff.leagueId,'league-a');assert.equal(pick.requiresLockCheck,true);

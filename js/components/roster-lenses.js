@@ -217,17 +217,21 @@
             if (!isCurrent(candidate)) return;
             update({ selected: candidate.id, review: !ui.review || selected?.id !== candidate.id, notice: '', error: false });
         };
+        const freshClaim = candidate => {
+            if (root.App?.RosterWaiverLens?.currentClaim?.(input,candidate)) return true;
+            update({notice:'Claim changed. Refresh the waiver comparison.',error:true});
+            return false;
+        };
         const savePlan = candidate => {
             if (!isCurrent(candidate) || mode !== 'waivers') return;
-            const bid = !usesBids(input) || ui.bid === '' ? null : Number(ui.bid), left = budget(input);
-            if (bid != null && (!Number.isInteger(bid) || bid < 0 || left != null && bid > left)) {
-                update({ notice: left == null ? 'Use a whole-dollar maximum of zero or more.' : 'Use a whole-dollar maximum from $0 to $' + left + '.', error: true });
-                return;
-            }
+            const checked = root.App.FaabPolicy.plannedBid(input.league,input.roster,ui.bid);
+            if (!checked.ok) { update({notice:checked.reason,error:true}); return; }
+            if (!freshClaim(candidate)) return;
+            const {bid}=checked;
             const incoming = candidate.incoming?.[0];
             const saved = WR.WaiverPlans?.save?.(input.league, { pid: candidate.pid || pidOf(incoming), dropPid: candidate.dropPid,
                 bid, position: incoming?.position || incoming?.pos || candidate.player?.position || '', source: 'roster-waiver-lens',
-                reason: candidate.reason || 'Roster lens: compare a legal add/drop against this roster.' });
+                reason: candidate.reason || '' });
             update({ notice: saved ? 'Private claim plan saved. No claim has been submitted.' : 'The plan could not be saved. Try again in Waivers.', error: !saved });
         };
         const openModule = candidate => {
@@ -243,6 +247,7 @@
                 input.setActiveTab?.('lineup');
                 root.dispatchEvent(new root.CustomEvent('wr:open-lineup-lens', { detail: context }));
             } else if (mode === 'waivers') {
+                if (!freshClaim(candidate)) return;
                 const context = { ...candidate.handoff, pid: candidate.pid || pidOf(candidate.incoming?.[0]), dropPid: candidate.dropPid,
                     leagueId: text(input.league?.league_id || input.league?.id), source: 'roster-waiver-lens' };
                 if (WR.openAcquisition) WR.openAcquisition(context);
@@ -403,8 +408,8 @@
             {!futureView(lens) && (!finite(metric?.before) || !finite(metric?.after)) && <p className="wr-lens-note">{metric?.reason || 'Projection unavailable.'}</p>}
             {trade && <div className="wr-lens-trade-facts" aria-label="Trade value and negotiation score">
                 <p><strong>Trade with {partner?.name || 'Unknown manager'}</strong></p>
-                <p>You send <strong>{finite(candidate.price?.give) ? candidate.price.give.toLocaleString() : 'Unavailable'} {candidate.price?.unit === 'DHQ' ? 'DHQ' : 'season value'}</strong> · You get <strong>{finite(candidate.price?.receive) ? candidate.price.receive.toLocaleString() : 'Unavailable'} {candidate.price?.unit === 'DHQ' ? 'DHQ' : 'season value'}</strong></p>
-                {finite(candidate.price?.give) && finite(candidate.price?.receive) && <p>Total exchanged: <strong>{(candidate.price.give + candidate.price.receive).toLocaleString()} {candidate.price.unit === 'DHQ' ? 'DHQ' : 'season value'}</strong></p>}
+                <p>You send <strong>{finite(candidate.price?.give) ? candidate.price.give.toLocaleString() : 'Unavailable'} {candidate.price?.unit || 'value'}</strong> · You get <strong>{finite(candidate.price?.receive) ? candidate.price.receive.toLocaleString() : 'Unavailable'} {candidate.price?.unit || 'value'}</strong></p>
+                {finite(candidate.price?.give) && finite(candidate.price?.receive) && <p>Total exchanged: <strong>{(candidate.price.give + candidate.price.receive).toLocaleString()} {candidate.price.unit || 'value'}</strong></p>}
                 <p>Negotiation score <strong>{finite(candidate.acceptance?.likelihood) ? candidate.acceptance.likelihood + '/100' : 'Unavailable'}</strong>{finite(lens.result?.strategy?.acceptanceFloor) && <span> · Minimum {lens.result.strategy.acceptanceFloor}/100</span>}</p>
             </div>}
             <div className="wr-lens-actions"><button type="button" className="wr-lens-primary" onClick={() => lens.openReview(candidate)} aria-expanded={lens.ui.review}>{trade ? 'Review trade' : 'Review claim'}</button><button type="button" onClick={lens.clear}>Close</button></div>
@@ -416,7 +421,7 @@
                     <div><WR.LineupChanges weeks={candidate.seasonChanges} weekly={candidate.weeklyChanges} players={lens.input.players} seasonDelta={candidate.season?.delta} /></div>
                 </details>}
                 {!trade && notes?.length > 0 && <ul>{notes.map((caution, index) => <li key={index}>{typeof caution === 'string' ? caution : caution.text || caution.reason || ''}</li>)}</ul>}
-                {!trade && usesBids(lens.input) && <label className="wr-lens-bid">Planned max bid <span>$<input type="number" min="0" max={left == null ? undefined : left} step="1" inputMode="numeric" aria-label="Planned maximum waiver bid" placeholder="Not set" value={lens.ui.bid} onChange={event => lens.setBid(event.target.value)} /></span><small>{left == null ? 'Remaining budget unavailable' : '$' + left + ' remaining'}</small></label>}
+                {!trade && usesBids(lens.input) && <label className="wr-lens-bid">Planned max bid <span>$<input type="number" min={candidate.price?.minimum ?? 0} max={left == null ? undefined : left} step="1" inputMode="numeric" aria-label="Planned maximum waiver bid" placeholder="Not set" value={lens.ui.bid} onChange={event => lens.setBid(event.target.value)} /></span><small>{left == null ? 'Remaining budget unavailable' : '$' + left + ' remaining'}</small></label>}
                 <div className="wr-lens-actions">{!trade && <button type="button" className="wr-lens-primary" onClick={() => lens.savePlan(candidate)}>Save claim plan</button>}<button type="button" className={trade ? 'wr-lens-primary' : ''} onClick={() => lens.openModule(candidate)}>{trade ? 'Open in Trade Builder' : 'Open in Waivers'}</button></div>
                 {lens.ui.notice && <p className={'wr-lens-feedback' + (lens.ui.error ? ' is-error' : '')} role={lens.ui.error ? 'alert' : 'status'}>{lens.ui.notice}</p>}
             </section>}

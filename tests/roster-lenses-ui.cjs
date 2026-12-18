@@ -89,7 +89,7 @@ function harness({ integrated = false, pro = true, metrics = false, idp = false 
             LI: { playerScores: { starter: 8000, bench: 100, ir: 4000, taxi: 2000 } },
             NFLByes: { seasonFor: () => 2026, label: () => 'Bye 7', rosterWeeks: () => ({ weeks: [], unknown: [] }) },
             WeeklyProj: { currentWeek: () => 6, weeklyPointsScope: id => 'points:' + id, formStats: () => ({ rollingPPG: 11.5 }) },
-            RosterWaiverLens: { load: options => { const next = deferred(); calls.push({ mode: 'waivers', options, ...next }); return next.promise; } },
+            RosterWaiverLens: { currentClaim: () => true, load: options => { const next = deferred(); calls.push({ mode: 'waivers', options, ...next }); return next.promise; } },
             RosterLineupLens: { selectPlan, load: options => { const next = deferred(); calls.push({ mode: 'lineup', options, ...next }); return next.promise; } },
             RosterTradeLens: {
                 load: options => { const next = deferred(); calls.push({ mode: 'trades', options, ...next }); return next.promise; },

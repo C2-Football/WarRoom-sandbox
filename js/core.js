@@ -539,7 +539,12 @@ const { useState, useEffect, useMemo, useRef, useCallback } = React;
         const { StartSit: slots, PlayerValue: prices, LeagueSkin } = window.App;
         const skin = LeagueSkin?.build?.({league,rosters}) || LeagueSkin?.getCurrent?.();
         const totalTeams = rosters?.length || 0;
-        if (totalTeams < 2 || !prices?.quote || !slots?.slotEligibility || !league?.roster_positions?.length
+        if (totalTeams < 2 || !Array.isArray(rosters)
+            || league?.total_rosters!=null && Number(league.total_rosters)!==totalTeams
+            || rosters.some(r=>r?.roster_id==null || !String(r.roster_id).trim() || !Array.isArray(r.players)
+                || r.players.some(pid=>pid==null || !String(pid).trim()) || new Set(r.players.map(String)).size!==r.players.length)
+            || new Set(rosters.map(r=>String(r.roster_id))).size!==totalTeams
+            || !prices?.quote || !slots?.slotEligibility || !league?.roster_positions?.length
             || !rosters.some(r => String(r.roster_id) === String(myRosterId))) return [];
         const allowed = new Set(league.roster_positions.flatMap(pos=>slots.slotEligibility(pos) || []));
         const roles = [...new Set([...slots.BASE_POSITIONS,...allowed])].filter(pos=>allowed.has(pos));
@@ -547,7 +552,6 @@ const { useState, useEffect, useMemo, useRef, useCallback } = React;
         const missing = new Set();
         const week = window.App.WeeklyProj?.currentWeek?.();
         for (const [i,r] of rosters.entries()) {
-            if (!Array.isArray(r.players)) return [];
             const team = totals[i].groups;
             for (const pid of r.players) {
                 const p = playersData?.[pid];
