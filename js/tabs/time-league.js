@@ -1824,6 +1824,7 @@
         const playback = pendingPlayback ? { week: autoPlayWeek, done: false, quarter: 1, playing: false }
             : gamecastStatus?.leagueId === league.leagueId ? gamecastStatus : null;
         const watching = playback && !playback.done;
+        const homePlayback = Boolean(activeTab === 'home' && watching && !playback.replay);
         const showingReplay = activeTab === 'gameday' && playback?.replay;
         const playbackInHeader = showingReplay || (watching && !playback.replay);
         const currentWeekLabel = Math.min(league.weekStage === 'postgame' ? league.currentWeek - 1 : league.currentWeek, Engine.seasonEndWeek(league));
@@ -1957,10 +1958,7 @@
                     h('div', null, h('strong', null, 'Finish with a playoff?'), h('p', null, 'Keep regular-season results and reopen this season for a seeded championship. This replaces the standings-only title.')),
                     addPlayoffCounts.map(count => h('button', { key: count, className: 'tl-btn', disabled: saving || (onlineMeta && onlineMeta.role !== 'commissioner'), onClick: () => handleUpdate(Engine.startPlayoffs(league, count), { type: 'start-playoffs', count }) }, `Add ${count}-team playoffs`))),
                 activeTab === 'draft' && draftModuleState === 'error' && h('p', { role: 'status' }, 'The draft grid could not load. ', h('button', { className: 'tl-btn', onClick: () => setDraftModuleState('idle') }, 'Retry draft module')),
-                activeTab === 'home' && watching && !playback.replay ? h('section', { className: 'tl-card' },
-                    h('h2', null, `Week ${playback.week} is still in progress`), h('p', null, 'Your week recap opens after the final whistle.'),
-                    h('button', { className: 'tl-btn primary', onClick: () => navigateTab('gameday') }, 'Watch game'))
-                    : activeTab === 'home' && HomePanel ? h(HomePanel, { league, onlineMeta, onNavigate: navigateTab,
+                activeTab === 'home' && !homePlayback && HomePanel ? h(HomePanel, { league, onlineMeta, onNavigate: navigateTab,
                         onInspectScore: inspectScore, onOpenMail: openMail, onOpenTrade: openTrade,
                         seatTeamId: responseTeam, cards, logIndex, eraFactors, throughWeek: mailThroughWeek }) : null,
                 activeTab === 'desk' && (desk && window.WrTimeLeaguePostseasonDesk
@@ -1973,7 +1971,8 @@
                     draftControls: league.phase === 'draft' && DraftClock && h(DraftClock, { league, onlineMeta, saving, onAction: dispatchDraft }),
                     auctionControls: league.phase === 'draft' && league.settings.draftFormat === 'auction' && AuctionPanel && h(AuctionPanel, { league, cards, currentTeamId: responseTeam, onlineMeta, saving, onAction: dispatchDraft }),
                 }) : loadingNotice) : null,
-                league.phase !== 'draft' && GamecastPanel ? h('div', { key: `gamecast:${league.leagueId}`, hidden: activeTab !== 'gameday', className: 'tl-gamecast-workspace' }, h(GamecastPanel, {
+                league.phase !== 'draft' && GamecastPanel ? h('div', { key: `gamecast:${league.leagueId}`, hidden: activeTab !== 'gameday' && !homePlayback, className: 'tl-gamecast-workspace' }, h(GamecastPanel, {
+                    onOpenGame: homePlayback ? () => navigateTab('gameday') : null,
                     league, cards, logIndex, logsMissing, eraFactors, onlineMeta, autoPlayWeek, scoreRequest, active: activeTab === 'gameday' && !storageError, seatTeamId: responseTeam, mailNotice, throughWeek: mailThroughWeek, onPlaybackChange: reportPlayback, onGoCeremony: () => navigateTab('home'), onUpdate: (next, action) => handleUpdate(next, action, { base: league }), onGoRoster: () => navigateTab('roster'),
                 })) : null,
                 activeTab === 'stats' ? (window.WrTimeLeagueStatsPanel && cardsReady ? h(window.WrTimeLeagueStatsPanel, { key: `stats:${league.leagueId}`, league, cards, logIndex, eraFactors, throughWeek: mailThroughWeek, onNavigate: navigateTab }) : loadingNotice) : null,

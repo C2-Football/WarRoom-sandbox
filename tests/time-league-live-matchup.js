@@ -76,8 +76,12 @@ const gateButton=label=>button(dock(dockProps()),label);
     assert(gateButton('Pause'));assert(gateButton('Next quarter'));assert(!gateButton('End week'));
     dockProps().onNavigate('home');
     assert(!component(rootTree(), WrTimeLeagueHomePanel), 'The recap stays hidden until first-time playback finishes');
-    assert(words(rootTree()).includes('Your week recap opens after the final whistle.'));
-    dockProps().onNavigate('gameday');
+    assert(!words(rootTree()).includes('Your week recap opens after the final whistle.'));
+    const initialBoard = all(play()).find(item => item.type?.name === 'ScoreboardStrip');
+    assert(initialBoard && initialBoard.props.rows.every(row => !row.homePoints && !row.awayPoints && !row.winner));
+    initialBoard.props.onSelect(initialBoard.props.rows[0]);
+    assert.equal(rootTree().props['data-vault-tab'], 'gameday');
+    tree = play();
     assert.equal(await dockProps().onAction({type:'advance-week'}),false,'Stale callbacks cannot skip an unfinished game');
     const getLineups=()=>{const node=all(tree).find(node=>typeof node.type==='function'&&node.type.name==='LiveLineups');return node.type(node.props);};
     const points=()=>all(getLineups()).filter(node=>node.props.className?.includes('tl-live-player-points')).map(node=>words(node));
@@ -104,6 +108,14 @@ const gateButton=label=>button(dock(dockProps()),label);
         if (quarter < 4) assert.equal(component(rootTree(), WrTimeLeagueGamecastPanel).props.mailNotice, null, 'Postgame correspondence stays hidden during every unfinished quarter');
         if(quarter===1){
             const oldClock=cast.states[1].value;
+            dockProps().onNavigate('home');
+            const scoreboard = all(play()).find(item => item.type?.name === 'ScoreboardStrip');
+            assert(scoreboard && scoreboard.props.statusLabel === 'PAUSED');
+            for (const matchup of scoreboard.props.rows) for (const side of ['home', 'away']) {
+                const cents = landed.filter(event => event.teamId === matchup[side]).reduce((sum, event) => sum + Math.round(event.points * 100), 0);
+                assert.equal(matchup[side + 'Points'], cents / 100, 'Home can display only landed plays');
+                assert(!('winner' in matchup));
+            }
             dockProps().onNavigate('roster');tree=play();assert.equal(cast.states[2].value,false);
             assert(gateButton('Watch game'));gateButton('Watch game').props.onClick();tree=play();
             assert.equal(cast.states[1].value,oldClock,'Changing tabs cannot rewind the game');

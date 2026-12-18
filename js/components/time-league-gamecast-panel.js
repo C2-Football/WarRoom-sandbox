@@ -329,7 +329,7 @@
         return null;
     }
 
-    function WrTimeLeagueGamecastPanel({ league, cards, logIndex, logsMissing, eraFactors, onUpdate, onGoRoster, onlineMeta, autoPlayWeek, scoreRequest, onGoCeremony, active = true, onPlaybackChange, seatTeamId, mailNotice, throughWeek }) {
+    function WrTimeLeagueGamecastPanel({ league, cards, logIndex, logsMissing, eraFactors, onUpdate, onGoRoster, onlineMeta, autoPlayWeek, scoreRequest, onGoCeremony, onOpenGame, active = true, onPlaybackChange, seatTeamId, mailNotice, throughWeek }) {
         const [playback, setPlayback] = useState(null);
         const [clock, setClock] = useState(0);
         const [playing, setPlaying] = useState(false);
@@ -629,6 +629,21 @@
         const leagueLeaders = [...leaders.values()].sort((a, b) => b.points - a.points);
         const statusLabel = final ? 'FINAL' : playback ? playing ? 'SIMULATION' : 'PAUSED' : 'UPCOMING';
         const clockLabel = playback ? Gamecast.clockLabel(clock) : savedFinal ? 'FINAL' : `WK ${weekLabel}`;
+        // Home reuses the paused timeline. No unplayed final, winner, or
+        // future draw is needed to render the scoreboard or opening records.
+        if (onOpenGame) {
+            if (!playback || done || !playback.live) return null;
+            const standings = Engine.visibleSeason(league, weekLabel - 1);
+            const rows = myRow ? [myRow, ...matchupRows.filter(row => row !== myRow)] : matchupRows;
+            return h('div', { className: 'tl-gameday-panel tl-paused-board' },
+                h('section', { className: 'tl-round-overview', 'aria-label': `Week ${weekLabel} scores so far` },
+                    h('h2', null, round || 'Scoreboard', h('span', null, clockLabel)),
+                    bye && h('strong', { className: 'tabular' }, `Bye · ${formatPoints(liveTotals.get(myTeamId) ?? 0)} lineup pts`),
+                    h(ScoreboardStrip, { rows, teams: league.teams, myTeamId, seeds, leaders: leagueLeaders,
+                        statusLabel: 'PAUSED', showLeaders: Boolean(leagueLeaders.length),
+                        onSelect: row => { selectMatchup(row); onOpenGame(); } })),
+                window.WrTimeLeagueStandingsPanel && h(window.WrTimeLeagueStandingsPanel, { league: standings, embedded: true }));
+        }
         const strip = league.phase !== 'draft' && matchupRows.length > 0 && (!viewRow || matchupRows.length > 1)
             ? h(ScoreboardStrip, { rows: matchupRows, teams: league.teams, myTeamId, seeds,
                 selectedKey: viewRow ? matchupKey(viewRow) : null, onSelect: selectMatchup, leaders: leagueLeaders,
