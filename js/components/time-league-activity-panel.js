@@ -9,7 +9,8 @@
     const h = React.createElement;
 
     function WrTimeLeagueActivityPanel({ league }) {
-        const events = useMemo(() => [...league.activity].reverse().slice(0, 250), [league.activity]);
+        const entries = useMemo(() => window.App.TimeLeagueEngine.activityForDisplay(league), [league]);
+        const events = entries.slice(-250).reverse();
         const rowTone = (kind) => (kind === 'trade' ? ' caution' : kind === 'league' ? ' urgent' : '');
         // Team names show up mid-message ("Waivers — X files a claim…"), not at the
         // start, so find whichever team is mentioned earliest rather than a prefix match.
@@ -22,11 +23,11 @@
             return best;
         };
         return h('div', { className: 'tl-card' },
-            h('div', { className: 'tl-card-title' }, h('span', null, 'League Wire'), h('small', null, `${league.activity.length} entries · newest first`)),
+            h('div', { className: 'tl-card-title' }, h('span', null, 'League Wire'), h('small', null, `${entries.length} entries · newest first`)),
             events.length === 0
                 ? h('p', { className: 'tl-empty' }, 'Nothing on the wire yet.')
                 : events.map((event) => {
-                    const team = teamFor(event.message);
+                    const team = event.teamId ? league.teams.find(item => item.teamId === event.teamId) : teamFor(event.message);
                     return h('div', { key: event.id, className: `tl-feedrow${rowTone(event.kind)}`, style: { alignItems: 'center' } },
                         team
                             ? h(window.TimeLeagueHelmetIcon, { helmet: team.helmet, letter: window.App.TimeLeagueHelmet.monogramFor(team.name), size: 22 })

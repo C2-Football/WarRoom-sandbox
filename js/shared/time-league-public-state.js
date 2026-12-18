@@ -62,12 +62,9 @@
 
     function publicActivity(state, sealed) {
         let pickIndex = 0;
-        return list(state.activity).map((item, index) => {
+        return list(state.activity).filter(item => App.TimeLeagueEngine.publicActivityEvent(item, state.currentWeek)).map((item, index) => {
             const event = pick(item, fields('id week kind message createdAt'));
-            if (!sealed) {
-                if (event.kind === 'waiver' && event.week === state.currentWeek) event.message = 'A manager submitted a waiver claim.';
-                return event;
-            }
+            if (!sealed) return item.kind === 'waiver' ? { ...event, waiverSettlement: true } : event;
             // Legacy draft log text can contain the edition or the entire era
             // assignment. Reconstruct it from public pick facts, never redact a
             // handful of words from a private free-form string.

@@ -83,6 +83,43 @@ test('claim IDs survive cancel, refiling, reload, settlement and a real next-wee
     assert(Number(state.pendingClaims[0].claimId.slice(1)) > Number(secondId.slice(1)));
 });
 
+test('withdrawals stay sealed across old saves, settlement and next week, while settled bids keep their history', () => {
+    const { projectPublicState } = require('../js/shared/time-league-public-state.js');
+    let state = fixture({ waiverMode: 'faab' });
+    const data = dataFor(state);
+    const project = (team = 't3') => projectPublicState(state, team, [], data.cards, stamp, data);
+    const history = view => view.activity.filter(row => row.kind === 'waiver').map(row => row.message).join('\n');
+    const bid = (teamId, number, bidAmount, dropEntryId) => {
+        state = reload(act(state, { type: 'claim', teamId, identity: card(number).identity, bidAmount, dropEntryId }, data, teamId));
+    };
+    bid('t1', 100, 7, 'e3');
+    assert.equal(project('t1').pendingClaims[0].bidAmount, 7);
+    assert.equal(project().pendingClaims.length, 0);
+    assert.equal(history(project()), '');
+    const firstId = state.pendingClaims[0].claimId;
+    state = reload(act(state, { type: 'cancel-claim', claimId: firstId }, data));
+    const oldSubmission = { ...state.activity.at(-1), message: 'Waivers — Team 1 bids $7 for Fixture 100' };
+    state.activity[state.activity.length - 1] = oldSubmission;
+    bid('t1', 101, 3, 'e3'); bid('t2', 101, 5, 'e6');
+    assert(!state.pendingClaims.some(row => row.claimId === firstId));
+    state = reload(act(state, { type: 'process-claims' }, data));
+    assert.equal(history(project()), '');
+    assert.equal(E.activityForDisplay(project()).filter(row => row.kind === 'waiver').length, 1);
+    state = reload(act(act(state, { type: 'finalize-rosters' }, data), { type: 'week' }, data));
+    for (const id of ['t1', 't2', 't3']) {
+        const projected = project(id), restored = E.normalizePublicTimeLeague(projected);
+        for (const view of [projected, restored]) {
+            assert(view); assert.doesNotMatch(history(view), /\$7|Fixture 100/);
+            assert.match(history(view), /lands Fixture 101 \(\$5\)/);
+            assert.match(history(view), /misses Fixture 101 \(\$3\)/);
+            assert.equal(view.teams[0].faabRemaining, 10); assert.equal(view.teams[1].faabRemaining, 5);
+        }
+        const legacy = E.normalizePublicTimeLeague({ ...projected, activity: [oldSubmission] });
+        assert.equal(history(legacy), '');
+        assert.match(E.activityForDisplay(legacy).at(-1).message, /Team 2 lands Fixture 101/);
+    }
+});
+
 test('legacy high pending claim IDs raise the durable activity watermark', () => {
     let state = fixture();
     state.pendingClaims = [{ claimId: 'w900', teamId: 't2', addIdentity: 'old', addName: 'Old', addPosition: 'WR', dropEntryId: 'e6', week: 1 }];

@@ -79,9 +79,10 @@
         const events = [...activity];
         let last = events.reduce((max, event) => Math.max(max, idNumber(event.id, "a")), minimumId);
         return {
-            push(week, kind, message, createdAt) {
+            push(week, kind, message, createdAt, waiverSettlement = false) {
                 last += 1;
-                events.push({ id: `a${last}`, week, kind, message, createdAt });
+                events.push({ id: `a${last}`, week, kind, message, createdAt,
+                    ...(kind === 'waiver' && waiverSettlement ? { waiverSettlement: true } : {}) });
             },
             list: () => events,
         };
@@ -917,7 +918,6 @@
 
     function submitWaiverClaim(state, claim, createdAt) {
         if (waiverClaimProblem(state, claim)) return state;
-        const team = state.teams.find((item) => item.teamId === claim.teamId);
         const faab = state.settings.waiverMode === "faab";
         const bidAmount = faab ? Math.floor(claim.bidAmount ?? 0) : 0;
         // Every submission has a durable activity entry, even after cancellation
@@ -935,9 +935,9 @@
             ...(faab ? { bidAmount } : {}),
         };
         const events = appendEvents(state.activity, idNumber(claimId, "w") - 1);
-        events.push(state.currentWeek, "waiver", faab
-            ? `Waivers — ${team.name} bids $${bidAmount} for ${claim.addName}`
-            : `Waivers — ${team.name} files a claim for ${claim.addName}`, createdAt);
+        // The durable ID prevents replay of old cancel intents. Only the owning
+        // manager's pending record needs the actual terms of a sealed claim.
+        events.push(state.currentWeek, "waiver", "A manager submitted a waiver claim.", createdAt);
         return { ...state, pendingClaims: [...state.pendingClaims, record], activity: events.list() };
     }
 
@@ -957,6 +957,26 @@
         return ROSTER_SLOT_IDS.find(open) || null;
     }
 
+    // Never infer settlement from age or free-form text. Older saves still
+    // carry structured awards in waiverResults even without receipt markers.
+    function publicActivityEvent(event, currentWeek) {
+        return event.kind !== 'waiver' || (event.waiverSettlement === true && event.week < currentWeek);
+    }
+    function activityForDisplay(state) {
+        const visible = (state.activity || []).filter(event => event.kind !== 'waiver' || (state.publicSnapshotVersion === 1
+            ? publicActivityEvent(event, state.currentWeek)
+            : event.waiverSettlement || (event.message !== 'A manager submitted a waiver claim.' && !event.message.startsWith('Waivers — '))));
+        if (state.publicSnapshotVersion !== 1) return visible;
+        const recorded = new Set(visible.filter(event => event.kind === 'waiver').map(event => event.week));
+        const fallback = (state.waiverResults || []).filter(row => !recorded.has(row.week));
+        if (!fallback.length) return visible;
+        for (const [index, row] of fallback.entries()) {
+            const winner = state.teams.find(team => team.teamId === row.winnerTeamId);
+            if (winner) visible.push({ id: `award-${row.week}-${index}`, week: row.week, kind: 'waiver', teamId: row.winnerTeamId,
+                message: `Waivers W${row.week} — ${winner.name} lands ${row.name}` });
+        }
+        return visible.sort((a, b) => a.week - b.week);
+    }
     function processWaivers(state, cards, createdAt) {
         cards = cardsFor(state, cards);
         if (!state.pendingClaims.length) return retireStaleTrades(state, createdAt);
@@ -976,6 +996,7 @@
         const week = state.currentWeek;
 
         const events = appendEvents(state.activity);
+        const settled = detail => events.push(week, 'waiver', `Waivers W${week} — ${detail}`, createdAt, true);
         let teams = state.teams;
         const awards = [];
         let entryNumber = nextEntryNumber(state);
@@ -986,31 +1007,31 @@
             // dies here rather than smuggling an out-of-era player onto a roster.
             const drawnSeason = waiverSeason(state, card, claim.week);
             if (!team || !card || drawnSeason === null) {
-                events.push(week, "waiver", `Waivers W${week} — claim on ${claim.addName} voided (player or eligible season unavailable)`, createdAt);
+                settled(`claim on ${claim.addName} voided (player or eligible season unavailable)`);
                 continue;
             }
             if (taken.has(claim.addIdentity)) {
-                events.push(week, "waiver", `Waivers W${week} — ${team.name} misses ${card.name} (already rostered${faab ? " or awarded to an earlier bid" : " or awarded to an earlier claim"})`, createdAt);
+                settled(`${team.name} misses ${card.name}${faab ? ` ($${claim.bidAmount ?? 0})` : ""} (already rostered${faab ? " or awarded to an earlier bid" : " or awarded to an earlier claim"})`);
                 continue;
             }
             const dropEntry = claim.dropEntryId ? team.roster.find((entry) => entry.entryId === claim.dropEntryId) ?? null : null;
             if (claim.dropEntryId && !dropEntry) {
-                events.push(week, "waiver", `Waivers W${week} — ${team.name} claim on ${card.name} voided (selected drop already used or no longer rostered)`, createdAt);
+                settled(`${team.name} claim on ${card.name} voided (selected drop already used or no longer rostered)`);
                 continue;
             }
             const afterDrop = dropEntry ? team.roster.filter((entry) => entry.entryId !== dropEntry.entryId) : team.roster;
             const landingSlot = waiverLandingSlot(state, team, card.position, claim.dropEntryId);
             if (!landingSlot) {
-                events.push(week, "waiver", `Waivers W${week} — ${team.name} claim on ${card.name} voided (no eligible roster slot after the selected drop)`, createdAt);
+                settled(`${team.name} claim on ${card.name} voided (no eligible roster slot after the selected drop)`);
                 continue;
             }
             if (card.position === "QB" && afterDrop.filter((entry) => entry.position === "QB").length >= state.settings.maxQuarterbacks) {
-                events.push(week, "waiver", `Waivers W${week} — ${team.name} claim on ${card.name} voided (quarterback limit)`, createdAt);
+                settled(`${team.name} claim on ${card.name} voided (quarterback limit)`);
                 continue;
             }
             const bidAmount = faab ? (claim.bidAmount ?? 0) : null;
             if (faab && bidAmount > (team.faabRemaining ?? 0)) {
-                events.push(week, "waiver", `Waivers W${week} — ${team.name} claim on ${card.name} voided (insufficient budget)`, createdAt);
+                settled(`${team.name} claim on ${card.name} voided (insufficient budget)`);
                 continue;
             }
             const entry = {
@@ -1035,7 +1056,7 @@
             awards.push({ week, identity: card.identity, name: card.name, winnerTeamId: team.teamId, contenderTeamIds: [...new Set(ordered.filter(item => item.addIdentity === card.identity).map(item => item.teamId))] });
             taken.add(card.identity);
             if (dropEntry) taken.delete(dropEntry.identity);
-            events.push(week, "waiver", `Waivers W${week} — ${team.name} lands ${card.name}${faab ? ` ($${bidAmount})` : ""}${dropEntry ? `, drops ${dropEntry.name}` : ""}`, createdAt);
+            settled(`${team.name} lands ${card.name}${faab ? ` ($${bidAmount})` : ""}${dropEntry ? `, drops ${dropEntry.name}` : ""}`);
         }
         return retireStaleTrades({ ...state, ...hiddenBook, teams, pendingClaims: [], waiverResults: [...(state.waiverResults || []), ...awards], activity: events.list() }, createdAt);
     }
@@ -1501,7 +1522,8 @@
         const message = readString(value.message);
         const createdAt = readString(value.createdAt);
         if (!id || week === null || !kind || !message || !createdAt) return null;
-        return { id, week, kind, message, createdAt };
+        return { id, week, kind, message, createdAt,
+            ...(kind === 'waiver' && value.waiverSettlement === true ? { waiverSettlement: true } : {}) };
     };
 
     function readHiddenBooks(raw, publicView, sealed) {
@@ -1601,6 +1623,7 @@
         const editions = raw.waiverEditions;
         const seasons = isRecord(editions?.seasons) ? Object.fromEntries(Object.entries(editions.seasons).filter(([identity, season]) => identity && Number.isInteger(season) && season >= 1970 && season <= 2100)) : {};
         return { ...safe, publicSnapshotVersion: 1, draftVisibility: { allPositions, revealedPositions },
+            activity: safe.activity.filter(event => publicActivityEvent(event, safe.currentWeek)),
             ...(safe.phase === 'draft' && safe.settings.eraRules.mode === 'position-roulette' ? { teams: safe.teams.map(team => ({ ...team, roster: team.roster.map(entry => {
                 if (revealedPositions.includes(entry.position)) return entry;
                 const { hiddenDecade: _hidden, ...rest } = entry; return rest;
@@ -1618,7 +1641,7 @@
         DRAFT_PICK_SECONDS, DRAFT_AI_SECONDS, draftSettings, startDraft, pauseDraft, resumeDraft, configureDraft, expireDraftClock,
         auctionMaxBid, auctionCanBid, auctionCanClose, nominateAuctionPlayer, bidAuctionPlayer, closeAuction,
         positionIsStartable, applyDraftPick, setEntrySlot, autoFillLineup, lineupProblems, weekParticipation, lineupReadiness,
-        finalizeCurrentWeek, computeStandings, freeAgents, waiverClaimProblem, submitWaiverClaim, cancelWaiverClaim,
+        finalizeCurrentWeek, computeStandings, freeAgents, waiverClaimProblem, submitWaiverClaim, cancelWaiverClaim, publicActivityEvent, activityForDisplay,
         playoffCount, seasonEndWeek, playoffPairs, startPlayoffs, processWaivers, waiverLandingSlot, waiverSeason, waiverPreview, rosterFeasibility, planningRecovery, reopenPlanning, tradeProblem, proposeTrade, respondToTrade, deferTrade, normalizeTimeLeague, normalizePublicTimeLeague,
     };
     App.TimeLeagueEngine = api;

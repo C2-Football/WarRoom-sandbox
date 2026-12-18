@@ -261,7 +261,7 @@
         const awards = (league.waiverResults || []).filter(row => row.week === week);
         const ownAwards = awards.filter(row => row.winnerTeamId === team.teamId);
         const contested = awards.filter(row => row.winnerTeamId !== team.teamId && row.contenderTeamIds.includes(team.teamId));
-        const record = (league.activity || []).filter(event => event.kind === 'waiver' && event.week === week);
+        const record = Engine.activityForDisplay(league).filter(event => event.kind === 'waiver' && event.week === week);
         if (week < 1 || (!awards.length && !record.length)) return null;
         return h('section', { className: `tl-card tl-waiver-receipt${compact ? ' is-compact' : ''}`, 'aria-label': label },
             h('div', { className: 'tl-card-title' }, h('span', null, label), h('small', null, `W${week}`)),

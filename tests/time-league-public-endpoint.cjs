@@ -276,8 +276,8 @@ async function loadTs(file) {
         assert.equal(response.state.pendingClaims[0].bidAmount, ownBid);
         assert(!JSON.stringify(response).includes(privateOther.claimId), 'Another manager’s private claim identifier is absent from the complete endpoint response');
         assert(!JSON.stringify(response).includes('"bidAmount":' + (index ? 17 : 29)), 'Another manager’s bid value is absent from the complete endpoint response');
-        assert(response.state.activity.filter(event => event.kind === 'waiver' && event.week === row.current_week)
-            .every(event => event.message === 'A manager submitted a waiver claim.'), 'Activity cannot disclose a pending bid or target');
+        assert(!response.state.activity.some(event => event.kind === 'waiver' && event.week === row.current_week),
+            'Activity cannot disclose a pending bid, target or submission time');
         assert(response.state.teams.every(team => team.faabRemaining === 100), 'Reserved bids do not disclose their value by deducting public budgets');
         assert(!Object.hasOwn(response.state, 'privateDraws') && !Object.hasOwn(response.state, 'seed'));
         assert(!JSON.stringify(response).includes(secret));
