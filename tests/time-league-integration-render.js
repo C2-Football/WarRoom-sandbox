@@ -61,7 +61,7 @@ const quietGate = currentTab => render(() => WrTimeLeagueWeekGates({ league: qui
 reset(); tree = quietGate('home'); button(tree, 'Review team').props.onClick(); assert.equal(called, 'roster');
 assert(!button(tree, 'Trades') && !button(tree, 'Waiver bids') && !button(tree, 'Run waivers'));
 reset(); tree = quietGate('roster'); button(tree, 'Continue to lineup').props.onClick(); assert.equal(called.type, 'process-claims');
-assert(text(tree).includes('1 OF 4'), 'The adapted stage retains its real progression index');
+assert(text(tree).includes('1 of 4'), 'The adapted stage retains its real progression index');
 reset();const cast=()=>render(()=>WrTimeLeagueGamecastPanel({league,cards,logIndex:new Map(),onUpdate:()=>{},autoPlayWeek:1}));cast();effects[0]();tree=cast();assert.equal(state[2],true);assert.equal(state[3],300);assert(state[0].live);assert.equal(state[0].weekData.week,1);
 state[1]=35;effects[0]();assert.equal(state[1],35,'Autoplay must not rewind same week on rerender');
 reset(); cast(); effects[0](); tree=cast();
@@ -70,8 +70,8 @@ button(tree,'1 MIN').props.onClick(); tree=cast(); assert.equal(state[3],60);
 for (const boundary of [15,30,45,60]) {
     button(tree,'NEXT QUARTER').props.onClick(); tree=cast();
     assert.equal(state[1],boundary); assert.equal(state[2],false,'Quarter stepping pauses at the break');
-    const hero=walk(tree).find(node=>typeof node.type==='function' && node.type.name==='HeroMatchup');
-    assert.equal(hero.props.quarterScore.props.clock,boundary,'The retained quarter table uses the same committed playback clock');
+    const quarters=walk(tree).find(node=>node.type?.name==='QuarterScore');
+    assert.equal(quarters.props.clock,boundary,'The retained quarter table uses the same committed playback clock');
     assert(!text(tree).includes('Scoring moments & quarter recap'),'The removed feed disclosure cannot remain in the game day view');
 }
 assert(!button(tree,'NEXT QUARTER'),'Finished playback replaces running controls with final actions');
@@ -94,7 +94,7 @@ const heroOf=page=>walk(page).find(node=>node.type?.name==='HeroMatchup');
 for (const phase of ['season','complete']) {
     reset();const page=staticCast({...completedLeague,phase});const hero=heroOf(page);
     assert.equal(hero.props.clockLabel,'FINAL');assert.equal(hero.props.statusLabel,'FINAL');
-    assert(text(hero.props.spotlight).includes('FINAL · WEEK 14') && text(hero.props.spotlight).includes('Week Archive'));
+    assert(!hero.props.spotlight && text(page).includes('Week archive'), 'A saved final keeps its archive without a filler spotlight');
     assert(!text(page).includes('READY FOR KICKOFF') && !text(page).includes('scores and win estimate update'));
     assert(!text(hero.type(hero.props)).includes('Illustrative estimate'), 'Final results do not carry a live prediction disclaimer');
 }
@@ -102,9 +102,9 @@ button(staticCast(completedLeague),'REPLAY').props.onClick();
 tree=staticCast(completedLeague);
 assert.equal(heroOf(tree).props.statusLabel,'SIMULATION');
 assert.equal(heroOf(tree).props.clockLabel,'Q1 · 15:00');
-assert(text(heroOf(tree).props.spotlight).includes('READY FOR KICKOFF'), 'Explicit replay still begins with the kickoff presentation');
+assert(!text(heroOf(tree).props.spotlight).includes('Week archive'), 'A replay opens with the game clock and no final announcement');
 reset();tree=staticCast({...league,phase:'season',weekStage:'ready',currentWeek:1,finalizedWeeks:[]});
-assert(text(heroOf(tree).props.spotlight).includes('READY FOR KICKOFF'), 'An unplayed matchup keeps its pregame copy');
+assert(!heroOf(tree).props.spotlight && heroOf(tree).props.statusLabel === 'UPCOMING', 'An unplayed matchup has no synthetic game commentary');
 console.log('PASS: root draft/home renders, weekly gate role/mode controls, postgame autoplay and replay deduplication');
 
 // Phone disclosure moves secondary analysis, retaining the saved score and full lineups.
@@ -115,21 +115,21 @@ const phoneHero = heroOf(tree);
 assert.equal(phoneHero.props.row.homePoints, 42);
 assert.equal(phoneHero.props.row.awayPoints, 36);
 const phoneHeroTree = phoneHero.type(phoneHero.props);
-const analysis = walk(phoneHeroTree).find(node => node.type === 'details');
+const analysis = walk(tree).find(node => node.props?.className?.includes('tl-matchup-analysis'));
 assert(analysis && !analysis.props.open);
-assert(text(analysis).includes('FINAL RESULT'));
-assert(text(analysis).includes('Week Archive'));
+assert(text(analysis).includes('Scoring') && !text(analysis).includes('%'), 'No final is presented as a prediction');
+assert(text(phoneHeroTree).includes('42.00') && text(phoneHeroTree).includes('36.00'));
 const phoneChildren = tree.children.filter(Boolean);
 const phonePrimary = phoneChildren.find(node => node.props?.className === 'tl-gameday-primary');
 const phonePrimaryChildren = phonePrimary.children.filter(Boolean);
 const phoneScoreRail = phonePrimaryChildren.find(node => node.props?.className === 'tl-gameday-score-rail');
 assert.equal(phoneScoreRail.children.filter(Boolean)[0].type.name, 'HeroMatchup', 'The phone hero still leads inside the primary score rail');
 assert(phonePrimaryChildren.findIndex(node => node.type?.name === 'LiveLineups') > phonePrimaryChildren.indexOf(phoneScoreRail), 'The complete starting lineups follow the score rail');
-assert(phoneChildren.indexOf(phonePrimary) < phoneChildren.findIndex(node => node.type === 'details'), 'Primary score and lineups precede secondary matchup details');
+assert(phoneScoreRail.children.indexOf(analysis) > phoneScoreRail.children.indexOf(phoneHero), 'Primary score precedes analysis');
 assert(phoneChildren.indexOf(phonePrimary) < phoneChildren.findIndex(node => node.props?.className === 'tl-card tl-gamecast-archive'), 'The saved week archive remains after the primary matchup');
 assert(text(phoneScoreRail).includes('Fantasy points use recorded historical games'), 'Score provenance stays in the primary view');
-const upcomingPhone = heroOf(staticCast({ ...league, phase: 'season', weekStage: 'ready', currentWeek: 1, finalizedWeeks: [] }));
-const upcomingDetails = walk(upcomingPhone.type(upcomingPhone.props)).find(node => node.type === 'details');
+const upcomingPhone = staticCast({ ...league, phase: 'season', weekStage: 'ready', currentWeek: 1, finalizedWeeks: [] });
+const upcomingDetails = walk(upcomingPhone).find(node => node.props?.className?.includes('tl-matchup-analysis'));
 assert(text(upcomingDetails).includes('not a calibrated prediction'));
 assert.equal(JSON.stringify(completedLeague), beforePhoneRead, 'Reading phone details leaves the fixture unchanged');
 console.log('PASS: phone matchup leads; optional analysis retains score provenance and forecast disclaimer');

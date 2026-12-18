@@ -21,7 +21,7 @@ async function tab(page,name){
     await page.bringToFront();
     const labels={HOME:'Home',GAMEDAY:baseline?'Game day':'Game Day',ROSTER:baseline?'My team':'Lineup',WAIVERS:baseline?'Players':'Waivers',TRADES:'Trades',ACTIVITY:'Activity'};
     if(await page.locator('.tl-sidenav').isVisible()){
-        const target=page.locator('.tl-sidenav').getByRole('button',{name,exact:true});if(!/\bactive\b/.test(await target.getAttribute('class')||''))await target.click();
+        const target=page.locator('.tl-sidenav').getByRole('button',{name:baseline?name:labels[name],exact:true});if(!/\bactive\b/.test(await target.getAttribute('class')||''))await target.click();
     }else if(name==='ACTIVITY' || (baseline && name==='TRADES')){
         await page.locator('.tl-mobile-nav').getByRole('button',{name:'More',exact:true}).click();await page.getByRole('dialog',{name:'More Vault views',exact:true}).getByRole('button',{name:labels[name],exact:true}).click();
     }else{

@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 global.window = globalThis;
 global.App = {};
-for (const module of ['roster', 'rules', 'draft-room', 'era-rules', 'season', 'helmet', 'engine', 'hidden-years', 'rivals']) require('../js/shared/time-league-' + module + '.js');
+for (const module of ['roster', 'ui', 'rules', 'draft-room', 'era-rules', 'season', 'helmet', 'engine', 'hidden-years', 'rivals']) require('../js/shared/time-league-' + module + '.js');
 global.React = {
     Fragment: 'fragment',
     createElement: (type, props, ...children) => typeof type === 'function' ? type({ ...props, children }) : ({ type, props: props || {}, children }),
@@ -28,7 +28,7 @@ const check = (label, fn) => { fn(); count++; console.log(`ok ${label}`); };
 check('Wire is grounded in draft records and roster choices without touching a hidden assigned year', () => {
     const stories = App.TimeLeagueHomeWire.storiesFor(league, mine);
     assert(stories.some(row => row.title.includes('Drafted legend')));
-    assert(stories.some(row => row.detail.includes('1 draft pick is saved')));
+    assert(stories.some(row => row.kicker === 'Draft · Pick 1' && row.detail === 'QB'));
     assert(!JSON.stringify(stories).includes('1984'));
     assert.deepEqual(stories, App.TimeLeagueHomeWire.storiesFor(league, mine));
 });
@@ -63,7 +63,8 @@ check('Saved game headlines keep exact scoring and open that exact scoring archi
     assert(story); story.props.onClick(); assert.equal(inspected, 1);
     assert.equal(state.finalizedWeeks[0], final);
     const tied = { ...state, finalizedWeeks: [{ ...final, matchups: [{ ...final.matchups[0], homePoints: 100, winner: null }] }] };
-    assert(App.TimeLeagueHomeWire.storiesFor(tied, mine)[0].detail.includes('The tied result stands'));
+    const tie = App.TimeLeagueHomeWire.storiesFor(tied, mine)[0];
+    assert(tie.title.includes('ends level') && tie.detail.includes('100.00–100.00') && !tie.detail.includes('Tiebreaker'));
 });
 check('Future outcomes and later planning records are absent while first-week known proposals remain visible', () => {
     const future = { week: 2, get matchups() { throw new Error('Future outcome was inspected'); } };

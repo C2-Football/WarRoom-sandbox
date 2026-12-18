@@ -27,7 +27,7 @@
     const ERA_MODE_OPTIONS = [
         { id: 'position-roulette', icon: '✦', label: 'Position Roulette', eyebrow: 'THE VAULT ORIGINAL', blurb: 'Every position is dealt a surprise decade.', tone: 'roulette' },
         { id: 'any-era', icon: '∞', label: 'All-Era Classic', eyebrow: 'THE FULL VAULT', blurb: 'Every season since 1970 can be drawn.', tone: 'classic' },
-        { id: 'selected-decades', icon: '◫', label: 'Decade Draft', eyebrow: 'YOUR FOOTBALL ERA', blurb: 'Choose which decades make the player pool.', tone: 'decades' },
+        { id: 'selected-decades', icon: '◫', label: 'Decade Draft', eyebrow: 'YOUR FOOTBALL ERA', blurb: 'Draft from one or more decades.', tone: 'decades' },
     ];
 
     const DRAFT_FORMATS = [
@@ -38,8 +38,21 @@
     const DRAFT_SECONDS = [0, 15, 30, 60, 90, 120, 180, 300];
     const AI_PACES = [[0.5, 'Fastest'], [1, 'Fast'], [2, 'Standard'], [4, 'Relaxed'], [8, 'Take your time']];
 
+    // Stable colors for new rivals. Existing leagues and edited uniforms are
+    // never repainted on reload or when a manager changes strategy.
+    const rivalColors = {
+        warlord: ['#c83243', '#ffdb87'], archivist: ['#2353a5', '#eef5ff'], gambler: ['#8c44b0', '#ffd57f'],
+        steward: ['#c79a5c', '#182e36'], broker: ['#099782', '#caffef'], scout: ['#e5712b', '#221a21'],
+        tactician: ['#4894d7', '#142f53'], grinder: ['#626b77', '#ffcd6e'], showman: ['#ed6092', '#f8e4bf'],
+        contrarian: ['#9abc51', '#152f27'], alchemist: ['#645fe5', '#d8feff'], sentinel: ['#233146', '#b4def3'],
+    };
+    function rivalSeat(seat) {
+        const colors = rivalColors[seat.aiPersona];
+        return colors ? { ...seat, helmet: { ...seat.helmet, shellColor: colors[0], accentColor: colors[1],
+            facemaskColor: colors[1], stripe: true, stripeStyle: 'single', stripeColor: colors[1] } } : seat;
+    }
     const defaultSeatsFor = (playMode) => window.TimeLeagueUtils.defaultSeats().map((seat, index) => ({
-        ...seat,
+        ...(playMode === 'solo' && index ? rivalSeat(seat) : seat),
         name: playMode === 'friends' && index > 0 ? `Friend ${index}` : seat.name,
         manager: playMode === 'friends' || index === 0 ? 'human' : 'ai',
     }));
@@ -105,7 +118,7 @@
         if (!index.length && !onlineIndex.length) return null;
         return h('section', { className: 'tl-season-shelf' },
             h('div', { className: 'tl-section-heading' },
-                h('div', null, h('span', { className: 'tl-eyebrow' }, 'BACK IN THE HUDDLE'), h('h2', null, 'Saved leagues')),
+                h('h2', null, 'Saved leagues'),
                 h('small', null, `${index.length + onlineIndex.length} saved ${index.length + onlineIndex.length === 1 ? 'league' : 'leagues'}`)),
             h('div', { className: 'tl-season-list' },
                 index.map((entry) => h(LeagueCard, { key: entry.leagueId, entry, onOpen: () => onOpen(entry.leagueId), onDelete })),
@@ -118,7 +131,7 @@
             h('span', { className: 'tl-play-icon' }, friends ? 'II' : 'I'),
             h('span', { className: 'tl-play-copy' },
                 h('span', { className: 'tl-play-topline' }, h('strong', null, friends ? 'Play with Friends' : 'Play Solo')),
-                h('small', null, friends ? '2–12 managers · synced live' : 'AI rivals · saved locally · no account')),
+                h('small', null, friends ? '2–12 managers · synced live' : 'CPU rivals · saved on this device')),
             h('span', { className: 'tl-radio-dot' }));
     }
 
@@ -126,7 +139,6 @@
         return h('button', { type: 'button', 'aria-pressed': selected, className: `tl-era-mode ${option.tone}${selected ? ' selected' : ''}`, onClick },
             h('span', { className: 'tl-era-icon' }, option.icon),
             h('span', { className: 'tl-era-copy' },
-                h('small', null, option.eyebrow),
                 h('strong', null, option.label),
                 h('span', null, option.blurb)));
     }
@@ -232,19 +244,19 @@
             setSeats((previous) => previous.map((seat, index) => {
                 if (index !== target) return seat;
                 const aiSeat = patch.manager === 'ai' && seat.manager !== 'ai'
-                    ? Engine.defaultAiSeat(index, previous.filter((_, i) => i !== index).map(item => item.name)) : null;
+                    ? rivalSeat(Engine.defaultAiSeat(index, previous.filter((_, i) => i !== index).map(item => item.name))) : null;
                 return { ...seat, ...(aiSeat ? { aiPersona: aiSeat.aiPersona, ...(/^Friend \d+$/.test(seat.name) ? { name: aiSeat.name, helmet: aiSeat.helmet } : {}) } : {}), ...patch };
             }));
         };
         const addSeat = () => setSeats((previous) => {
             if (previous.length >= 12) return previous;
-            const aiSeat = Engine.defaultAiSeat(previous.length, previous.map(seat => seat.name));
+            const aiSeat = rivalSeat(Engine.defaultAiSeat(previous.length, previous.map(seat => seat.name)));
             const seatName = playMode === 'friends' ? `Friend ${previous.length}` : aiSeat.name;
             return [...previous, {
                 name: seatName,
                 manager: playMode === 'friends' ? 'human' : 'ai',
                 aiPersona: aiSeat.aiPersona,
-                helmet: window.App.TimeLeagueHelmet.defaultHelmet(seatName),
+                helmet: playMode === 'friends' ? window.App.TimeLeagueHelmet.defaultHelmet(seatName) : aiSeat.helmet,
             }];
         });
         const removeSeat = (target) => {
@@ -391,12 +403,11 @@
                 window.App.TimeLeagueProfile && h('div', { className: 'tl-identity-actions' }, h('button', { type: 'button', className: 'tl-btn', onClick: useSavedIdentity }, 'Use saved team design'), identityStatus && h('span', { role: 'status', className: 'tl-hint' }, identityStatus)),
                 h('div', { className: 'tl-rival-preview' },
                     h('div', null, h('span', { className: 'tl-label' }, playMode === 'friends' ? 'Your league' : 'Your AI rivals'), h('b', null, `${seats.length} teams · ${capacity} roster spots each`)),
-                    h('div', { className: 'tl-rival-stack' }, opponentSeats.slice(0, 7).map((seat, index) => h('span', { key: `${seat.name}:${index}`, title: seat.name },
-                        h(window.TimeLeagueHelmetIcon, { helmet: seat.helmet, letter: window.App.TimeLeagueHelmet.monogramFor(seat.name), size: 31 }))),
+                    playMode === 'solo' ? h(RivalList, { seats: opponentSeats }) : null,
                     h('div', { className: 'tl-team-count' },
                         h('button', { type: 'button', disabled: seats.length <= 2, 'aria-label': 'Remove last team', onClick: () => removeSeat(seats.length - 1) }, '−'),
                         h('strong', { className: 'tabular' }, seats.length),
-                        h('button', { type: 'button', disabled: seats.length >= 12, 'aria-label': 'Add team', onClick: addSeat }, '+'))))),
+                        h('button', { type: 'button', disabled: seats.length >= 12, 'aria-label': 'Add team', onClick: addSeat }, '+')))),
 
             h(SetupStep, { id: 'vault-setup-4', active: step === 4 },
                 h('dl', { className: 'tl-setup-receipt' },
@@ -506,6 +517,112 @@
                 error && h('p', { role: 'alert', className: 'tl-hint' }, error)), children);
     }
 
+    // Presets only supply inputs to the same guarded local creation path.
+    // Every named opponent is a real seat with the displayed strategy.
+    const quickRooms = [
+        { title: 'Quick draft', format: 'snake', roster: 'compact', difficulty: 'veteran', era: 'any-era',
+            opponents: [1, 2, 6, 4, 5] },
+        { title: 'Era roulette', format: 'snake', roster: 'standard', difficulty: 'veteran', era: 'position-roulette',
+            opponents: [3, 7, 8, 11, 10] },
+        { title: 'Auction night', format: 'auction', roster: 'compact', difficulty: 'allpro', era: 'any-era',
+            opponents: [9, 1, 3, 5, 12] },
+    ];
+    function quickSeason(room, index) {
+        const captain = defaultSeatsFor('solo')[0];
+        const rivals = room.opponents.map(id => rivalSeat(Engine.defaultAiSeat(id)));
+        const seats = [captain, ...rivals.map(seat => seat.name === captain.name ? { ...seat, name: seat.name + ' II' } : seat)];
+        const names = new Set(index.map(entry => entry.name));
+        let name = room.title;
+        for (let n = 2; names.has(name); n++) name = room.title + ' ' + n;
+        const rosterSlots = ROSTER_PRESET_OPTIONS.find(option => option.id === room.roster).slots;
+        return { name, seats, quick: true, settings: {
+            draftFormat: room.format, draftPickSeconds: 0, draftAiSeconds: .5, draftAuctionBudget: 200,
+            draftOrderMode: 'manual', draftTeamOrder: seats.map((_, i) => 't' + (i + 1)),
+            rosterSlots: { ...rosterSlots }, scoring: { ...SCORING_PRESET_OPTIONS[0].scoring },
+            maxQuarterbacks: window.TimeLeagueUtils.MAX_QUARTERBACKS, hiddenYears: true, eraAdjusted: false,
+            eraRules: { mode: room.era, decades: [] }, regularSeasonWeeks: 12, playoffTeams: 4,
+            waiversEnabled: true, waiverMode: room.format === 'auction' ? 'faab' : 'priority', faabBudget: 100,
+            tradesEnabled: true, aiDifficulty: room.difficulty, advancementMode: 'commissioner', gateHours: 24,
+        } };
+    }
+    function RivalList({ seats }) {
+        const opponents = seats.filter(seat => seat.manager === 'ai');
+        if (!opponents.length) return null;
+        const helmet = (seat, size) => h(window.TimeLeagueHelmetIcon, { helmet: seat.helmet,
+            letter: window.App.TimeLeagueHelmet.monogramFor(seat.name), size });
+        return h('details', { className: 'tl-scout-list' },
+            h('summary', null, h('span', { className: 'tl-scout-stack', 'aria-hidden': true },
+                opponents.slice(0, 5).map((seat, i) => h('span', { key: i }, helmet(seat, 36)))),
+            'Scout rivals', h('span', { 'aria-hidden': true }, '⌄')),
+            h('ul', null, opponents.map((seat, i) => h('li', { key: i }, helmet(seat, 43),
+                h('div', null, h('strong', null, seat.name), h('span', null, AI.AI_PERSONAS[seat.aiPersona]?.tell))))));
+    }
+    function OpeningPlay({ index, onOpen, onCreate, guestResume, onlineIndex, onOpenOnline }) {
+        const stamp = row => row.playedAt || Date.parse(row.updatedAt || row.createdAt) || 0;
+        const local = index.filter(row => row.phase !== 'complete').slice().sort((a, b) => stamp(b) - stamp(a))[0];
+        const online = onlineIndex.find(row => row.phase !== 'complete');
+        const resume = local || online;
+        const hasGame = !!(resume || guestResume);
+        const [choice, setChoice] = useState(null);
+        const [busy, setBusy] = useState(false);
+        const lock = useRef(false);
+        const [error, setError] = useState('');
+        const selected = choice ?? (hasGame ? -1 : 0);
+        const room = quickRooms[selected] || (!hasGame ? quickRooms[0] : null);
+        const quick = room ? quickSeason(room, index) : null;
+        const draft = resume?.phase === 'draft';
+        const postgame = resume?.weekStage === 'postgame';
+        const progress = !resume ? 'Guest seat' : draft ? Number.isInteger(resume.draftPickCount) && resume.draftTotalPicks
+            ? 'Draft · ' + resume.draftPickCount + '/' + resume.draftTotalPicks : 'Draft'
+            : 'Week ' + Math.max(1, (resume.currentWeek || 1) - (postgame ? 1 : 0)) + ' · ' +
+                ({ claims:'Planning', lineup:'Set lineup', ready:'Game Day', postgame:'Final' }[resume.weekStage] || 'Season');
+        const slides = hasGame ? [-1, 0, 1, 2] : [0, 1, 2];
+        const move = delta => {
+            const i = slides.indexOf(selected);
+            setChoice(slides[(Math.max(i, 0) + delta + slides.length) % slides.length]);
+            setError('');
+        };
+        const enter = async () => {
+            if (lock.current) return;
+            lock.current = true; setBusy(true); setError('');
+            try {
+                if (quick) await onCreate(quick);
+                else if (local) await onOpen(local.leagueId);
+                else if (online) await onOpenOnline(online.rowId);
+                else await guestResume.onResume();
+            } catch (problem) {
+                setError(problem?.message || 'Could not open this season. Try again.');
+            } finally { lock.current = false; setBusy(false); }
+        };
+        const switcher = (label, delta) => h('button', { type: 'button', disabled: busy, 'aria-label': label, onClick: () => move(delta) },
+            h('svg', { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2,
+                strokeLinejoin: 'round', strokeLinecap: 'round', 'aria-hidden': true }, h('path', { d: delta < 0 ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7' })));
+        const rounds = quick && Engine.rosterCapacity(quick.settings);
+        const format = room?.format === 'auction' ? '$200 auction' : room?.era === 'position-roulette' ? 'Position roulette' : 'All eras';
+        const title = room ? room.title : resume?.name || guestResume?.name;
+        return h('div', { className: 'tl-season-start' },
+            h('div', { className: 'tl-cover-art', 'aria-hidden': true },
+                h('img', { src: 'images/time-league/helmets/vault-cover.webp', width: 1536, height: 1024, alt: '', fetchPriority: 'high' })),
+            h('div', { className: 'tl-opening-copy' },
+                h('div', { className: 'tl-vault-wordmark', 'aria-hidden': true }, h('span', null, 'The'), 'Vault'),
+                h('div', { className: 'tl-mode-picker' },
+                    switcher('Previous game mode', -1),
+                    h('div', { 'aria-live': 'polite', 'aria-atomic': true },
+                        h('h2', null, title),
+                        h('div', { className: 'tl-mode-data' }, quick
+                            ? [format, quick.seats.length + ' teams', room.format === 'auction' ? 'All-Pro' : rounds + ' rounds'].join(' · ')
+                            : [resume?.teamName, progress].filter(Boolean).join(' · '))),
+                    switcher('Next game mode', 1)),
+                h('div', { className: 'tl-mode-dots', 'aria-hidden': true }, slides.map(i => h('i', { key: i, className: i === selected ? 'current' : '' }))),
+                h('button', { className: 'tl-play-now', type: 'button', onClick: enter, disabled: busy },
+                    h('svg', { width: 18, height: 18, viewBox: '0 0 18 18', fill: 'currentColor', 'aria-hidden': true }, h('path', { d: 'M3 2Q3 0 5 1L16 8Q17.5 9 16 10L5 17Q3 18 3 16Z' })),
+                    busy ? 'Opening…' : quick ? 'Play solo' : draft ? 'Continue draft' : 'Continue season'),
+                error && h('p', { role: 'alert' }, error),
+                quick ? h(RivalList, { key: room.title, seats: quick.seats })
+                    : resume?.helmet && h('div', { className: 'tl-return-mark', 'aria-hidden': true },
+                        h(window.TimeLeagueHelmetIcon, { helmet: resume.helmet, letter: window.App.TimeLeagueHelmet.monogramFor(resume.teamName || title), size: 62 }))));
+    }
+
     function WrTimeLeagueSetupPanel({ index = [], onOpen, onDelete, onCreate, onlineIndex = [], onlineIndexState, onOpenOnline, onCreateOnline,
         pendingInvite, joinPanel, settingsPanel, onJoinInvite, guestResume }) {
         const [view, setView] = useState(pendingInvite ? 'join' : 'menu');
@@ -530,6 +647,7 @@
         ];
         return h('div', { ref: entry, className: 'tl-vault-lobby tl-entry', 'data-entry-view': view },
             view === 'menu' && h('section', { className: 'tl-entry-menu', 'aria-label': 'Vault main menu' },
+                h(OpeningPlay, { index, onOpen, onCreate, guestResume, onlineIndex, onOpenOnline }),
                 h('nav', { ref: title, tabIndex: -1, className: 'tl-entry-options', 'aria-label': 'Choose how to play' }, options.map(([id, label, detail, icon]) =>
                     h('button', { key: id, type: 'button', className: 'tl-entry-option' + (id === 'new' ? ' primary' : ''), onClick: id === 'new' ? openNew : () => setView(id) },
                         h('svg', { viewBox: '0 0 24 24', width: 23, height: 23, fill: 'none', stroke: 'currentColor', strokeWidth: 1.7,

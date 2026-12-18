@@ -20,6 +20,19 @@ function test(name, fn) {
     catch (e) { failed++; failures.push({ name, e }); console.log('  FAIL ' + name + '\n       ' + (e && e.message)); }
 }
 
+test('playback and receipts inflect actual counts, including a one-yard loss', () => {
+    assert.strictEqual(Gamecast.describeStats({ passYd: 1, rushYd: -1, rec: 1, recYd: 2, fumblesLost: 1 }),
+        '1 passing yard · -1 rushing yard · 1 reception · 2 receiving yards · 1 fumble lost');
+    assert.strictEqual(Gamecast.describeStats({ extra: { sack: 1, fr: 1, idp_tkl_loss: 1, idp_pass_def: 1, idp_safe: 1 } }),
+        '1 sack · 1 fumble recovery · 1 tackle for loss · 1 pass defended · 1 safety');
+    assert.strictEqual(Gamecast.describeStats({ extra: { fgm: 1, xpmiss: 1, xpm: 2, int: 2 } }),
+        '1 field goal made · 1 extra point missed · 2 extra points made · 2 interceptions');
+    assert.strictEqual(Gamecast.describeStats({ fumblesLost: 2, extra: { fgm: 1, fgm_50p: 1 } }), '2 fumbles lost · 1 FG made (50+ yd)');
+    assert.strictEqual(Gamecast.statLabel('fumblesLost', 'core', 1), 'fumble lost');
+    assert.strictEqual(Gamecast.statLabel('fumblesLost'), 'fumbles lost');
+});
+
+
 function entry(overrides) {
     return {
         entryId: 'e1', identity: 'player:rb:test', name: 'Test Runner', position: 'RB',

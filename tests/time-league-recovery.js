@@ -186,7 +186,7 @@ const input = { name: 'Recovery league', seats: [{ name: 'Human', manager: 'huma
     assert.equal(Date.parse(E.resumeDraft(restoredPrevious, new Date().toISOString()).draftClock.deadlineAt) - now, 40000);
     const adjusted = { ...recovered, phase: 'season', weekStage: 'ready', settings: { ...recovered.settings, eraAdjusted: true } };
     await panel(tree, WrTimeLeagueDraftPanel).onUpdate(adjusted); tree = render();
-    button(tree, 'GAMEDAY').props.onClick(); tree = render();
+    button(tree, 'Game Day').props.onClick(); tree = render();
     assert.equal(panel(tree, WrTimeLeagueWeekGates).dataReady, false, 'Era scoring does not silently fall back after its download fails');
     assert(button(tree, 'Retry loading'));
     factorsOnline = true; events.get('online')(); render(); tree = await flush();

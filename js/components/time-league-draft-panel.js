@@ -538,7 +538,7 @@
             const block = !myTurn && !drafted.has(card.identity) ? `${onClockTeam?.name || 'Another manager'} is on the clock` : draftBlockReason(card);
             return {
                 id: card.identity, name: card.name, position: card.position, card, rank,
-                detail: `${seasons.length} season${seasons.length === 1 ? '' : 's'} · ${league.settings.hiddenYears ? 'Hidden year' : 'Year drawn after draft'}`,
+                detail: `${seasons.length} season${seasons.length === 1 ? '' : 's'}`,
                 years: availableYears(seasons), firstYear: Math.min(...seasons.map(season => season.season)),
                 peak, ppg, seasons, drafted: Boolean(pick), draftedBy: pick ? teamName(pick.teamId) : null,
                 canDraft: myTurn && !draftBlockReason(card), draftDisabledReason: block,
@@ -703,9 +703,43 @@
         const roomRun = streak >= 3 && POSITION_ORDER.includes(latestPick?.position)
             ? { position: latestPick.position, detail: `${streak} straight picks` }
             : runPosition ? { position: runPosition, detail: `${roomWindow.filter(pick => pick.position === runPosition).length} of the last ${roomWindow.length}` } : null;
-        const clockStateLabel = league.draftClock?.status === 'paused' ? 'Paused'
-            : league.draftClock?.status === 'waiting' ? 'Waiting to start'
-                : myTurn ? 'Your turn' : 'Picking now';
+        const previousManager = latestPick && league.teams.find(team => team.teamId === latestPick.teamId);
+
+        // A scout sees only the announced order, public picks and manager style.
+        // Never inspect an opponent's queue, CPU rankings or sealed season.
+        const onDeck = (() => {
+            if (!seat || isAuction || !humanTeam || recap) return null;
+            const taken = new Set(league.draftPicks.map(pick => pick.overall));
+            const later = league.draftOrder.filter(pick => pick.overall > seat.overall && !taken.has(pick.overall))
+                .sort((a, b) => a.overall - b.overall);
+            const upcoming = new Map();
+            for (const pick of later) {
+                const team = league.teams.find(item => item.teamId === pick.teamId);
+                if (!team) continue;
+                if (!upcoming.has(team.teamId)) upcoming.set(team.teamId, { team, numbers: [] });
+                upcoming.get(team.teamId).numbers.push('#' + pick.overall);
+                if (team.teamId === humanTeam.teamId) break;
+            }
+            if (!upcoming.size) return null;
+            const rows = Array.from(upcoming.values());
+            const icon = (team, size) => h(window.TimeLeagueHelmetIcon, { key: team.teamId, helmet: team.helmet,
+                letter: window.App.TimeLeagueHelmet.monogramFor(team.name), size, title: team.name });
+            return h('details', { className: 'tl-draft-next' },
+                h('summary', null, 'On deck',
+                    h('span', { className: 'tl-next-helmets', 'aria-hidden': true }, rows.slice(0, 3).map(({ team }) => icon(team, 23))),
+                    h('span', { className: 'tl-draft-roster-chevron', 'aria-hidden': true }, '⌄')),
+                h('ol', { 'aria-label': 'Upcoming draft turns' }, rows.map(({ team, numbers }) => {
+                    const tell = team.manager === 'ai' && Engine.AI_PERSONAS[team.aiPersona]?.tell;
+                    const positions = league.draftPicks.filter(pick => pick.teamId === team.teamId)
+                        .sort((a, b) => a.overall - b.overall).map(pick => pick.position);
+                    return h('li', { key: team.teamId },
+                        icon(team, 32), h('div', null,
+                            h('strong', null, team.teamId === humanTeam.teamId ? 'Your turn' : team.name),
+                            h('b', null, numbers.join(' · ')),
+                            tell && h('small', null, tell),
+                            positions.length > 0 && h('span', { 'aria-label': 'Positions drafted' }, positions.join(' · '))));
+                })));
+        })();
         const publicPickEra = pick => {
             if (eraRules.mode === 'position-roulette' && !revealedPositions.has(pick.position)) return null;
             const entry = league.teams.flatMap(team => team.roster).find(row => row.identity === pick.identity);
@@ -746,10 +780,10 @@
             isUserTurn: turn.yours, dispatch: (action) => { if (action.type === 'PIN_TEAM') setPinnedRosterId(action.rosterId); }, renderPick: draftCell, embedded: true
         }) : null;
         const draftLog = h('div', { className: 'tl-card tl-draft-log' },
-            h('div', { className: 'tl-card-title' }, h('span', null, !recap && !showBoardGrid ? 'Recent picks' : isAuction ? 'Auction results' : 'Draft board'),
+            h('div', { className: 'tl-card-title' }, h('span', null, !recap && !league.draftPicks.length ? 'Draft order' : !recap && !showBoardGrid ? 'Recent picks' : isAuction ? 'Auction results' : 'Draft board'),
                 h('button', { className: 'tl-btn', onClick: () => setBoardView({ leagueId: league.leagueId, recap, grid: !showBoardGrid }) }, showBoardGrid ? recap ? 'Pick list' : 'Recent picks' : 'Board grid')),
-            showBoardGrid && league.draftPicks.length > 0 && h('p', { className: 'tl-draft-scroll-hint' }, isAuction ? 'Swipe across teams · each row is an acquisition' : 'Swipe across to see every team'),
-            league.draftPicks.length === 0 ? h('p', { className: 'tl-empty' }, 'No picks yet — the log fills as the room drafts.')
+            showBoardGrid && league.draftPicks.length > 0 && h('p', { className: 'tl-draft-scroll-hint' }, isAuction ? 'Each row is an acquisition' : 'Swipe across to see every team'),
+            league.draftPicks.length === 0 && !showBoardGrid ? null
                 : showBoardGrid
                     ? sharedGrid || h('div', { className: 'tl-draft-fallback-scroll', role: 'region', 'aria-label': 'Draft grid by round and team', tabIndex: 0 }, h('table', { className: 'tl-tbl tl-draft-fallback-grid', style: { minWidth: `${league.teams.length * 148 + 30}px` } },
                         h('thead', null, h('tr', null, h('th', null, isAuction ? 'Add' : 'Rd'), orderedTeams.map((team) => h('th', { key: team.teamId }, team.name)))),
@@ -824,10 +858,9 @@
                     })));
         }
 
-        if (!revealReady) return h('div', { className: 'tl-draft-sealed' }, eraBanner,
-            h('p', { className: 'tl-draft-sealed-note' }, anyPending ? 'Reveal every position, then enter the draft.' : 'Scout your class. Enter the draft when you’re ready.'), scoutDialog);
+        if (!revealReady) return h('div', { className: 'tl-draft-sealed' }, eraBanner, scoutDialog);
 
-        return h('div', null,
+        return h('div', { className: 'tl-draft-workspace' },
             eraBanner,
             scoutDialog,
             h('div', { ref: draftRoomRef, role: 'region', 'aria-label': 'Draft room', tabIndex: -1, className: `tl-card tl-on-clock${turn.yours ? ' your-turn' : ''}` },
@@ -835,23 +868,26 @@
                 draftControls,
                 h('div', { className: 'tl-draft-turn', role: 'status', 'aria-live': 'polite', 'aria-atomic': true },
                     h('strong', { className: 'tl-draft-turn-label' }, turn.label),
-                    turn.detail && h('span', { className: 'tl-draft-turn-detail' }, turn.detail)),
+                    turn.detail && (!humanTeam || isAuction || turn.distance > 0 || league.draftClock?.status === 'paused') && h('span', { className: 'tl-draft-turn-detail' }, turn.detail)),
                 h('div', { className: 'tl-draft-turn-footer', 'aria-label': 'Current draft turn' },
                     h('div', { className: 'tl-draft-current-manager' },
                         onClockTeam && h(window.TimeLeagueHelmetIcon, { helmet: onClockTeam.helmet, letter: window.App.TimeLeagueHelmet.monogramFor(onClockTeam.name), size: 32, title: onClockTeam.name }),
                         h('div', null,
-                            h('small', { className: 'tl-draft-seat-label' }, seat ? `${isAuction ? 'Nominating' : 'On the clock'} · #${seat.overall}` : 'Draft complete'),
                             h('strong', null, isAuction && league.draftAuction?.nomination ? league.draftAuction.nomination.name : onClockTeam?.name || 'Draft complete'),
-                            h('small', null, isAuction && league.draftAuction?.nomination ? `Nominated by ${teamName(league.draftAuction.nomination.nominatedBy)}`
-                                : seat ? `${isAuction ? 'Nomination' : 'Pick'} ${seat.overall} of ${league.draftOrder.length}${isAuction ? '' : ` · ${pickLabel(league.draftOrder, seat.overall, seat.round)}`} · ${clockStateLabel}` : `${league.draftPicks.length} picks recorded`))),
-                    h('div', { className: `tl-draft-room-run${roomRun ? ' is-active' : ''}` },
-                        h('strong', null, roomRun ? `${roomRun.position} run` : 'No position run'), roomRun && h('span', null, roomRun.detail)),
+                            h('small', { className: 'tl-draft-seat-label' }, isAuction && league.draftAuction?.nomination ? 'Nominated by ' + teamName(league.draftAuction.nomination.nominatedBy)
+                                : seat ? (isAuction ? 'Nomination ' : 'Pick ') + seat.overall + ' of ' + league.draftOrder.length
+                                    + (isAuction ? '' : ' · ' + pickLabel(league.draftOrder, seat.overall, seat.round)) : league.draftPicks.length + ' picks recorded'))),
+                    roomRun ? h('div', { className: 'tl-draft-room-run is-active' },
+                        h('strong', null, roomRun.position + ' run'), h('span', null, roomRun.detail))
+                        : previousManager?.manager === 'ai' && h('div', { className: 'tl-draft-latest-rival' },
+                            h('small', null, previousManager.name + ' · #' + latestPick.overall),
+                            h('strong', null, latestPick.name)),
                     onClockTeam && !humanOnClock && canSim && !isAuction && h('div', { className: 'tl-draft-sim-actions' },
                         h('button', { className: 'tl-btn', disabled: !clockReady, onClick: simAiPick }, '▶ Sim pick'),
                         h('button', { className: 'tl-btn', disabled: !clockReady, onClick: simToMyPick }, '⏭ Sim to my pick'))),
                 note && h('p', { className: 'tl-pick-feedback', role: 'status', style: { fontSize: 12, color: 'var(--warn)', marginTop: 8 } }, note)),
             auctionControls,
-            league.phase === 'draft' && selectedCard && h('div', { className: 'tl-draft-dock' },
+            league.phase === 'draft' && selectedCard && !scoutOpen && (!GameDraftTable || selectedIdentity === selectedCard.identity) && h('div', { className: 'tl-draft-dock' },
                 humanTeam && DraftRoster && h('button', { type: 'button', className: 'tl-dock-roster', 'aria-label': 'View my drafted team', onClick: viewMyDraft }, h('small', null, 'My team'), h('strong', { className: 'tabular' }, `${humanTeam.roster.length}/${Engine.rosterCapacity(league.settings)}`)),
                 h('button', { className: 'tl-dock-player', onClick: (event) => openScout(selectedCard, event), 'aria-label': `Scout ${selectedCard.name}` },
                     h('span', { className: `tl-pos-badge tl-pos-${selectedCard.position}` }, selectedCard.position), h('span', null, h('small', null, turn.label), h('b', null, selectedCard.name))),
@@ -860,17 +896,16 @@
                 h('div', { className: 'tl-draft-main-board' },
                     !scoutOpen && pickFeedback,
                     GameDraftTable ? h(GameDraftTable, {
-                        key: league.leagueId, className: 'tl-vault-draft-table', title: 'Find your next legend',
+                        key: league.leagueId, className: 'tl-vault-draft-table', title: 'Draft board', compactTools: true, boardContext: league.settings.hiddenYears ? 'Hidden year' : 'Year drawn after draft',
                         preferenceKey: 'vault-draft-board-v1', workspaceKey: `vault:${league.leagueId}:${onlineMeta?.userId || 'local'}:${humanTeam?.teamId || 'viewer'}`,
                         scoutingForRow,
-                        statusText: `${available.length} available · ${isAuction ? 'Auction' : league.settings.draftFormat === 'linear' ? 'Linear' : 'Snake'} draft`,
                         rows: draftRows, columns: draftColumns, positionOptions: draftPositionOptions,
-                        selectedId: selectedCard?.identity, onSelect: (row, event) => openScout(row.card, event),
+                        selectedId: selectedIdentity, onSelect: (row, event) => openScout(row.card, event),
                         queuedIds: humanTeam?.queue || [], onToggleQueue: humanTeam ? row => toggleQueueFor(row.id) : undefined,
                         onDraft: row => myTurn ? draftCard(row.card, 'human') : undefined, draftLabel: isAuction ? 'Nominate' : 'Draft',
                         query, onQueryChange: setQuery, restoreQuery: true,
                         emptyText: cards.size === 0 ? 'No player cards loaded.' : 'No eligible players match these filters.',
-                        filterControls: h('p', { className: 'tl-draft-metric-note' }, 'Archive PPG and peak use eligible seasons in reference scoring. Your drawn season may differ.'),
+                        filterControls: h('p', { className: 'tl-draft-metric-note' }, 'PPG and peak use reference scoring for eligible seasons.'),
                     }) : h(React.Fragment, null,
                     h('div', { className: 'tl-card tl-player-board' },
                         h('div', { className: 'tl-card-title' }, h('span', null, 'Find your next legend'), h('small', null, `${visible.length} of ${filtered.length} ${query.trim() || positionFilter !== 'ALL' ? 'matching' : eraRestricted ? 'era-eligible' : 'available'}`)),
@@ -905,12 +940,11 @@
                 h('div', { className: 'tl-draft-sidebar' },
                     league.phase === 'draft' && humanTeam && DraftRoster && h('div', { ref: myDraftRef, className: 'tl-draft-my-roster' }, h(DraftRoster, { league, team: humanTeam,
                         highlightIdentity: !isAuction && activeReceipt?.status === 'confirmed' ? activeReceipt.identity : null,
-                        onScout: (identity, event) => openScout(cards.get(identity), event) })),
+                        onScout: (identity, event) => openScout(cards.get(identity), event) }), onDeck),
                     !GameDraftTable && (phone ? h('details', { className: 'tl-draft-phone-extra' }, h('summary', null, selectedCard ? `Scout file · ${selectedCard.name}` : 'Scout file'), scoutFile) : scoutFile),
-                    h('div', { className: 'tl-card' },
+                    queueCards.length > 0 && h('div', { className: 'tl-card' },
                         h('div', { className: 'tl-card-title' }, h('span', null, 'My queue'), h('small', null, humanTeam ? `${humanTeam.name} · ${queueCards.length} queued` : 'no human seat')),
-                        queueCards.length === 0 ? h('p', { className: 'tl-empty' }, 'Queue empty — star players on the big board.')
-                            : h('div', { className: 'tl-queue-strip' }, queueCards.map((card, i) => h('div', { key: card.identity, className: 'tl-queue-chip' },
+                        h('div', { className: 'tl-queue-strip' }, queueCards.map((card, i) => h('div', { key: card.identity, className: 'tl-queue-chip' },
                                 h('span', { className: 'tl-qnum' }, i + 1),
                                 h('button', { type: 'button', className: 'tl-queue-player-card', onClick: event => openScout(card, event) }, card.name),
                                 h('span', { className: `tl-pos-badge tl-pos-${card.position}` }, card.position),

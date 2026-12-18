@@ -20,7 +20,7 @@ async function tab(page,name){
     await page.bringToFront();
     const labels={HOME:'Home',GAMEDAY:'Game Day',ROSTER:'Lineup',WAIVERS:'Waivers',TRADES:'Trades',ACTIVITY:'Activity'};
     if(await page.locator('.tl-sidenav').isVisible()){
-        const target=page.locator('.tl-sidenav').getByRole('button',{name,exact:true});if(!/\bactive\b/.test(await target.getAttribute('class')||''))await target.click();
+        const target=page.locator('.tl-sidenav').getByRole('button',{name:baseline?name:labels[name],exact:true});if(!/\bactive\b/.test(await target.getAttribute('class')||''))await target.click();
     }else if(name==='ACTIVITY'){
         await page.locator('.tl-mobile-nav').getByRole('button',{name:'More',exact:true}).click();await page.getByRole('dialog',{name:'More Vault views',exact:true}).getByRole('button',{name:labels[name],exact:true}).click();
     }else{
@@ -204,7 +204,7 @@ async function completeRepair(page,before){
 }
 async function journey(){
     for(const name of['lineup','ready']){
-        const{ctx,page,fixture}=await open('acceptance-'+name,'roster');if(name==='ready'){await tab(page,'HOME');const guidance=page.getByRole('button',{name:'Review roster needs →',exact:true});await guidance.waitFor();assert.match(await page.locator('body').innerText(),/This roster cannot fill every required slot/);await shot(page,'ready-home-recovery-guidance',true);await guidance.click();await page.getByRole('region',{name:'Roster recovery required',exact:true}).waitFor();await manager(page,'t2');}await reopen(page,{capture:true});
+        const{ctx,page,fixture}=await open('acceptance-'+name,'roster');if(name==='ready'){await tab(page,'HOME');const guidance=page.getByRole('button',{name:/^Review roster needs/});await guidance.waitFor();assert.match(await page.locator('body').innerText(),/This roster cannot fill every required slot/);await shot(page,'ready-home-recovery-guidance',true);await guidance.click();await page.getByRole('region',{name:'Roster recovery required',exact:true}).waitFor();await manager(page,'t2');}await reopen(page,{capture:true});
         evidence.checks.push(`${name} recovery: named impossible roster and inline consequences lead to one persisted planning reopening; cancel/Escape preserve state, local affected manager is selected, active Players route and reload retain the same saved window.`);
         if(name==='lineup')await completeRepair(page,fixture);await ctx.close();
     }

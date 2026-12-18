@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 global.window = globalThis; global.App = {};
-for (const name of ['roster', 'draft-room', 'season', 'gamecast']) require('../js/shared/time-league-' + name + '.js');
+for (const name of ['roster', 'ui', 'draft-room', 'season', 'gamecast']) require('../js/shared/time-league-' + name + '.js');
 const S = App.TimeLeagueSeason;
 const half = { passTd: 4, reception: .5, rushRecYd: .1, passingYd: .04, turnover: -2 };
 const line = values => ({ ...S.emptyStatLine(), ...values });

@@ -26,7 +26,7 @@ const evidence={scope:'Local '+(useWebKit?'WebKit':'Chromium')+'; disposable fix
 const wait=ms=>new Promise(r=>setTimeout(r,ms));const state=page=>page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('wr-time-league-ui-v1'));return App.TimeLeagueStorage.decode(localStorage.getItem(App.TimeLeagueTypes.timeLeagueStorageKey(p.leagueId)))});
 async function open(name,tabId='home'){const fixture=JSON.parse(fs.readFileSync(path.join(output,name+'-fixture.json'),'utf8'));const ctx=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce',serviceWorkers:'block'});await ctx.addInitScript(({fixture,tabId})=>{if(location.hostname!=='vault-qa.test'||sessionStorage.getItem('qa-readiness-installed'))return;localStorage.setItem('wr-time-leagues-v1',JSON.stringify([{leagueId:fixture.leagueId,name:fixture.name,phase:fixture.phase,teamCount:fixture.teams.length,currentWeek:fixture.currentWeek,weekStage:fixture.weekStage,createdAt:fixture.createdAt}]));localStorage.setItem('wr-time-league-v1:'+fixture.leagueId,JSON.stringify(fixture));localStorage.setItem('wr-time-league-ui-v1',JSON.stringify({leagueId:fixture.leagueId,tab:tabId,teamId:'t1',onlineRowId:null}));sessionStorage.setItem('qa-readiness-installed','1');},{fixture,tabId});const old=new Map();if(baseline)for(const file of['js/tabs/time-league.js','js/shared/time-league-engine.js','js/shared/time-league-actions.js','js/components/time-league-home-panel.js','js/components/time-league-team-panel.js','js/components/time-league-gamecast-panel.js','js/components/time-league-week-gates.js','js/components/time-league-standings-panel.js','time-league-focus.css','time-league-roster-home.css'])old.set('/'+file,execFileSync('git',['show','fc10c31:'+file],{cwd:root,encoding:'utf8'}));await ctx.route('**/*',async route=>{try{const req=route.request(),url=new URL(req.url()),headers={'access-control-allow-origin':req.headers().origin||base,'access-control-allow-credentials':'true','access-control-allow-methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS','access-control-allow-headers':req.headers()['access-control-request-headers']||'*'};if(req.method()==='OPTIONS')return route.fulfill({status:200,headers,body:''});if(['POST','PUT','PATCH','DELETE'].includes(req.method())){evidence.blocked++;return route.fulfill({status:url.pathname==='/rest/v1/analytics_events'?204:403,headers,body:''});}if(old.has(url.pathname))return route.fulfill({status:200,contentType:url.pathname.endsWith('.css')?'text/css':'text/javascript',body:old.get(url.pathname)});if(useWebKit&&url.hostname==='vault-qa.test')return route.fulfill({response:await route.fetch({url:req.url().replace('vault-qa.test','127.0.0.1')})});return route.continue();}catch(error){if(!/closed|disposed/i.test(error.message)){evidence.routeErrors??=[];evidence.routeErrors.push(error.message);}try{await route.abort();}catch{}}});page=await ctx.newPage();page.setDefaultTimeout(30000);page.on('pageerror',error=>{if(/analytics_events/.test(error.message)&&/access control/i.test(error.message)){evidence.expectedBlockedErrors??=[];evidence.expectedBlockedErrors.push(error.message);}else evidence.pageErrors.push(error.message);});await page.goto(base+'/?vault=1',{waitUntil:'domcontentloaded'});await ready(page);return{ctx,page,fixture};}
 async function ready(page){await page.locator('.tl-root.tl-play').waitFor();await page.getByText('Loading player cards…',{exact:true}).waitFor({state:'hidden',timeout:60000});}
-async function tab(page,name){const labels={HOME:'Home',GAMEDAY:baseline?'Game day':'Game Day',ROSTER:baseline?'My team':'Lineup',WAIVERS:baseline?'Players':'Waivers'};if(await page.locator('.tl-sidenav').isVisible())await page.locator('.tl-sidenav').getByRole('button',{name,exact:true}).click();else await page.locator('.tl-mobile-nav').getByRole('button',{name:labels[name],exact:true}).click();}
+async function tab(page,name){const labels={HOME:'Home',GAMEDAY:baseline?'Game day':'Game Day',ROSTER:baseline?'My team':'Lineup',WAIVERS:baseline?'Players':'Waivers'};if(await page.locator('.tl-sidenav').isVisible())await page.locator('.tl-sidenav').getByRole('button',{name:baseline?name:labels[name],exact:true}).click();else await page.locator('.tl-mobile-nav').getByRole('button',{name:labels[name],exact:true}).click();}
 async function shot(page,name,all=false){
     for(const [width,height]of(useWebKit?[[390,844],[430,932]]:all?[[390,844],[430,932],[1024,1366],[1366,1024],[1440,900]]:[[390,844],[1440,900]])){
         await page.setViewportSize({width,height});await wait(150);
@@ -95,20 +95,40 @@ async function bye(){
     await ctx.close();
 }
 async function observer(){
-    const{ctx,page}=await open('observer');
-    if(!baseline){const home=await page.locator('.tl-home').innerText();assert.match(home,/Follow the playoffs/i);assert.doesNotMatch(home,/has a bye this week/);}
+    const{ctx,page,fixture}=await open('observer');
+    const pairs=E.playoffPairs(fixture,fixture.currentWeek);
+    const names=pairs.map(pair=>pair.map(id=>fixture.teams.find(team=>team.teamId===id).name));
+    if(!baseline){
+        const home=await page.locator('.tl-home').innerText();assert.match(home,/Semifinals/i);assert.doesNotMatch(home,/has a bye this week/);
+        const games=await page.locator('.tl-round-game').allInnerTexts();
+        assert.equal(games.length,pairs.length);
+        for (const pair of names) assert(games.some(text=>pair.every(name=>text.includes(name))),'Home shows each published playoff game');
+        assert.equal(await page.locator('.tl-home-team,.tl-home-offer,.tl-home-problem').count(),0,'No invented opponent, roster blocker or decision for a playoff observer');
+    }
     await shot(page,'observer-ready-home',!baseline);
     if(!baseline){await tab(page,'ROSTER');assert.match(await page.locator('.tl-roster-lineup-status').innerText(),/No lineup required this round/);assert.match(await page.locator('.tl-roster-fill-help').innerText(),/does not block kickoff/);await shot(page,'observer-roster');}
     await start(page);
     if(!baseline){
-        const context=page.getByRole('region',{name:'Following the playoffs',exact:true});assert.match(await context.innerText(),/lineup does not block kickoff/);
+        const context=page.getByRole('region',{name:'Playoff games',exact:true});await context.waitFor();
+        const games=await context.locator('.tl-score-chip-select').allInnerTexts();
+        assert.equal(games.length,pairs.length);
+        for(const pair of names)assert(games.some(text=>pair.every(name=>text.includes(name))),'Every live matchup uses the scheduled playoff pair');
+        assert.equal(await page.locator('.tl-live-lineups').count(),0,'No scoring lineup for an eliminated team');
         assert.equal(await page.getByRole('button',{name:'MY MATCHUP',exact:true}).count(),0);
     }
     await shot(page,'observer-playback',!baseline);await page.getByRole('button',{name:'INSTANT',exact:true}).click();await tab(page,'HOME');
     const after=await state(page);assert.equal(after.phase,'season');assert.equal(after.currentWeek,14);assert(!after.finalizedWeeks.at(-1).results.some(r=>r.teamId==='t1'));
     const text=await page.locator('body').innerText();await shot(page,'observer-recap',!baseline);fs.writeFileSync(path.join(output,(baseline?'before-':'after-')+'observer-recap.txt'),text);
     if(baseline){if(/bye week is complete/i.test(text))evidence.findings.push({kind:'defect',name:'Excluded playoff observer is told their bye week is complete'});}
-    else {assert.match(text,/Your team did not play this round/);assert.doesNotMatch(text,/bye week is complete/i);assert.equal(await page.getByRole('button',{name:'End week',exact:true}).isEnabled(),true);}
+    else {
+        assert.match(text,/Semifinals/);assert.doesNotMatch(text,/bye week is complete/i);
+        const games=await page.locator('.tl-round-game').allInnerTexts();
+        for(const match of after.finalizedWeeks.at(-1).matchups){
+            assert(games.some(game=>[match.home,match.away].every(id=>game.includes(after.teams.find(team=>team.teamId===id).name)) && game.includes(match.homePoints.toFixed(2)) && game.includes(match.awayPoints.toFixed(2))), 'The recap shows the real semifinal results');
+        }
+        assert.equal(await page.locator('.tl-home-team,.tl-home-result-explainer').count(),0);
+        assert.equal(await page.getByRole('button',{name:'End week',exact:true}).isEnabled(),true);
+    }
     evidence.checks.push('Playoff observer with an empty irrelevant roster advances semifinals without being blocked by personal lineup gaps; the recap identifies an unplayed round');
     await ctx.close();
 }

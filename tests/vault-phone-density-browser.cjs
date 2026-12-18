@@ -84,9 +84,10 @@ async function matchupTextFits(lineups, width, stage) {
  if(width>=768)return;
  const collisions=await lineups.locator('.tl-live-player[data-entry-id]').evaluateAll(nodes=>nodes.flatMap(node=>{
   const rect=element=>{const range=document.createRange();range.selectNodeContents(element);return range.getBoundingClientRect();};
-  const points=rect(node.querySelector('.tl-live-player-points')),edition=rect(node.querySelector('.tl-live-edition-compact'));
+  const scoreOrName=node.querySelector('.tl-live-player-points') || node.querySelector('.tl-live-player-name strong');
+  const points=rect(scoreOrName),edition=rect(node.querySelector('.tl-live-edition-compact'));
   const overlapX=Math.min(points.right,edition.right)-Math.max(points.left,edition.left),overlapY=Math.min(points.bottom,edition.bottom)-Math.max(points.top,edition.top);
-  return overlapX>0.5&&overlapY>0.5?[{player:node.querySelector('.tl-live-player-name strong').textContent,points:node.querySelector('.tl-live-player-points').textContent,edition:node.querySelector('.tl-live-edition-compact').textContent,overlapX,overlapY}]:[];
+  return overlapX>0.5&&overlapY>0.5?[{player:node.querySelector('.tl-live-player-name strong').textContent,points:scoreOrName.textContent,edition:node.querySelector('.tl-live-edition-compact').textContent,overlapX,overlapY}]:[];
  }));
  assert.deepEqual(collisions,[],`${stage}: score and decade/position must not collide inside player cells`);
 }
@@ -202,7 +203,9 @@ async function save(page) { return page.evaluate(id => App.TimeLeagueStorage.dec
   const nav=page.locator(width<768?'.tl-mobile-nav':'.tl-sidenav');
   await nav.getByRole('button',{name:/^Game.?day$/i}).click();
   const lineups=page.locator('.tl-live-lineups');await lineups.scrollIntoViewIfNeeded();
-  const zeroes=await lineups.locator('.tl-live-player-points').allInnerTexts();assert(zeroes.length>0&&zeroes.every(t=>t==='0.00'),'Pregame reveals no saved or future scores');
+  const starters=await lineups.locator('.tl-live-player[data-entry-id]').count();
+  assert(starters>0 && await lineups.locator('.tl-live-player-points').count()===0,'Pregame shows starting players without any saved or future scores');
+  assert.equal(await page.locator('.tl-h-pts').count(),0,'Pregame has no invented team score');
   yearChecks.pregame=await checkLineupYears(lineups,afterSwap,1,'Pregame');
   const matchupHeights=await lineups.locator('.tl-live-lineup-row').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().height));
   await matchupTextFits(lineups,width,'Pregame');
@@ -240,7 +243,7 @@ async function save(page) { return page.evaluate(id => App.TimeLeagueStorage.dec
   const lock=page.locator('.tl-week-action-buttons').getByRole('button',{name:'Lock lineup',exact:true});await hit(lock,'Lock lineup');await lock.click();
   const kickoff=page.locator('.tl-week-action-buttons').getByRole('button',{name:'Start game day',exact:true});await hit(kickoff,'Start game day');await kickoff.click();
   const quarter=page.locator('.tl-week-action-buttons').getByRole('button',{name:'Next quarter',exact:true});await hit(quarter,'Next quarter');await quarter.click();
-  await page.waitForFunction(()=>document.querySelector('.tl-cast-clock')?.textContent==='END Q1');
+  await page.waitForFunction(()=>document.querySelector('.tl-h-clock')?.textContent==='END Q1');
   const played=await save(page),week=played.finalizedWeeks.find(w=>w.week===2);
   const timeline=App.TimeLeagueGamecast.buildGamecast({...week,seed:played.seed,scoring:played.settings.scoring,simulatedAvailability:true});
   const cents=new Map();for(const event of timeline.events.filter(e=>e.t<=15))cents.set(event.entryId,(cents.get(event.entryId)||0)+Math.round(event.points*100));

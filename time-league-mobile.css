@@ -527,3 +527,82 @@
     max-height:var(--tl-week-menu-height, calc(100dvh - var(--tl-mobile-nav-space) - 150px - var(--tl-mobile-top-inset)));
   }
 }
+
+/* Vault game shell. Keep the current task close to the score or draft. */
+.tl-root.tl-play .tl-sidenav { background:#0b1e1a; border-color:var(--charcoal); }
+.tl-root.tl-play .tl-sidenav .tl-tabbtn { text-transform:none; color:var(--text-secondary); font-size:14px; letter-spacing:0; }
+.tl-root.tl-play :is(.tl-sidenav .tl-tabbtn,.tl-mobile-nav > button).active { background:#81f5cb17; color:var(--mint); }
+.tl-root.tl-play .tl-sidenav .tl-tabbtn.active { border-color:var(--mint); font-weight:700; }
+.tl-root.tl-play .tl-tabbtn.active .tl-tab-icon { color:var(--mint); }
+.tl-root.tl-play .tl-sidenav-brand strong { font-style:italic; font-weight:900; color:var(--white); }
+.tl-root.tl-play .tl-sidenav-crest { font:900 italic 19px var(--font-title); color:var(--gold); background:transparent; }
+.tl-root.tl-play :is(.tl-mobile-nav,.tl-sidenav,.tl-mobile-more,.tl-league-context) svg { display:block; flex:none; }
+.tl-root.tl-play .tl-nav-section { letter-spacing:.06em; color:var(--text-muted); }
+.tl-root.tl-play .tl-league-menu-body { background:#102822; border-color:#34514a; }
+.tl-root.tl-play .tl-league-menu > summary { background:transparent; border:0; }
+.tl-root.tl-play .tl-league-menu > summary:hover,
+.tl-root.tl-play .tl-league-menu[open] > summary { color:var(--mint); background:#81f5cb17; }
+.tl-root.tl-play .tl-league-bar .tl-league-heading > strong { text-transform:none; line-height:1.08; letter-spacing:-.025em; }
+.tl-root.tl-play .tl-league-bar .tl-league-eras { color:var(--text-muted); }
+.tl-root.tl-play .tl-league-bar { flex-wrap:wrap; }
+.tl-root.tl-play .tl-league-context { margin-left:auto; }
+.tl-root.tl-play .tl-league-eras + .tl-league-context { margin-left:0; }
+.tl-root.tl-play .tl-mobile-more { background:var(--black); color:var(--white); }
+.tl-root.tl-play .tl-mobile-more button[aria-current] { color:var(--mint); }
+.tl-root.tl-play .tl-week-action-row { background:#102721fa; border-color:#37554a; }
+.tl-root.tl-play .tl-week-action-menu { background:#102721; border-color:#37554a; }
+.tl-root.tl-play .tl-week-action-buttons .tl-btn.primary { color:var(--ink); background:var(--mint); border-color:transparent; }
+@media(min-width:1024px) {
+  .tl-root.tl-play .tl-sidenav .tl-tabbtn { min-height:44px; gap:12px; }
+  .tl-root.tl-play .tl-sidenav .tl-tab-icon { display:flex; align-items:center; }
+  .tl-root.tl-play .tl-league-bar { margin-bottom:14px; padding:0 0 10px; }
+}
+@media(max-width:1023px) {
+  .tl-root.tl-play .tl-sidenav .tl-tabbtn { min-height:44px; }
+  .tl-root.tl-play .tl-league-bar { gap:6px; }
+  .tl-root.tl-play .tl-league-heading { flex:1 1 25%; gap:1px; }
+  .tl-root.tl-play .tl-league-bar .tl-league-heading > strong { font-size:18px; overflow-wrap:anywhere; }
+  .tl-root.tl-play .tl-league-name { max-width:100%; }
+  .tl-root.tl-play .tl-league-context { gap:4px; flex:0 1 auto; }
+  .tl-root.tl-play .tl-league-bar .tl-pill { text-align:center; white-space:normal; }
+}
+@media(max-width:767px) {
+  .tl-root.tl-play[data-vault-tab] .tl-main { padding-top:var(--tl-mobile-top-inset); }
+  .tl-root.tl-play[data-vault-tab] .tl-league-bar { padding:4px 0; margin-bottom:8px; background:var(--page-bg); }
+  .tl-root.tl-play .tl-league-bar .tl-league-name { font-size:12px; line-height:1.2; }
+  .tl-root.tl-play .tl-league-bar.has-invite .tl-league-context { width:auto; margin-left:auto; }
+  .tl-root.tl-play .tl-league-bar:not(.has-invite) { display:grid; grid-template-columns:minmax(75px,1fr) auto auto; gap:4px; }
+  .tl-root.tl-play .tl-league-bar:not(.has-invite) .tl-league-context { grid-column:3; }
+  .tl-root.tl-play .tl-league-bar .tl-league-context .tl-pill { padding:3px 5px; line-height:1.25; font:700 12px/1.25 var(--font-body); letter-spacing:.015em; color:var(--mint); background:#81f5cb12; border:0; border-radius:8px; }
+  .tl-root.tl-play .tl-league-bar .tl-mail-trigger { flex:0 0 44px; justify-content:center; padding:0; width:44px; background:transparent; color:var(--text-secondary); border:none; }
+  .tl-root.tl-play .tl-mail-trigger .tl-mail-badge { position:absolute; top:0; right:-1px; color:#20160a; background:var(--gold); font:700 11px/1.45 var(--font-body); }
+  .tl-root.tl-play .tl-week-action-buttons .tl-btn { text-transform:none; letter-spacing:0; font-size:15px; line-height:1.2; }
+  .tl-root.tl-play .tl-week-action-status small { letter-spacing:0; color:var(--text-muted); font-family:var(--font-body); }
+  .tl-root.tl-play .tl-week-action-status strong { color:var(--text-secondary); }
+  .tl-root.tl-play .tl-mobile-nav { background:#0b1e1afb; border-color:var(--charcoal); padding:3px 6px calc(3px + env(safe-area-inset-bottom,0px)); }
+  .tl-root.tl-play .tl-mobile-nav > button { min-height:50px; gap:3px; color:var(--text-muted); padding:3px 0; }
+  .tl-root.tl-play .tl-mobile-nav > button.active { color:var(--mint); background:#81f5cb14; }
+  .tl-root.tl-play .tl-mobile-nav > button svg { width:21px; height:21px; }
+  .tl-root.tl-play .tl-mobile-nav b { font-size:13px; font-weight:650; }
+  .tl-root.tl-play .tl-mobile-nav.is-season b { font-size:clamp(11px,3.12vw,14px); white-space:normal; }
+  .tl-root.tl-play .tl-week-action-row { padding-block:6px; }
+}
+@media(max-height:500px) {
+  .tl-root.tl-play[data-vault-tab] .tl-league-bar { position:relative; top:auto; padding:1px 0; margin-bottom:5px; }
+  .tl-root.tl-play[data-vault-tab] .tl-league-bar .tl-league-heading { flex-flow:row nowrap; align-items:baseline; gap:8px; }
+  .tl-root.tl-play .tl-league-heading > strong { order:-1; }
+  .tl-root.tl-play .tl-league-menu-body { top:46px; max-height:calc(100dvh - var(--tl-mobile-top-inset,0px) - 68px - env(safe-area-inset-bottom,0px)); }
+  .tl-root.tl-play .tl-mobile-nav > button, .tl-root.tl-play .tl-mobile-nav.is-season > button { min-height:44px; }
+  .tl-root.tl-play .tl-mobile-nav.is-season b { font-size:12px; }
+  .tl-root.tl-play .tl-week-action-row { padding-block:4px; }
+}
+
+@media(max-width:458px) {
+  .tl-root.tl-play .tl-league-bar:not(.has-invite) .tl-league-context { min-width:0; max-width:47vw; gap:1px; }
+  .tl-root.tl-play .tl-league-bar .tl-league-context .tl-pill { overflow-wrap:anywhere; }
+  .tl-root.tl-play .tl-league-bar .tl-league-heading > strong { font-size:17px; }
+}
+@media(min-width:768px) and (max-width:1023px) {
+  .tl-root.tl-play[data-vault-tab] .tl-main { padding-top:8px; }
+  .tl-root.tl-play .tl-league-bar { margin-bottom:10px; padding:0 0 6px; }
+}

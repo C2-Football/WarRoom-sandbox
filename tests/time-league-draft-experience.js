@@ -77,7 +77,7 @@ for (let i = 0; i < 3; i++) {
     const turnTree = mount({ league: turnLeague, cards, onUpdate() {} })();
     const banner = find(turnTree, node => node.props['aria-label'] === 'Current draft turn')[0];
     assert(banner);
-    assert(text(banner).includes('On the clock · #' + seat.overall));
+    assert(text(banner).includes('Pick ' + seat.overall + ' of ' + turnLeague.draftOrder.length));
     assert(text(banner).includes(manager.name));
     assert(!text(banner).includes('Just picked'));
     const mainDraftBug = find(turnTree, node => node.props['aria-label'] === 'Draft room')[0];
@@ -89,7 +89,7 @@ for (let i = 0; i < 3; i++) {
     turnLeague = Engine.applyDraftPick(turnLeague, [...cards.values()][i], { madeBy: 'human', createdAt: '2026-01-01T00:00:01.000Z' });
 }
 const pausedTree = mount({ league: { ...league, draftClock: { ...league.draftClock, status: 'paused' } }, cards, onUpdate() {} })();
-assert(text(find(pausedTree, node => node.props['aria-label'] === 'Current draft turn')[0]).includes('Paused'));
+assert.equal(text(find(pausedTree, node => node.props.className === 'tl-draft-turn-label')[0]), 'DRAFT PAUSED');
 }
 
 for (const card of [...cards.values()].slice(0, 4)) league = Engine.applyDraftPick(league, card, { madeBy: 'human', createdAt: '2026-01-01T00:00:01.000Z' });
@@ -143,24 +143,36 @@ let liveLeague = Engine.createTimeLeague({ name: 'Room watch', seed: 'room-watch
     settings: { hiddenYears: false, rosterSlots: { QB: 1, RB: 2, WR: 2, TE: 1, BN: 4 }, eraRules: { mode: 'any-era', decades: [] } },
     seats: [{ name: 'Alpha', manager: 'human' }, { name: 'Beta', manager: 'ai' }] });
 const liveRender = mount({ league: liveLeague, cards: liveCards, onUpdate() {} });
+{
+    const ordered = { ...liveLeague, draftOrder: App.TimeLeagueDraftRoom.createDraftOrder(['t1', 't2'], 10, 'snake') };
+    const next = page => find(page, node => node.props.className === 'tl-draft-next')[0];
+    const scout = next(mount({ league: ordered, cards: liveCards, onUpdate() {} })());
+    assert(scout && text(scout).includes('Beta') && text(scout).includes('#2 · #3'));
+    assert(text(scout).includes('Your turn') && text(scout).includes('#4') && !text(scout).includes('#5'));
+    assert(text(scout).includes(Engine.AI_PERSONAS[ordered.teams[1].aiPersona].tell));
+    assert(!text(scout).includes('Legend'), 'No secret names or projections on deck');
+    const after = Engine.applyDraftPick(ordered, liveCards.get('live0'), { madeBy: 'human' });
+    const follow = next(mount({ league: after, cards: liveCards, onUpdate() {} })());
+    assert(text(follow).includes('RB') && !text(follow).includes('#2'), 'The pick in progress drops out of the next-turn list');
+}
 const roomActivity = page => find(page, node => node.props['aria-label'] === 'Current draft turn')[0];
-assert(text(roomActivity(liveRender())).includes('On the clock · #1'));
+assert(text(roomActivity(liveRender())).includes('Pick 1 of '));
 for (let i = 0; i < 3; i++) liveLeague = Engine.applyDraftPick(liveLeague, liveCards.get(`live${i}`), { madeBy: 'human' });
 let livePage = liveRender({ league: liveLeague });
 assert(text(roomActivity(livePage)).includes('RB run') && text(roomActivity(livePage)).includes('3 straight picks'));
-assert(text(roomActivity(livePage)).includes('On the clock · #4'), 'Banner advances beyond the last completed pick');
+assert(text(roomActivity(livePage)).includes('Pick 4 of '), 'Banner advances beyond the last completed pick');
 assert(!text(roomActivity(livePage)).includes('RB Legend live2'), 'Latest selection stays in the pick feed, not the pinned banner');
 assert.equal(find(livePage, node => node.props.className === 'tl-draft-pick-feed').length, 1, 'Live draft defaults to the incoming pick feed');
 button(livePage, 'Board grid').props.onClick(); livePage = liveRender();
 assert.equal(find(livePage, node => node.props.className?.endsWith(' is-latest') && node.props.className.startsWith('tl-draft-pick ')).length, 1, 'Only the newest grid cell is highlighted');
 button(livePage, 'Recent picks').props.onClick();
 liveLeague = Engine.applyDraftPick(liveLeague, liveCards.get('live3'), { madeBy: 'human' });
-assert(text(roomActivity(liveRender({ league: liveLeague }))).includes('No position run'), 'A WR ends the consecutive RB run');
+assert(!text(roomActivity(liveRender({ league: liveLeague }))).includes('RB run'), 'A WR ends the consecutive RB run');
 liveLeague = Engine.applyDraftPick(liveLeague, liveCards.get('live4'), { madeBy: 'human' });
 assert(text(roomActivity(liveRender({ league: liveLeague }))).includes('4 of the last 5'), 'Heavy recent demand is identified even with an intervening position');
 for (let i = 5; i < 7; i++) liveLeague = Engine.applyDraftPick(liveLeague, liveCards.get(`live${i}`), { madeBy: 'human' });
 livePage = liveRender({ league: { ...liveLeague, draftPicks: [...liveLeague.draftPicks].reverse() } });
-assert(text(roomActivity(livePage)).includes('No position run'), 'Runs disappear when they fall out of the last-six window');
+assert(!find(roomActivity(livePage), node => node.props.className?.includes('tl-draft-room-run')).length, 'Runs disappear when they fall out of the last-six window');
 const feedRows = page => find(page, node => node.type === 'li' && node.props.className?.startsWith('tl-draft-feed-pick'));
 assert.equal(feedRows(livePage).length, 6);
 assert(text(feedRows(livePage)[0]).includes('QB Legend live6'), 'Feed sorts by pick number rather than storage order');

@@ -92,7 +92,6 @@
         const millis = clock.status === 'running' && Number.isFinite(deadline)
             ? deadline - now : clock.remainingMs ?? duration * 1000;
         const seconds = Math.max(0, Math.ceil(remainingSeconds !== null ? remainingSeconds : millis / 1000));
-        const status = clock.status === 'paused' ? 'Paused' : clock.status === 'waiting' ? 'Ready' : duration ? seconds ? 'Live' : 'Time expired' : 'Untimed';
         const waiting = clock.status === 'waiting' && !roomReady
             ? !onlineMeta?.draftStarted ? 'Waiting for the commissioner to open the draft.'
                 : waitingFor ? `Waiting for ${waitingFor} ${waitingFor === 1 ? 'manager' : 'managers'} to finish the reveal.` : 'Waiting for managers to finish the reveal.'
@@ -100,9 +99,9 @@
         return h('section', { ref: controlsRef, className: `tl-draft-clock${duration && seconds <= 10 && clock.status === 'running' ? ' is-urgent' : ''}${clock.status === 'paused' ? ' is-paused' : ''}`, 'aria-label': 'Draft clock' },
             h('div', { className: 'tl-draft-clock-bar' },
                 h('div', { className: 'tl-draft-clock-face' },
-                    h('span', { className: 'tl-label' }, isAuction ? league.draftAuction?.nomination ? 'BID CLOCK' : 'NOMINATE' : 'PICK CLOCK'),
-                    h('strong', { className: 'tabular', role: 'timer', 'aria-live': 'off', 'aria-label': duration ? `${seconds} seconds remaining` : 'Clock off' }, duration ? clockLabel(seconds) : 'OFF'),
-                    h('span', { className: 'tl-draft-clock-status', role: 'status' }, status)),
+                    h('strong', { className: 'tabular', role: 'timer', 'aria-live': 'off',
+                        'aria-label': duration ? seconds + ' seconds remaining' : 'Clock off' }, duration ? clockLabel(seconds) : 'Untimed'),
+                    duration > 0 && clock.status === 'running' && seconds === 0 && h('span', { role: 'status' }, 'Time expired')),
                 h('div', { className: 'tl-draft-clock-tools' },
                     editable && h('button', { type: 'button', className: `tl-btn tl-clock-toggle${clock.status === 'waiting' ? ' primary' : ''}`, disabled: !enabled || (clock.status === 'waiting' && !roomReady),
                         'aria-label': clock.status === 'waiting' ? 'Start draft clock' : clock.status === 'paused' ? 'Resume draft' : 'Pause draft',
@@ -114,7 +113,6 @@
             waiting && h('p', { className: 'tl-draft-waiting-note', role: 'status' }, waiting),
             menu === 'speed' && !onlineMeta && h('div', { className: 'tl-clock-popover tl-clock-speed-menu', role: 'group', 'aria-label': 'Solo draft speed options' },
                 h('strong', { className: 'tl-clock-menu-title' }, 'Solo speed'),
-                h('p', { className: 'tl-hint' }, 'How quickly AI managers pick.'),
                 h('div', { className: 'tl-clock-speed-options' }, [...PACES].reverse().map(([value, label]) => h('button', {
                     key: value, type: 'button', className: 'tl-btn', 'aria-label': `${label} AI pace, ${value} seconds`, 'aria-pressed': value === pace, disabled: !enabled,
                     onClick: () => { onAction({ type: 'draft-clock-settings', draftAiSeconds: value }); setMenu(null); },
@@ -207,12 +205,13 @@
                     h('button', { type: 'button', className: 'tl-btn tl-auction-award', disabled: !enabled || !canClose, onClick: () => { if (canClose) onAction({ type: 'auction-close' }); } }, 'Finish bidding & award player'),
                     !canClose && clock.status === 'running' && h('p', { className: 'tl-hint', role: 'status' }, 'AI managers are considering their bids.')),
                 paused && h('p', { className: 'tl-hint', role: 'status' }, 'Resume the draft to continue bidding.')),
-            h('details', { className: 'tl-auction-budgets', open: true }, h('summary', null, 'Team budgets'),
+            h('details', { className: 'tl-auction-budgets' }, h('summary', null, 'Team budgets'),
                 h('div', { className: 'tl-auction-budget-list' }, league.teams.map(team => {
                     const remaining = team.draftBudgetRemaining ?? league.settings.draftAuctionBudget ?? 200;
                     const slots = Math.max(0, Engine.rosterCapacity(league.settings) - team.roster.length);
                     return h('div', { key: team.teamId, className: `tl-auction-budget-row${team.teamId === ownerId ? ' is-you' : ''}` },
-                        h('div', null, h('strong', null, team.name, team.teamId === ownerId ? ' · YOU' : ''), h('small', null, `${slots} ${slots === 1 ? 'spot' : 'spots'} open`)),
+                        h('div', null, h('strong', null, team.name, team.teamId === ownerId ? ' · YOU' : ''), h('small', null, `${slots} ${slots === 1 ? 'spot' : 'spots'} open`),
+                            team.manager === 'ai' && Engine.AI_PERSONAS[team.aiPersona]?.tell && h('small', { className: 'tl-bid-tell' }, Engine.AI_PERSONAS[team.aiPersona].tell)),
                         h('span', { className: 'tabular' }, `$${remaining}`));
                 }))));
     }

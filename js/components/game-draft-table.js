@@ -81,7 +81,7 @@
     function GameDraftTable({ rows = [], columns = [], positionOptions = [], selectedId, onSelect, queuedIds = [], onToggleQueue, onDraft,
         draftLabel = 'Draft', filterControls, title = 'Available players', statusText, emptyText = 'No players match these filters.',
         pageSize = 24, defaultSort = 'rank', query: controlledQuery, onQueryChange, className = '', hasExternalFilters = false, onClearFilters, externalFilterKey = '',
-        preferenceKey = '', workspaceKey = '', scoutingForRow, enableComparison = true, countNoun = 'available', restoreQuery = false }) {
+        preferenceKey = '', workspaceKey = '', scoutingForRow, enableComparison = true, countNoun = 'available', restoreQuery = false, compactTools = false, boardContext = null }) {
         const prefKey = storageKey('preferences', preferenceKey), workKey = storageKey('research', workspaceKey);
         const defaults = { sortKey: defaultSort, direction: columns.find(column => column.key === defaultSort)?.defaultDirection || 'asc' };
         const [preferenceState, setPreferences] = React.useState(() => ({ key: prefKey, value: readSaved(prefKey, preferences, defaults) }));
@@ -93,6 +93,8 @@
         const [researchState, setResearch] = React.useState(() => ({ key: workKey, value: readSaved(workKey, research, {}) }));
         const workspace = researchState.key === workKey ? researchState.value : readSaved(workKey, research, {});
         const updateResearch = patch => { const value = research({ ...workspace, ...patch }); setResearch({ key: workKey, value }); writeSaved(workKey, value); };
+        const [showCompare, setShowCompare] = React.useState(false);
+        const [showInspector, setShowInspector] = React.useState(false);
         const inspectorRef = React.useRef(null), compareRef = React.useRef(null), compareLauncher = React.useRef(null), scoutTrigger = React.useRef(null);
         const [focusTarget, setFocusTarget] = React.useState('');
         React.useEffect(() => { if (focusTarget) { (focusTarget === 'compare' ? compareRef.current || compareLauncher.current : inspectorRef.current)?.focus(); setFocusTarget(''); } }, [focusTarget]);
@@ -130,40 +132,56 @@
         const stop = (callback, row) => event => { event.stopPropagation(); callback?.(row, event); };
         const currentRows = new Map(rows.map(row => [String(row.id), row]));
         const compareRows = workspace.compareIds.map(id => currentRows.get(id)).filter(Boolean);
-        const inspector = scoutingForRow ? currentRows.get(workspace.inspectorId) : null;
+        const lastScout = scoutingForRow ? currentRows.get(workspace.inspectorId) : null;
+        const inspector = !compactTools || showInspector ? lastScout : null;
         const toggleCompare = row => {
             const id = String(row.id), found = workspace.compareIds.includes(id);
             if (!found && workspace.compareIds.length >= 3) return;
+            if (found && workspace.compareIds.length === 1) setShowCompare(false);
             updateResearch({ compareIds: found ? workspace.compareIds.filter(value => value !== id) : [...workspace.compareIds, id] });
         };
-        const openCard = (row, event) => { scoutTrigger.current = event?.currentTarget; if (scoutingForRow) updateResearch({ inspectorId: String(row.id) }); onSelect?.(row, event); };
-        const inspect = (row, event) => { scoutTrigger.current = event?.currentTarget; updateResearch({ inspectorId: String(row.id) }); setFocusTarget('inspector'); };
-        const closeInspector = () => { updateResearch({ inspectorId: '' }); scoutTrigger.current?.focus?.(); };
+        const openCard = (row, event) => { scoutTrigger.current = event?.currentTarget; if (scoutingForRow && !compactTools) updateResearch({ inspectorId: String(row.id) }); onSelect?.(row, event); };
+        const inspect = (row, event) => { setShowInspector(true); scoutTrigger.current = event?.currentTarget; updateResearch({ inspectorId: String(row.id) }); setFocusTarget('inspector'); };
+        const closeInspector = () => { setShowInspector(false); updateResearch({ inspectorId: '' }); scoutTrigger.current?.focus?.(); };
         const scouting = row => scoutingDetails(row, scoutingForRow);
         const compareButton = row => enableComparison && h('button', { type: 'button', className: 'game-draft-compare-toggle', 'aria-label': `${workspace.compareIds.includes(String(row.id)) ? 'Remove' : 'Compare'} ${row.name}${workspace.compareIds.includes(String(row.id)) ? ' from comparison' : ''}`, 'aria-pressed': workspace.compareIds.includes(String(row.id)), disabled: !workspace.compareIds.includes(String(row.id)) && workspace.compareIds.length >= 3, title: 'Compare up to three players', onClick: stop(toggleCompare, row) }, workspace.compareIds.includes(String(row.id)) ? '✓ Compare' : 'Compare');
+        const sortTools = [
+                h('label', { key: 'sort', className: 'game-draft-sort-picker' }, h('span', null, 'Sort by'), h('select', { 'aria-label': 'Sort draft players', value: activeSort, onChange: event => { const key = event.target.value; updatePreferences({ sortKey: key, direction: allColumns.find(column => column.key === key)?.defaultDirection || 'asc' }); } },
+                    allColumns.map(column => h('option', { key: column.key, value: column.key }, column.label)))),
+                h('button', { key: 'direction', type: 'button', className: 'game-draft-direction', 'aria-label': `Sort ${direction === 'asc' ? 'descending' : 'ascending'}`, title: direction === 'asc' ? 'Ascending; click to reverse' : 'Descending; click to reverse', onClick: () => setDirection(direction === 'asc' ? 'desc' : 'asc') }, direction === 'asc' ? '↑' : '↓'),
+        ];
+        const draftedToggle = hasDrafted && h('button', { type: 'button', 'aria-pressed': showDrafted, onClick: () => setShowDrafted(!showDrafted) }, showDrafted ? 'Hide drafted' : 'Show drafted');
+        const viewOptions = h('details', { className: 'game-draft-preferences' }, h('summary', null, 'View options'),
+                    h('div', null, h('label', null, 'Row spacing', h('select', { 'aria-label': 'Draft row spacing', value: prefs.density, onChange: event => updatePreferences({ density: event.target.value }) }, h('option', { value: 'comfortable' }, 'Comfortable'), h('option', { value: 'compact' }, 'Compact'))),
+                        columns.map(column => h('label', { key: column.key }, h('input', { type: 'checkbox', checked: !prefs.hiddenColumns.includes(column.key), onChange: event => updatePreferences({ hiddenColumns: event.target.checked ? prefs.hiddenColumns.filter(key => key !== column.key) : [...prefs.hiddenColumns, column.key] }) }), column.label)),
+                        h('button', { type: 'button', onClick: () => updatePreferences({ ...defaults, density: 'comfortable', hiddenColumns: [], position: '', queueOnly: false, showDrafted: false }) }, 'Reset view')));
         return h('section', { className: 'game-draft-board ' + className + ' game-draft-density-' + prefs.density, 'aria-label': title },
-            h('header', { className: 'game-draft-heading' }, h('h3', null, title), h('span', { role: 'status' }, `${filtered.length} ${queueOnly ? 'queued' : showDrafted ? 'players' : countNoun}${query || activePosition || hasExternalFilters ? ' matching' : ''}`)),
+            h('header', { className: 'game-draft-heading' }, h('h3', null, title, boardContext && h('span', null, boardContext)), h('span', { role: 'status' }, `${filtered.length} ${queueOnly ? 'queued' : showDrafted ? 'players' : countNoun}${query || activePosition || hasExternalFilters ? ' matching' : ''}`)),
             h('div', { className: 'game-draft-tools' },
                 h('label', { className: 'game-draft-search' }, h('span', null, 'Search'), h('input', { type: 'search', 'aria-label': 'Search draft players', placeholder: 'Search players…', value: query, onChange: event => setQuery(event.target.value) })),
                 h('label', null, h('span', null, 'Position'), h('select', { 'aria-label': 'Draft position', value: activePosition, onChange: event => setPosition(event.target.value) },
                     h('option', { value: '' }, 'All positions'), positionOptions.map(optionOf).map(option => h('option', { key: option.value, value: option.value }, option.label)))),
-                h('label', { className: 'game-draft-sort-picker' }, h('span', null, 'Sort by'), h('select', { 'aria-label': 'Sort draft players', value: activeSort, onChange: event => { const key = event.target.value; updatePreferences({ sortKey: key, direction: allColumns.find(column => column.key === key)?.defaultDirection || 'asc' }); } },
-                    allColumns.map(column => h('option', { key: column.key, value: column.key }, column.label)))),
-                h('button', { type: 'button', className: 'game-draft-direction', 'aria-label': `Sort ${direction === 'asc' ? 'descending' : 'ascending'}`, title: direction === 'asc' ? 'Ascending; click to reverse' : 'Descending; click to reverse', onClick: () => setDirection(direction === 'asc' ? 'desc' : 'asc') }, direction === 'asc' ? '↑' : '↓'),
-                filterControls),
+                !compactTools && sortTools, !compactTools && filterControls),
             h('div', { className: 'game-draft-visibility' },
                 onToggleQueue && h('button', { type: 'button', 'aria-pressed': queueOnly, onClick: () => setQueueOnly(!queueOnly) }, `★ My queue (${queue.size})`),
-                hasDrafted && h('button', { type: 'button', 'aria-pressed': showDrafted, onClick: () => setShowDrafted(!showDrafted) }, showDrafted ? 'Hide drafted' : 'Show drafted'),
+                !compactTools && draftedToggle,
                 activeFilters && h('button', { type: 'button', onClick: clear }, 'Clear filters'),
-                enableComparison && h('button', { type: 'button', ref: compareLauncher, 'aria-disabled': !workspace.compareIds.length, onClick: () => { if (workspace.compareIds.length) setFocusTarget('compare'); } }, `Compare (${workspace.compareIds.length}/3)`),
-                h('details', { className: 'game-draft-preferences' }, h('summary', null, 'View options'),
-                    h('div', null, h('label', null, 'Row spacing', h('select', { 'aria-label': 'Draft row spacing', value: prefs.density, onChange: event => updatePreferences({ density: event.target.value }) }, h('option', { value: 'comfortable' }, 'Comfortable'), h('option', { value: 'compact' }, 'Compact'))),
-                        columns.map(column => h('label', { key: column.key }, h('input', { type: 'checkbox', checked: !prefs.hiddenColumns.includes(column.key), onChange: event => updatePreferences({ hiddenColumns: event.target.checked ? prefs.hiddenColumns.filter(key => key !== column.key) : [...prefs.hiddenColumns, column.key] }) }), column.label)),
-                        h('button', { type: 'button', onClick: () => updatePreferences({ ...defaults, density: 'comfortable', hiddenColumns: [], position: '', queueOnly: false, showDrafted: false }) }, 'Reset view')))),
+                enableComparison && h('button', { type: 'button', ref: compareLauncher, 'aria-disabled': !workspace.compareIds.length, disabled: compactTools && !workspace.compareIds.length,
+                    'aria-expanded': compactTools ? !!workspace.compareIds.length && showCompare : undefined,
+                    onClick: () => {
+                        if (!workspace.compareIds.length) return;
+                        if (compactTools) setShowCompare(!showCompare);
+                        if (!compactTools || !showCompare) setFocusTarget('compare');
+                    } }, 'Compare (' + workspace.compareIds.length + '/3)'),
+                compactTools ? h('details', { className: 'game-draft-filters' },
+                    h('summary', null, 'Filters', (showDrafted || prefs.hiddenColumns.length || activeSort !== defaultSort) ? ' •' : ''),
+                    h('div', { className: 'game-draft-filter-panel' }, ...sortTools, draftedToggle, viewOptions,
+                        !inspector && lastScout && h('button', { type: 'button', onClick: event => inspect(lastScout, event) }, 'Scout ' + lastScout.name),
+                        filterControls)) : viewOptions),
             statusText && h('p', { className: 'game-draft-context' }, statusText),
-            enableComparison && workspace.compareIds.length > 0 && h('section', { className: 'game-draft-comparison', 'aria-label': 'Player comparison' },
-                h('header', null, h('h4', { ref: compareRef, tabIndex: -1 }, `Compare players · ${workspace.compareIds.length}/3`), h('button', { type: 'button', onClick: () => { updateResearch({ compareIds: [] }); setFocusTarget('compare'); } }, 'Clear comparison')),
-                h('p', { className: 'game-draft-context' }, 'Compare the same public archive measures. A range of possible seasons is not a probability.'),
+            enableComparison && workspace.compareIds.length > 0 && (!compactTools || showCompare) && h('section', { className: 'game-draft-comparison', 'aria-label': 'Player comparison' },
+                h('header', null, h('h4', { ref: compareRef, tabIndex: -1 }, `Compare players · ${workspace.compareIds.length}/3`), h('button', { type: 'button', onClick: () => { updateResearch({ compareIds: [] }); setShowCompare(false); setFocusTarget('compare'); } }, 'Clear comparison')),
+                h('p', { className: 'game-draft-context' }, compactTools ? 'Range across eligible seasons · reference scoring' : 'Compare the same public archive measures. A range of possible seasons is not a probability.'),
                 compareRows.length < workspace.compareIds.length && h('p', { role: 'status' }, 'Some selections are outside this board view. ', h('button', { type: 'button', onClick: () => updateResearch({ compareIds: compareRows.map(row => String(row.id)) }) }, 'Remove selections outside this view')),
                 comparisonCards({ rows: compareRows, columns, scoutingForRow, onSelect: openCard, onRemove: row => { toggleCompare(row); setFocusTarget('compare'); } })),
             h('div', { className: 'game-draft-workspace' + (inspector ? ' has-inspector' : '') },
@@ -175,14 +193,14 @@
                         (onToggleQueue || onDraft || enableComparison || scoutingForRow) && h('th', { scope: 'col', className: 'game-draft-col-actions' }, 'Actions'))),
                     h('tbody', null, visible.map(row => {
                         const queued = queue.has(String(row.id)), label = typeof draftLabel === 'function' ? draftLabel(row) : draftLabel;
-                        return h('tr', { key: row.id, className: (String(selectedId) === String(row.id) || workspace.inspectorId === String(row.id) ? 'is-selected ' : '') + (row.drafted ? 'is-drafted' : ''), onClick: event => openCard(row, event) },
+                        return h('tr', { key: row.id, className: (String(selectedId) === String(row.id) || (inspector && workspace.inspectorId === String(row.id)) ? 'is-selected ' : '') + (row.drafted ? 'is-drafted' : ''), onClick: event => openCard(row, event) },
                             h('td', { className: 'game-draft-col-rank', 'data-label': 'Rank' }, row.rank),
                             h('td', { className: 'game-draft-col-name' }, h('button', { type: 'button', className: 'game-draft-player-link', onClick: stop(openCard, row), 'aria-label': `Open player card for ${row.name}` }, row.name),
                                 row.detail && h('small', null, row.detail), row.drafted && h('small', { className: 'game-draft-drafted-label' }, row.draftedBy ? `Drafted · ${row.draftedBy}` : 'Drafted')),
                             h('td', { className: 'game-draft-col-position', 'data-label': 'Pos' }, h('span', { className: 'game-draft-position game-draft-position-' + row.position }, row.position === 'DEF' ? 'D/ST' : row.position)),
                             visibleColumns.map(column => h('td', { key: column.key, className: 'game-draft-metric game-draft-col-' + column.key, 'data-label': column.label, title: column.title }, renderedValue(row, column))),
                             (onToggleQueue || onDraft || enableComparison || scoutingForRow) && h('td', { className: 'game-draft-row-actions' },
-                                scoutingForRow && h('button', { type: 'button', className: 'game-draft-inspect', 'aria-label': `Quick scout ${row.name}`, onClick: stop(inspect, row) }, 'Quick scout'),
+                                scoutingForRow && h('button', { type: 'button', className: 'game-draft-inspect', 'aria-label': `Quick scout ${row.name}`, onClick: stop(inspect, row) }, compactTools ? 'Scout' : 'Quick scout'),
                                 compareButton(row),
                                 onToggleQueue && h('button', { type: 'button', className: 'game-draft-queue', 'aria-label': `${queued ? 'Remove' : 'Queue'} ${row.name}${queued ? ' from queue' : ''}`, 'aria-pressed': queued, disabled: Boolean(row.drafted && !queued), onClick: stop(onToggleQueue, row) }, queued ? '★' : '☆'),
                                 onDraft && h('button', { type: 'button', className: 'game-draft-pick', disabled: row.canDraft !== true || Boolean(row.drafted), 'aria-label': `${label} ${row.name}`, title: row.draftDisabledReason || undefined, onClick: stop((value, event) => { if (value.canDraft === true && !value.drafted) onDraft(value, event); }, row) }, row.drafted ? 'Drafted' : label)));

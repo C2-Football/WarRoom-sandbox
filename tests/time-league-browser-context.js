@@ -69,7 +69,7 @@ test('Lineup, Waivers and Trades each have a direct mobile destination in every 
         let tree = draw();
         const nav = byClass(tree, 'tl-sidenav');
         const labels = walk(nav).filter(node => node.type === 'button').map(text);
-        const trades = labels.findIndex(value => value.includes('TRADES')), stats = labels.findIndex(value => value.includes('PLAYER STATS'));
+        const trades = labels.findIndex(value => value.includes('Trades')), stats = labels.findIndex(value => value.includes('Player stats'));
         assert(trades >= 0 && stats > trades, `${phase}/${weekStage}: desktop Trades before stats`);
         const mobileNode = walk(tree).find(node => node.type?.name === 'MobileGameNav');
         phone = true;
@@ -80,7 +80,7 @@ test('Lineup, Waivers and Trades each have a direct mobile destination in every 
             button(dock, label).props.onClick(); tree = draw();
             assert.equal(component(tree, 'Team').props.section, section, `${label} opens its actual workspace`);
         }
-        assert.equal(byClass(tree, 'tl-sidenav').children.flat(Infinity).find(node => node?.type === 'button' && text(node).includes('TRADES')).props['aria-current'], 'page');
+        assert.equal(byClass(tree, 'tl-sidenav').children.flat(Infinity).find(node => node?.type === 'button' && text(node).includes('Trades')).props['aria-current'], 'page');
         phone = false;
     }
 });
@@ -91,7 +91,7 @@ test('Home has no compact conversation in any stage or viewport, while Messages 
         const league = fixture({ phase, weekStage }), before = JSON.stringify(league), draw = mount(league);
         let tree = draw();
         assert(!component(tree, 'Rivals'), `No Home conversation at ${isPhone}/${phase}/${weekStage}`);
-        const nav = byClass(tree, 'tl-sidenav'); button(nav, 'MESSAGES 1').props.onClick(); tree = draw();
+        const nav = byClass(tree, 'tl-sidenav'); button(nav, 'Messages 1').props.onClick(); tree = draw();
         const messages = component(tree, 'Rivals');
         assert(messages); assert.equal(messages.props.teamId, 't1'); assert.equal(messages.props.isPrivate, false); assert.notEqual(messages.props.compact, true);
         assert.equal(typeof messages.props.onSend, 'function'); assert.equal(typeof messages.props.onRead, 'function');
@@ -120,7 +120,7 @@ test('first-time playback keeps the message horizon and returning Home no longer
     assert(!walk(byClass(tree, 'tl-league-bar')).some(node => node.props?.title === 'Unread messages'));
     cast.props.onPlaybackChange({ leagueId: league.leagueId, week: 1, done: true, replay: false }); tree = draw();
     assert.equal(tree.props['data-vault-tab'], 'home'); assert(!component(tree, 'Rivals'));
-    button(byClass(tree, 'tl-sidenav'), 'MESSAGES 1').props.onClick(); tree = draw();
+    button(byClass(tree, 'tl-sidenav'), 'Messages 1').props.onClick(); tree = draw();
     assert.equal(component(tree, 'Rivals').props.throughWeek, undefined);
 });
 
@@ -146,12 +146,18 @@ test('era context preserves the phase, saved-week and active-playback header lab
         assert(text(byClass(header, 'tl-league-context')).includes(expected));
         assert(eraNode(header));
     }
-    const league = fixture({ currentWeek: 5 }), before = JSON.stringify(league), draw = mount(league);
+    const league = fixture({ currentWeek: 5 }), before = JSON.stringify(league), draw = mount(league, 'gameday');
     const cast = component(draw(), 'Gamecast');
     cast.props.onPlaybackChange({ leagueId: league.leagueId, week: 2, done: false, replay: false, playing: true });
     assert(text(byClass(draw(), 'tl-league-context')).includes('PLAYING · WEEK 2'));
     cast.props.onPlaybackChange({ leagueId: league.leagueId, week: 2, done: false, replay: true, playing: false });
     assert(text(byClass(draw(), 'tl-league-context')).includes('REPLAY · WEEK 2'));
+    cast.props.onPlaybackChange({ leagueId: league.leagueId, week: 1, done: true, replay: true, box: true });
+    assert(text(byClass(draw(), 'tl-league-context')).includes('BOX · WEEK 1'));
+    assert(!walk(draw()).some(node => node.type?.name === 'WeekGates'), 'No current-week decisions over an earlier box score');
+    button(byClass(draw(), 'tl-sidenav'), 'Home').props.onClick();
+    assert(walk(draw()).some(node => node.type?.name === 'WeekGates' && node.props.playback === null), 'Live controls come back outside the archived game');
+    assert(text(byClass(draw(), 'tl-league-context')).includes('WEEK 5'), 'An archived box cannot follow the player to Home');
     assert.equal(JSON.stringify(league), before, 'Header presentation never advances or rewrites the season');
 });
 
@@ -233,7 +239,7 @@ test('Stats and the persistent gamecast have distinct sibling keys so navigation
     component(tree, 'Gamecast').props.onPlaybackChange({ leagueId: sample.leagueId, week: 2, done: false, replay: false, playing: false });
     tree = draw();
     assert.equal(component(tree, 'Stats').props.throughWeek, 1);
-    button(byClass(tree, 'tl-sidenav'), 'GAMEDAY').props.onClick(); tree = draw();
+    button(byClass(tree, 'tl-sidenav'), 'Game Day').props.onClick(); tree = draw();
     assert.equal(byClass(tree, 'tl-gamecast-workspace').props.key, workspace.props.key);
     assert.equal(component(tree, 'Gamecast').props.active, true);
 });
@@ -245,8 +251,8 @@ test('Achievements lives inside My Profile while legacy trophy links, owned seat
         let tree = draw();
         assert.equal(tree.props['data-vault-tab'], 'career');
         const labels = walk(byClass(tree, 'tl-sidenav')).filter(node => node.type === 'button').map(text);
-        assert(!labels.some(label => label.includes('ACHIEVEMENTS')));
-        assert(labels.some(label => label.includes('MY PROFILE')));
+        assert(!labels.some(label => label.includes('Trophies')));
+        assert(labels.some(label => label.includes('My profile')));
         assert.equal(component(tree, 'Team').props.section, 'achievements');
         assert.equal(component(tree, 'Team').props.activeTeamId, 't2', 'Only the claimed manager supplies trophy context');
         const profileNav = byClass(tree, 'tl-profile-view-nav');

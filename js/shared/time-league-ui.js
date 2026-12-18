@@ -45,11 +45,50 @@
         return (decade && DECADE_LABEL[decade]) || '';
     }
 
+    // Keep every displayed total at the same precision used to settle games.
+    // A missing score is distinct from a recorded zero.
+    function formatPoints(value) {
+        return Number.isFinite(value) ? value.toFixed(2) : '—';
+    }
+
+    function formatRecord(row) {
+        if (!row) return '—';
+        return [row.wins, row.losses, ...(row.ties ? [row.ties] : [])].join('–');
+    }
+
+    function scoreMargin(match) {
+        if (!Number.isFinite(match?.homePoints) || !Number.isFinite(match?.awayPoints)) return null;
+        return Math.abs(Math.round(match.homePoints * 100) - Math.round(match.awayPoints * 100)) / 100;
+    }
+
+    function playoffRound(league, week) {
+        if (week <= league.settings.regularSeasonWeeks) return null;
+        return ['Championship', 'Semifinals', 'Quarterfinals'][App.TimeLeagueEngine.seasonEndWeek(league) - week] || null;
+    }
+
+    // Do not copy whole starter objects. Only public names and recorded
+    // points are needed to find the leader in an already-disclosed week.
+    function weekLeaders(week) {
+        let topTeam = null, top = null, closest = null;
+        for (const result of week.results || []) {
+            if (Number.isFinite(result.total) && (!topTeam || result.total > topTeam.total)) topTeam = result;
+            for (const player of result.starters || []) {
+                if (!player.name || !Number.isFinite(player.points)) continue;
+                if (!top || player.points > top.player.points) top = { player, teamId: result.teamId };
+            }
+        }
+        for (const match of week.matchups || []) {
+            if (scoreMargin(match) !== null && (!closest || scoreMargin(match) < scoreMargin(closest))) closest = match;
+        }
+        return { topTeam, top, closest };
+    }
+
     /** Walks finalized weeks in chronological order; resets when the result type changes. */
-    function streakFor(league, teamId) {
+    function streakFor(league, teamId, throughWeek = Infinity) {
         let kind = null;
         let count = 0;
         for (const week of league.finalizedWeeks) {
+            if (week.week > throughWeek) continue;
             const matchup = week.matchups.find((m) => m.home === teamId || m.away === teamId);
             if (!matchup) continue;
             const result = matchup.winner === null ? 'T' : matchup.winner === teamId ? 'W' : 'L';
@@ -59,7 +98,7 @@
         return kind ? { kind, count } : null;
     }
 
-    const api = { avatarFor, initialsOf, eraColorOf, decadeLabelOf, streakFor };
+    const api = { avatarFor, initialsOf, eraColorOf, decadeLabelOf, streakFor, formatPoints, formatRecord, scoreMargin, playoffRound, weekLeaders };
     App.TimeLeagueUI = api;
     /* global module */
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -33,13 +33,29 @@
 
     const TAB_IDS = ['home', 'draft', 'gameday', 'roster', 'waivers', 'trades', 'stats', 'achievements', 'messages', 'career', 'community', 'activity', 'desk'];
     const TAB_LABELS = {
-        home: 'HOME', draft: 'DRAFT', gameday: 'GAMEDAY', roster: 'ROSTER', waivers: 'WAIVERS', stats: 'PLAYER STATS',
-        trades: 'TRADES', achievements: 'ACHIEVEMENTS', messages: 'MESSAGES', career: 'MY PROFILE', community: 'COMMUNITY', standings: 'COMMAND CENTRAL', activity: 'ACTIVITY', desk: 'THE DESK',
+        home: 'Home', gameday: 'Game Day', roster: 'Lineup', waivers: 'Waivers', trades: 'Trades', stats: 'Player stats',
+        draft: 'Draft', activity: 'Activity', achievements: 'Trophies', standings: 'Standings', desk: 'The Desk',
+        messages: 'Messages', career: 'My profile', community: 'Community',
     };
-    const TAB_ICONS = {
-        home: '⌂', draft: '▤', gameday: '▶', roster: '♙', waivers: '+', stats: '▥', trades: '⇄',
-        achievements: '♛', messages: '✉', career: '★', community: '◎', standings: '≡', activity: '◷', desk: '▦',
+    const TAB_PATHS = {
+        home: 'M3 10 12 2.8 21 10v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z',
+        draft: 'M8 5H5v16h14V5h-3 M9 3h6v4H9z M9 12h6 M9 16h4',
+        gameday: 'M2 6h20v13H2z M6 6v13 M18 6v13 M12 6v3m0 3v1m0 3v3',
+        roster: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 6 0 0 1 16 0',
+        waivers: 'M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M2 21a8 6 0 0 1 11-5.5 M18 13v8m-4-4h8',
+        stats: 'M4 21V10h4v11z M10 21V3h4v18z M16 21V7h4v14z',
+        trades: 'M3 7h17l-4-4 M21 17H4l4 4',
+        messages: 'M3 4h18v13H9l-5 4v-4H3z M7 9h10 M7 13h6',
+        career: 'M6 3h12v6a6 6 0 0 1-12 0z M6 5H2v2q0 5 5 5 M18 5h4v2q0 5-5 5 M12 15v5m-5 1h10',
+        community: 'M14 9a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M3 21a7.5 5.5 0 0 1 15 0 M17 6a3.5 3.5 0 0 1 0 6.5 M19 16q3 1 3 5',
+        activity: 'M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9 M12 6v6l4 2',
+        desk: 'M3 4h6v6H3m0 4h6v6H3 M9 7h5v10H9 M14 12h7',
+        more: 'M4 12h.1M12 12h.1M20 12h.1',
     };
+    function tabIcon(id) {
+        return h('svg', { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: id === 'more' ? 3.5 : 1.9, strokeLinejoin: 'round', strokeLinecap: 'round', 'aria-hidden': 'true', focusable: 'false' },
+            h('path', { d: TAB_PATHS[id] || TAB_PATHS.more }));
+    }
     function vaultNavigationGroups(tabs) {
         return [
             ['This season', ['home', 'gameday', 'desk', 'roster']],
@@ -52,6 +68,16 @@
         ? league.settings.waiversEnabled ? 'waivers' : league.settings.tradesEnabled ? 'trades' : 'roster'
         : ({ lineup: 'roster', ready: 'gameday', postgame: 'gameday' })[league.weekStage] || 'home';
 
+    const eraDisclosure = {
+        name: 'vault-quick-menu',
+        onKeyDown: event => {
+            if (event.key === 'Escape') {
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector('summary').focus();
+            }
+        },
+        onBlur: event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; },
+    };
     function LeagueEraSummary({ league }) {
         // The local canonical save also contains sealed editions. Only the
         // already-public decade may contribute while their years are hidden.
@@ -61,8 +87,11 @@
         const decades = EraRules.ERA_DECADES.filter(decade => present.has(decade.id));
         if (!decades.length) return null;
         return h('div', { className: 'tl-league-eras', role: 'group', 'aria-label': 'Eras on the field' },
-            h('span', { className: 'tl-league-eras-label' }, 'Eras'),
-            decades.map(decade => h('span', { key: decade.id, title: `${decade.from}–${decade.to}` }, decade.label)));
+            decades.length === 1 ? h('span', { title: decades[0].from + '–' + decades[0].to }, decades[0].label)
+                : h('details', {
+                    ...eraDisclosure,
+                }, h('summary', null, decades.length + ' eras'),
+                    h('div', null, decades.map(decade => h('span', { key: decade.id, title: decade.from + '–' + decade.to }, decade.label)))));
     }
 
     const PERSONA_IDS = Engine.AI_PERSONA_IDS;
@@ -91,6 +120,8 @@
                     teamCount: typeof item.teamCount === 'number' ? item.teamCount : 0,
                     currentWeek: typeof item.currentWeek === 'number' ? item.currentWeek : 1,
                     createdAt: typeof item.createdAt === 'string' ? item.createdAt : '',
+                    playedAt: Number.isFinite(item.playedAt) ? item.playedAt : 0,
+                    ...(item.helmet ? { helmet: window.App.TimeLeagueHelmet.normalizeHelmet(item.helmet, item.leagueId) } : {}),
                     weekStage: ['claims', 'lineup', 'ready', 'postgame'].includes(item.weekStage) ? item.weekStage : undefined,
                     teamName: typeof item.teamName === 'string' ? item.teamName : undefined,
                     draftPickCount: Number.isInteger(item.draftPickCount) ? item.draftPickCount : undefined,
@@ -139,6 +170,7 @@
         leagueId: state.leagueId, name: state.name, phase: state.phase,
         teamCount: state.teams.length, currentWeek: state.currentWeek, createdAt: state.createdAt,
         weekStage: state.weekStage, teamName: state.teams.find(team => team.manager === 'human')?.name,
+        helmet: state.teams.find(team => team.manager === 'human')?.helmet,
         draftPickCount: state.draftPicks.length, draftTotalPicks: state.teams.length * Engine.rosterCapacity(state.settings),
         completedWeeks: state.finalizedWeeks.length, totalWeeks: Engine.seasonEndWeek(state),
     });
@@ -950,17 +982,17 @@
         const inSeason = tabs.includes('home');
         const primary = inSeason ? ['home', 'gameday', 'roster', 'waivers', 'trades'] : ['draft', 'activity'];
         const extra = tabs.filter(tab => !primary.includes(tab));
-        const labels = { home: 'Home', roster: 'Lineup', gameday: 'Game Day', waivers: 'Waivers', stats: 'Player stats', draft: inSeason ? 'Draft recap' : 'Draft', activity: 'Activity', trades: 'Trades', achievements: 'Trophies', standings: 'Command Central', messages: 'Messages', career: 'My profile', community: 'Community' };
+        const labels = { ...TAB_LABELS, draft: inSeason ? 'Draft recap' : 'Draft' };
         const choose = tab => { close(); onNavigate(tab); };
         return h(React.Fragment, null,
             h('dialog', { ref: dialogRef, className: 'tl-mobile-more', id: 'vault-more-navigation', 'aria-label': 'More Vault views', onCancel: event => { event.preventDefault(); close(); }, onClose: close },
-                h('div', { className: 'tl-card-title' }, 'More ways to play', h('button', { className: 'tl-btn icon', 'aria-label': 'Close more navigation', autoFocus: true, onClick: close }, '×')),
-                h('div', { className: 'tl-more-groups' }, vaultNavigationGroups(extra).map(([label, items]) => h('section', { key: label, 'aria-label': label }, h('h2', null, label), items.map(tab => h('button', { key: tab, onClick: () => choose(tab), 'aria-current': activeTab === tab ? 'page' : undefined }, h('span', { 'aria-hidden': 'true' }, TAB_ICONS[tab]), tab === 'desk' ? 'The Desk' : labels[tab], tab === 'messages' && unread > 0 ? h('em', { className: 'tl-mail-badge' }, unread) : null)))),
+                h('div', { className: 'tl-card-title' }, 'More', h('button', { className: 'tl-btn icon', 'aria-label': 'Close more navigation', autoFocus: true, onClick: close }, '×')),
+                h('div', { className: 'tl-more-groups' }, vaultNavigationGroups(extra).map(([label, items]) => h('section', { key: label, 'aria-label': label }, h('h2', null, label), items.map(tab => h('button', { key: tab, onClick: () => choose(tab), 'aria-current': activeTab === tab ? 'page' : undefined }, h('span', { 'aria-hidden': 'true' }, tabIcon(tab)), labels[tab], tab === 'messages' && unread > 0 ? h('em', { className: 'tl-mail-badge' }, unread) : null)))),
                     onReportBug && h('button', { type: 'button', onClick: () => { close(); onReportBug(); } }, h('span', { 'aria-hidden': true }, '⚑'), 'Report a bug'))),
             h('nav', { ref: navRef, className: `tl-mobile-nav${inSeason ? ' is-season' : ''}`, 'aria-label': 'Vault game navigation' },
                 primary.map(tab => h('button', { key: tab, className: activeTab === tab ? 'active' : '', 'aria-current': activeTab === tab ? 'page' : undefined, onClick: () => onNavigate(tab) },
-                    h('span', { 'aria-hidden': 'true' }, TAB_ICONS[tab]), h('b', null, labels[tab]))),
-                extra.length > 0 && h('button', { ref: triggerRef, 'aria-haspopup': 'dialog', className: expanded || extra.includes(activeTab) ? 'active' : '', 'aria-expanded': expanded, 'aria-controls': 'vault-more-navigation', onClick: () => setExpanded(value => !value) }, h('span', { 'aria-hidden': 'true' }, '•••'), h('b', null, 'More'), unread > 0 ? h('em', { className: 'tl-mail-badge', 'aria-label': `${unread} unread messages` }, unread) : null)));
+                    h('span', { 'aria-hidden': 'true' }, tabIcon(tab)), h('b', null, labels[tab]))),
+                extra.length > 0 && h('button', { ref: triggerRef, 'aria-haspopup': 'dialog', className: expanded || extra.includes(activeTab) ? 'active' : '', 'aria-expanded': expanded, 'aria-controls': 'vault-more-navigation', onClick: () => setExpanded(value => !value) }, h('span', { 'aria-hidden': 'true' }, tabIcon('more')), h('b', null, 'More'))));
     }
 
     function FriendsRoom({ league, meta, saving, onAction, onClose }) {
@@ -1296,7 +1328,7 @@
 
         const persistLeague = useCallback((state, options) => {
             const previous = readIndexEntries();
-            const entry = indexEntryOf(state);
+            const entry = { ...indexEntryOf(state), playedAt: Date.now() };
             const next = previous.some(item => item.leagueId === state.leagueId)
                 ? previous.map(item => item.leagueId === state.leagueId ? entry : item)
                 : [...previous, entry];
@@ -1505,7 +1537,8 @@
                         const selected = affected.find(team => team.teamId === action.teamId) || affected.find(team => team.teamId === own) || affected[0];
                         if (selected) setActiveTeamId(selected.teamId);
                     }
-                    if (result.weekStage !== current.weekStage) {
+                    if (action.type === 'reveal-years' && result.yearsRevealed === true) navigateTab('home');
+                    else if (result.weekStage !== current.weekStage) {
                         navigateTab(gateWorkspace(result, current.weekStage));
                     }
                 }
@@ -1605,7 +1638,9 @@
         const createLeague = useCallback((input) => {
             const createdAt = new Date().toISOString();
             const slug = input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'time-league';
-            const state = Engine.createTimeLeague({ name: input.name, seed: `${slug}:${createdAt}`, createdAt, settings: input.settings, seats: input.seats });
+            const created = Engine.createTimeLeague({ name: input.name, seed: `${slug}:${createdAt}`, createdAt, settings: input.settings, seats: input.seats });
+            const state = input.quick && created.settings.eraRules.mode !== 'position-roulette' &&
+                !created.settings.draftPickSeconds ? Engine.startDraft(created, createdAt) : created;
             try { persistLeague(state, { expectedSnapshot: null }); }
             catch { throw new Error('This device could not save your league. Allow site storage or free some space, then try again. Your setup is still here.'); }
             setLeague(state);
@@ -1742,7 +1777,7 @@
                             h('span', { className: 'tl-lobby-crest', 'aria-hidden': true }, 'V'),
                             h('span', null, h('strong', { role: 'heading', 'aria-level': 1 }, 'The Vault'))),
                         h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-                            h('button', { type: 'button', className: 'tl-btn', 'aria-label': 'Back to Dynasty HQ', onClick: onClose }, '← Back'))),
+                            h('button', { type: 'button', className: 'tl-btn', 'aria-label': 'Back to Dynasty HQ', onClick: onClose }, '← Dynasty HQ'))),
                     claimingInvite && h('div', { className: 'tl-card', style: { marginBottom: 14 } }, h('p', { className: 'tl-empty' }, 'Claiming your invite…')),
                     dataNotice,
                     signInNotice,
@@ -1789,14 +1824,15 @@
         const playback = pendingPlayback ? { week: autoPlayWeek, done: false, quarter: 1, playing: false }
             : gamecastStatus?.leagueId === league.leagueId ? gamecastStatus : null;
         const watching = playback && !playback.done;
+        const showingReplay = activeTab === 'gameday' && playback?.replay;
         const Mail = window.TimeLeagueMail;
         const mailKey = Mail?.readKey(league.leagueId, responseTeam);
         // Replaying a finished week must not roll the live season's stats or
         // conversations backwards. Only first-time playback needs a spoiler cap.
         const mailThroughWeek = watching && !playback.replay ? playback.week - 1 : undefined;
         const desk = activeTab === 'desk' ? Desk?.buildDesk(league, responseTeam, mailThroughWeek) : null;
-        const inspectScore = week => {
-            setScoreRequest(previous => ({ leagueId: league.leagueId, week, requestId: (previous?.requestId || 0) + 1 }));
+        const inspectScore = (week, teamId) => {
+            setScoreRequest(previous => ({ leagueId: league.leagueId, week, teamId, requestId: (previous?.requestId || 0) + 1 }));
             navigateTab('gameday');
         };
         const unreadMail = Mail ? Mail.unreadMessages(presentedMail.league, responseTeam, mailReads[mailKey] || Mail.readIds(league.leagueId, responseTeam), mailThroughWeek) : [];
@@ -1819,11 +1855,18 @@
         const postgameMail = unreadMail.find(message => message.id === `game:${latestFinalWeek}:${responseTeam}`) || unreadMail[0];
         const mailSender = league.teams.find(team => team.teamId === postgameMail?.fromTeamId);
         const mailAction = !watching && mailSender ? h('button', { type: 'button', className: 'tl-btn tl-mail-action', onClick: () => openMail(mailSender.teamId), 'aria-label': `New message from ${mailSender.name}. Read and reply` },
-            window.TimeLeagueHelmetIcon ? h(window.TimeLeagueHelmetIcon, { helmet: mailSender.helmet, letter: window.App.TimeLeagueHelmet?.monogramFor(mailSender.name), size: 26 }) : h('span', { 'aria-hidden': true }, '✉'),
+            window.TimeLeagueHelmetIcon ? h(window.TimeLeagueHelmetIcon, { helmet: mailSender.helmet, letter: window.App.TimeLeagueHelmet?.monogramFor(mailSender.name), size: 26 }) : h('span', { 'aria-hidden': true }, tabIcon('messages')),
             h('span', null, h('small', null, 'New message'), h('strong', null, mailSender.name))) : null;
         const mailNotice = !watching && postgameMail && window.WrTimeLeagueMailNotice
             ? h(window.WrTimeLeagueMailNotice, { league, message: postgameMail, count: unreadMail.length, onOpen: openMail }) : null;
-        const showWeekActions = Boolean(WeekGates && league.phase !== 'draft' && ['home', 'roster', 'waivers', 'trades', 'gameday'].includes(activeTab));
+        // Keep the saved game separate from the live week's actions. Recovery
+        // still takes priority if a save or authentication error is active.
+        const finishedCeremony = league.phase === 'complete' && (!league.settings.hiddenYears || league.yearsRevealed)
+            && ['home', 'gameday'].includes(activeTab) && !watching;
+        const archivedGame = showingReplay && playback.done && (playback.box || playback.week !== league.finalizedWeeks.at(-1)?.week);
+        const showWeekActions = Boolean(WeekGates && league.phase !== 'draft'
+            && ['home', 'roster', 'waivers', 'trades', 'gameday'].includes(activeTab)
+            && (storageError || (onlineMeta && authRequired) || (!finishedCeremony && !archivedGame)));
         const loadingNotice = cards === null
             ? h('div', { className: 'tl-card' }, h('p', { className: 'tl-empty' }, 'Loading player cards…'))
             : null;
@@ -1834,13 +1877,13 @@
                 h('div', { className: 'tl-sidenav-brand' },
                     h('div', { className: 'tl-sidenav-lockup' },
                         h('span', { className: 'tl-sidenav-crest' }, 'V'),
-                        h('span', null, h('strong', null, 'THE VAULT'), h('small', null, 'Fantasy through time')))),
+                        h('strong', null, 'THE VAULT'))),
                 vaultNavigationGroups(tabs).flatMap(([label, items]) => [
                     h('span', { key: label, className: 'tl-nav-section' }, label),
                     ...items.map(item => h('button', {
-                    key: item, type: 'button', className: `tl-tabbtn${item === activeTab ? ' active' : ''}`, 'aria-current': item === activeTab ? 'page' : undefined, onClick: () => navigateTab(item),
-                }, h('span', { className: 'tl-tab-icon', 'aria-hidden': 'true' }, TAB_ICONS[item]),
-                h('span', null, item === 'draft' && league.phase !== 'draft' ? 'DRAFT RECAP' : TAB_LABELS[item]), item === 'messages' && unreadMail.length > 0 ? h('em', { className: 'tl-mail-badge', 'aria-label': `${unreadMail.length} unread messages` }, unreadMail.length) : null))])),
+                    key: item, type: 'button', 'data-vault-view': item, className: `tl-tabbtn${item === activeTab ? ' active' : ''}`, 'aria-current': item === activeTab ? 'page' : undefined, onClick: () => navigateTab(item),
+                }, h('span', { className: 'tl-tab-icon', 'aria-hidden': 'true' }, tabIcon(item)),
+                h('span', null, item === 'draft' && league.phase !== 'draft' ? 'Draft recap' : TAB_LABELS[item]), item === 'messages' && unreadMail.length > 0 ? h('em', { className: 'tl-mail-badge', 'aria-label': `${unreadMail.length} unread messages` }, unreadMail.length) : null))])),
             h(MobileGameNav, { tabs, activeTab, onNavigate: navigateTab, unread: unreadMail.length, onReportBug: reportBug }),
             h('div', { className: 'tl-main' }, h('div', { className: 'tl-main-inner' },
                 h('header', { className: `tl-league-bar${onlineMeta ? ' has-invite' : ''}` },
@@ -1849,11 +1892,11 @@
                         h('strong', { role: 'heading', 'aria-level': 1 }, activeTab === 'draft' && league.phase !== 'draft' ? 'Draft recap' : TAB_LABELS[activeTab])),
                     league.phase !== 'draft' && h(LeagueEraSummary, { league }),
                     h('div', { className: 'tl-league-context' },
-                        !(activeTab === 'draft' && league.phase === 'draft') && h('span', { className: `tl-pill ${phaseTone}` }, watching ? `${playback.replay ? 'REPLAY' : playback.playing ? 'PLAYING' : 'PAUSED'} · WEEK ${playback.week}` : league.phase === 'draft' ? 'DRAFT' : league.phase === 'complete' ? 'COMPLETE' : `${league.weekStage === 'postgame' ? 'FINAL · ' : ''}WEEK ${Math.min(league.weekStage === 'postgame' ? league.currentWeek - 1 : league.currentWeek, Engine.seasonEndWeek(league))}`),
+                        !(activeTab === 'draft' && league.phase === 'draft') && h('span', { className: `tl-pill ${phaseTone}` }, showingReplay || (watching && !playback.replay) ? `${playback.box ? 'BOX' : playback.replay ? 'REPLAY' : playback.playing ? 'PLAYING' : 'PAUSED'} · WEEK ${playback.week}` : league.phase === 'draft' ? 'DRAFT' : league.phase === 'complete' ? 'COMPLETE' : `${league.weekStage === 'postgame' ? 'FINAL · ' : ''}WEEK ${Math.min(league.weekStage === 'postgame' ? league.currentWeek - 1 : league.currentWeek, Engine.seasonEndWeek(league))}`),
                         onlineMeta && h('button', { type: 'button', className: 'tl-btn tl-invite-trigger', onClick: openFriends, 'aria-controls': 'vault-friends-room', 'aria-expanded': showFriends || !onlineMeta.draftStarted }, onlineMeta.role === 'commissioner' ? 'Invite' : 'Managers'),
-                        activeTab !== 'messages' && unreadMail.length > 0 && h('button', { type: 'button', className: 'tl-mail-trigger', onClick: () => openMail(unreadMail[0].fromTeamId), 'aria-label': `${unreadMail.length} unread messages. Open message from ${unreadMail[0].name}`, title: 'Unread messages' }, h('span', { 'aria-hidden': true }, '✉'), h('em', { className: 'tl-mail-badge' }, unreadMail.length)),
-                        h('details', { key: `${league.leagueId}:${activeTab}`, className: 'tl-league-menu' },
-                            h('summary', { 'aria-label': 'League options' }, '•••'),
+                        activeTab !== 'messages' && unreadMail.length > 0 && h('button', { type: 'button', className: 'tl-mail-trigger', onClick: () => openMail(unreadMail[0].fromTeamId), 'aria-label': `${unreadMail.length} unread messages. Open message from ${unreadMail[0].name}`, title: 'Unread messages' }, h('span', { 'aria-hidden': true }, tabIcon('messages')), h('em', { className: 'tl-mail-badge' }, unreadMail.length)),
+                        h('details', { key: `${league.leagueId}:${activeTab}`, className: 'tl-league-menu', name: 'vault-quick-menu' },
+                            h('summary', { 'aria-label': 'League options' }, tabIcon('more')),
                             h('div', { className: 'tl-league-menu-body' },
                                 h('strong', null, league.name),
                                 h('small', null, `${onlineMeta ? 'Friends league' : league.teams.filter(team => team.manager === 'human').length > 1 ? 'Local multiplayer' : 'Solo season'} · ${league.teams.length} managers`),
@@ -1904,7 +1947,7 @@
                     h('h2', null, `Week ${playback.week} is still in progress`), h('p', null, 'Your week recap opens after the final whistle.'),
                     h('button', { className: 'tl-btn primary', onClick: () => navigateTab('gameday') }, 'Watch game'))
                     : activeTab === 'home' && HomePanel ? h(HomePanel, { league, onNavigate: navigateTab,
-                        onInspectScore: inspectScore,
+                        onInspectScore: inspectScore, onOpenMail: openMail, onOpenTrade: openTrade,
                         seatTeamId: responseTeam, cards, logIndex, eraFactors, throughWeek: mailThroughWeek }) : null,
                 activeTab === 'desk' && (desk && window.WrTimeLeaguePostseasonDesk
                     ? h(window.WrTimeLeaguePostseasonDesk, { desk, onNavigate: navigateTab, onInspectScore: inspectScore })
@@ -1944,7 +1987,7 @@
                 activeTab === 'activity' && ActivityPanel ? (league.phase === 'draft' && !draftRevealed
                     ? h('section', { className: 'tl-card' }, h('h3', null, 'The draft archives are sealed'), h('p', null, 'Finish the position reveal to open your league wire.'), h('button', { className: 'tl-btn primary', onClick: () => navigateTab('draft') }, 'Open the reveal'))
                     : h(ActivityPanel, { league })) : null),
-                showWeekActions && h(WeekGates, { key: `${league.leagueId}:${league.weekStage}:${activeTab}`, currentTab: activeTab, teamId: responseTeam, league, onlineMeta, saving, authRequired: Boolean(onlineMeta && authRequired), signInHref, saveError: Boolean(storageError), saveConflict, onRetrySave: retryLocalSave, playback, messageAction: mailAction,
+                showWeekActions && h(WeekGates, { key: `${league.leagueId}:${league.weekStage}:${activeTab}`, currentTab: activeTab, teamId: responseTeam, league, onlineMeta, saving, authRequired: Boolean(onlineMeta && authRequired), signInHref, saveError: Boolean(storageError), saveConflict, onRetrySave: retryLocalSave, playback: playback?.replay && !showingReplay ? null : playback, messageAction: mailAction,
                     onReviewLineup: teamId => {
                         if (!league.teams.some(team => team.teamId === teamId && team.manager === 'human') || (onlineMeta && teamId !== onlineMeta.seatTeamId)) return;
                         if (!onlineMeta) setActiveTeamId(teamId);

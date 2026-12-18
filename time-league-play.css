@@ -583,12 +583,14 @@
 /* Archive edition: a warm, collected football identity. Color belongs to
    the cards and teams; controls share one clear hierarchy across the game. */
 .tl-root.tl-play {
-  --page-bg:#101614; --black:#19211e; --charcoal:#29332e;
-  --gold:#dfc28a; --dark-gold:#cba565; --white:#f5f2e9;
-  --text-secondary:#d4d9d1; --text-muted:#aeb9ad; --text-faint:#98a697;
-  --mint:#dfc28a; --coral:#d7a289; --lilac:#b4c5b0; --ink:#19221d;
-  --font-body:-apple-system,BlinkMacSystemFont,'DM Sans',sans-serif;
-  background:radial-gradient(ellipse at 80% 0,#34433450,transparent 55%),var(--page-bg);
+  --page-bg:#081714; --black:#10241f; --charcoal:#1e3831;
+  --gold:#f6d38a; --dark-gold:#e3b760; --white:#f4f8f3;
+  --text-secondary:#d5e6df; --text-muted:#acc5b9; --text-faint:#9eb7ad;
+  --mint:#81f5cb; --coral:#ffac9d; --lilac:#c4c9ff; --ink:#0b251e;
+  --font-body:-apple-system,BlinkMacSystemFont,'DM Sans',system-ui,sans-serif;
+  --font-title:var(--font-body); --vault-line:#315047;
+  background:radial-gradient(ellipse at 66% 4%,#1e473942,transparent 65%),var(--page-bg);
+  color:var(--white);
 }
 .tl-root.tl-play .tl-btn { background:#27322c; border-color:#47534a; border-radius:10px; font-size:13px; font-weight:600; letter-spacing:0; box-shadow:none; }
 .tl-root.tl-play .tl-btn:hover:not(:disabled) { background:#344238; border-color:#83957d; transform:none; box-shadow:none; }

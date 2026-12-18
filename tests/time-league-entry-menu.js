@@ -105,6 +105,55 @@ function review(draw, tree) { for (let i = wizard(tree).props['data-setup-step']
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log('ok ' + name); };
 (async () => {
+    await test('quick rooms assemble 12 distinct rivals and only open one game on a double tap', async () => {
+        const managers = new Set();
+        for (const [slides, name, format, era, slots] of [
+            [0, 'Quick draft', 'snake', 'any-era', 6],
+            [1, 'Era roulette', 'snake', 'position-roulette', 12],
+            [2, 'Auction night', 'auction', 'any-era', 6],
+        ]) {
+            const created = [], draw = mount({ onCreate: input => created.push(input) });
+            let view = draw();
+            for (let i = 0; i < slides; i++) { button(view, 'Next game mode').props.onClick(); view = draw(); }
+            assert(text(view).includes(name)); assert.equal(created.length, 0);
+            const launch = button(view, 'Play solo');
+            await Promise.all([launch.props.onClick(), launch.props.onClick()]);
+            assert.equal(created.length, 1);
+            const data = created[0], engine = App.TimeLeagueEngine;
+            assert.equal(data.name, name); assert.equal(data.quick, true);
+            assert.equal(data.settings.draftPickSeconds, 0);
+            assert.equal(data.settings.draftFormat, format); assert.equal(data.settings.eraRules.mode, era);
+            assert.equal(engine.rosterCapacity(data.settings), slots);
+            assert.equal(data.seats[0].manager, 'human'); assert.equal(data.seats.length, 6);
+            const game = engine.createTimeLeague({ ...data, seed: 'quick-test', createdAt: '2026-01-01' });
+            assert.equal(engine.currentDraftSeat(game).teamId, game.teams[0].teamId);
+            assert.equal(game.settings.hiddenYears, true);
+            for (const team of game.teams.slice(1)) {
+                assert.equal(team.manager, 'ai');
+                assert(text(view).includes(team.name));
+                assert(text(view).includes(engine.AI_PERSONAS[team.aiPersona].tell));
+                managers.add(team.aiPersona);
+            }
+        }
+        assert.deepEqual(managers, new Set(App.TimeLeagueEngine.AI_PERSONA_IDS));
+    });
+    await test('continue restores the last active season without replacing it, and new seasons get distinct names', async () => {
+        const opened = [], created = [];
+        const index = [
+            { leagueId: 'one', name: 'Quick draft', phase: 'season', currentWeek: 4, weekStage: 'postgame', playedAt: 200 },
+            { leagueId: 'two', name: 'Older draft', phase: 'draft', playedAt: 100 },
+            { leagueId: 'three', name: 'Champions', phase: 'complete', playedAt: 300 },
+        ];
+        const before = JSON.stringify(index);
+        const draw = mount({ index, onOpen: key => opened.push(key), onCreate: data => created.push(data) });
+        let tree = draw();
+        assert(text(tree).includes('Week 3 · Final'));
+        await button(tree, 'Continue season').props.onClick();
+        assert.deepEqual(opened, ['one']); assert.deepEqual(created, []);
+        button(draw(), 'Next game mode').props.onClick(); tree = draw();
+        await button(tree, 'Play solo').props.onClick();
+        assert.equal(created[0].name, 'Quick draft 2'); assert.equal(JSON.stringify(index), before);
+    });
     await test('menu owns four explicit routes and never eagerly mounts creation or touches saved records', () => {
         const opens = [], deletes = [], before = [{ leagueId: 'kept', name: 'Kept season', phase: 'season', currentWeek: 3, teamCount: 4 }];
         const draw = mount({ index: before, onOpen: id => opens.push(id), onDelete: id => deletes.push(id), settingsPanel: h('p', { 'aria-label': 'Existing profile controls' }, 'Profile'), joinPanel: h('p', { 'aria-label': 'Existing guest controls' }, 'Restore guest pass') });

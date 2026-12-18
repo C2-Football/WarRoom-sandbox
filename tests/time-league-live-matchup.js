@@ -243,8 +243,10 @@ const gateButton=label=>button(dock(dockProps()),label);
         results:standardTeams.map((team,index)=>({teamId:team.teamId,total:index?100.02:100.04,starters:team.roster.map((entry,n)=>({...entry,points:n?0:index?100.02:100.04,stats:{passYd:0}}))}))};
     const narrow={...standard,weekStage:'postgame',currentWeek:2,finalizedWeeks:[narrowWeek]},beforeNarrow=JSON.stringify(narrow);
     const narrowTree=renderStandalone(narrow);
+    const narrowField = renderStandalone({ ...narrow, finalizedWeeks: [{ ...narrowWeek, matchups: [...narrowWeek.matchups, { home:'t3', away:'t4', homePoints:90, awayPoints:70, winner:'t3' }] }] });
+    assert(!all(narrowTree).some(item=>item.type?.name==='ScoreboardStrip'), 'A lone matchup is not duplicated in the game picker');
     for(const name of ['HeroMatchup','ScoreboardStrip']){
-        const node=all(narrowTree).find(item=>item.type?.name===name),rendered=node.type(node.props);
+        const node=all(narrowField).find(item=>item.type?.name===name),rendered=node.type(node.props);
         assert(words(rendered).includes('100.04')&&words(rendered).includes('100.02'), `${name} cannot round a narrow final into an apparent tie`);
     }
     assert.equal(JSON.stringify(narrow),beforeNarrow,'Compact presentation never changes the saved result');
@@ -267,10 +269,81 @@ const gateButton=label=>button(dock(dockProps()),label);
     }
     const inspectionBase={...inspectionSeed,phase:'season',weekStage:'ready',seasonsRevealed:true,teams:inspectionTeams,
         schedule:[1,2].map(week=>({week,pairs:[['t1','t2'],['t3','t4']]}))};
+    // Each display owns a cutoff: pregame and in-progress exclude this
+    // result, the final includes it, replays ignore all later games.
+    const secondWeek={...inspectionWeek,week:2,matchups:[
+        {home:'t1',away:'t2',homePoints:11.11,awayPoints:11.11,winner:null},
+        {home:'t3',away:'t4',homePoints:13.73,awayPoints:8.12,winner:'t3'},
+    ]};
+    const weeksState={...inspectionBase,currentWeek:3,weekStage:'postgame',finalizedWeeks:[inspectionWeek,secondWeek]};
+    const recordsOf=(page,id)=> {
+        const row=all(page).find(node=>node.type?.name==='HeroMatchup').props.records.find(record=>record.teamId===id);
+        return [row.wins,row.losses,row.ties];
+    };
+    const checkContext=harness();
+    const readWeek=(extra={})=>checkContext.render(()=>WrTimeLeagueGamecastPanel({league:weeksState,cards:new Map(),logIndex:new Map(),active:true,seatTeamId:'t1',...extra}));
+    assert.deepEqual(recordsOf(readWeek(),'t1'),[0,1,1],'A saved Week 2 tie is included in its final record');
+    assert.deepEqual(recordsOf(readWeek(),'t3'),[1,1,0],'The other games use the same cutoff');
+    assert.deepEqual(recordsOf(readWeek({throughWeek:1}),'t1'),[0,1,0]);
+    const undisclosed={week:2,get results(){throw Error('Read a future roster');},get matchups(){throw Error('Read a future score');}};
+    const capped=readWeek({league:{...weeksState,finalizedWeeks:[inspectionWeek,undisclosed]},throughWeek:1});
+    assert(!words(capped).includes('WK 02'),'No undisclosed row in the archive');
+    assert.equal(all(capped).find(node=>node.type?.name==='HeroMatchup').props.statusLabel,'UPCOMING');
+    const archiveRows=all(readWeek()).filter(node=>node.props.className==='tl-gamecast-archive-row');
+    button(archiveRows.find(node=>words(node).includes('WK 01')),'REPLAY').props.onClick();
+    const kickoffView=readWeek();
+    assert.deepEqual(recordsOf(kickoffView,'t1'),[0,0,0]);
+    const settingsNode=all(kickoffView).find(node=>node.props.className==='tl-cast-options');
+    assert(settingsNode && !settingsNode.props.open,'Duration and scope start collapsed');
+    for(const choice of ['5 MIN','3 MIN','1 MIN','MY MATCHUP','ALL MATCHUPS'])assert(button(settingsNode,choice),choice);
+    assert(button(kickoffView,'NEXT PLAY') && button(kickoffView,'INSTANT'));
+    button(settingsNode,'ALL MATCHUPS').props.onClick();
+    assert.equal(checkContext.states[4].value,false);
+    button(kickoffView,'NEXT PLAY').props.onClick();
+    assert(checkContext.states[1].value>0 && !checkContext.states[2].value);
+    assert.deepEqual(recordsOf(readWeek(),'t2'),[0,0,0],'A replay in progress withholds the winner');
+    button(readWeek(),'INSTANT').props.onClick();
+    assert.deepEqual(recordsOf(readWeek(),'t1'),[0,1,0]);
+    assert.deepEqual(recordsOf(readWeek(),'t2'),[1,0,0],'The archived final only counts through its own week');
+    const incoming=harness(),preProps={league:inspectionBase,cards:new Map(),logIndex:new Map(),active:true,seatTeamId:'t1'};
+    const preRequest={leagueId:inspectionBase.leagueId,week:1,teamId:'t4',requestId:1};
+    const inspectRequested=()=>incoming.render(()=>WrTimeLeagueGamecastPanel({...preProps,scoreRequest:preRequest}),true);
+    inspectRequested();
+    assert.equal(all(inspectRequested()).find(node=>node.type?.name==='HeroMatchup').props.row.home,'t3','A Home round opens the requested scheduled game');
+    assert.equal(incoming.states[6].value,null,'The pregame selection opens no saved box');
+    const exactBox=inspectReceipt({league:weeksState,throughWeek:2,scoreRequest:{...preRequest,week:2}});
+    const boxes=all(exactBox.render()).find(node=>node.type?.name==='BoxScores');
+    assert.equal(boxes.props.week.week,2);
+    assert.equal(all(boxes.type(boxes.props)).find(node=>node.props.className==='tl-box-team').props['aria-label'],'Other away box score','The requested club appears first, including an away side');
+    let status;
+    const earlier=inspectReceipt({league:weeksState,throughWeek:2,scoreRequest:preRequest,onPlaybackChange:value=>{status=value;}});
+    const oldBox=earlier.render();
+    assert.deepEqual(recordsOf(oldBox,'t1'),[0,1,0],'A Week 1 box opened from Week 2 retains the records it earned');
+    assert(status?.done && status?.box && status?.replay && status.week===1,'Historical receipts keep the room header on the displayed week without replaying the game');
+    const recordedGame=all(oldBox).find(node=>node.type?.name==='HeroMatchup').props;
+    assert.equal(recordedGame.row.away,'t4');assert.equal(recordedGame.row.awayPoints,18.4);
+    const leaveBox=all(oldBox).find(node=>node.props['aria-label']==='Close box scores');
+    leaveBox.props.onClick();
+    const currentView=earlier.render();
+    assert.deepEqual(recordsOf(currentView,'t1'),[0,1,1],'Closing the historical box returns to the current final');
+    assert.equal(status,null);
+    assert(!all(currentView).some(node=>node.type?.name==='BoxScores'));
+    const wrongClub=inspectReceipt({league:weeksState,throughWeek:2,scoreRequest:{...preRequest,week:2,teamId:'t99'}});
+    assert.equal(wrongClub.ctx.states[6].value,null,'An absent club cannot create an archive target');
+
     const inspectButton=page=>{
         const stripNode=all(page).find(node=>node.type?.name==='ScoreboardStrip');
         return all(stripNode.type(stripNode.props)).find(node=>node.type==='button'&&node.props['aria-label'].startsWith('Inspect Other home vs. Other away'));
     };
+    const tiedPlayoff={...inspectionWeek,week:inspectionBase.settings.regularSeasonWeeks+1,matchups:[
+        inspectionWeek.matchups[0],{home:'t3',away:'t4',homePoints:45.94,awayPoints:45.94,winner:'t4'},
+    ]};
+    const tiedBracket=renderStandalone({...inspectionBase,weekStage:'postgame',currentWeek:tiedPlayoff.week+1,finalizedWeeks:[tiedPlayoff]});
+    assert(inspectButton(tiedBracket).props['aria-label'].includes('Other away wins on seed'),'The picker announces a tiebreaker without relying on winner color');
+    const tiedReceipt=inspectReceipt({league:{...inspectionBase,weekStage:'postgame',currentWeek:tiedPlayoff.week+1,finalizedWeeks:[tiedPlayoff]},
+        throughWeek:tiedPlayoff.week,scoreRequest:{...preRequest,week:tiedPlayoff.week}});
+    const tiedBoxes=all(tiedReceipt.render()).find(node=>node.type?.name==='BoxScores');
+    assert(words(tiedBoxes.type(tiedBoxes.props)).includes('Other away wins on seed'),'The archived score preserves the true playoff winner');
     for(const mode of ['pregame','live','replay','final']){
         const ctx=harness();let writes=0;
         const saved=mode==='pregame'?inspectionBase:{...inspectionBase,currentWeek:2,weekStage:'postgame',finalizedWeeks:[inspectionWeek]};

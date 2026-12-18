@@ -17,7 +17,20 @@
         sack: 'sacks', int: 'interceptions', ff: 'forced fumbles', fr: 'fumble recoveries', def_td: 'defensive TD', def_st_td: 'return TD', safe: 'safeties',
         idp_tkl_solo: 'solo tackles', idp_tkl_ast: 'assisted tackles', idp_tkl_loss: 'tackles for loss', idp_sack: 'sacks', idp_int: 'interceptions', idp_ff: 'forced fumbles', idp_fr: 'fumble recoveries', idp_pass_def: 'passes defended', idp_td: 'defensive TD', idp_safe: 'safeties' };
     const hasStats = stats => Object.entries(stats).some(([key, value]) => key === 'extra' ? hasStats(value || {}) : Number.isFinite(value) && value !== 0);
-    const statLabel = (stat, group) => (group === 'extra' ? EXTRA_LABELS[stat] : CORE_LABELS[stat]) || stat.replaceAll('_', ' ');
+    // Both playback and scoring receipts use these count-aware labels.
+    const SINGULAR_LABELS = {
+        passYd: 'passing yard', rushYd: 'rushing yard', rec: 'reception', recYd: 'receiving yard',
+        fumblesLost: 'fumble lost', twoPointConversions: 'two-point conversion',
+        fgm: 'field goal made', fgmiss: 'field goal missed', xpm: 'extra point made', xpmiss: 'extra point missed',
+        sack: 'sack', int: 'interception', ff: 'forced fumble', fr: 'fumble recovery', safe: 'safety',
+        idp_tkl_solo: 'solo tackle', idp_tkl_ast: 'assisted tackle', idp_tkl_loss: 'tackle for loss',
+        idp_sack: 'sack', idp_int: 'interception', idp_ff: 'forced fumble', idp_fr: 'fumble recovery',
+        idp_pass_def: 'pass defended', idp_safe: 'safety',
+    };
+    const statLabel = (stat, group, count) => {
+        if (Math.abs(count) === 1 && SINGULAR_LABELS[stat]) return SINGULAR_LABELS[stat];
+        return (group === 'extra' ? EXTRA_LABELS[stat] : CORE_LABELS[stat]) || stat.replaceAll('_', ' ');
+    };
 
     function addStats(target, source) {
         for (const [key, value] of Object.entries(source)) {
@@ -28,12 +41,12 @@
     }
 
     function describeStats(stats, limit = Infinity) {
-        const parts = Object.entries(CORE_LABELS).filter(([key]) => stats[key]).map(([key, label]) => `${stats[key]} ${label}`);
+        const parts = Object.keys(CORE_LABELS).filter(key => stats[key]).map(key => `${stats[key]} ${statLabel(key, null, stats[key])}`);
         const extra = stats.extra || {};
         for (const [key, value] of Object.entries(extra)) {
             if (!value || !EXTRA_LABELS[key]) continue;
             if (['fgm', 'fgmiss'].includes(key) && Object.keys(extra).some(band => band.startsWith(key + '_') && extra[band] > 0)) continue;
-            parts.push(`${value} ${EXTRA_LABELS[key]}`);
+            parts.push(`${value} ${statLabel(key, 'extra', value)}`);
         }
         return parts.slice(0, limit).join(' · ');
     }

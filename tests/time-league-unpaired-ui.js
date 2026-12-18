@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 global.window = globalThis; global.App = {};
-for (const name of ['roster', 'rules', 'draft-room', 'era-rules', 'season', 'helmet', 'engine', 'hidden-years', 'ai', 'gamecast']) require('../js/shared/time-league-' + name + '.js');
+for (const name of ['roster', 'ui', 'rules', 'draft-room', 'era-rules', 'season', 'helmet', 'engine', 'hidden-years', 'ai', 'gamecast']) require('../js/shared/time-league-' + name + '.js');
 let states = [], refs = [], cursor, refCursor;
 global.React = {
     Fragment: 'fragment',
@@ -35,7 +35,7 @@ const postgame = { ...ready, currentWeek: 2, weekStage: 'postgame', finalizedWee
 const render = (league, extra = {}) => { cursor = refCursor = 0; return WrTimeLeagueGamecastPanel({ league, cards: new Map(), logIndex: new Map(), active: true, onUpdate() {}, ...extra }); };
 const reset = () => { states = []; refs = []; };
 let tree = render(ready);
-assert(words(tree).includes('still scores this week') && words(tree).includes('no head-to-head win, loss or tie'));
+assert(words(tree).includes('points for and all-play') && words(tree).includes('No head-to-head win, loss or tie'));
 assert(nodes(tree).some(node => node.props['aria-label'] === 'Starting lineup on a regular-season bye'));
 assert(!words(tree).includes('Empty slot'), 'A bye does not fabricate an opposing empty lineup');
 assert(!/\b2000\b/.test(words(tree)), 'An unpaired starting lineup keeps its assigned year concealed');
@@ -68,8 +68,8 @@ assert(!words(tree).includes('100 passing yards'), 'The bye player production wa
 
 let requested;
 tree = WrTimeLeagueHomePanel({ league: postgame, onNavigate() {}, onInspectScore: week => { requested = week; } });
-assert(words(tree).includes('Your bye week is complete.'));
-assert(words(tree).includes('4.00 saved lineup points') && words(tree).includes('all-play'));
+assert(words(tree).includes('Regular-season bye'));
+assert(words(tree).includes('4.00') && words(tree).includes('all-play') && !words(tree).includes('Won by'));
 nodes(tree).find(node => node.type === 'button' && words(node) === 'Scoring & box scores →').props.onClick();
 assert.equal(requested, 1);
 
@@ -80,9 +80,14 @@ const playoffBase = E.createTimeLeague({ name: 'Observe the playoffs', seed: 'ob
 const observerId = playoffBase.teams[3].teamId;
 const playoff = { ...playoffBase, phase: 'season', seasonsRevealed: true, currentWeek: 13, weekStage: 'lineup' };
 tree = WrTimeLeagueHomePanel({ league: playoff, onNavigate() {}, seatTeamId: observerId });
-assert(words(tree).includes('following the playoffs') && !words(tree).includes('BYE'));
+const finalists = E.playoffPairs(playoff, 13)[0].map(id => playoff.teams.find(team => team.teamId === id).name);
+const game = nodes(tree).find(node => node.props.className === 'tl-round-game');
+assert(game && finalists.every(name => words(game).includes(name)) && !words(game).includes('BYE'));
+assert(!words(game).includes('Team 3') && !words(game).includes('0.00'));
 reset(); tree = render(playoff, { seatTeamId: observerId });
-assert(words(tree).includes('Its lineup does not block kickoff'));
+assert(words(tree).includes('Championship') && finalists.every(name => words(tree).includes(name)));
+assert(!nodes(tree).some(node => node.props.className === 'tl-week-participation'));
+assert(!nodes(tree).some(node => node.props.className?.includes('tl-h-pts')), 'Upcoming games have no fictional score');
 assert(!nodes(tree).some(node => node.props['aria-label'] === 'Starting lineup on a regular-season bye'));
 assert(!words(tree).includes('Final lineup points'), 'An observer gets no invented team score');
 console.log('PASS: scoring byes show real saved starters, receipts and PF/all-play context; live scores remain concealed until earned; playoff observers get no fake bye, lineup or result.');

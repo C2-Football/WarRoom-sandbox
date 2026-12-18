@@ -127,7 +127,7 @@ async function test(name, run) { reset(); action = target = review = undefined; 
         const regular = create(3), bye = regular.teams.find(team => E.weekParticipation(regular, team.teamId).kind === 'bye');
         const index = S.buildGameLogIndex(regular.teams.map(team => ({ identity: team.roster[0].identity, season: 2020, week: 1, stats: { ...S.emptyStatLine(), passYd: 100 } })));
         const settled = E.finalizeCurrentWeek(regular, index, null, stamp);
-        const tree = profile(settled, bye.teamId); assert(content(tree).includes('Bye · lineup points still count')); assert(content(tree).includes('4.0 pts'));
+        const tree = profile(settled, bye.teamId); assert(content(tree).includes('Bye · lineup points still count')); assert(content(tree).includes('4.00 pts'));
         const damaged = { ...settled, finalizedWeeks: [{ week: 1, results: [], matchups: [] }], schedule: [] };
         assert(content(profile(damaged, bye.teamId)).includes('Matchup not recorded'));
         assert(!content(profile(damaged, bye.teamId)).includes('Bye'));

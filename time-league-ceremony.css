@@ -1,3 +1,131 @@
-.tl-ceremony{position:relative;overflow:hidden;border:1px solid #e9c56b;border-radius:20px;padding:24px;background:radial-gradient(ellipse at 50% 0,rgba(221,176,77,.25),transparent 65%),#171d30;color:#f8f2e1;box-shadow:0 18px 60px #0003}
-.tl-ceremony-stage > .tl-helmet { margin-inline: auto; }
-.tl-ceremony-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.tl-ceremony .tl-eyebrow{color:#f2cf7c}.tl-ceremony-stage{text-align:center;padding:28px 12px;animation:tl-crown-arrive .8s ease-out}.tl-ceremony-laurels{font-size:44px;color:#f4d480;letter-spacing:10px;margin-bottom:12px}.tl-ceremony-stage h2{font-size:clamp(28px,5vw,54px);line-height:1.1;margin:12px 0}.tl-ceremony-crown{letter-spacing:.18em;color:#f2cf7c;font-weight:800}.tl-ceremony-honors{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.tl-ceremony-honors>div{display:flex;flex-direction:column;gap:8px;padding:18px;background:#ffffff08;border:1px solid #f2cf7c35;border-radius:12px}.tl-ceremony-honors small,.tl-ceremony-path small{color:#f2cf7c;font-size:10px;letter-spacing:.08em}.tl-ceremony-honors strong{font-size:22px}.tl-ceremony-honors span,.tl-ceremony-path span{font-size:12px;color:#c5cbd9}.tl-ceremony-path{margin-top:24px}.tl-ceremony-path>div{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 0;border-top:1px solid #ffffff15}.tl-ceremony-path strong{flex:1;min-width:200px}.tl-ceremony-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}.tl-ceremony.is-dismissed h2{margin-bottom:0;font-size:22px}@keyframes tl-crown-arrive{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.tl-ceremony-stage{animation:none}}@media(max-width:550px){.tl-ceremony{padding:16px}.tl-ceremony-stage{padding:20px 0}.tl-ceremony-honors{grid-template-columns:1fr 1fr}.tl-ceremony-honors>div{padding:12px}.tl-ceremony-honors strong{font-size:18px}}
+/* Championship and opt-in roster reveal share one Home slot. */
+.tl-root.tl-play .tl-ceremony {
+  --gold:#f6d38a; --mint:#81f5cb; --ink:#f4f8f3; --muted:#bdccc4; --rule:#bce9ca29;
+  --inset:clamp(12px,2.6vw,28px);
+  display:grid; gap:8px; padding:8px var(--inset); border-radius:18px;
+  background:radial-gradient(ellipse at 0 0,#f6d38a23,transparent 55%),linear-gradient(125deg,#10241f,#081714);
+  box-shadow:inset 0 0 0 1px #f6d38a47; color:var(--ink);
+  font:500 15px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  font-variant-numeric:tabular-nums; overflow-wrap:anywhere; scroll-margin-top:104px;
+  container-type:inline-size;
+}
+.tl-root.tl-play .tl-ceremony.is-revealed {
+  background:linear-gradient(155deg,#102b24,#081714 55%); box-shadow:inset 0 0 0 1px #81f5cb45;
+}
+.tl-root.tl-play .tl-ceremony button {
+  background:none; color:var(--mint); border:none; border-radius:10px; box-shadow:none;
+  font:650 15px/1.3 var(--home-font); font-variant-numeric:tabular-nums; text-transform:none;
+  letter-spacing:normal; white-space:normal; padding:6px; min-height:44px; min-width:44px;
+  overflow-wrap:anywhere; cursor:pointer; touch-action:manipulation;
+}
+.tl-root.tl-play .tl-ceremony :is(button,select):focus-visible { outline:3px solid var(--gold); outline-offset:1px; }
+.tl-root.tl-play .tl-ceremony button:active { background:#81f5cb22; }
+@media (hover:hover) {
+  .tl-root.tl-play .tl-ceremony button:hover { background:#81f5cb14; color:var(--ink); }
+}
+.tl-root.tl-play .tl-ceremony :is(h2,h3) { margin:0; text-align:left; color:var(--ink); font:750 22px/1.1 var(--home-font); letter-spacing:-.035em; }
+.tl-root.tl-play .tl-ceremony :is(h3,.tl-ceremony-crown,.tl-ceremony-path small) {
+  font:700 12px/1.25 var(--home-font); letter-spacing:.08em; color:var(--gold); text-transform:uppercase;
+}
+.tl-ceremony-heading,.tl-ceremony-crown,.tl-ceremony-heading h2,.tl-ceremony-verdict,.tl-ceremony-mvp > div,
+.tl-ceremony-actions,.tl-ceremony-medals li,.tl-ceremony-team { display:flex; align-items:center; gap:10px; }
+.tl-ceremony-heading { margin-right:-6px; gap:4px; }
+.tl-root.tl-play .tl-ceremony-heading > :first-child { margin-right:auto; }
+.tl-ceremony-heading button span { display:block; font:500 26px/1 var(--home-font); }
+.tl-ceremony-cup { flex:none; width:42px; }
+.tl-ceremony-show,.tl-ceremony-stage,.tl-ceremony-highlights { display:grid; min-width:0; align-content:start; }
+.tl-ceremony-winner,.tl-ceremony-runner {
+  display:grid; grid-template-columns:clamp(54px,19cqi,100px) minmax(0,1fr) auto; gap:10px; align-items:center;
+}
+.tl-ceremony-winner { padding:10px 0 16px; }
+.tl-ceremony-winner .tl-helmet { width:100%; height:auto; filter:drop-shadow(0 5px 7px #0006); }
+.tl-root.tl-play .tl-ceremony-winner h2 { font-size:clamp(21px,6.5cqi,34px); text-wrap:balance; }
+.tl-ceremony-record { display:block; color:var(--muted); margin-top:5px; font-size:14px; }
+.tl-ceremony-score { font-size:clamp(24px,8cqi,38px); font-weight:750; letter-spacing:-.04em; color:var(--gold); }
+.tl-ceremony-runner { padding-bottom:8px; font-weight:650; font-size:17px; }
+.tl-ceremony-runner .tl-helmet { justify-self:center; width:42px; height:auto; }
+.tl-ceremony-runner .tl-ceremony-score { font-size:22px; color:var(--ink); }
+.tl-ceremony-verdict,.tl-ceremony-mvp > div { justify-content:space-between; }
+.tl-ceremony-verdict { border-top:1px solid var(--rule); font-size:14px; min-height:44px; }
+.tl-root.tl-play .tl-ceremony-verdict button { padding-right:0; }
+.tl-ceremony-mvp,.tl-ceremony-medals { padding:14px 0; border-top:1px solid var(--rule); }
+.tl-ceremony-mvp > div { margin-top:7px; font-size:17px; }
+.tl-ceremony-mvp > div > strong { color:var(--mint); white-space:nowrap; }
+.tl-ceremony-mvp span,.tl-ceremony-medals span { display:block; font-size:14px; color:var(--muted); }
+.tl-root.tl-play .tl-ceremony-path > * {
+  display:flex; gap:10px; align-items:center; text-align:left; width:100%;
+  padding:12px 0; border-top:1px solid var(--rule); border-radius:0; color:var(--ink);
+}
+.tl-ceremony-path > * > span { margin-right:auto; }
+.tl-ceremony-path small { display:block; margin-bottom:4px; }
+.tl-ceremony-path strong { white-space:nowrap; font-size:16px; }
+.tl-ceremony-path b { color:var(--mint); font-size:24px; }
+.tl-ceremony-medals ul { list-style:none; padding:0; margin:12px 0 0; display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr)); }
+.tl-ceremony-medals svg { width:28px; flex:none; }
+.tl-ceremony-actions { border-top:1px solid var(--rule); padding-top:5px; justify-content:space-evenly; }
+.tl-ceremony-actions button { flex:1 1 auto; }
+
+/* Roster switching stays local to the ceremony. */
+.tl-ceremony-team { gap:6px; padding:4px 0; border-block:1px solid var(--rule); }
+.tl-ceremony-announcement { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap; }
+.tl-root.tl-play .tl-ceremony-team button { font-size:26px!important; line-height:1; }
+.tl-root.tl-play .tl-ceremony-team select {
+  flex:1; min-width:0; min-height:44px; background:transparent; border:none; box-shadow:none; color:var(--ink);
+  font:700 17px/1.3 var(--home-font); padding:0 4px; cursor:pointer; color-scheme:dark; appearance:auto;
+}
+.tl-ceremony-team select option { color:#f4f8f3; background:#10241f; }
+.tl-root.tl-play .tl-ceremony-years table { width:100%; border-collapse:collapse; table-layout:auto; color:var(--ink); font:inherit; }
+.tl-ceremony-years :is(th,td) { padding:8px 4px; text-align:right; white-space:nowrap; border-bottom:1px solid var(--rule); }
+.tl-ceremony-years :is(th,td):first-child { padding-left:0; text-align:left; }
+.tl-ceremony-years :is(th,td):nth-child(2) { width:100%; white-space:normal; text-align:left; }
+.tl-ceremony-years :is(th,td):last-child { padding-right:0; padding-left:10px; }
+.tl-ceremony-years :is(thead th,.tl-ceremony-known) { font-size:13px; font-weight:600; color:var(--muted); }
+.tl-ceremony-years tbody tr:last-child > * { border:none; }
+.tl-ceremony-years tbody strong { color:var(--gold); font-size:18px; letter-spacing:-.03em; }
+.tl-ceremony-years tbody span { margin-left:6px; font-size:13px; color:var(--muted); font-weight:500; }
+.tl-ceremony-years .tl-ceremony-known { padding-top:14px; color:var(--mint); }
+@container (max-width:415px) {
+  .tl-ceremony-years tbody span { display:block; margin-left:0; }
+  .tl-root.tl-play .tl-ceremony-heading h2 { font-size:18px; }
+  .tl-root.tl-play .tl-ceremony-crown { font-size:11px; gap:6px; }
+  .tl-ceremony-cup { width:34px; }
+}
+@container (max-width:300px) {
+  .tl-ceremony-winner,.tl-ceremony-runner { gap:6px; }
+  .tl-ceremony-record,.tl-ceremony-verdict { font-size:13px; }
+  .tl-ceremony-years :is(th,td) { padding-inline:3px; }
+  .tl-ceremony-years thead th:last-child { white-space:normal; }
+  .tl-ceremony-team { gap:2px; }
+  .tl-ceremony-heading button { max-width:92px; }
+  .tl-root.tl-play .tl-ceremony-crown + button:not(:last-child) { max-width:66px; }
+}
+@container (min-width:720px) {
+  .tl-ceremony-show { grid-template-columns:minmax(0,1.12fr) minmax(0,1fr); gap:clamp(18px,4cqi,48px); }
+  .tl-ceremony-stage:only-child,.tl-ceremony-stage:has(+ .tl-ceremony-highlights:empty) { grid-column:1/-1; }
+  .tl-ceremony-highlights:not(:empty) { border-left:1px solid var(--rule); padding-left:clamp(18px,4cqi,48px); }
+  .tl-ceremony-highlights > :first-child,.tl-root.tl-play .tl-ceremony-path > :first-child { border-top:none; padding-top:0; }
+  .tl-ceremony-team { justify-content:center; }
+  .tl-root.tl-play .tl-ceremony-team select { max-width:360px; }
+  .tl-ceremony-years :is(th,td) { padding:11px 18px; }
+  .tl-ceremony-actions { justify-content:flex-end; gap:22px; }
+  .tl-ceremony-actions button { flex:none; }
+}
+@media (max-height:460px) and (orientation:landscape) {
+  .tl-root.tl-play .tl-ceremony { gap:0; padding-block:2px; scroll-margin-top:0; }
+  .tl-ceremony-cup { width:32px; }
+  .tl-ceremony-winner,.tl-ceremony-runner { grid-template-columns:48px minmax(0,1fr) auto; padding:4px 0; }
+  .tl-root.tl-play .tl-ceremony-winner h2,.tl-ceremony-score { font-size:23px; }
+  .tl-ceremony-record { margin-top:0; }
+  .tl-ceremony-runner .tl-helmet { width:32px; }
+  .tl-ceremony-team { padding:0; }
+  .tl-ceremony-years :is(th,td) { padding-block:5px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes tl-title-cut { from { opacity:0; transform:translateY(7px); } }
+  @keyframes tl-title-lift { from { opacity:.5; transform:translateY(5px) scale(.92); } }
+  .tl-ceremony-cup { animation:tl-title-lift .3s ease-out both; }
+  .tl-ceremony-winner { animation:tl-title-cut .24s ease-out both; }
+  .tl-ceremony-runner,.tl-ceremony-verdict { animation:tl-title-cut .24s .09s ease-out both; }
+  .tl-ceremony-mvp,.tl-ceremony-highlights { animation:tl-title-cut .24s .18s ease-out both; }
+  .tl-ceremony-years tbody strong { display:inline-block; animation:tl-title-lift .24s ease-out both; }
+}

@@ -31,15 +31,13 @@
         const latest = (league.draftPicks || []).reduce((last, pick) => !last || pick.overall > last.overall ? pick : last, null);
         const highlighted = highlightIdentity || (latest?.teamId === team.teamId ? latest.identity : null);
         return h('section', { className: 'tl-draft-roster', 'aria-label': `My draft: ${team.name}` },
-            h('div', { className: 'tl-draft-roster-heading' },
-                h('div', null, h('h3', null, 'My draft'), h('span', { className: 'tl-draft-roster-team' }, team.name)),
-                h('span', { className: 'tl-draft-roster-progress' }, h('strong', { className: 'tabular' }, `${roster.length}/${slots.length}`), h('small', null, 'drafted'))),
-            h('dl', { className: 'tl-draft-roster-counts', 'aria-label': 'Players drafted by position' }, positions.map(position => h('div', { key: position, 'data-position': position },
-                h('dt', null, label(position)), h('dd', { className: 'tabular' }, counts[position])))),
-            roster.length > 0 && h('p', { className: 'tl-draft-roster-recent' }, h('span', null, 'Latest picks'), roster.slice(-2).reverse().map((entry, index) => h('strong', { key: entry.entryId || entry.identity }, index > 0 && h('span', { 'aria-hidden': 'true' }, ' · '), entry.name))),
-            !roster.length && h('p', { className: 'tl-draft-roster-empty' }, 'Your picks will appear here.'),
             h('details', { className: 'tl-draft-roster-details', open: initiallyOpen },
-                h('summary', null, h('span', null, 'View my team'), h('span', { className: 'tl-draft-roster-chevron', 'aria-hidden': 'true' }, '⌄')),
+                h('summary', null, h('span', null, 'My team'),
+                    h('span', { className: 'tl-draft-roster-progress' }, h('strong', { className: 'tabular' }, roster.length + '/' + slots.length)),
+                    h('span', { className: 'tl-draft-roster-chevron', 'aria-hidden': 'true' }, '⌄')),
+                h('dl', { className: 'tl-draft-roster-counts', 'aria-label': 'Players drafted by position' }, positions.map(position => h('div', { key: position, 'data-position': position },
+                    h('dt', null, label(position)), h('dd', { className: 'tabular' }, counts[position])))),
+                roster.length > 0 && h('p', { className: 'tl-draft-roster-recent' }, h('span', null, 'Latest picks'), roster.slice(-2).reverse().map((entry, index) => h('strong', { key: entry.entryId || entry.identity }, index > 0 && h('span', { 'aria-hidden': 'true' }, ' · '), entry.name))),
                 h('ul', { className: 'tl-draft-roster-slots', 'aria-label': 'Your draft roster slots' }, rows.map(({ slot, entry, key }) => {
                     const pick = entry && picks.get(entry.entryId);
                     const justDrafted = Boolean(entry && entry.identity === highlighted);
