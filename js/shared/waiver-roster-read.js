@@ -125,14 +125,19 @@
         return [s.statsData?.[pid],s.priorData?.[pid],s.projectionsData?.[pid],
             root.App?.WeeklyProj?.comparisonInputs?.(pid,players[pid],week,league.season)];
     }
-    const targetState = (pid,players,week,league) => JSON.stringify([
+    // JSON field order is not evidence. Preserve array order (starter slots,
+    // role lists and time series) while comparing maps by key and value.
+    const decisionSignature = rows=>JSON.stringify(rows,(_key,value)=>
+        value && typeof value==='object' && !Array.isArray(value)
+            ? Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])) : value);
+    const targetState = (pid,players,week,league) => decisionSignature([
         playerState(players[pid],week),comparisonState(pid,players,week,league),
     ]);
     function waiverState(league,roster,players,week) {
         const app = root.App, s = root.S || app?.S || {}, id = league.league_id || league.id;
         const gm = root.WR?.GmMode?.effects?.(id) || {};
         const active = activeRoster(roster).sort();
-        return JSON.stringify([
+        return decisionSignature([
             app?.AccountStorage?.owner?.(),s.myUserId,s.user?.user_id,s.myRosterId,s.platform,s.currentLeagueId,s.season,s.currentWeek,
             id,league.season,league.status,week,league.roster_positions,league.scoring_settings,league.settings,
             listKey(league,'locked_players'),listKey(league,'protected_players'),
