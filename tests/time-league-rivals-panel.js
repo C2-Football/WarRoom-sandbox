@@ -149,7 +149,7 @@ const render = () => { cursor = 0; const tree = WrTimeLeagueRivalsPanel({ league
     assert.equal(styleValues['--tl-chat-available-height'], '124px', 'opening a mobile keyboard reduces the chat budget');
     const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../time-league-rivals.css'), 'utf8');
     assert(!/min-height: (470|480)px/.test(css), 'fixed minimum heights cannot force the composer beneath navigation');
-    assert(css.includes('.tl-chat-tone select { font-size: 16px; }'), 'mobile tone selection avoids browser auto-zoom');
+    assert(/\.tl-chat-tone select\s*\{[^}]*font-size:\s*16px\s*;/.test(css), 'mobile tone selection avoids browser auto-zoom');
     const realNow = Date.now, realTimeout = window.setTimeout, realClear = window.clearTimeout;
     let now = realNow(); const timers = new Map(); let timerId = 0;
     Date.now = () => now;

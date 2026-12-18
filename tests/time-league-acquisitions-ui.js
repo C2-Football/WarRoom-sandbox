@@ -305,17 +305,19 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         assert(!walk(summary).some(node => node.props.role === 'progressbar'), 'Human managers do not receive an invented acceptance probability');
         assert.equal(writes.length, 0);
     });
-    await test('AI acceptance bar shows only the shared deterministic current decision', () => {
+    await test('Rival current decision is explicit, without a fabricated probability', () => {
         league = { ...league, teams: league.teams.map(team => team.teamId === 't2' ? { ...team, manager: 'ai', aiPersona: 'steward' } : team) };
         walk(render('trades')).find(node => node.props['aria-label'] === 'Select 0 QB').props.onChange();
         walk(render('trades')).find(node => node.props['aria-label'] === 'Select 1 QB').props.onChange();
         const before = JSON.stringify(league), expected = App.TimeLeagueAI.previewTrade(league, { fromTeamId: 't1', toTeamId: 't2', giveEntryIds: ['0-QB'], receiveEntryIds: ['1-QB'] }, cards);
         assert([0, 100].includes(expected.percent));
-        const tree = render('trades'), bar = region(tree, 'AI acceptance for current terms');
-        assert.equal(bar.props['aria-valuenow'], expected.percent); assert(text(tree).includes(`${expected.percent}%`)); assert(text(tree).includes('deterministic rules'));
+        const tree = render('trades'), response = region(tree, 'Rival response to current terms');
+        assert.equal(text(response).trim(), expected.label);
+        assert(!text(response).includes('%')); assert(!walk(response).some(node => node.props.role === 'progressbar'));
         assert(region(tree, 'Owner DNA')); assert.equal(JSON.stringify(league), before); assert.equal(writes.length, 0);
         cards.delete('player:1-QB'); const missing = render('trades');
-        assert(!region(missing, 'AI acceptance for current terms'), 'Unavailable evidence cannot become a numeric probability');
+        assert(text(region(missing, 'Rival response to current terms')).includes('Archive unavailable'));
+        assert(!button(missing, 'Review counter'), 'Unavailable evidence cannot produce a quote');
     });
     await test('desktop assessment starts with either package in the right rail above DNA, while phone keeps it before packages', () => {
         const oldViewport = window.WR;
@@ -324,7 +326,9 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
             league = { ...league, teams: league.teams.map(team => team.teamId === 't2' ? { ...team, manager: 'ai', aiPersona: 'steward' } : team) };
             let tree = render('trades');
             assert(!region(tree, 'Trade summary'), 'An empty builder does not spend space on an uncomputed grade');
-            assert(text(tree).includes('Choose players from either roster to begin.'));
+            assert(!text(tree).includes('Choose players from either roster to begin.'));
+            assert(!region(tree, 'Selected trade packages'));
+            assert(!text(tree).includes('Build your next move'));
             walk(tree).find(node => node.props['aria-label'] === 'Select 0 QB').props.onChange();
             tree = render('trades');
             const rail = region(tree, 'Trade assessment and owner');
@@ -342,6 +346,64 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
             button(tree, 'Clear').props.onClick(); tree = render('trades'); assert(!region(tree, 'Trade summary'));
             assert.equal(writes.length, 0, 'Changing presentation and selection never submits a trade');
         } finally { window.WR = oldViewport; }
+    });
+    await test('modern drafts compare the same per-game figures as the rival on unequal seasons and non-positive values', () => {
+        reset(create({ gameDeckVersion: 1 }));
+        const yours = cards.get('player:0-QB').seasons[0], theirs = cards.get('player:1-QB').seasons[0];
+        Object.assign(yours, { points: 90, games: 5 }); Object.assign(theirs, { points: 112, games: 14 });
+        region(render('trades'), 'Select 0 QB').props.onChange(); region(render('trades'), 'Select 1 QB').props.onChange();
+        let brief = text(region(render('trades'), 'Trade summary'));
+        assert(brief.includes('-10.00') && brief.includes('ref. pts/game'), brief);
+        for (const [give, receive, expected] of [[0, 0, 'Fair'], [0, -14, 'Fewer points'], [-5, 0, 'More points']]) {
+            yours.points = give; theirs.points = receive;
+            brief = text(region(render('trades'), 'Trade summary'));
+            assert(!brief.includes('Build an offer') && brief.includes(expected), brief);
+        }
+        assert.equal(writes.length, 0);
+    });
+    await test('A conversation activates the requested partner and bypasses the inbox only for the current owner and week', () => {
+        const state = create();
+        state.teams.push({ ...state.teams[1], roster: [], teamId:'t3', name:'Another' });
+        state.trades = [{ fromTeamId:'t2', toTeamId:'t1', tradeId:'other', status:'pending', week:1,
+            giveEntryIds:['1-QB'], receiveEntryIds:['0-QB'] }];
+        const request = { leagueId:state.leagueId, teamId:'t1', partnerId:'t3', week:state.currentWeek, requestId:1 };
+        for (const patch of [{ week:0 }, { teamId:'t2' }, { leagueId:'another' }, { partnerId:'t1' }, { partnerId:'missing' }, { requestId:null }]) {
+            reset(state); const tree = render('trades', { tradeRequest:{ ...request, ...patch } });
+            assert(!region(tree, 'Trade partner')); assert.equal(writes.length, 0);
+        }
+        reset(state); let recipient;
+        const tree = render('trades', { tradeRequest:request, onOpenMail:id => { recipient = id; } });
+        assert.equal(region(tree, 'Trade partner').props.value, 't3');
+        button(tree, 'Message Another').props.onClick();
+        assert.equal(recipient, 't3'); assert.equal(writes.length, 0);
+    });
+    await test('a rival counter changes one player, is reversible and cannot submit without a separate send', async () => {
+        const base = create({ gameDeckVersion:1, maxQuarterbacks:2, rosterSlots:{ QB:1, WR:1, BN:1 } });
+        base.teams[0].roster = [entry('Ace','QB'), entry('Thin','WR'), entry('Passer','QB','BN')];
+        Object.assign(base.teams[1], { manager:'ai', aiPersona:'steward', roster:[entry('Fill','QB'), entry('Hands','WR'), entry('Wide','WR','BN')] });
+        reset(base);
+        for (const [name, average] of Object.entries({ Ace:24, Thin:4, Passer:18, Fill:4, Hands:24, Wide:19 })) {
+            cards.get('player:' + name).seasons[0].points = 14 * average;
+        }
+        const before = JSON.stringify(league);
+        region(render('trades'), 'Select Thin').props.onChange(); region(render('trades'), 'Select Hands').props.onChange();
+        let tree = render('trades');
+        assert(text(region(tree, 'Rival response to current terms')).includes('Would decline now'));
+        assert(text(region(tree, 'Counteroffer from Morgan')).includes('Ace'));
+        assert(!button(render('trades', { onlineMeta:{ seatTeamId:'t1' } }), 'Review counter'));
+        region(tree, 'Trade offer note').props.onChange({ target:{ value:'Keep this note' } });
+        button(render('trades'), 'Review counter').props.onClick(); tree = render('trades');
+        assert(region(tree, 'Select Ace').props.checked && !region(tree, 'Select Thin').props.checked);
+        assert.equal(region(tree, 'Trade offer note').props.value, 'Keep this note');
+        assert(text(region(tree, 'Rival response to current terms')).includes('Would accept now'));
+        button(tree, 'Undo counter').props.onClick(); tree = render('trades');
+        assert(region(tree, 'Select Thin').props.checked && !region(tree, 'Select Ace').props.checked);
+        button(tree, 'Review counter').props.onClick(); tree = render('trades');
+        assert.equal(JSON.stringify(league), before); assert.equal(writes.length, 0);
+        await button(tree, 'Send offer').props.onClick();
+        assert.equal(writes.length, 1); assert.deepEqual(writes[0].action.giveEntryIds, ['Ace']);
+        assert.deepEqual(writes[0].action.receiveEntryIds, ['Hands']); assert.equal(writes[0].action.note, 'Keep this note');
+        assert.equal(league.trades[0].status, 'pending');
     });
     await test('an owned trade request opens and focuses the exact saved offer once without responding', () => {
         offer(); let tree = render('trades'); button(tree, 'Trade builder').props.onClick();

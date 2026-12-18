@@ -48,8 +48,8 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         const all = walk(tree), brief = region(tree, 'Trade summary'), packages = region(tree, 'Selected trade packages');
         const pickers = all.find(node => hasClass(node, 'tl-trade-sides')), details = all.find(node => hasClass(node, 'tl-trade-comparison-details'));
         assert(all.indexOf(brief) < all.indexOf(packages)); assert(all.indexOf(packages) < all.indexOf(pickers)); assert(all.indexOf(pickers) < all.indexOf(details));
-        assert(copy(brief).includes('reference pts')); assert(copy(brief).includes('Value grade')); assert(copy(brief).includes('Current roster checks pass'));
-        assert(!copy(brief).includes('received players enter your bench')); assert(copy(details).includes('not a forecast or acceptance guarantee'));
+        assert(copy(brief).includes('reference pts')); assert(copy(brief).includes('Value grade')); assert(!copy(brief).includes('Current roster checks pass'));
+        assert(!copy(brief).includes('received players enter your bench')); assert(copy(details).includes('reference scoring, which can differ from your league'));
         assert(copy(region(tree, 'Selected send package')).includes('0 QB')); assert(copy(region(tree, 'Selected receive package')).includes('1 QB'));
         for (const label of ['Selected send package', 'Selected receive package']) {
             assert(copy(region(tree, label)).includes('100.0')); assert(copy(region(tree, label)).includes('Reference points'));

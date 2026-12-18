@@ -396,8 +396,8 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     league = { ...league, weekStage: 'claims', trades: [{ tradeId: 'outgoing-ai', status: 'pending', fromTeamId: league.teams[0].teamId,
         toTeamId: league.teams[2].teamId, giveEntryIds: ['young'], receiveEntryIds: ['foreign'], week: league.currentWeek }] };
     reset(); tree = render({ section: 'trades' });
-    const ping = page => walk(page).find(node => node.type === 'button' && text(node.children).includes('PING THE GM'));
-    assert(text(tree).includes('The GM will respond after the waiver batch runs, during Decisions & lineup.'), 'An outgoing AI offer explains when its response will arrive');
+    const ping = page => walk(page).find(node => node.type === 'button' && text(node.children).includes('Ask for a decision'));
+    assert(text(tree).includes('Responses open after waivers settle.'), 'An outgoing AI offer explains when its response will arrive');
     assert(!text(tree).includes('THE GM IS CONSIDERING') && !ping(tree), 'Claims do not imply active review or show a disabled ping');
     league = { ...league, weekStage: 'lineup' };
     tree = render({ section: 'trades' });

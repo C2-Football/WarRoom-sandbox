@@ -1081,6 +1081,7 @@
         const [draftModuleState, setDraftModuleState] = useState('idle');
         const [tab, setTab] = useState('home');
         const navigateTab = useCallback(nextTab => {
+            if (nextTab !== 'trades') setTradeRequest(null);
             setTab(nextTab === 'standings' ? 'home' : nextTab);
             window.requestAnimationFrame(() => document.querySelector('.tl-root')?.scrollIntoView({ block: 'start', behavior: 'auto' }));
         }, []);
@@ -1158,6 +1159,11 @@
         const [, refreshGuest] = useState(0);
         const [inviteAttempt, setInviteAttempt] = useState(0);
         const [tradeRequest, setTradeRequest] = useState(null);
+        useEffect(() => {
+            if (tradeRequest && (tab !== 'trades' || tradeRequest.leagueId !== league?.leagueId
+                || (tradeRequest.partnerId && (league?.weekStage !== 'claims' || tradeRequest.week !== league?.currentWeek
+                    || tradeRequest.teamId !== (onlineMeta?.seatTeamId || activeTeamId || tradeRequest.teamId))))) setTradeRequest(null);
+        }, [tab, tradeRequest, activeTeamId, onlineMeta?.seatTeamId, league?.leagueId, league?.weekStage, league?.currentWeek]);
         const actor = gameActor();
         const actorKey = `${actor?.kind || ''}:${actor?.userId || ''}:${actor?.token || ''}`;
         const GuestPanel = window.App.GameGuestPanel;
@@ -1853,6 +1859,14 @@
             setMailThread(teamId ? { key: mailKey, teamId } : null);
             navigateTab('messages');
         };
+        const startTrade = partnerId => {
+            if (league.phase !== 'season' || league.weekStage !== 'claims' || !league.settings.tradesEnabled || mailThroughWeek != null
+                || !league.teams.some(team => team.teamId === partnerId && team.teamId !== responseTeam)
+                || !league.teams.some(team => team.teamId === responseTeam && team.manager === 'human')) return;
+            setTradeRequest(previous => ({ leagueId: league.leagueId, teamId: responseTeam, partnerId, week: league.currentWeek,
+                requestId: (previous?.requestId || 0) + 1 }));
+            navigateTab('trades');
+        };
         const openTrade = tradeId => {
             const trade = league.trades.find(item => item.tradeId === tradeId
                 && [item.fromTeamId, item.toTeamId].includes(responseTeam));
@@ -1953,7 +1967,8 @@
                         : profileAchievements ? cardsReady && TeamPanel ? h(TeamPanel, { league, cards, logIndex, eraFactors, section: 'achievements', activeTeamId: responseTeam, onSelectTeam: setActiveTeamId, onlineMeta, throughWeek: mailThroughWeek }) : loadingNotice
                             : CareerView ? h(CareerView, { index, league, onlineMeta, onOpenLocal: openLeague, onOpenOnline: openOnlineLeague }) : loadingNotice),
                 activeTab === 'community' && CommunityPanel ? h(CommunityPanel, { onOpenOnline: openOnlineLeague, onProfile: () => navigateTab('career') }) : null,
-                activeTab === 'messages' && RivalsPanel ? h(RivalsPanel, { key: `${league.leagueId}:${responseTeam}`, league, teamId: responseTeam, throughWeek: mailThroughWeek, threadRequest: mailThread, onRead: onMailRead, isPrivate: Boolean(onlineMeta), onSend: sendRivalMessage, onNavigate: navigateTab, onTrades: openTrade }) : null,
+                activeTab === 'messages' && RivalsPanel ? h(RivalsPanel, { key: `${league.leagueId}:${responseTeam}`, league, teamId: responseTeam, throughWeek: mailThroughWeek, threadRequest: mailThread, onRead: onMailRead, isPrivate: Boolean(onlineMeta), onSend: sendRivalMessage, onNavigate: navigateTab, onTrades: openTrade,
+                    onPropose: mailThroughWeek == null ? startTrade : null, onInspectScore: mailThroughWeek == null ? inspectScore : null }) : null,
                 h('fieldset', { ref: gameplayRef, hidden: Boolean(storageError), disabled: saving || Boolean(storageError) || Boolean(onlineMeta && (authRequired || !onlineMeta.draftStarted)), style: { border: 0, padding: 0, margin: 0, minWidth: 0, display: storageError ? 'none' : undefined } },
                 ['home', 'gameday'].includes(activeTab) && addPlayoffCounts.length > 0 && h('section', { className: 'tl-card tl-week-gate' },
                     h('div', null, h('strong', null, 'Finish with a playoff?'), h('p', null, 'Keep regular-season results and reopen this season for a seeded championship. This replaces the standings-only title.')),
@@ -1979,7 +1994,7 @@
                 activeTab === 'stats' ? (window.WrTimeLeagueStatsPanel && cardsReady ? h(window.WrTimeLeagueStatsPanel, { key: `stats:${league.leagueId}`, league, cards, logIndex, eraFactors, throughWeek: mailThroughWeek, onNavigate: navigateTab }) : loadingNotice) : null,
                 (activeTab === 'roster' || activeTab === 'waivers' || activeTab === 'trades')
                     ? (cardsReady && TeamPanel
-                        ? h(TeamPanel, { league, cards, logIndex, eraFactors, section: activeTab, throughWeek: mailThroughWeek, onNavigate: navigateTab, tradeRequest, onReopenPlanning: teamId => dispatchGate({ type: 'reopen-planning', teamId }), onStats: () => navigateTab('stats'), activeTeamId: responseTeam, onSelectTeam: setActiveTeamId, onUpdate: (next, action) => handleUpdate(next, action, { base: league }), onlineMeta,
+                        ? h(TeamPanel, { league, cards, logIndex, eraFactors, section: activeTab, throughWeek: mailThroughWeek, onNavigate: navigateTab, tradeRequest, onOpenMail: openMail, onReopenPlanning: teamId => dispatchGate({ type: 'reopen-planning', teamId }), onStats: () => navigateTab('stats'), activeTeamId: responseTeam, onSelectTeam: setActiveTeamId, onUpdate: (next, action) => handleUpdate(next, action, { base: league }), onlineMeta,
                             waiverSlot: currentWaiverBrowse?.slot || null,
                             waiverContext: currentWaiverBrowse && !currentWaiverBrowse.contextCleared ? currentWaiverBrowse : null,
                             onClearWaiverContext: () => setWaiverBrowse(previous => previous.leagueId === league.leagueId && previous.teamId === responseTeam

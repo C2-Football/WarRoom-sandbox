@@ -194,6 +194,28 @@ test('public assigned seasons determine decades only after the permitted reveal;
     assert.equal(helper.type({ league: { ...league, teams: [{ roster: [] }, {}] } }), null);
     assert.equal(helper.type({ league: { ...league, teams: [{ roster: [{ hiddenDecade: 'invalid' }] }] } }), null);
 });
+test('A conversation opens a new trade only for that seat, week and partner and never sends it', () => {
+    const sample = fixture({ trades: [] });
+    const before = JSON.stringify(sample);
+    const draw = mount(sample, 'messages'), inbox = component(draw(), 'Rivals');
+    for (const id of ['t1', 'missing', '']) {
+        inbox.props.onPropose(id);
+        assert(component(draw(), 'Rivals'));
+    }
+    inbox.props.onPropose('t2');
+    const props = component(draw(), 'Team').props;
+    assert.equal(props.section, 'trades');
+    assert.deepEqual(props.tradeRequest, { leagueId: sample.leagueId, week: sample.currentWeek, teamId: 't1', partnerId: 't2', requestId: 1 });
+    props.onOpenMail('t2');
+    const conversation = component(draw(), 'Rivals');
+    assert.equal(conversation.props.threadRequest.teamId, 't2');
+    conversation.props.onNavigate('trades');
+    assert.equal(component(draw(), 'Team').props.tradeRequest, null);
+    const closed = mount({ ...sample, weekStage: 'lineup' }, 'messages');
+    component(closed(), 'Rivals').props.onPropose('t2');
+    assert(component(closed(), 'Rivals'));
+    assert.equal(JSON.stringify(sample), before);
+});
 test('Messages review opens the exact owned, visible trade without changing a saved offer', () => {
     const sample = fixture({ trades: [
         { tradeId: 'own-offer', fromTeamId: 't2', toTeamId: 't1', status: 'pending', week: 1 },

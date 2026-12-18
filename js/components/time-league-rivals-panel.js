@@ -80,7 +80,7 @@
     }
     window.TimeLeagueMail = { readKey, readIds, unreadMessages, presentation, tradesForConversation };
     window.WrTimeLeagueMailNotice = WrTimeLeagueMailNotice;
-    function WrTimeLeagueRivalsPanel({ league, teamId, throughWeek, onTrades, compact = false, onNavigate, onSend, saving = false, isPrivate = false, threadRequest, onOpenThread, onRead }) {
+    function WrTimeLeagueRivalsPanel({ league, teamId, throughWeek, onTrades, onPropose, onInspectScore, compact = false, onNavigate, onSend, saving = false, isPrivate = false, threadRequest, onOpenThread, onRead }) {
         const R = window.App.TimeLeagueRivals;
         const storageKey = `tl-rival-read:${league.leagueId}:${teamId}`;
         const [readState, setReadState] = React.useState({});
@@ -99,6 +99,10 @@
         const endRef = React.useRef(null);
         const inboxRef = React.useRef(null);
         const sendingRef = React.useRef(false);
+        const inputRef = React.useRef(null);
+        const quickRef = React.useRef(null);
+        const previousOwner = React.useRef(null);
+        const openerRef = React.useRef(null);
         React.useEffect(() => {
             try { setReadState({ key: storageKey, ids: JSON.parse(localStorage.getItem(storageKey) || '[]') }); }
             catch (_) { setReadState({ key: storageKey, ids: [] }); }
@@ -123,10 +127,12 @@
             try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch (_) { /* Session still works without storage. */ }
             onRead?.(storageKey, next);
         };
-        const open = thread => {
+        const open = (thread, trigger) => {
+            previousOwner.current = trigger || null;
             setSelection({ key: storageKey, teamId: thread.team.teamId });
             setError(null);
             markRead(thread.messages.filter(message => message.toTeamId === teamId).map(message => message.id));
+            if (trigger) window.requestAnimationFrame?.(() => openerRef.current?.focus?.({ preventScroll: true }));
         };
         React.useEffect(() => {
             if (compact || threadRequest?.key !== storageKey) return;
@@ -136,7 +142,8 @@
         const newestId = active?.latest?.id;
         React.useEffect(() => {
             if (!compact && active && selectedId) {
-                endRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'auto' });
+                const history = endRef.current?.parentElement;
+                if (history) history.scrollTop = history.scrollHeight;
                 const unseen = active.messages.filter(message => message.toTeamId === teamId && !read.includes(message.id));
                 if (unseen.length) markRead(unseen.map(message => message.id));
             }
@@ -151,7 +158,7 @@
                 const viewport = window.visualViewport;
                 const viewportHeight = viewport?.height || window.innerHeight;
                 const top = Math.max(0, inbox.getBoundingClientRect().top - (viewport?.offsetTop || 0));
-                const navHeight = document.querySelector('.tl-mobile-nav')?.getBoundingClientRect().height || 70;
+                const navHeight = document.querySelector('.tl-mobile-nav')?.getBoundingClientRect().height ?? 70;
                 // The measured nav includes its bottom safe-area padding. Actual
                 // inbox position includes the league header and top safe area.
                 const available = Math.max(96, Math.floor(viewportHeight - top - navHeight - 12));
@@ -190,7 +197,9 @@
             if (!onSend || pending || sendingRef.current || !active || !draft.text.trim()) return;
             const messageId = draft.messageId || window.crypto?.randomUUID?.() || `mail_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
             const replyToId = draft.messageId ? draft.replyToId : active.messages.find(message => message.toTeamId === teamId)?.id;
-            const payload = { toTeamId: active.team.teamId, text: draft.text.trim(), tone: draft.tone, messageId, ...(Number.isInteger(throughWeek) ? { seenThroughWeek: throughWeek } : {}), ...(replyToId ? { replyToId } : {}) };
+            const observedWeek = Number.isInteger(throughWeek) ? throughWeek : league.weekStage === 'postgame' ? Math.max(0, league.currentWeek - 1) : undefined;
+            const payload = { toTeamId: active.team.teamId, text: draft.text.trim(), tone: draft.tone, messageId,
+                ...(Number.isInteger(observedWeek) ? { seenThroughWeek: observedWeek } : {}), ...(replyToId ? { replyToId } : {}) };
             setDrafts(previous => ({ ...previous, [draftKey]: { ...draft, messageId, replyToId } }));
             sendingRef.current = true;
             setSending(true); setError(null);
@@ -206,39 +215,76 @@
             h('div', { className: 'tl-rival-previews' }, threads.filter(thread => thread.latest).slice(0, 2).map(thread => h('button', {
                 type: 'button', className: 'tl-rival-preview', key: thread.team.teamId, onClick: () => onOpenThread ? onOpenThread(thread.team.teamId) : onNavigate?.('messages'),
             }, avatar(thread.team), h('span', null, h('strong', null, thread.team.name), h('span', null, thread.latest.fromTeamId === teamId ? 'You: ' : '', thread.latest.text))))),
-            !messages.length ? h('p', { className: 'tl-rival-intro' }, 'Send a good game, make a deal, or start a rivalry.') : null,
             onNavigate ? h('button', { type: 'button', className: 'tl-btn', onClick: () => onNavigate('messages') }, 'Open conversations') : null);
+        const scout = active?.scout;
+        const profile = active?.profile;
+        const style = active?.strategy;
+        const tell = profile?.tell || window.App.TimeLeagueEngine?.AI_PERSONAS?.[active?.team.aiPersona]?.tell;
+        const privateNote = active?.team.manager === 'human';
+        const canTrade = onPropose && league.settings?.tradesEnabled && league.phase === 'season' && league.weekStage === 'claims';
+        const chooseReply = reply => {
+            patchDraft({ text: reply.text, tone: reply.tone });
+            if (quickRef.current) quickRef.current.open = false;
+            inputRef.current?.focus?.();
+        };
+        const tradeShortcut = canTrade && active && h('button', { type: 'button', className: 'tl-chat-deal', disabled: pending,
+            onClick: () => onPropose(active.team.teamId), 'aria-label': 'Build a trade with ' + active.team.name }, 'Trade');
+        const header = active && h('header', { className: 'tl-chat-header' },
+            h('button', { type: 'button', className: 'tl-chat-back', ref: openerRef, 'aria-label': 'Back to conversations', onClick: () => {
+                setSelection(null);
+                window.requestAnimationFrame?.(() => previousOwner.current?.focus?.());
+            } }, h('svg', { width:22, height:22, viewBox:'0 0 24 24', fill:'none', stroke:'currentColor', strokeWidth:2, 'aria-hidden':true }, h('path', { d:'m15 5-7 7 7 7' }))),
+            avatar(active.team),
+            h('div', { className: 'tl-chat-heading' },
+                h('h3', null, active.team.name),
+                relationship && h('span', { className: 'tl-chat-style' }, [
+                    (R.voices[active.team.aiPersona] || R.voices.steward).label, relationship.label,
+                ].filter(value => value !== active.team.name).join(' · '))),
+            tradeShortcut);
+        const gauge = relationship && h('div', { className: 'tl-relationship', role: 'meter',
+            'aria-label': 'Your relationship with ' + active.team.name, 'aria-valuemin': 0, 'aria-valuemax': 12, 'aria-valuenow': affinity,
+            'aria-valuetext': relationship.heat === 0 ? 'Neutral. Halfway between Hot rival and Friend.'
+                : relationship.label + '. ' + Math.abs(relationship.heat) + ' of 6 toward ' + (relationship.heat > 0 ? 'Hot rival.' : 'Friend.'),
+        }, h('div', { className: 'tl-relationship-track', 'aria-hidden': true },
+            h('span', { className: 'tl-relationship-midpoint' }),
+            h('span', { className: 'tl-relationship-marker', style: { left: affinity / 12 * 100 + '%' } })),
+        h('div', { className: 'tl-relationship-labels', 'aria-hidden': true }, h('span', null, 'Hot rival'), h('span', null, 'Friend')));
+        const match = scout?.meeting;
+        const scoutingCard = relationship && h('details', { key: draftKey, className: 'tl-rival-profile',
+            open: !active.messages.length && !activeTrades.length },
+            h('summary', null, h('span', null, 'Scout report'), scout?.record && h('span', { className: 'tl-rival-record' }, 'Your record ' + scout.record)),
+            h('div', { className: 'tl-rival-file' },
+                tell && h('strong', null, tell),
+                (match || scout?.move || scout?.duel || (style && style.status !== 'building')) && h('dl', null,
+                    match && h('div', null, h('dt', null, 'Week ' + match.week + ' · You first'),
+                        h('dd', null, onInspectScore ? h('button', { type: 'button', className:'tl-rival-box', onClick: () => onInspectScore(match.week, teamId),
+                            'aria-label': 'Week ' + match.week + ' against ' + active.team.name + ', your score first, ' + match.score + '. View box scores' }, match.score + ' ↗') : match.score)),
+                    scout?.duel && h('div', null, h('dt', null, 'W' + scout.duel.week + (scout.duel.won ? ' · You won' : ' · They won')), h('dd', null, scout.duel.name)),
+                    scout?.move && !(scout?.duel && !scout.duel.won && scout.move.name === scout.duel.name && scout.move.week === scout.duel.week)
+                        && h('div', null, h('dt', null, scout.move.label), h('dd', null, scout.move.name)),
+                    style && style.status !== 'building' && h('div', null, h('dt', null, 'Playoff race'), h('dd', null, style.label))),
+                gauge,
+                profile && h('details', { className: 'tl-manager-preferences' }, h('summary', null, 'Manager profile'),
+                    h('dl', null, h('div', null, h('dt', null, 'Goal'), h('dd', null, profile.goal)),
+                        h('div', null, h('dt', null, 'Avoids'), h('dd', null, profile.fear))),
+                    h('q', null, profile.principle))));
         return h('section', { ref: inboxRef, className: `tl-card tl-rival-mail tl-inbox${selectedId ? ' has-thread' : ''}`, 'aria-label': 'Rival conversations' },
             h('aside', { className: 'tl-inbox-owners', 'aria-label': 'League managers' },
-                h('div', { className: 'tl-inbox-title' }, h('h2', null, 'Rival mail'), unread ? h('span', { className: 'tl-chat-unread' }, unread) : null),
                 h('nav', { className: 'tl-inbox-list', 'aria-label': 'Conversations' }, threads.map(thread => {
                     const count = thread.messages.filter(message => message.toTeamId === teamId && !read.includes(message.id)).length;
                     const trades = tradesForConversation(league, teamId, thread.team.teamId, throughWeek);
-                    const tradePreview = trades.find(row => row.trade.status === 'pending') || trades[0];
-                    return h('button', { type: 'button', key: thread.team.teamId, className: `tl-inbox-owner${active === thread ? ' is-active' : ''}`, onClick: () => open(thread), 'aria-current': active === thread ? 'true' : undefined },
-                        avatar(thread.team), h('span', { className: 'tl-inbox-owner-copy' }, h('strong', null, thread.team.name), h('span', null, tradePreview ? `Trade · ${tradePreview.status}` : thread.latest ? `${thread.latest.fromTeamId === teamId ? 'You: ' : ''}${thread.latest.text}` : 'Start a conversation')),
+                    const tradePreview = trades.find(row => row.trade.status === 'pending');
+                    const preview = tradePreview ? 'Trade · ' + tradePreview.status
+                        : thread.latest ? (thread.latest.fromTeamId === teamId ? 'You · ' : '') + thread.latest.text
+                            : thread.profile?.tell || (trades[0] && 'Trade · ' + trades[0].status);
+                    return h('button', { type: 'button', key: thread.team.teamId, className: `tl-inbox-owner${active === thread ? ' is-active' : ''}`, onClick: event => open(thread, event?.currentTarget), 'aria-current': selectedId === thread.team.teamId ? 'true' : undefined },
+                        avatar(thread.team), h('span', { className: 'tl-inbox-owner-copy' }, h('strong', null, thread.team.name), preview && h('span', null, preview)),
                         count ? h('span', { className: 'tl-chat-unread', 'aria-label': `${count} unread` }, count) : null);
                 }))),
-            active ? h('div', { className: 'tl-chat' },
-                h('header', { className: 'tl-chat-header' },
-                    h('button', { type: 'button', className: 'tl-chat-back', onClick: () => setSelection(null), 'aria-label': 'Back to conversations' }, '‹'),
-                    avatar(active.team), h('div', { className: 'tl-chat-heading' }, h('h3', null, active.team.name), h('small', null, active.team.manager === 'ai' ? (R.voices[active.team.aiPersona] || R.voices.steward).label : 'League manager')),
-                    active.relationship ? h('span', { className: `tl-chat-mood${active.relationship.heat > 2 ? ' is-heated' : ''}`, title: 'Your tone can change how this manager negotiates and competes for waivers.' }, active.relationship.label) : null),
-                relationship ? h('div', { className: 'tl-relationship', role: 'meter', 'aria-label': `Your relationship with ${active.team.name}`,
-                    'aria-valuemin': 0, 'aria-valuemax': 12, 'aria-valuenow': affinity,
-                    'aria-valuetext': relationship.heat === 0 ? 'Neutral. Halfway between Hot rival and Friend.' : `${relationship.label}. ${Math.abs(relationship.heat)} of 6 toward ${relationship.heat > 0 ? 'Hot rival' : 'Friend'}.`,
-                }, h('div', { className: 'tl-relationship-track', 'aria-hidden': true },
-                    h('span', { className: 'tl-relationship-midpoint' }),
-                    h('span', { className: 'tl-relationship-marker', style: { left: `${affinity / 12 * 100}%` } })),
-                h('div', { className: 'tl-relationship-labels', 'aria-hidden': true }, h('span', null, 'Hot rival'), h('span', null, 'Neutral'), h('span', null, 'Friend'))) : null,
+            active ? h('div', { className: 'tl-chat', key: draftKey },
+                header, scoutingCard,
                 h(ConversationTrades, { rows: activeTrades, otherName: active.team.name, onTrades, onNavigate }),
                 h('div', { className: 'tl-chat-history', role: 'log', 'aria-label': `Conversation with ${active.team.name}`, 'aria-live': 'polite', 'aria-relevant': 'additions text' },
-                    active.profile ? h('details', { className: 'tl-rival-profile' }, h('summary', null, `At the other desk · ${active.strategy?.label || 'Their approach'}`),
-                        h('p', null, active.strategy?.reason), h('dl', null,
-                            h('dt', null, 'Wants'), h('dd', null, active.profile.goal),
-                            h('dt', null, 'Worries about'), h('dd', null, active.profile.fear),
-                            h('dt', null, 'How they operate'), h('dd', null, active.profile.tell)), h('p', null, active.profile.principle)) : null,
-                    !active.messages.length ? h('div', { className: 'tl-chat-empty' }, avatar(active.team), h('strong', null, `Say something to ${active.team.name}`), h('p', null, active.team.manager === 'ai' ? 'Keep it friendly or add a little fuel to the rivalry.' : 'Your conversation starts here.')) : null,
                     [...active.messages].reverse().map((message, index, rows) => h(React.Fragment, { key: message.id },
                         !index || rows[index - 1].week !== message.week ? h('div', { className: 'tl-chat-divider' }, `Week ${message.week}`) : null,
                         h('article', { className: `tl-chat-message${message.fromTeamId === teamId ? ' is-own' : ''}`, 'aria-label': message.fromTeamId === teamId ? 'You' : active.team.name },
@@ -251,14 +297,26 @@
                         h('small', null, `${active.team.name} is typing…`)) : null,
                     h('div', { ref: endRef })),
                 onSend ? h('form', { className: 'tl-chat-compose', onSubmit: send },
-                    h('div', { className: 'tl-chat-quick', 'aria-label': 'Suggested replies' }, suggestedReplies.map(reply => h('button', { type: 'button', key: reply.tone, disabled: pending, title: reply.text, onClick: () => patchDraft({ text: reply.text, tone: reply.tone }) }, reply.label)), h('button', { type: 'button', className: 'tl-chat-new-replies', disabled: pending, onClick: () => { if (!selectedId) setSelection({ key: storageKey, teamId: active.team.teamId }); setReplyVariants(previous => ({ ...previous, [draftKey]: (previous[draftKey] || 0) + 1 })); } }, 'New replies')),
-                    h('label', { className: 'tl-chat-tone' }, 'Tone', h('select', { 'aria-label': 'Message tone', value: draft.tone, disabled: pending, onChange: event => patchDraft({ tone: event.target.value }) },
-                        h('option', { value: 'neutral' }, 'Casual'), h('option', { value: 'friendly' }, 'Friendly'), h('option', { value: 'competitive' }, 'Competitive'), h('option', { value: 'dismissive' }, 'Dismissive'))),
-                    h('div', { className: 'tl-chat-input-row' }, h('textarea', { 'aria-label': `Message ${active.team.name}`, placeholder: 'Message…', value: draft.text, rows: 2, maxLength: 500, disabled: pending,
+                    h('div', { className: 'tl-chat-tools' },
+                        h('label', { className: 'tl-chat-tone' }, h('select', { 'aria-label': 'Message tone', value: draft.tone, disabled: pending, onChange: event => patchDraft({ tone: event.target.value }) },
+                            h('option', { value: 'neutral' }, 'Casual'), h('option', { value: 'friendly' }, 'Friendly'), h('option', { value: 'competitive' }, 'Competitive'), h('option', { value: 'dismissive' }, 'Dismissive'))),
+                        h('details', { className: 'tl-chat-suggestions', ref: quickRef, onKeyDown: event => {
+                            if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary').focus(); }
+                        } }, h('summary', null, 'Quick replies'),
+                            h('div', { className: 'tl-chat-quick', 'aria-label': 'Suggested replies' },
+                                suggestedReplies.map(reply => h('button', { type: 'button', key: reply.tone, disabled: pending,
+                                    title: reply.text, onClick: () => chooseReply(reply) }, reply.label)),
+                                h('button', { type: 'button', className: 'tl-chat-new-replies', disabled: pending, onClick: () => {
+                                    if (!selectedId) setSelection({ key: storageKey, teamId: active.team.teamId });
+                                    setReplyVariants(previous => ({ ...previous, [draftKey]: (previous[draftKey] || 0) + 1 }));
+                                } }, 'New replies'))),
+                        draft.text.length >= 400 && h('small', { role:'status' }, draft.text.length + '/500')),
+                    h('div', { className: 'tl-chat-input-row' }, h('textarea', { 'aria-label': `Message ${active.team.name}`, placeholder: 'Message…', ref: inputRef, value: draft.text, rows: Math.min(3, Math.max(1, Math.ceil(draft.text.length / 30), draft.text.split('\n').length)), maxLength: 500, disabled: pending,
                         onChange: event => patchDraft({ text: event.target.value }),
                         onKeyDown: event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) send(event); } }),
                         h('button', { className: 'tl-chat-send', type: 'submit', disabled: pending || !draft.text.trim(), 'aria-label': `Send message to ${active.team.name}` }, sending ? '…' : '↑')),
-                    h('div', { className: 'tl-chat-compose-note' }, h('small', null, active.team.manager === 'ai' ? 'Tone shapes the rivalry. Scores stay on the field.' : isPrivate ? 'Only you and this manager can see these messages.' : 'Send a message to the other desk.'), h('small', null, `${draft.text.length}/500`)),
+                    privateNote && h('small', { className: 'tl-chat-compose-note' },
+                        isPrivate ? 'Only you and this manager can see these messages.' : 'Managers sharing this device can see this thread.'),
                     error?.key === draftKey ? h('p', { className: 'tl-chat-error', role: 'alert' }, error.text) : null) : h('p', { className: 'tl-chat-readonly' }, 'Open your own manager seat to send messages.'))
                 : h('p', { className: 'tl-chat-empty' }, 'No other managers have joined this league yet.'));
     }
