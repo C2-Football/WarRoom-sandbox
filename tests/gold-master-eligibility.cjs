@@ -13,7 +13,7 @@ function load(path, jsx = false) {
     vm.runInContext(jsx ? Babel.transform(source, { presets: ['react'] }).code : source, context, { filename:path });
 }
 load('reconai-shared/team-assess.js');
-for (const module of ['startsit-engine','commish-rulelab','chopped','league-workspaces','faab-policy','waiver-roster-read','faab-engine']) load('js/shared/' + module + '.js');
+for (const module of ['league-live-scores','startsit-engine','commish-rulelab','chopped','league-workspaces','faab-policy','waiver-roster-read','faab-engine']) load('js/shared/' + module + '.js');
 load('js/components/mission-alex.js');
 for (const tab of ['league-central', 'dashboard']) load('js/tabs/' + tab + '.js',true);
 const { StartSit:SS, Chopped, RecommendationEligibility, Faab, calcOptimalPPG } = window.App;

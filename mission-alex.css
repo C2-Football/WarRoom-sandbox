@@ -1,13 +1,19 @@
 /* Alex is a conversation surface, with the same restrained glass and compact rhythm as the command center. */
 .mc-alex{display:flex;flex-direction:column;gap:14px;min-width:0;color:var(--text-primary,#f5f4f8);font-family:var(--font-body,'DM Sans',sans-serif);padding:0 2px 12px}
+.wr-sheet-body>.mc-alex{padding:4px 16px 12px}
 .mc-alex button,.mc-alex-dialog>header button{min-height:44px;border:1px solid var(--ov-6,rgba(255,255,255,.14));border-radius:10px;background:var(--ov-3,rgba(255,255,255,.05));color:inherit;font:inherit;cursor:pointer;padding:8px 12px}
 .mc-alex button:disabled{opacity:.45;cursor:default}.mc-alex button:focus-visible,.mc-alex a:focus-visible,.mc-alex textarea:focus-visible,.mc-alex summary:focus-visible{outline:2px solid var(--gold,#d4af37);outline-offset:3px}
-.mc-alex-context{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--ov-6,rgba(255,255,255,.12));padding-bottom:8px;font-size:.78rem;color:var(--silver,#b9b8c3)}
-.mc-alex-context>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mc-alex-context button{flex-shrink:0;font-size:.75rem}
+.mc-alex-context{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--ov-6,rgba(255,255,255,.12));padding-bottom:8px;font-size:.875rem;color:var(--silver,#b9b8c3)}
+.mc-alex-context>span{min-width:0;overflow-wrap:anywhere;line-height:1.35}.mc-alex-context button{flex:0 0 auto;max-width:48%;font-size:.875rem}
 .mc-alex-preferences p{font-size:.82rem;color:var(--silver,#b9b8c3);line-height:1.5;margin:4px 0 12px}
-.mc-alex-prompts{display:grid;gap:7px;margin-top:18px}.mc-alex-prompts button{text-align:left;font-size:.84rem}
+.mc-alex-prompts{display:grid;gap:7px}.mc-alex-prompts button{text-align:left;font-size:.9375rem}
 .mc-alex-thread{display:flex;flex-direction:column;gap:14px;overflow-wrap:anywhere}.mc-alex-message{padding:12px;border-radius:14px;border:1px solid var(--ov-5,rgba(255,255,255,.08));background:var(--ov-2,rgba(255,255,255,.025))}.mc-alex-message.is-user{margin-left:22px;background:var(--acc-fill1,rgba(212,175,55,.06));border-color:var(--acc-line1,rgba(212,175,55,.16))}
-.mc-alex-speaker{display:block;color:var(--gold,#d4af37);font-size:.69rem;letter-spacing:.05em;text-transform:uppercase;margin-bottom:7px}.mc-alex-answer p{white-space:pre-wrap;font-size:.89rem;line-height:1.6;margin:5px 0}.mc-alex-answer p:empty{height:5px}
+.mc-alex-speaker{display:block;color:var(--gold,#d4af37);font-size:.8125rem;letter-spacing:.015em;margin-bottom:7px}.mc-alex-answer p{white-space:pre-wrap;font-size:.9375rem;line-height:1.5;margin:5px 0}.mc-alex-answer p:empty{height:5px}
+.mc-alex-sources{min-width:0;font-size:.875rem;line-height:1.4;color:var(--gold,#b7ceff)}
+.mc-alex-sources :is(a,summary){box-sizing:border-box;display:block;min-height:44px;padding:12px 0;color:inherit;cursor:pointer;overflow-wrap:anywhere}
+.mc-alex-sources summary{display:list-item;list-style:revert;list-style-position:inside}
+.mc-alex-sources a{text-decoration:underline;text-underline-offset:.18em}
+.mc-alex-sources iframe{display:block;width:100%;height:110px;border:0;background:#fff}
 .mc-alex-votes{display:flex;align-items:center;gap:6px;margin-top:10px;color:var(--silver,#b9b8c3);font-size:.74rem}.mc-alex-votes button{min-width:44px;padding:6px}.mc-alex-votes button[aria-pressed=true]{color:var(--gold,#d4af37);background:var(--acc-fill2,rgba(212,175,55,.1));border-color:var(--gold,#d4af37)}
 .mc-alex-thinking,.mc-alex-notice,.mc-alex-error{font-size:.79rem;line-height:1.5;margin:0;color:var(--silver,#b9b8c3)}.mc-alex-error{color:var(--danger,#ff9c9c);padding:10px;background:rgba(230,70,70,.08);border-radius:8px}
 .mc-alex-compose{display:grid;gap:7px;border-top:1px solid var(--ov-6,rgba(255,255,255,.12));padding-top:13px}.mc-alex-compose label{font-size:.75rem;font-weight:700}.mc-alex-compose textarea{box-sizing:border-box;width:100%;min-width:0;resize:vertical;min-height:86px;max-height:240px;padding:12px;background:var(--ov-3,rgba(255,255,255,.04));color:inherit;font:inherit;font-size:16px;line-height:1.45;border:1px solid var(--ov-6,rgba(255,255,255,.14));border-radius:12px}.mc-alex-compose-actions{display:flex;justify-content:space-between;align-items:center;gap:12px}.mc-alex-compose-actions a{font-size:.76rem;color:var(--silver,#b9b8c3);padding:12px 0}.mc-alex-compose-actions button{background:var(--gold,#d4af37);color:#111;font-weight:800;min-width:90px;border-color:transparent}

@@ -149,8 +149,8 @@ test('malformed stored ratings are ignored and stored examples are bounded', () 
     const feedback = h.api.readFeedback(scope.storageKey); assert.equal(feedback.length, 1); assert.equal(feedback[0].question.length, 500); assert.equal(feedback[0].answer.length, 700);
 });
 
-test('cross-app listeners prefill without spending AI calls and leave draft events to Draft Room', () => {
-    const h = harness(), refs = [], states = [], effects = [];
+function component(h) {
+    const refs = [], states = [], effects = [];
     let cursor = 0;
     h.root.React = {
         createElement: (type, props, ...children) => ({type,props:props || {},children}),
@@ -160,16 +160,157 @@ test('cross-app listeners prefill without spending AI calls and leave draft even
     };
     const render = () => { cursor = 0; return h.root.WrMissionAlex(h.props()); };
     assert.equal(render(), null); const cleanup = effects[0]();
+    const walk = node => node && typeof node === 'object' ? [node,...(node.children || []).flat(Infinity).flatMap(walk)] : [];
+    return { render, cleanup, nodes: () => walk(render()) };
+}
+
+test('cross-app listeners prefill without spending AI calls and leave draft events to Draft Room', () => {
+    const h = harness(), { render, cleanup, nodes } = component(h);
     h.events.get('wr:ask-open')({detail:{title:'Waiver plan',prompt:'Assess this add'}});
     const tree = render(); assert(tree); assert.equal(h.calls.length, 0);
-    const walk = node => node && typeof node === 'object' ? [node,...(node.children || []).flat(Infinity).flatMap(walk)] : [];
-    assert.equal(walk(tree).find(x => x.type === 'textarea').props.value, 'Assess this add');
+    assert.equal(nodes().find(x => x.type === 'textarea').props.value, 'Assess this add');
     h.setProps({activeTab:'draft'}); render();
     h.events.get('wr:ask-open')({detail:{prompt:'Draft-only question'}});
-    assert.equal(walk(render()).find(x => x.type === 'textarea').props.value, 'Assess this add', 'Draft action requests remain owned by Draft Room');
+    assert.equal(nodes().find(x => x.type === 'textarea').props.value, 'Assess this add', 'Draft action requests remain owned by Draft Room');
     h.events.get('wr:mission-alex-open')({detail:{prompt:'How does my draft affect my roster?'}});
-    assert.equal(walk(render()).find(x => x.type === 'textarea').props.value, 'How does my draft affect my roster?', 'The explicit global Alex button opens on Draft too');
+    assert.equal(nodes().find(x => x.type === 'textarea').props.value, 'How does my draft affect my roster?', 'The explicit global Alex button opens on Draft too');
     assert.match(h.api.buildContext(h.props(), []), /\"screen\":\"draft\"/);
     assert.equal(h.calls.length, 0);
     cleanup(); assert.equal(h.events.size, 0);
+});
+
+function transport() {
+    const h = harness({ AbortController });
+    const requests = [], panels = [];
+    h.root.document = {
+        body: { appendChild: panel => panels.push(panel) },
+        getElementById: id => panels.find(panel => panel.id === id),
+        createElement: tag => ({ tag, children: [], style: {}, setAttribute(key, value) { this[key] = value; },
+            appendChild(child) { this.children.push(child); }, remove() { panels.splice(panels.indexOf(this), 1); } }),
+    };
+    h.root.OD.getSessionToken = () => 'x.' + btoa(JSON.stringify({ sub: h.root.OD.getCurrentUserId() })) + '.x';
+    const sessionStorage = { getItem() {}, removeItem() {} };
+    const ctx = vm.createContext({ window: h.root, localStorage: h.root.localStorage, sessionStorage, URL, atob, canAccess: () => true,
+        // Deliberately ignore abort in this stub. A discarded response must be
+        // harmless even if cancellation arrives after the response body.
+        fetch: (url, args) => new Promise(resolve => requests.push({ context: JSON.parse(args.body).context, signal: args.signal,
+            reply: data => resolve({ ok: true, json: async () => data }) })) });
+    for (const file of ['reconai-shared/dhq-ai.js', 'js/shared/ai-access.js']) vm.runInContext(fs.readFileSync(file, 'utf8'), ctx);
+    return { h, requests, panels };
+}
+
+const grounded = { analysis: 'Verified answer', grounding: { sources: [
+    { url: 'https://fixture.invalid/table', title: 'Weekly scoring' }, { url: 'https://fixture.invalid/table', title: 'Repeated' },
+    null, { url: 'javascript:void(0)' }, { url: 'http://fixture.invalid/insecure' }, { url: 'https://user:password@fixture.invalid/' },
+    { url: 'https://other.invalid', title: {} },
+], searchSuggestions: '<a href="https://fixture.invalid/search">Search</a>' } };
+
+test('the actual shared transport keeps attribution with each answer and preserves other AI surfaces', async () => {
+    const { h, requests, panels } = transport(), chat = h.conversation();
+    chat.setDraft('Any news?');
+    const sent = chat.send();
+    const other = h.root.dhqAI('strategy-analysis', 'Review my new strategy', 'Separate strategy context');
+    assert.equal(requests[0].context.useWebSearch, true);
+    assert.doesNotMatch(requests[0].context.messages[0].content, /The user just set their team strategy/);
+    assert.match(requests[1].context.messages[0].content, /The user just set their team strategy/);
+    requests[1].reply(grounded);
+    assert.equal(await other, grounded.analysis);
+    assert.equal(panels.length, 1);
+    const panel = panels[0];
+    assert.equal(panel.children.find(node => node.tag === 'ul').children.length, 2);
+    assert.equal(panel.children.find(node => node.tag === 'iframe').referrerPolicy, 'no-referrer');
+    requests[0].reply(grounded); await sent;
+    assert.deepEqual(panels, [panel], 'The chat reply cannot replace another surface’s source panel');
+    const answer = chat.state.messages[1];
+    assert.equal(answer.content, grounded.analysis);
+    assert.deepEqual(Array.from(answer.attribution.sources, item => item.title), ['Weekly scoring', 'other.invalid']);
+    const suggestions = answer.attribution.suggestions;
+    assert.doesNotMatch(suggestions.sandbox, /allow-scripts|allow-same-origin|allow-forms/);
+    assert.match(suggestions.srcDoc, /default-src 'none'.*fixture.invalid\/search/);
+    assert.equal(suggestions.referrerPolicy, 'no-referrer');
+    chat.vote(answer.id, 'up');
+    assert.doesNotMatch(JSON.stringify([...h.stored]), /fixture.invalid|Weekly scoring/);
+    chat.setDraft('What else?'); const follow = chat.send();
+    assert.doesNotMatch(JSON.stringify(requests[2].context), /fixture.invalid|Weekly scoring/);
+    requests[2].reply({ analysis: 'Next answer', grounding: { sources: [null, { url: 'invalid' }] } }); await follow;
+    assert.equal(chat.state.messages[3].attribution, null);
+    assert.equal(chat.state.messages[1], answer);
+    chat.clear();
+    assert.equal(chat.state.messages.length, 0);
+});
+
+test('empty, late, cancelled and replaced chat responses cannot mount a source panel', async () => {
+    for (const change of ['empty', 'clear', 'account', 'league', 'season', 'roster', 'dispose']) {
+        const { h, requests, panels } = transport(), chat = h.conversation();
+        chat.setDraft('First question'); const first = chat.send();
+        if (change === 'account') h.setAccount('account-b');
+        if (change === 'league') h.setProps({ currentLeague: { league_id: 'league-b' } });
+        if (change === 'season') h.setProps({ currentLeague: { ...h.props().currentLeague, season: 2027 } });
+        if (change === 'roster') h.setProps({ myRoster: { ...h.props().myRoster, roster_id: 8 } });
+        if (change === 'dispose') chat.dispose();
+        if (change === 'clear') {
+            chat.clear(); chat.setDraft('Next question'); const second = chat.send();
+            requests[1].reply({ analysis: 'Next reply' }); await second;
+        }
+        if (['clear', 'dispose'].includes(change)) assert.equal(requests[0].signal.aborted, true, change);
+        requests[0].reply(change === 'empty' ? { ...grounded, analysis: '  ' } : grounded);
+        await first;
+        assert.equal(panels.length, 0, change);
+        assert(!chat.state.messages.some(message => message.attribution || message.content === grounded.analysis), change);
+        if (change === 'clear') assert.equal(chat.state.messages[1].content, 'Next reply');
+        if (change === 'empty') assert.equal(chat.state.draft, 'First question');
+    }
+});
+
+test('the rendered thread owns HTTPS links and sandboxed suggestions until New chat', async () => {
+    const { h, requests } = transport(), { nodes, cleanup } = component(h);
+    h.events.get('wr:mission-alex-open')({ detail: { prompt: 'Latest updates' } });
+    nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
+    requests[0].reply(grounded); await new Promise(resolve => setImmediate(resolve));
+    const thread = nodes(), links = thread.filter(node => node.type === 'a' && node.props.target === '_blank');
+    assert.equal(links.length, 2);
+    assert(links.every(node => /^https:/.test(node.props.href) && node.props.rel === 'noopener noreferrer'));
+    assert.equal(thread.find(node => node.type === 'iframe').props.title, 'Google Search suggestions');
+    assert(thread.some(node => node.type === 'summary' && node.children[0] === '2 sources'));
+    const prefs = thread.find(node => node.props.className === 'mc-alex-preferences');
+    assert.match(JSON.stringify(prefs), /on this device.*this league.*this visit/);
+    assert.doesNotMatch(JSON.stringify(prefs), /Alex suggests moves/);
+    thread.find(node => node.type === 'button' && node.children[0] === 'New chat').props.onClick();
+    assert(!nodes().some(node => node.type === 'iframe' || node.props.className === 'mc-alex-sources'));
+    cleanup();
+});
+
+test('weekly starter evidence is scoped to a visible conversation and never falls back to a stale lineup', async () => {
+    const h = harness(), opts = [];
+    vm.runInNewContext(fs.readFileSync('js/shared/league-live-scores.js', 'utf8'), { window: h.root });
+    h.root.S = { currentLeagueId: 'league-a', nflState: { season: 2026, week: 7 } };
+    h.setProps({ myRoster: { ...h.props().myRoster, roster_id: 1 } });
+    const row = { roster_id: 1, starters: ['replacement', '0'] };
+    const board = { supported: true, status: 'ready', week: 7, rows: [row], updatedAt: Date.now() };
+    h.root.App.LeagueLiveScores.useScores = o => { opts.push(o); return board; };
+    const { nodes, cleanup } = component(h);
+    assert.equal(opts[0].enabled, false);
+    h.events.get('wr:mission-alex-open')({ detail: { prompt: 'Review my starters' } });
+    nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
+    assert.equal(opts.at(-1).enabled, true); assert.equal(opts.at(-1).week, 7);
+    const read = prompt => JSON.parse(prompt.split('Current league evidence: ')[1].split('\n')[0]);
+    const active = read(h.calls[0][2]);
+    assert.equal(active.lineupKnown, true);
+    assert.equal(active.roster.find(player => player.id === 'a').rosterStatus, 'bench');
+    assert.equal(active.roster.find(player => player.id === 'replacement').rosterStatus, 'starter');
+    assert(!active.roster.some(player => player.id === '0'));
+    nodes().find(node => node.props['aria-label'] === 'Close Alex').props.onClick();
+    nodes(); assert.equal(opts.at(-1).enabled, false); cleanup();
+    const context = (change, league = h.props().currentLeague) => read(h.api.buildContext({ ...h.props(), currentLeague: league, scoreBoard: { ...board, ...change } }, []));
+    for (const patch of [{ status: 'loading' }, { status: 'stale' }, { updatedAt: Date.now() - 180000 }, { week: 6 },
+        { rows: [row, row] }, { rows: [{ ...row, starters: ['x', 'x'] }] }, { rows: [{ ...row, starters: ['x'] }] }, { rows: [] }]) {
+        const uncertain = context(patch);
+        assert.equal(uncertain.lineupKnown, false);
+        assert.match(uncertain.limitations, /Do not infer starter counts/);
+        assert.equal(uncertain.roster.find(player => player.id === 'a').rosterStatus, 'unknown');
+        assert(!uncertain.roster.some(player => ['starter', 'bench'].includes(player.rosterStatus)));
+    }
+    const alternate = context({ status: 'unsupported' }, { ...h.props().currentLeague, _mfl: true });
+    assert.equal(alternate.roster.find(player => player.id === 'a').rosterStatus, 'starter');
+    assert.deepEqual(h.props().myRoster.starters, ['a']);
 });

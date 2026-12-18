@@ -191,6 +191,7 @@
 .wr-wire-bylaws-editor textarea { resize: vertical; }
 .wr-wire-league-rule-picker > label { max-width: 32rem; margin-bottom: 1.5rem; }
 .wr-wire-source-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.wr-wire-source-feedback { scroll-margin-block: 90px calc(86px + env(safe-area-inset-bottom, 0px)); overflow-wrap: anywhere; }
 .wr-wire-bylaws-editor button { min-height: 44px; padding: .5rem 1rem; border: 1px solid var(--rule); border-radius: var(--card-radius-sm); background: var(--paper); color: var(--ink); font: inherit; cursor: pointer; }
 .wr-wire-bylaws-editor button[type=submit] { background: #23384a; color: white; }
 .wr-wire-bylaws-editor button:disabled { background: #e5e7e9; color: #4c555d; border-color: #adb4b9; opacity: 1; cursor: default; }

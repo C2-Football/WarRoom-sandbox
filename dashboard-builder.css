@@ -37,7 +37,6 @@
 .alex-builder-message p { margin:0; white-space:pre-wrap; font-size:.86rem; line-height:1.6; }
 .alex-builder-message-user { border-left:2px solid var(--border,rgba(189,184,173,.25)); padding-left:12px; }
 .alex-builder-message-user strong { color:var(--silver,#bdb8ad); }
-.alex-builder-working { font-size:.85rem; line-height:1.5; color:var(--gold,#d4af37); }
 .alex-builder-composer { flex:none; display:flex; flex-direction:column; gap:9px; padding:14px 20px 18px; border-top:1px solid var(--border,rgba(189,184,173,.16)); background:var(--off-black,#17191e); }
 .alex-builder-composer label { font-size:.75rem; line-height:1.4; font-weight:600; }
 .alex-builder textarea { display:block; width:100%; max-width:100%; min-width:0; resize:vertical; min-height:78px; max-height:160px; padding:10px 12px; margin:0; border:1px solid var(--border,rgba(189,184,173,.28)); border-radius:var(--card-radius-sm,8px); background:var(--black,#101216); color:var(--white,#f5f2ea); font:400 16px/1.45 var(--font-body,'DM Sans',sans-serif); }
@@ -80,9 +79,7 @@
 .alex-builder-status { margin:0; font-size:.78rem; line-height:1.45; color:var(--silver,#bdb8ad); overflow-wrap:anywhere; }
 .alex-builder-footer-actions,.alex-builder-inline-actions { display:flex; align-items:center; gap:10px; }
 .alex-builder-footer-actions { flex:none; }
-.alex-builder-error { max-height:150px; overflow-y:auto; padding:10px 12px; color:var(--bad,#ef8f8f); border-left:2px solid currentColor; }
-.alex-builder-error p { margin:0; font-size:.8rem; line-height:1.5; overflow-wrap:anywhere; }
-.alex-builder-error .alex-builder-button { margin-top:8px; }
+.alex-builder-error { max-height:150px; overflow-y:auto; padding-left:10px; margin:0; font-size:.875rem; line-height:1.45; overflow-wrap:anywhere; color:var(--white,#f5f2ea); border-left:3px solid var(--bad,#ef8f8f); }
 .alex-builder-tabs { display:none; }
 .alex-builder-discard { flex:none; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:10px 24px; border-bottom:1px solid var(--gold,#d4af37); }
 .alex-builder-discard p { margin:0; font-size:.85rem; line-height:1.5; }
@@ -119,21 +116,26 @@
     .alex-builder-visual-fields { grid-template-columns:minmax(0,1fr); }
 }
 .alex-builder-compact .alex-builder-header { padding:8px 16px; align-items:center; }
-.alex-builder-compact .alex-builder-eyebrow { display:none; }
+.alex-builder-compact .alex-builder-eyebrow { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .alex-builder-compact h2 { margin:0; font-size:1.25rem; }
 .alex-builder-compact .alex-builder-tabs { padding:4px 16px; }
 .alex-builder-compact .alex-builder-conversation { padding:10px 16px; }
-.alex-builder-compact .alex-builder-composer { padding:8px 16px; gap:6px; }
+.alex-builder-compact .alex-builder-composer { display:grid; grid-template-columns:minmax(0,1fr) minmax(100px,30%); align-items:end; padding:8px 16px; gap:6px; }
+.alex-builder-compact .alex-builder-composer .alex-builder-button { min-height:48px; padding:5px 8px; }
 .alex-builder-compact .alex-builder-composer textarea { min-height:48px; height:48px; max-height:70px; }
-.alex-builder-compact .alex-builder-composer label { font-size:.7rem; }
+.alex-builder-compact .alex-builder-composer label { grid-column:1/-1; font-size:.7rem; }
 .alex-builder-compact .alex-builder-footer { padding:7px 16px calc(7px + env(safe-area-inset-bottom,0px)); gap:5px; }
 .alex-builder-compact .alex-builder-error { max-height:75px; }
-.alex-builder-tight .alex-builder-status,.alex-builder-tight .alex-builder-composer label { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+.alex-builder-tight .alex-builder-composer label { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+@media(min-width:500px) {
+    .alex-builder-compact .alex-builder-footer { flex-direction:row; align-items:center; gap:12px; }
+    .alex-builder-compact .alex-builder-footer-actions { display:flex; }
+}
 @media(max-height:520px) {
     .alex-builder-overlay { padding:0; }
     .alex-builder { height:100%; border-radius:0; }
     .alex-builder-header { padding:8px 16px; align-items:center; }
-    .alex-builder-eyebrow { display:none; }
+    .alex-builder-eyebrow { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .alex-builder h2 { margin:0; font-size:1.25rem; }
     .alex-builder-tabs { padding:4px 16px; }
     .alex-builder-conversation { padding:10px 16px; }

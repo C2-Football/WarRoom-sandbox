@@ -25,7 +25,7 @@ test('live week uses earned completed scores plus unfinished starter forecasts a
     const read=run();
     assert.equal(read.result,'win'); assert.equal(read.final,false);
     assert.equal(read.headline,'You’re projected to win.');
-    assert.match(read.detail,/35.0–30.0 vs Owner 2 projected finish/);
+    assert.match(read.detail,/35\.00–30\.00 vs Owner 2 projected finish/);
     assert.equal(read.playoff.projected,72); assert.equal(read.playoff.ifLose,31);
     assert.equal(read.finishes['1'],35);
     const loss=run({projections:{c:forecast(1),d:forecast(30)}});
@@ -49,7 +49,7 @@ test('missing forecasts, stale/foreign-week boards, absent rosters, byes and mul
 test('final matchup result replaces a projection only after both sets of starters finish',()=>{
     const read=run({games:[...games.slice(0,1),{...games[1],completed:true}]});
     assert.equal(read.final,true); assert.equal(read.headline,'You won this week.');
-    assert.match(read.detail,/20.0–10.0.*awaiting official results/);
+    assert.match(read.detail,/20\.00–10\.00.*awaiting official results/);
     const unknown=run({games:games.slice(0,1)});assert.equal(unknown.final,false);assert.equal(unknown.result,null);
 });
 
@@ -147,7 +147,7 @@ test('Cup insights use one consistent live-score basis when any forecast is miss
     const liveScores={1:20,2:10,3:0,4:-2};
     const read=cupRun(cup,cup.startWeek,{finishes:{1:900,2:300,3:null,4:900},liveScores});
     assert.match(read.detail,/As scores stand: #1/);assert.equal(read.tone,'good');
-    assert.equal(read.scoreText,'Your score 20.0');
+    assert.equal(read.scoreText,'Your score 20.00');
     assert.doesNotMatch(read.detail,/forecasts|900/);
     const lose=cupRun({...cup,qualifierCount:2},cup.startWeek,{finishes:{},liveScores,rosterId:4});
     assert.equal(lose.tone,'bad');assert.match(lose.detail,/outside the top 2/);
@@ -177,7 +177,7 @@ test('legacy Cup live scores include both teams in the manager’s real Cup pair
     const board={week:6,supported:true,status:'ready',rows:Array.from({length:12},(_,i)=>({roster_id:i+1,points:100-i*10}))};
     const preview=Cup.scorePreview(cup,6,board);
     const read=window.buildLeagueOverviewCup({cup,week:6,rosterId:1,liveScores:preview.scores,name});
-    assert.match(read.scoreText,/Your score 100.0 · Owner 4 70.0/);
+    assert.match(read.scoreText,/Your score 100\.00 · Owner 4 70\.00/);
     assert.match(read.detail,/As scores stand/);assert.equal(read.tone,'good');
     assert.equal(Object.keys(cup.weeks).length,0);
 });
@@ -223,4 +223,22 @@ test('Chop humor distinguishes early risk, late heartbreak and official eliminat
     early.roster.settings.eliminated=2;
     const out=survival(early);assert.equal(out.status,'eliminated');assert.match(out.message,/Better luck next year/);
     late.roster.settings.eliminated=16;assert.match(survival(late).message,/good run.*😢/);
+});
+
+test('decisions use displayed hundredths and wait for a known total on a settled lineup', () => {
+    const [mine, theirs] = board.rows;
+    const base = { ...mine, points: 10.1 }, rival = { ...theirs, points: 30.3, starters: ['b'] };
+    const check = (row, gamesOverride = games) => run({ board: { ...board, rows: [row, rival] }, games: gamesOverride, projections: { c: forecast(20.2) } });
+    assert.equal(check(base).result, 'tie');
+    const finalGames = games.map(game => ({ ...game, completed: true }));
+    for (const override of [{ custom_points: 'bad' }, { status: 'suspended' }, { status: 'postponed' }]) {
+        const report = check({ ...mine, ...override }, finalGames);
+        assert.equal(report.final, false);
+        assert.equal(report.result, null);
+    }
+    const gap = { ...mine, starters: ['a', '0'] };
+    assert.equal(check(gap).final, false);
+    assert.equal(check(gap).result, null);
+    assert.equal(check(gap, finalGames).final, true);
+    assert.equal(run({ board: { ...board, updatedAt: Date.now() - 180000 } }).result, null);
 });

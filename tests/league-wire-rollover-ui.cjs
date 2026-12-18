@@ -48,6 +48,7 @@ function harness(phone = false, rules = false) {
         props.currentLeague.settings = { playoff_week_start: 4, playoff_teams: 1, playoff_seed_type: 0, last_scored_leg: 2 };
     }
     return { history, calendar, scoreCalls, window, render() { cursor = 0; tree = window.WrLeagueWire(props); return tree; }, effects() { while (effects.length) effects.shift()(); },
+        renderEditor(state) { cursor = 0; return window.WrWireBylawsEditor({ league: props.currentLeague, state }); },
         open() { nodes(tree).find(n => ['wr-wire-brand', 'wr-wire-mobile-launch'].includes(n.props.className)).props.onClick(); },
         tick() { [...intervals.values()].forEach(fn => fn()); }, visible() { [...listeners].forEach(fn => fn()); }, owner(value) { owner = value; }, unmount() { slots.forEach(slot => slot?.cleanup?.()); } };
 }
@@ -141,4 +142,43 @@ function harness(phone = false, rules = false) {
     await settle(); withheld(); live.effects(); await settle(); withheld();
     live.unmount();
     console.log('PASS single Wire rollover: early results, independent previews, retained editions, corrections, visibility polling, account isolation and cancellation');
+
+    const editor = harness(false, true);
+    let rejectUpload = false;
+    const submissions = [];
+    editor.window.WrWireBylaws.save = async (league, title, body, category, submission) => {
+        submissions.push({ title, body, category, submission });
+        if (rejectUpload) throw Error('The rules could not be saved. Your draft is ready to retry.');
+    };
+    const render = () => editor.renderEditor({ status: 'error', docs: [], error: 'League documents could not load.' });
+    const control = type => nodes(render()).find(n => n.type === type);
+    const edit = (type, value) => control(type).props.onChange({ target: { value } });
+    const save = async () => { control('form').props.onSubmit({ preventDefault() {} }); await settle(); };
+    edit('textarea', 'The first document.'); await save();
+    assert.match(text(render()), /Source imported/);
+    edit('select', 'general');
+    assert.doesNotMatch(text(render()), /Source imported/);
+    assert.match(text(render()), /latest edition/);
+    edit('textarea', 'First note.'); await save();
+    assert.match(text(render()), /Source imported/);
+    edit('input', 'Next note');
+    assert.doesNotMatch(text(render()), /Source imported/);
+    edit('textarea', 'Second note.'); await save();
+    assert.match(text(render()), /Source imported/);
+    edit('textarea', 'A final ruling.');
+    assert.doesNotMatch(text(render()), /Source imported/);
+    edit('select', 'playoff_ruling');
+    rejectUpload = true; await save();
+    assert.match(text(render()), /draft is ready to retry/);
+    edit('input', 'Provisional');
+    assert.doesNotMatch(text(render()), /draft is ready to retry/);
+    assert.equal(control('textarea').props.value, 'A final ruling.');
+    assert.match(text(render()), /takes precedence/);
+    assert.match(text(render()), /League documents could not load/);
+    edit('input', ''); rejectUpload = false; await save();
+    assert.equal(submissions.at(-1).submission, submissions.at(-2).submission, 'returning to a failed draft preserves its retry identity');
+    assert.equal(submissions.at(-1).category, 'playoff_ruling');
+    assert.match(text(render()), /Source imported/);
+    editor.unmount();
+    console.log('PASS Wire editing clears superseded import notices while keeping warnings and failed draft retry identity');
 })().catch(error => { console.error(error); process.exitCode = 1; });

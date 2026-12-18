@@ -10,7 +10,7 @@ const { chromium, webkit } = require('@playwright/test');
 const { installReadOnlyRoutes } = require('./helpers/browser-readonly.cjs');
 const { createLeagueSkinFixture } = require('./helpers/league-skin-fixture.cjs');
 const root = path.resolve(__dirname, '..');
-const output = path.join(root, 'output/playwright/lens-generative');
+const output = path.resolve(process.env.GENERATIVE_OUTPUT || path.join(root, 'output/playwright/lens-generative'));
 const leagueId = '1312100327931019264', otherId = '1312100327931019265';
 const account = '10000000-0000-4000-8000-000000000019', username = 'generative-lens-fixture';
 const sizes = [{ width: 320, height: 700 }, { width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1024, height: 900 }, { width: 1440, height: 1000 }];
@@ -150,8 +150,9 @@ async function run() {
                 const entry = new URL(serving.url); entry.searchParams.set('dev', 'true'); entry.searchParams.set('user', username); entry.hash = 'league=' + leagueId + '&tab=lenses';
                 await page.goto(entry.href, { waitUntil: 'domcontentloaded' }); await workspace().waitFor({ timeout: 60000 });
                 await click(workspace().getByRole('button', { name: 'Build with Alex', exact: true }));
+                assert.equal(await workspace().getByLabel('Lens name', { exact: true }).getAttribute('placeholder'), null);
                 await workspace().getByLabel('Lens name', { exact: true }).fill('Trade target research'); await click(workspace().getByRole('button', { name: 'Create lens', exact: true })); await dialog().waitFor();
-                await tab('Preview'); await dialog().getByRole('heading', { name: 'Your blank canvas', exact: true }).waitFor();
+                await tab('Preview'); await dialog().getByRole('heading', { name: 'No sections yet', exact: true }).waitFor();
                 assert.equal(await dialog().locator('[data-lens-composition], [data-widget-key]').count(), 0); await scrollLock();
                 await submit('List all the best players from bad teams I could target in a trade.');
                 await dialog().getByRole('heading', { name: 'Trade targets from losing teams', exact: true }).waitFor({ timeout: 30000 });
@@ -165,7 +166,13 @@ async function run() {
                 await visualsOnly(dialog());
                 await fit('Generated preview'); await scrollLock();
                 const details = dialog().locator('[data-lens-block="players"] .lens-composition-row-details details').first();
-                if (await details.isVisible()) { await click(details.locator('summary')); assert.equal(await details.getAttribute('open'), ''); }
+                if (await details.isVisible()) {
+                    await click(details.locator('summary'));
+                    assert.equal(await details.getAttribute('open'), '');
+                    const fields = await details.locator('dt').allTextContents();
+                    assert(fields.some(label => label.includes('Position rank')) && fields.includes('Reported age (years)'), 'Keep supplemental evidence with units');
+                    assert(!fields.some(label => ['Player','Position','Fantasy team','Team record','Points per game','Scoped DHQ dynasty value'].includes(label)), 'Expanded details omit every field already in the row');
+                }
                 else { const evidence = dialog().locator('.lens-composition-evidence').first(); await click(evidence.locator('summary')); assert.equal(await evidence.getAttribute('open'), ''); }
                 const research = dialog().locator('.lens-composition-research'); await click(research.locator('summary')); assert.equal(await research.getAttribute('open'), '');
                 const source = research.locator('a[data-lens-source]').first();

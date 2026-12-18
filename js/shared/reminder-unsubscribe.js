@@ -43,7 +43,7 @@
             if (!response.ok || result?.ok !== true || result?.unsubscribed !== true) throw new Error('Unconfirmed unsubscribe');
             token = null;
             title.textContent = 'Email reminders stopped';
-            description.textContent = 'Your dashboard email reminders are paused. You can reconnect email reminders in Dynasty HQ whenever you like.';
+            description.textContent = 'You can reconnect email in Dynasty HQ.';
             button.hidden = true;
             status.textContent = 'Your account and saved views are unchanged.';
         } catch (_) {

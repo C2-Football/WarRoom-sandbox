@@ -107,7 +107,10 @@
     .league-sports-fixture { grid-area: 1 / 1; }
     .league-sports-activity { grid-area: 1 / 2; }
     .league-sports-overview .mc-overview { grid-column: 1 / -1; }
-    .league-sports-overview .mc-league-overview { grid-template-columns: minmax(0,1fr) minmax(0,1.55fr); }
+    .league-sports-overview .mc-league-overview { grid-template-columns: minmax(0,1.55fr) minmax(225px,1fr); }
+    .league-sports-week-field { grid-area: 1 / 1; }
+    .league-sports-week-team { grid-area: 1 / 2; }
+    .league-sports-week-field:only-child { grid-column: 1 / -1; }
 }
 .league-sports-records { width: 100%; border-collapse: collapse; font-size: .875rem; color: var(--ov-ink); }
 .league-sports-records th { text-align: start; }
@@ -119,6 +122,11 @@
 .league-sports-overview .league-sports-fixture .league-sports-fixture-foot button { background: #d0e3ff; color: #13253a; }
 .league-sports-week-team, .league-sports-week-field { display: grid; align-content: start; gap: 12px; min-width: 0; }
 .league-sports-week-field .lls { min-width: 0; }
+@container (max-width: 609px) {
+    .league-sports-week-team:not(:has([data-lineup-alert],.mc-chop-insight)) + .league-sports-week-field { order: -1; }
+}
+.league-sports-overview .mc-overview-summary:has(> span:nth-child(2):last-child) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+
 
 .sl-competition .lct-profile-link {
     display: inline-block; min-height: 44px; max-width: 100%; padding: 3px 0;
@@ -129,11 +137,12 @@
 .sl-competition .lct-profile-link:focus-visible { outline: 2px solid #bad7ff; outline-offset: 2px; }
 
 .league-sports-finished:empty { display: none; }
-.league-sports-finished { margin: 12px 0 8px; border-top: 1px solid var(--ov-line); padding-top: 12px; }
+.league-sports-finished { margin: 8px 0 0; border-top: 1px solid var(--ov-line); }
 .league-sports-finished :is(.mc-form-columns,li) {
     display: grid; grid-template-columns: minmax(0,1fr) repeat(3,minmax(4.2ch,auto)); gap: 10px; align-items: baseline;
     font-variant-numeric: tabular-nums;
 }
+.league-sports-finished [data-scores-only] :is(.mc-form-columns,li) { grid-template-columns: minmax(0,1fr) auto; }
 .league-sports-finished .mc-form-columns { font-size: .8125rem; font-weight: 600; color: var(--ov-muted); }
 .league-sports-finished .mc-form-columns > :first-child { color: var(--ov-ink); font-size: .9375rem; }
 .league-sports-finished :is(.mc-form-columns,li) > :not(:first-child) { text-align: end; white-space: nowrap; }
@@ -143,7 +152,7 @@
 .league-sports-finished .mc-form-name small { display: inline; margin-inline-start: .45em; font-size: .75rem; color: var(--ov-muted); font-weight: 500; }
 .league-sports-finished [data-trend="above"] .mc-form-delta { color: #97e1b5; }
 .league-sports-finished [data-trend="below"] .mc-form-delta { color: #ffada9; }
-.league-sports-finished summary { min-height: 44px; align-content: center; color: var(--ov-accent); font-size: .8125rem; }
+.league-sports-finished summary { min-height: 44px; align-content: center; color: var(--ov-accent); font-size: .9rem; font-weight: 600; cursor: pointer; }
 
 /* Championship draw occupies the weekly scorecard, including in split view. */
 .league-sports-fixture.sports-postseason {

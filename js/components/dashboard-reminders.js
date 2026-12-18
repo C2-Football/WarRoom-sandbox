@@ -13,7 +13,9 @@
         const [busy, setBusy] = React.useState(false);
         const [message, setMessage] = React.useState('');
         const [error, setError] = React.useState('');
-        const [readFailed, setReadFailed] = React.useState(false);
+        const [feedbackFor, setFeedbackFor] = React.useState('');
+        const feedbackRef = React.useRef(null);
+        const [readFailed, setReadFailed] = React.useState('');
         const [emailCode, setEmailCode] = React.useState('');
         const sequence = React.useRef(0);
         const request = React.useRef(null);
@@ -35,12 +37,16 @@
         React.useEffect(() => {
             sequence.current++;
             request.current?.abort();
-            setEditing(null); setService(null); setEmailCode(''); setMessage(''); setError(''); setBusy(false); setReadFailed(false);
+            setEditing(null); setService(null); setEmailCode(''); setMessage(''); setError(''); setBusy(false); setReadFailed('');
             try { setSaved(api.read(scope)); } catch (failure) {
-                setSaved({ revision: 0, reminders: [] }); setError(failure.message); setReadFailed(true);
+                setSaved({ revision: 0, reminders: [] }); setReadFailed(failure.message || 'Saved reminder drafts could not be read.');
             }
             return () => { sequence.current++; request.current?.abort(); };
         }, [scope, leagueId]);
+
+        React.useEffect(() => {
+            if (expanded && (error || message)) feedbackRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+        }, [error, message, expanded, feedbackFor]);
 
         async function checkDelivery() {
             if (busy) return;
@@ -69,6 +75,7 @@
         function save(event) {
             event.preventDefault();
             if (!editing || busy || readFailed) return;
+            setFeedbackFor('draft'); setMessage('');
             if (!selectedView) { setError('Choose a view currently in your dashboard preview.'); return; }
             try {
                 setSaved(api.saveDraft(scope, editing, saved.revision));
@@ -77,6 +84,7 @@
         }
 
         function remove(draft) {
+            setFeedbackFor('schedule:' + draft.id); setMessage('');
             try {
                 setSaved(api.removeDraft(scope, draft.id, saved.revision));
                 if (editing?.id === draft.id) setEditing(null);
@@ -86,6 +94,7 @@
 
         async function changeDelivery(draft, action) {
             if (busy) return;
+            setFeedbackFor('schedule:' + draft.id);
             const current = ++sequence.current, startedScope = scope;
             const controller = new window.AbortController();
             request.current?.abort(); request.current = controller;
@@ -112,6 +121,7 @@
 
         async function channelChange(action) {
             if (busy) return;
+            setFeedbackFor(action.startsWith('email-') ? 'email' : 'push');
             const current = ++sequence.current, startedScope = scope;
             const controller = new window.AbortController();
             request.current?.abort(); request.current = controller;
@@ -151,6 +161,7 @@
 
         function connectPush() {
             if (busy) return;
+            setFeedbackFor('push');
             const current = ++sequence.current, startedScope = scope;
             const controller = new window.AbortController();
             request.current?.abort(); request.current = controller;
@@ -173,6 +184,13 @@
         const support = api.pushSupport();
         const email = service?.channels?.email;
         const push = service?.channels?.push;
+        // A fresh service check can remove a channel or a schedule. In that
+        // case the retry control owns the notice instead of a missing row.
+        const destination = feedbackFor === 'draft' || records.some(row => 'schedule:' + row.id === feedbackFor)
+            || (service?.status === 'ready' && (feedbackFor === 'email' || feedbackFor === 'push')) ? feedbackFor : 'service';
+        const feedback = where => where === destination && (error || message)
+            ? <p ref={feedbackRef} className={error ? 'dashboard-reminders-error' : 'dashboard-reminders-note'} role={error ? 'alert' : 'status'}>{error || message}</p>
+            : null;
         const zones = [...new Set([api.timezone(), 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London', 'Europe/Paris', 'Asia/Kolkata', 'Asia/Tokyo', 'Australia/Sydney', 'UTC'])];
         const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
         return <section className="dashboard-reminders" aria-labelledby={id + '-title'}>
@@ -181,10 +199,12 @@
                 <span aria-hidden="true">{expanded ? '−' : '+'}</span>
             </button>
             {expanded && <div id={id + '-body'} className="dashboard-reminders-body">
+                {readFailed && <p className="dashboard-reminders-error" role="alert">{readFailed}</p>}
                 <div className="dashboard-reminders-service" aria-busy={busy}>
-                    {!busy && !error && service?.status === 'unavailable' && <strong role="status">{service.reason || 'Delivery not connected'}</strong>}
+                    {!busy && !error && service?.status === 'unavailable' && <strong role="status">{readFailed ? 'Delivery status unavailable.' : service.reason || 'Delivery not connected'}</strong>}
                     <button type="button" className="alex-builder-button" disabled={busy} onClick={checkDelivery}>{busy ? 'Checking…' : 'Check delivery status'}</button>
                 </div>
+                {feedback('service')}
                 {service?.status === 'ready' && <div className="dashboard-reminders-channels">
                     <div className="dashboard-reminders-channel">
                         <h4>Email reminders</h4>
@@ -202,6 +222,7 @@
                             </form>}
                         </>}
                         {email?.optedIn && <button type="button" className="alex-builder-button" disabled={busy} onClick={() => channelChange('email-disable')}>Turn off email reminders</button>}
+                        {feedback('email')}
                     </div>
                     <div className="dashboard-reminders-channel">
                         <h4>Push on this device</h4>
@@ -211,6 +232,7 @@
                         {push?.available && support.supported && !push?.subscriptionReady && <button type="button" className="alex-builder-button" disabled={busy || !push.vapidPublicKey} onClick={connectPush}>Connect push on this device</button>}
                         {push?.subscriptionReady && <button type="button" className="alex-builder-button" disabled={busy} onClick={() => channelChange('push-unsubscribe')}>Disconnect push on this device</button>}
                         {push?.available && support.supported && !push?.subscriptionReady && <p className="dashboard-reminders-note">Your browser will ask for permission. Only reminders you enable will be sent.</p>}
+                        {feedback('push')}
                     </div>
                 </div>}
                 {!!records.length && <ul className="dashboard-reminders-list">
@@ -229,15 +251,16 @@
                             {!viewExists && <p>This view is not in the current preview. Restore it before enabling this draft.</p>}
                             {viewExists && !persisted && <p>Save your lens before enabling this reminder.</p>}
                             <div className="dashboard-reminders-actions">
-                                <button type="button" className="alex-builder-button" disabled={busy || readFailed} onClick={() => { setEditing(JSON.parse(JSON.stringify(draft))); setError(''); setMessage(''); }}>Edit draft</button>
+                                <button type="button" className="alex-builder-button" disabled={busy || !!readFailed} onClick={() => { setEditing(JSON.parse(JSON.stringify(draft))); setError(''); setMessage(''); }}>Edit draft</button>
                                 {available && <button type="button" className="alex-builder-button alex-builder-primary" disabled={busy || !persisted} onClick={() => changeDelivery(draft, 'enable')}>{active ? 'Update schedule' : 'Enable reminder'}</button>}
                                 {active && <button type="button" className="alex-builder-button" disabled={busy} onClick={() => changeDelivery(draft, 'pause')}>Pause reminder</button>}
-                                {local && <button type="button" className="alex-builder-button" disabled={busy || readFailed || active} title={active ? 'Pause delivery before removing this draft.' : undefined} onClick={() => remove(draft)}>Remove draft</button>}
+                                {local && <button type="button" className="alex-builder-button" disabled={busy || !!readFailed || active} title={active ? 'Pause delivery before removing this draft.' : undefined} onClick={() => remove(draft)}>Remove draft</button>}
                             </div>
+                            {feedback('schedule:' + draft.id)}
                         </li>;
                     })}
                 </ul>}
-                {!editing && <button type="button" className="alex-builder-button" disabled={busy || readFailed || !viewOptions.length || saved.reminders.length >= 24} onClick={startDraft}>Add reminder draft</button>}
+                {!editing && <button type="button" className="alex-builder-button" disabled={busy || !!readFailed || !viewOptions.length || saved.reminders.length >= 24} onClick={startDraft}>Add reminder draft</button>}
                 {!viewOptions.length && <p className="dashboard-reminders-note">A custom view is required.</p>}
                 {editing && <form className="dashboard-reminders-form" onSubmit={save}>
                     <label htmlFor={id + '-view'}>View<select id={id + '-view'} aria-label="Reminder view" value={editing.viewId} onChange={event => {
@@ -256,10 +279,9 @@
                     <label htmlFor={id + '-zone'}>Time zone<input id={id + '-zone'} aria-label="Time zone" list={id + '-zones'} value={editing.schedule.timeZone} placeholder="America/Chicago" autoComplete="off" onChange={event => changeSchedule('timeZone', event.target.value)} required /><datalist id={id + '-zones'}>{zones.map(zone => <option key={zone} value={zone} />)}</datalist></label>
                     <p className="dashboard-reminders-note">Drafts stay in this browser until enabled. Reminders run on schedule, regardless of score or injury changes.</p>
                     {!!selectedView && !viewIsSaved(editing.viewId) && <p className="dashboard-reminders-note">Save the lens before enabling this reminder.</p>}
-                    <div className="dashboard-reminders-actions"><button type="submit" className="alex-builder-button alex-builder-primary" disabled={busy || readFailed}>Save reminder draft</button><button type="button" className="alex-builder-button" disabled={busy} onClick={() => setEditing(null)}>Cancel</button></div>
+                    <div className="dashboard-reminders-actions"><button type="submit" className="alex-builder-button alex-builder-primary" disabled={busy || !!readFailed}>Save reminder draft</button><button type="button" className="alex-builder-button" disabled={busy} onClick={() => { setEditing(null); setError(''); }}>Cancel</button></div>
                 </form>}
-                {error && <p className="dashboard-reminders-error" role="alert">{error}</p>}
-                {message && <p className="dashboard-reminders-note" role="status">{message}</p>}
+                {feedback('draft')}
             </div>}
         </section>;
     }

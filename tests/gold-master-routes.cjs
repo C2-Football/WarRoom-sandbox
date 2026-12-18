@@ -30,6 +30,15 @@ test('matchups use the selected league, season and two distinct teams', () => {
         assert.equal(decode(invalid), undefined);
     }
 });
+test('Game Day remembers review weeks separately from rival pairs and lineup plans', () => {
+    for (const week of [1, 13, 18]) {
+        assert.deepEqual(roundTrip('lineup', { view: 'matchup', week, scope: 'private' }).context, {view: 'matchup', week});
+        assert.deepEqual(roundTrip('lineup', { week }).context, { week });
+    }
+    assert.deepEqual(roundTrip('lineup', { view: 'matchup', week: 19 }).context, { view: 'matchup' });
+    assert.equal(roundTrip('lineup', { week: 0 }).context, undefined);
+    assert.deepEqual(roundTrip('lineup', { view: 'odds' }).context, { view:'odds' });
+});
 test('legacy destinations and supported subviews round-trip across shell and bookmarks', () => {
     assert.equal(routes.parse('', '?leagueId=' + id + '&tab=brief', 'lenses').tab, 'dashboard');
     assert.equal(routes.parse('#league=' + id + '&tab=watchlist', '?league=other', 'lenses').tab, 'targets');

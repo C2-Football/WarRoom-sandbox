@@ -10,11 +10,18 @@ function fixture() {
         useState(initial) {const i=cursor++; if (!(i in hooks)) hooks[i]=initial; return [hooks[i],value=>hooks[i]=typeof value==='function'?value(hooks[i]):value];}, useEffect(fn){effects.push(fn);} };
     const window = { App: { PlayoffOdds:require('../js/shared/playoff-odds'), LeagueLiveScores:{currentWeek:()=>week}, NFLByes:{weekForPlayer:p=>p.testBye}, NflContext:{} }, S:{nflState:{season:2026}}, dispatchEvent:event=>events.push(event) };
     const context = vm.createContext({window,React,ReactDOM:{createPortal:(child,target)=>({type:'portal',props:{target},children:[child]})},console,document:{visibilityState:'visible',addEventListener(){},removeEventListener(){}}, setInterval:()=>1,clearInterval(){}, CustomEvent:class {constructor(type,options){this.type=type;this.detail=options.detail;}}});
+    vm.runInContext(fs.readFileSync('js/shared/league-live-scores.js','utf8'),context);
+    window.App.LeagueLiveScores.currentWeek = () => week;
+    window.S.nflState.week = week;
     vm.runInContext(Babel.transform(source,{presets:['react']}).code,context);
     const league = {league_id:'l1',season:2026,roster_positions:['QB','WR','FLEX','BN','IR']};
     const players = {a:{full_name:'Healthy Starter',position:'QB',team:'KC'}, b:{full_name:'Bye Receiver',position:'WR',team:'BUF',testBye:6}, c:{full_name:'Listed Out',position:'RB',team:'NYJ',injury_status:'Out'}};
     const props={currentLeague:league,myRoster:{roster_id:1,starters:['a','b','c']},playersData:players,setActiveTab:tab=>events.push(tab)};
-    return {window,events,effects,hooks,props,setWeek:value=>week=value,read:extra=>window.buildLeagueOverviewDecision({league,roster:props.myRoster,playersData:players,week:6,now:Date.parse('2026-10-07T12:00:00Z'),...extra}),render(){cursor=0;effects.length=0;return window.LeagueOverviewDecisions(props);}};
+    return {window,events,effects,hooks,props,setWeek:value=>window.S.nflState.week=week=value,read:extra=>window.buildLeagueOverviewDecision({league,roster:props.myRoster,playersData:players,week:6,now:Date.parse('2026-10-07T12:00:00Z'),...extra}),render(){cursor=0;effects.length=0;const starters = props.myRoster?.starters;
+        if (props.scoreBoard || !starters) return window.LeagueOverviewDecisions(props);
+        const row = { roster_id: 1, ...props.myRoster };
+        return window.LeagueOverviewDecisions({ ...props, currentLeague: { ...props.currentLeague, roster_positions: league.roster_positions.slice(0,starters.length) },
+            myRoster: row, scoreBoard: { week, supported: true, status:'ready', rows: [row] } });}};
 }
 const walk = node => node && typeof node==='object' ? [node,...(node.children||[]).flat(Infinity).flatMap(walk)] : [];
 const text = node => node == null || typeof node==='boolean' ? '' : typeof node==='object' ? (node.children||[]).flat(Infinity).map(text).join('') : String(node);
@@ -105,7 +112,7 @@ test('live overview switches from lineup preparation to the personal week outloo
     const h=fixture(); h.props.myRoster={starters:['a']}; h.render();
     h.hooks[0]={key:'l1|2026|6',status:'ready',games:[{home:'KC',away:'NYJ',state:'live'}],now:Date.now()};
     const tree=h.render();
-    assert.match(text(tree),/Live week/);
+    assert(walk(tree).some(n=>n.props.className==='mc-live-week'));
     assert.doesNotMatch(text(tree),/matchup forecast|Game Day →/);
     assert.doesNotMatch(text(tree),/Replace|Explore waivers|Your next kickoff/);
 });
@@ -191,8 +198,9 @@ test('Alex flags finished-game deviations and streaks for the manager’s curren
         opponent: player('Opponent Standout'), dropped: player('Former Player'), ordinary: player('Ordinary Game'),
     };
     h.props.myRoster = { roster_id: '1', starters: ['hot', 'steadyCold'], players: ['hot', 'cold', 'dnp', 'steadyCold', 'live', 'newcomer', 'ordinary'] };
+    h.props.currentLeague.roster_positions=['QB','WR','BN'];
     h.props.scoreBoard = { supported: true, status: 'ready', week: 6, rows: [
-        { roster_id: 1, players_points: { hot: 27, cold: 0, dnp: 0, steadyCold: 9, live: 35, newcomer: 35, dropped: 60, ordinary: 11 } },
+        { roster_id: 1, starters: ['hot','steadyCold'], players_points: { hot: 27, cold: 0, dnp: 0, steadyCold: 9, live: 35, newcomer: 35, dropped: 60, ordinary: 11 } },
         { roster_id: 2, players_points: { hot: 47, opponent: 55 } },
     ] };
     const games = {
@@ -216,8 +224,8 @@ test('Alex flags finished-game deviations and streaks for the manager’s curren
     assert.match(text(standouts), /New Starter/);
     assert.match(text(standouts), /Ordinary Game/);
     assert.match(text(standouts), /2 more player results/);
-    assert.match(text(standouts), /Hot Receiver27.08.0\+19.0/);
-    assert.match(text(standouts), /Cold Runner0.018.0−18.0/);
+    assert.match(text(standouts), /Hot Receiver27\.008\.0\+19\.00/);
+    assert.match(text(standouts), /Cold Runner0\.0018\.0−18\.00/);
     assert.match(text(standouts), /Steady Cold.*−2.2/, 'A sustained streak can qualify without a big single-game swing');
     assert.doesNotMatch(text(standouts), /prior games|straight|Bench|Starter ·/);
     assert(walk(standouts).some(n => n.props?.['aria-label'] === 'Cold Runner, bench'), 'Bench players remain identified accessibly');
@@ -235,7 +243,7 @@ test('Alex flags finished-game deviations and streaks for the manager’s curren
     assert.match(text(portals[0]), /Cold RunnerBench0.0/);
     assert.doesNotMatch(text(portals[0]), /Still Playing|Did Not Play|Former Player/);
     assert.equal(walk(integrated).filter(n => n.props?.className === 'mc-overview-form').length, 1);
-    assert.match(text(integrated), /remaining starters|kickoff|Game Day/i);
+    assert.doesNotMatch(text(integrated), /remaining starters|kickoff|Game Day/i, 'No further lineup action when every submitted starter has finished');
     delete h.props.finishedPlayersTarget;
     const roster = h.props.myRoster;
     h.props.myRoster = null;
@@ -256,7 +264,8 @@ test('live Alex panel renders the personal matchup, win/loss playoff impact and 
     const h=fixture();
     Object.assign(h.props.currentLeague.settings={}, {playoff_teams:4,playoff_week_start:15});
     h.props.myRoster={roster_id:1,players:['a'],starters:['a']};
-    h.props.scoreBoard={supported:true,week:6,status:'ready',rows:[{roster_id:1,matchup_id:1,forecast:125},{roster_id:2,matchup_id:1,forecast:115}]};
+    h.props.currentLeague.roster_positions=['QB','BN'];
+    h.props.scoreBoard={supported:true,week:6,status:'ready',rows:[{roster_id:1,matchup_id:1,starters:['a'],forecast:125},{roster_id:2,matchup_id:1,forecast:115}]};
     h.props.odds={status:'ready',sim:{leverage:{week:6,current:50,ifWin:72,ifLose:31}}};
     h.props.getOwnerName=()=> 'The opponent';
     h.window.App.LeagueLiveScores.projectedFinish=row=>row.forecast;
@@ -387,7 +396,8 @@ test('global Alex topics filter live content and Ask Alex evidence together',()=
     h.window.WR={AlexSettings:{isTopicEnabled:topic=>!disabled.has(topic)}};
     h.props.currentLeague.settings={playoff_teams:4,playoff_week_start:15};
     h.props.myRoster={roster_id:1,players:['a'],starters:['a']};
-    h.props.scoreBoard={supported:true,week:6,status:'ready',rows:[{roster_id:1,matchup_id:1,forecast:125,players_points:{a:30}},{roster_id:2,matchup_id:1,forecast:115}]};
+    h.props.currentLeague.roster_positions=['QB','BN'];
+    h.props.scoreBoard={supported:true,week:6,status:'ready',rows:[{roster_id:1,matchup_id:1,starters:['a'],forecast:125,players_points:{a:30}},{roster_id:2,matchup_id:1,forecast:115}]};
     h.props.odds={status:'ready',sim:{leverage:{week:6,current:50,ifWin:72,ifLose:31}}};
     h.window.App.LeagueLiveScores.projectedFinish=row=>row.forecast;
     h.window.App.WeeklyProj={weeklyPointsScope:()=> 'l1-scoring',weeklyHistory:()=>[{week:1,pts:10},{week:2,pts:10},{week:3,pts:10}]};
@@ -427,7 +437,7 @@ test('a schedule outage after kickoff retains live-week mode and withholds the f
     const h=fixture();h.window.App.NflContext.loadScoreboard=async()=>{throw Error('offline');};
     h.render();h.hooks[0]={key:'l1|2026|6',status:'ready',games:[{home:'KC',away:'LV',completed:true}],now:Date.now()};
     h.render();const cleanup=h.effects[0]();await new Promise(setImmediate);
-    const tree=h.render();assert.match(text(tree),/Live week/);assert.doesNotMatch(text(tree),/forecast|Game Day →/);
+    const tree=h.render();assert(walk(tree).some(n=>n.props.className==='mc-live-week'));assert.doesNotMatch(text(tree),/forecast|Game Day →/);
     assert.doesNotMatch(text(tree),/Replace|Explore waivers|You’re projected to win/);
     cleanup();
 });

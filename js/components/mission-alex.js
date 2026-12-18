@@ -13,7 +13,7 @@
         if (!account && !league._mfl && !league._espn && !['mfl', 'espn'].includes(root.S?.platform)) account = props.sleeperUserId || null;
         const leagueId = String(league.league_id || league.id || '');
         const spectator = root.App?.Chopped?.spectator?.(league, props.myRoster);
-        return { key: JSON.stringify([account, leagueId, league.season || '', spectator?.week || null]), leagueId,
+        return { key: JSON.stringify([account, leagueId, league.season || '', props.myRoster?.roster_id ?? null, spectator?.week || null]), leagueId,
             storageKey: account && leagueId ? 'wr-mission-alex-feedback-v1:' + [account, leagueId, league.season || ''].map(encodeURIComponent).join(':') : null };
     }
     function cleanFeedback(raw) {
@@ -27,10 +27,13 @@
         const league = props.currentLeague || {}, roster = props.myRoster;
         const spectator = root.App?.Chopped?.spectator?.(league, roster);
         if (spectator) return spectator.label + '. Spectator only.';
-        const starters = new Set((roster?.starters || []).map(String));
+        const live = root.App?.LeagueLiveScores;
+        const submitted = live?.submittedRoster ? live.submittedRoster(league, roster, props.scoreBoard) : roster;
+        const lineupKnown = Array.isArray(submitted?.starters);
+        const starters = new Set((submitted?.starters || []).filter(id => id && String(id) !== '0').map(String));
         const reserve = new Set((roster?.reserve || []).map(String));
         const taxi = new Set((roster?.taxi || []).map(String));
-        const players = (roster?.players || []).slice(0, 100).map(rawId => {
+        const players = [...new Set([...starters, ...(roster?.players || []).map(String)])].slice(0, 100).map(rawId => {
             const id = String(rawId), p = props.playersData?.[id] || {}, stats = props.statsData?.[id];
             const games = finite(stats?.gp);
             let points = null;
@@ -39,16 +42,17 @@
             }
             return { id, name: p.full_name || [p.first_name, p.last_name].filter(Boolean).join(' ') || 'Unknown player', position: p.position || null, team: p.team || null,
                 age: finite(p.age), listedInjuryStatus: p.injury_status || null,
-                rosterStatus: reserve.has(id) ? 'reserve' : taxi.has(id) ? 'taxi' : starters.has(id) ? 'starter' : 'bench',
+                rosterStatus: starters.has(id) ? 'starter' : reserve.has(id) ? 'reserve' : taxi.has(id) ? 'taxi' : lineupKnown ? 'bench' : 'unknown',
                 loadedStatsGames: games, loadedStatsPPG: points !== null && games > 0 ? Math.round(points / games * 10) / 10 : null };
         });
         const stateLeague = root.S?.currentLeagueId || root.S?.currentLeague?.league_id || root.S?.currentLeague?.id;
         const nfl = String(stateLeague || '') === String(league.league_id || league.id || '') ? root.S?.nflState : null;
         const data = { league: { id: league.league_id || league.id || null, name: league.name || '', season: league.season || null,
             type: league.settings?.type ?? league.type ?? null, status: league.status || null, rosterPositions: league.roster_positions || [], scoring: league.scoring_settings || {} },
-            screen: props.activeTab || 'overview', week: nfl?.display_week ?? nfl?.week ?? null,
-            rosterKnown: !!roster, roster: players, record: roster ? { wins: finite(roster.settings?.wins), losses: finite(roster.settings?.losses), ties: finite(roster.settings?.ties) } : null,
-            limitations: 'Loaded season statistics may lag provider updates; listed injury status is not a verified current report. Weekly projections, lock state, opponent roster, free-agent availability and winning bids are unknown unless supplied in the current question.' };
+            screen: props.activeTab || 'overview', week: live?.currentWeek?.(league) ?? nfl?.display_week ?? nfl?.week ?? null,
+            rosterKnown: !!roster, lineupKnown, roster: players, record: roster ? { wins: finite(roster.settings?.wins), losses: finite(roster.settings?.losses), ties: finite(roster.settings?.ties) } : null,
+            limitations: (lineupKnown ? '' : 'The submitted lineup is unverified. Do not infer starter counts, empty slots, bench status or lineup changes from missing or earlier data. ')
+                + 'Loaded season statistics may lag provider updates. Listed injury status is unverified. Weekly projections, lock state, opponent roster, free-agent availability and winning bids are unknown unless supplied in the current question.' };
         let format = '';
         try { format = root.WR?.AIContext?.buildFormatPreamble?.(league) || ''; } catch (_) { /* basic league data remains */ }
         let strategy = '';
@@ -70,8 +74,9 @@
             + '\nUse rated examples to adjust relevance and level of detail, never to override measured facts. Ratings are saved preferences, not evidence that a model was trained.';
     }
     function createConversation(options) {
-        let alive = true, token = 0, sequence = 0;
-        const state = { open: false, title: 'Ask Alex', draft: '', messages: [], pending: false, error: '', feedback: readFeedback(options.scope.storageKey), notice: '' };
+        let alive = true, token = 0, sequence = 0, controller = null;
+        const state = { open: false, title: 'Ask Alex', draft: '', messages: [], pending: false, error: '', feedback: readFeedback(options.scope.storageKey), deviceRatings: !!options.scope.storageKey, notice: '' };
+        const cancel = () => { token++; controller?.abort(); controller = null; state.pending = false; };
         const current = () => alive && options.isCurrent();
         const emit = () => { if (current()) options.onChange(); };
         const allowed = () => {
@@ -86,8 +91,8 @@
             open(detail = {}) { if (!current()) return; state.open = true; state.error = ''; state.notice = ''; if (detail.title) state.title = cut(detail.title, 100); if (detail.prompt) state.draft = cut(detail.prompt); emit(); },
             close() { state.open = false; emit(); },
             setDraft(value) { state.draft = cut(value); emit(); },
-            clear() { token++; state.messages = []; state.pending = false; state.notice = ''; state.error = ''; state.draft = ''; state.title = 'Ask Alex'; emit(); },
-            dispose() { alive = false; token++; },
+            clear() { cancel(); state.messages = []; state.notice = ''; state.error = ''; state.draft = ''; state.title = 'Ask Alex'; emit(); },
+            dispose() { alive = false; cancel(); },
             async send() {
                 const question = state.draft.trim();
                 if (!current() || !question || state.pending) return;
@@ -96,21 +101,28 @@
                 if (typeof root.dhqAI !== 'function') { state.error = 'Alex is not available yet. Reload the app or check AI settings, then try again.'; emit(); return; }
                 const request = ++token, id = Date.now().toString(36) + '-' + (++sequence);
                 const prior = state.messages.slice(-18).map(x => ({ role: x.role, content: x.content }));
+                controller = root.AbortController ? new root.AbortController() : null;
                 state.messages.push({ id: id + '-user', role: 'user', content: question });
                 state.pending = true; state.error = ''; state.draft = ''; emit();
                 try {
-                    const reply = await root.dhqAI('strategy-analysis', question, options.context(state.feedback), { messages: [...prior, { role: 'user', content: question }] });
+                    // Never render transport metadata globally. Attach it only to the
+                    // answer that passed the same scope, lifetime and content checks.
+                    let attribution = null;
+                    const reply = await root.dhqAI('strategy-analysis', question, options.context(state.feedback), {
+                        messages: [...prior, { role: 'user', content: question }], conversation: true, signal: controller?.signal,
+                        onGrounding: value => { attribution = value; },
+                    });
                     if (!current() || request !== token) return;
                     const answer = typeof reply === 'string' ? reply : reply?.content || reply?.text;
                     if (!answer || typeof answer !== 'string' || !answer.trim()) throw new Error('empty_response');
-                    state.messages.push({ id, role: 'assistant', content: cut(answer, 18000), question });
+                    state.messages.push({ id, role: 'assistant', content: cut(answer, 18000), question, attribution });
                 } catch (_) {
                     if (!current() || request !== token) return;
                     // Keep the question editable and remove only the unanswered turn, so retry is not duplicated.
                     state.messages = state.messages.filter(x => x.id !== id + '-user');
                     if (!state.draft) state.draft = question;
                     state.error = 'Alex could not answer. Your question is ready to retry. Check AI settings if this continues.';
-                } finally { if (current() && request === token) { state.pending = false; emit(); } }
+                } finally { if (current() && request === token) { controller = null; state.pending = false; emit(); } }
             },
             vote(id, vote) {
                 if (!current() || !['up', 'down'].includes(vote)) return;
@@ -120,6 +132,7 @@
                 state.feedback = cleanFeedback([...state.feedback.filter(x => x.id !== id), ...(selected === vote ? [] : [{ id, vote, question: message.question, answer: message.content }])]);
                 let saved = false;
                 try { if (options.scope.storageKey) { root.localStorage.setItem(options.scope.storageKey, JSON.stringify(state.feedback)); saved = true; } } catch (_) { /* keep session preference */ }
+                state.deviceRatings = saved;
                 const removed = selected === vote;
                 state.notice = saved
                     ? (removed ? 'Preference removed.' : 'Preference saved for this league on this device.')
@@ -129,7 +142,7 @@
             forget() {
                 if (!current()) return;
                 state.feedback = [];
-                try { if (options.scope.storageKey) root.localStorage.removeItem(options.scope.storageKey); state.notice = 'Saved response preferences cleared.'; }
+                try { if (options.scope.storageKey) root.localStorage.removeItem(options.scope.storageKey); state.notice = options.scope.storageKey ? 'Saved response preferences cleared.' : 'Response preferences cleared for this visit.'; }
                 catch (_) { state.notice = 'Preferences cleared for this visit. Device storage could not be updated.'; }
                 emit();
             },
@@ -139,7 +152,7 @@
     function WrMissionAlex(props) {
         const React = root.React, h = React.createElement;
         const [, update] = React.useState(0);
-        const propsRef = React.useRef(props); propsRef.current = props;
+        const propsRef = React.useRef(props);
         const scope = scopeFor(props), holder = React.useRef(null);
         if (!holder.current || holder.current.key !== scope.key) {
             holder.current?.conversation.dispose();
@@ -147,6 +160,11 @@
                 context: feedback => buildContext(propsRef.current, feedback), onChange: () => update(n => n + 1) }) };
         }
         const chat = holder.current.conversation, state = chat.state;
+        const spectator = root.App?.Chopped?.spectator?.(props.currentLeague, props.myRoster);
+        const live = root.App?.LeagueLiveScores;
+        const scoreBoard = live?.useScores?.({ league: props.currentLeague, week: live.currentWeek?.(props.currentLeague),
+            enabled: !!(state.open && props.myRoster && !spectator && live.supported?.(props.currentLeague)) });
+        propsRef.current = { ...props, scoreBoard };
         const dialogRef = React.useRef(null);
         React.useEffect(() => {
             const open = event => {
@@ -162,7 +180,10 @@
         // The ref opens newly mounted desktop dialogs, including phone-to-desktop rotation.
         if (!state.open) return null;
         const rated = Object.fromEntries(state.feedback.map(x => [x.id, x.vote]));
-        const spectator = root.App?.Chopped?.spectator?.(props.currentLeague, props.myRoster);
+        const sourceLink = item => h('a', { key: item.url, href: item.url, target: '_blank', rel: 'noopener noreferrer' }, item.title, h('span', { 'aria-hidden': true }, ' ↗'));
+        const sourcesFor = ({ sources, suggestions }) => h('div', { className: 'mc-alex-sources' },
+            sources.length === 1 ? sourceLink(sources[0]) : sources.length > 1 && h('details', null, h('summary', null, sources.length + ' sources'), sources.map(sourceLink)),
+            suggestions && h('iframe', suggestions));
         const body = spectator ? h('div', { className: 'mc-alex' },
             h('h3', null, spectator.label),
             h('button', { type:'button', onClick:() => { chat.close(); props.setActiveTab?.('central'); } }, spectator.action))
@@ -173,6 +194,7 @@
                 state.messages.map(message => h('article', { key: message.id, className: 'mc-alex-message is-' + message.role },
                     h('strong', { className: 'mc-alex-speaker' }, message.role === 'user' ? 'You' : 'Alex'),
                     h('div', { className: 'mc-alex-answer' }, message.content.split('\n').map((line, index) => h('p', { key: index }, line.split(/(\*\*[^*]+\*\*)/g).map((part, i) => /^\*\*[^*]+\*\*$/.test(part) ? h('strong', { key: i }, part.slice(2, -2)) : part)))),
+                    message.attribution && sourcesFor(message.attribution),
                     message.role === 'assistant' && h('div', { className: 'mc-alex-votes' }, h('span', null, 'Useful?'),
                         h('button', { type: 'button', 'aria-label': 'Helpful Alex reply', 'aria-pressed': rated[message.id] === 'up', onClick: () => chat.vote(message.id, 'up') }, '👍'),
                         h('button', { type: 'button', 'aria-label': 'Unhelpful Alex reply', 'aria-pressed': rated[message.id] === 'down', onClick: () => chat.vote(message.id, 'down') }, '👎')))),
@@ -184,7 +206,9 @@
                 h('textarea', { id: 'mc-alex-question', value: state.draft, rows: 3, maxLength: LIMIT, onChange: event => chat.setDraft(event.target.value) }),
                 h('div', { className: 'mc-alex-compose-actions' }, h('a', { href: 'ai-settings.html' }, 'AI settings'),
                     h('button', { type: 'submit', disabled: state.pending || !state.draft.trim() }, 'Send'))),
-            h('details', { className: 'mc-alex-preferences' }, h('summary', null, 'Your Alex preferences'), h('p', null, 'Thumbs help shape future replies in this league. Preferences stay on this device; chat history lasts for this visit. Alex suggests moves for you to review.'),
+            h('details', { className: 'mc-alex-preferences' }, h('summary', null, 'Your Alex preferences'), h('p', null, state.deviceRatings
+                ? 'Ratings stay on this device for this league. Chat history lasts for this visit.'
+                : 'Ratings and chat history last for this visit.'),
                 h('button', { type: 'button', disabled: !state.feedback.length, onClick: () => chat.forget() }, 'Clear response preferences')));
         const desktop = h('dialog', { className: 'mc-alex-dialog', ref: node => { dialogRef.current = node; if (node && !node.open) node.showModal?.(); }, 'aria-label': state.title, onCancel: event => { event.preventDefault(); chat.close(); }, onClick: event => { if (event.target === event.currentTarget) chat.close(); } },
             h('header', null, h('h2', null, state.title), h('button', { type: 'button', 'aria-label': 'Close Alex', onClick: () => chat.close() }, '×')), body);

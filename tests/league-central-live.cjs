@@ -14,6 +14,9 @@ const root = { App: { LeagueLiveScores: { currentWeek: () => 2, useScores: opts 
 let now = Date.parse('2026-10-19T12:00:00Z');
 const context = { window: root, React, console, AbortController, Date: class extends Date { static now() { return now; } } };
 vm.createContext(context);
+const fixtureScores = root.App.LeagueLiveScores;
+vm.runInContext(fs.readFileSync('js/shared/league-live-scores.js', 'utf8'), context);
+Object.assign(root.App.LeagueLiveScores, fixtureScores);
 vm.runInContext(fs.readFileSync('js/shared/league-live-standings.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('js/components/mobile-live-standings.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('js/components/sports-score.js', 'utf8'), context);

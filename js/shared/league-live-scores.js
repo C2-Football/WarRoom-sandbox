@@ -8,7 +8,7 @@
     function supported(league) {
         if (!league || !(league.league_id || league.id)) return false;
         if (league._mfl || league._mflLeagueId || league._espn || league._yahoo) return false;
-        const provider = String(league.platform || league.provider || '').toLowerCase();
+        const provider = String(league._platform || league.platform || league.provider || '').toLowerCase();
         return (!provider || provider === 'sleeper') && !/^(mfl|espn|yahoo|manual|demo)_/.test(String(league.league_id || league.id));
     }
     function currentWeek(league) {
@@ -22,11 +22,60 @@
         }
         return clamp(nfl.display_week || nfl.week || state.currentWeek || league?.settings?.leg || 1);
     }
+    function interrupted(row) {
+        return /^(cancelled|canceled|postponed|suspended)$/i.test(String(row?.status || '').trim());
+    }
+    function freshScores(board) {
+        return !!board && !board.error && ['ready', 'refreshing'].includes(board.status)
+            && (board.updatedAt == null || (Number.isFinite(board.updatedAt) && Date.now() - board.updatedAt <= INTERVAL * 3));
+    }
     function rosterPoints(row) {
-        if (/^(cancelled|canceled|postponed|suspended)$/i.test(row?.status)) return null;
+        if (interrupted(row)) return null;
         // An explicit replacement is the scored result, including zero and
         // penalties. A malformed replacement cannot verify the original score.
         return number(row?.custom_points ?? row?.points);
+    }
+    // A shared identifier is not enough for head-to-head scoring. Byes, missing
+    // opponents, duplicate rosters and multi-team groups have no unique pair.
+    function pairFor(rows, rosterId) {
+        if (!Array.isArray(rows) || rosterId == null) return null;
+        const byId = id => rows.filter(row => row?.roster_id != null && String(row.roster_id) === String(id));
+        const matches = byId(rosterId);
+        const mine = matches[0];
+        if (matches.length !== 1 || mine.matchup_id == null || !String(mine.matchup_id).trim()) return null;
+        const group = rows.filter(row => row?.matchup_id != null && String(row.matchup_id) === String(mine.matchup_id));
+        if (group.length !== 2) return null;
+        const opponent = group.find(row => row !== mine);
+        return opponent?.roster_id != null && byId(opponent.roster_id).length === 1 ? { mine, opponent } : null;
+    }
+    const inactive = new Set(['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'RES', 'RESERVE']);
+    function starterSlots(league) {
+        return (league?.roster_positions || []).filter(slot => !inactive.has(String(slot).trim().toUpperCase()));
+    }
+    function submittedLineup(row, league) {
+        const starters = row?.starters;
+        if (!Array.isArray(starters) || !starters.length) return null;
+        const expected = starterSlots(league).length;
+        if (expected && starters.length !== expected) return null;
+        const seen = new Set();
+        for (const raw of starters) {
+            if (raw == null || !['number','string'].includes(typeof raw) || !String(raw).trim()) return null;
+            const id = String(raw).trim();
+            if (id === '0') continue;
+            if (seen.has(id)) return null;
+            seen.add(id);
+        }
+        return starters.map(item => String(item).trim());
+    }
+    // Only the week's submitted lineup can support a lineup decision. An
+    // unsupported league keeps its native roster. A failed feed cannot.
+    function submittedRoster(league, roster, board) {
+        if (roster?.roster_id == null) return null;
+        if (!supported(league)) return roster;
+        if (!board?.supported || Number(board.week) !== currentWeek(league) || !freshScores(board) || !Array.isArray(board.rows)) return null;
+        const rows = board.rows.filter(row => String(row?.roster_id) === String(roster.roster_id));
+        const starters = rows.length === 1 && !interrupted(rows[0]) && submittedLineup(rows[0], league);
+        return starters ? { ...roster, starters } : null;
     }
     // Sleeper has separate team-defense and individual defensive weights.
     // The shared calculator also accepts older stat aliases. Don't let it
@@ -97,18 +146,26 @@
     function playerPoints(row, pid) {
         return number(row?.players_points?.[String(pid)]);
     }
+    const aliases = { WSH: 'WAS', JAC: 'JAX', LA: 'LAR', AZ: 'ARI', OAK: 'LV', SD: 'LAC' };
+    function teamCode(team) {
+        const code = String(team || '').trim().toUpperCase();
+        return aliases[code] || code;
+    }
+    function playerGame(games, player) {
+        const team = teamCode(player?.team);
+        return team ? games?.find(game => teamCode(game.home) === team || teamCode(game.away) === team) : undefined;
+    }
     function starterProgress(row, playersData, games, league, week) {
         const App = root.App;
-        const starters = row?.starters || [];
+        const starters = submittedLineup(row, league);
         const result = { finished: 0, remaining: 0, bye: 0, unknown: 0, empty: 0, text: 'Game status unavailable' };
-        if (!starters.length || !games?.length || typeof App?.NflContext?.gameStatus !== 'function') return result;
-        const normalize = team => { const key = String(team || '').trim().toUpperCase(); return ({ WSH: 'WAS', JAC: 'JAX', LA: 'LAR', AZ: 'ARI', OAK: 'LV', SD: 'LAC' })[key] || key; };
+        if (!starters || !games?.length || typeof App?.NflContext?.gameStatus !== 'function') return result;
         const byTeam = new Map();
-        games.forEach(game => { byTeam.set(normalize(game.home), game); byTeam.set(normalize(game.away), game); });
+        games.forEach(game => { byTeam.set(teamCode(game.home), game); byTeam.set(teamCode(game.away), game); });
         starters.forEach(pid => {
             if (!pid || String(pid) === '0') { result.empty++; return; }
             const player = playersData?.[pid];
-            const game = player?.team ? byTeam.get(normalize(player.team)) : null;
+            const game = player?.team ? byTeam.get(teamCode(player.team)) : null;
             const status = App.NflContext.gameStatus(game);
             if (status === 'final') result.finished++;
             else if (status === 'live' || status === 'upcoming') result.remaining++;
@@ -120,18 +177,26 @@
         return result;
     }
 
+    function weekSettled(games) {
+        return !!games?.length && games.every(game => root.App?.NflContext?.gameStatus?.(game) === 'final');
+    }
+    function lineupFinished(progress, games) {
+        return !!progress?.finished && !progress.unknown && !progress.remaining && (!progress.empty || weekSettled(games));
+    }
+
     // Completed games contribute their earned total only. Unfinished players use
     // their full-game estimate, with live estimates never below points already earned.
     function projectedFinish(row, playersData, games, league, week, projections, service = { rosterPoints, playerPoints }) {
         const total = service.rosterPoints(row);
-        if (total == null || !Number.isFinite(Number(total)) || !row?.starters?.length || !games?.length) return null;
-        const normalize = team => { const key = String(team || '').toUpperCase(); return ({ WSH: 'WAS', JAC: 'JAX', LA: 'LAR', AZ: 'ARI', OAK: 'LV', SD: 'LAC' })[key] || key; };
+        const starters = submittedLineup(row, league);
+        if (total == null || !Number.isFinite(Number(total)) || !starters || !games?.length) return null;
+        if (starters.includes('0') && !weekSettled(games)) return null;
         const byTeam = new Map();
-        games.forEach(game => { byTeam.set(normalize(game.home), game); byTeam.set(normalize(game.away), game); });
+        games.forEach(game => { byTeam.set(teamCode(game.home), game); byTeam.set(teamCode(game.away), game); });
         let finish = Number(total);
-        for (const pid of row.starters) {
+        for (const pid of starters) {
             if (!pid || String(pid) === '0') continue;
-            const player = playersData?.[pid], game = byTeam.get(normalize(player?.team));
+            const player = playersData?.[pid], game = player?.team ? byTeam.get(teamCode(player.team)) : null;
             const status = root.App?.NflContext?.gameStatus?.(game) || 'unknown';
             if (status === 'final') continue;
             if (!game && Number(root.App?.NFLByes?.weekForPlayer?.(player, Number(league?.season))) === Number(week)) continue;
@@ -154,16 +219,29 @@
     }
 
     function finishAssumption(row, projections, playersData, games) {
-        const normalize = team => { const key = String(team || '').toUpperCase(); return ({ WSH: 'WAS', JAC: 'JAX', LA: 'LAR', AZ: 'ARI', OAK: 'LV', SD: 'LAC' })[key] || key; };
         return (row?.starters || []).some(pid => {
             if (!projections?.[pid]?.availabilityUnknown || projections[pid].conditionalPoints?.median == null) return false;
             if (!games) return true;
-            const team = normalize(playersData?.[pid]?.team);
-            const game = games.find(g => [normalize(g.home), normalize(g.away)].includes(team));
+            const team = teamCode(playersData?.[pid]?.team);
+            const game = games.find(g => [teamCode(g.home), teamCode(g.away)].includes(team));
             return !!game && ['live','upcoming'].includes(App.NflContext?.gameStatus?.(game));
         }) ? 'If questionable players play' : null;
     }
 
+    function finishReading(row, players, games, league, week, projections, board) {
+        const progress = starterProgress(row, players, games, league, week);
+        const fresh = (!board || freshScores(board)) && !interrupted(row);
+        const final = !!(fresh && lineupFinished(progress, games) && rosterPoints(row) != null);
+        const finish = fresh && !final ? projectedFinish(row, players, games, league, week, projections) : null;
+        const conditional = finish != null && finishAssumption(row, projections, players, games);
+        return { progress, final, finish, conditional };
+    }
+    function matchedGroup(group, rows) {
+        if (group?.teams?.length !== 2 || group.matchupId == null) return false;
+        const pair = pairFor(rows, group.teams[0].roster_id);
+        return !!pair && String(pair.mine.matchup_id) === String(group.matchupId)
+            && String(pair.opponent.roster_id) === String(group.teams[1].roster_id);
+    }
     function groupRows(rows) {
         const groups = new Map();
         (rows || []).forEach(row => {
@@ -181,8 +259,8 @@
         const env = options || {};
         const fetcher = env.fetch || ((...args) => root.fetch(...args));
         const now = env.now || Date.now;
-        const schedule = env.setTimeout || root.setTimeout.bind(root);
-        const cancel = env.clearTimeout || root.clearTimeout.bind(root);
+        const schedule = env.setTimeout || root.setTimeout?.bind(root);
+        const cancel = env.clearTimeout || root.clearTimeout?.bind(root);
         const doc = env.document === undefined ? root.document : env.document;
         const entries = new Map();
         function entry(league, week) {
@@ -191,7 +269,7 @@
                 const idle = [...entries].find(([, value]) => !value.listeners.size && !value.pending);
                 if (idle) entries.delete(idle[0]);
             }
-            if (!entries.has(key)) entries.set(key, { id, week, state: empty(week, true), listeners: new Set(), pending: null, timer: null, controller: null });
+            if (!entries.has(key)) entries.set(key, { id, week, state: empty(week, true), listeners: new Set(), readers: 0, pending: null, timer: null, controller: null });
             return entries.get(key);
         }
         function emit(e) { e.listeners.forEach(fn => fn(e.state)); }
@@ -201,7 +279,10 @@
             if (e.listeners.size && !doc?.hidden) e.timer = schedule(() => { e.timer = null; refresh(e); }, INTERVAL);
         }
         function refresh(e) {
-            if (e.pending) return e.pending;
+            if (e.pending) {
+                if (!e.controller?.signal.aborted) return e.pending;
+                return e.pending.then(() => refresh(e));
+            }
             e.state = { ...e.state, status: e.state.updatedAt !== null ? 'refreshing' : 'loading', error: null };
             emit(e);
             const Controller = root.AbortController;
@@ -239,13 +320,34 @@
                 if (!e.listeners.size) {
                     if (e.timer !== null) cancel(e.timer);
                     e.timer = null;
-                    e.controller?.abort();
+                    // React unmounts the outgoing tab before mounting the next
+                    // score consumer. Let it take over the in-flight request.
+                    const active = e.controller;
+                    if (active) Promise.resolve().then(() => {
+                        if (!e.listeners.size && !e.readers && active === e.controller) active.abort();
+                    });
                 }
             };
         }
-        return { subscribe, refresh: (league, week) => supported(league) ? refresh(entry(league, week)) : Promise.resolve() };
+        // Point-in-time readers (including the schedule) use the same cache
+        // and in-flight request as the visible scoreboard, without starting a poll.
+        async function loadWeek(league, week) {
+            if (!supported(league) || !Number.isInteger(week) || week < 1 || week > 18) return null;
+            const e = entry(league, week);
+            if (e.state.status === 'ready' && now() - e.state.updatedAt < INTERVAL) return e.state.rows;
+            e.readers++;
+            try {
+                await refresh(e);
+                return e.state.status === 'ready' ? e.state.rows : null;
+            } finally { e.readers--; }
+        }
+        return { subscribe, loadWeek, refresh: (league, week) => supported(league) ? refresh(entry(league, week)) : Promise.resolve() };
     }
     let client;
+    function loadWeek(league, week) {
+        client = client || createClient();
+        return client.loadWeek(league, week);
+    }
     function useScores(opts) {
         const { league, enabled = true } = opts || {};
         const week = Math.max(1, Math.min(18, Math.floor(Number(opts?.week) || currentWeek(league))));
@@ -268,5 +370,5 @@
         return { ...(result.key === key ? result.state : empty(week, isSupported)), refresh };
     }
     App.LeagueLiveScores = { INTERVAL, supported, currentWeek, rosterPoints, rosterScorer, compareRecord, standingTotals, scoreScope,
-        playerPoints, starterProgress, projectedFinish, finishAssumption, groupRows, createClient, useScores };
+        pairFor, matchedGroup, freshScores, interrupted, weekSettled, lineupFinished, finishReading, starterSlots, submittedLineup, submittedRoster, teamCode, playerGame, playerPoints, starterProgress, projectedFinish, finishAssumption, groupRows, createClient, loadWeek, useScores };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -54,7 +54,7 @@ async function fixture({ upcoming = false, matchupId = 7, width = 390, rosterVie
                 Schedule: seasonData ? { buildSeason: async () => seasonData } : undefined,
                 LeagueLiveScores: {
                     currentWeek: () => 2,
-                    useScores: ({ week, enabled = true }) => { scoreFeedCalls.push({ week, enabled }); return { supported, week, status: scoreStatus, error: scoreError, updatedAt: 1789484400000, rows: scoreRowsByWeek[week] || [
+                    useScores: ({ week, enabled = true }) => { scoreFeedCalls.push({ week, enabled }); return { supported, week, status: scoreStatus, error: scoreError, updatedAt: Date.now(), rows: scoreRowsByWeek[week] || [
                         { roster_id: 1, matchup_id: matchupId, starters: ['a', 'b', 'c'], players_points: { a: 0, b: -2.5 }, points: upcoming ? 0 : -2.5 },
                         { roster_id: 2, matchup_id: matchupId, starters: ['d'], players_points: { d: 0 }, points: 0 },
                     ] }; },
@@ -69,6 +69,9 @@ async function fixture({ upcoming = false, matchupId = 7, width = 390, rosterVie
     vm.runInContext(corePositions.slice(corePositions.indexOf('    // Position colors —'),corePositions.indexOf('    // Age curves default')),ctx);
     vm.runInContext(corePositions.slice(corePositions.indexOf('    window.App.normPos ='),corePositions.indexOf('    // posLabel —')),ctx);
     vm.runInContext(fs.readFileSync('js/shared/scoring-visuals.js', 'utf8'), ctx);
+    const fixtureScores = ctx.window.App.LeagueLiveScores;
+    vm.runInContext(fs.readFileSync('js/shared/league-live-scores.js', 'utf8'), ctx);
+    Object.assign(ctx.window.App.LeagueLiveScores, { currentWeek: fixtureScores.currentWeek, useScores: fixtureScores.useScores });
     vm.runInContext(fs.readFileSync('js/shared/matchup-score-comparison.js', 'utf8'), ctx);
     if (withBasis) {
         ctx.window.App.LeagueStats = { score: raw => raw.pts };
@@ -162,8 +165,40 @@ async function checkScheduleForecastCoverage() {
     assert.notEqual(recovered.summary.projRecord, null);
 }
 
+async function checkKickoffPermutations() {
+    const key = 'wr-lineup-plan-v1|123|2026|1|2', ids = ['a','b','c','d'], teams = ['KC','BUF','ATL','NYJ'];
+    let count = 0;
+    for (const a of ids) for (const b of ids) for (const c of ids) {
+        const planned = [a,b,c];
+        if (new Set(planned).size !== 3) continue;
+        const storage = new Map([[key, JSON.stringify({ 0: a, 1: b, 2: c })]]);
+        const h = await fixture({ upcoming: true, rosterView: true, storage });
+        h.props.currentLeague.roster_positions = ['WR','WR','WR'];
+        for (const player of Object.values(h.props.playersData)) player.position = 'WR';
+        h.props.standardLeague = true;
+        await h.render();
+        const names = Object.fromEntries(Object.entries(h.props.playersData).map(([id, m]) => [m.full_name, id]));
+        const read = () => all(h.out).filter(n => n.props.className === 'roster-lineup-player').map(n => names[textOf(n.children[0])]);
+        assert.deepEqual(read(), planned);
+        for (let mask = 1; mask <= 15; mask++) {
+            h.games.forEach((g,i) => { g.state = mask & (1 << i) ? 'live' : 'upcoming'; });
+            await h.kickoff(teams[Math.log2(mask & -mask)]);
+            const actual = read(), locks = ids.filter((_,i) => mask & (1 << i));
+            const label = 'Plan ' + planned + ', locked ' + locks + ', displayed ' + actual;
+            assert.ok(actual.length === 3 && actual.every(id => ids.includes(id)) && new Set(actual).size === 3, label);
+            const respectsLocks = list => locks.every(id => id === 'd' ? !list.includes(id) : list[ids.indexOf(id)] === id);
+            assert.ok(respectsLocks(actual), label);
+            if (respectsLocks(planned)) assert.deepEqual(actual, planned, label);
+            assert.equal(h.planWrites.length, 0, 'refresh cannot persist ephemeral changes');
+            count++;
+        }
+    }
+    assert.equal(count, 360);
+}
+
 (async () => {
     await checkScheduleForecastCoverage();
+    await checkKickoffPermutations();
     {
     const handoff = { source: 'roster-lineup-lens', accountKey: 'account:viewer', leagueId: '123', season: '2026', rosterId: '1',
         week: 2, slotIndex: 0, incomingPid: 'd', outgoingPid: 'a', ts: Date.now() };
@@ -224,7 +259,7 @@ async function checkScheduleForecastCoverage() {
     assert.equal(button(fromOverview.out, 'Matchup').props['aria-pressed'], true, 'Overview entry opens the matchup immediately');
     assert(select(fromOverview.out, matchupPanel));
     assert(!select(fromOverview.out, n => n.props.id === 'gameday-starting-lineup'), 'Overview entry does not show lineup planning first');
-    assert.match(textOf(fromOverview.out), /vs Opponent Name/, 'The selected league opponent is retained');
+    assert.match(textOf(fromOverview.out), /Opponent Name/, 'The selected league opponent is retained');
     button(fromOverview.out, 'Lineup').props.onClick(); await fromOverview.render();
     assert(select(fromOverview.out, n => n.props.id === 'gameday-starting-lineup'), 'Lineup remains available from the matchup');
     assert(!button(fromOverview.out, 'Season') && !button(fromOverview.out, 'Odds'), 'Game Day keeps only Lineup and Matchup');
@@ -452,7 +487,7 @@ async function checkScheduleForecastCoverage() {
         } else {
             assert.doesNotMatch(breakdown.props.className, /gd-matchup-compact/, 'desktop matchup keeps its full layout');
             assert.doesNotMatch(textOf(breakdown), /tap a row for players|against their saved projections/);
-            assert.match(textOf(breakdown), /Submitted starters.*pregame/, 'desktop actual review identifies the submitted lineup and baseline');
+            assert.match(textOf(expandedBreakdown), /Submitted starters.*pregame/, 'desktop actual review identifies the submitted lineup and baseline');
         }
         assert(!all(forecast.out).some(n => ['details', 'dialog'].includes(n.type) && textOf(n).includes('Position strength')), 'analysis requires no expansion or sheet');
         assert.doesNotMatch(textOf(forecast.out), /view their lineup|View opponent breakdown/);
@@ -464,7 +499,8 @@ async function checkScheduleForecastCoverage() {
         if (width < 768) { button(pregameForecast.out, 'Matchup').props.onClick(); await pregameForecast.render(); }
         const pregameBreakdown = select(pregameForecast.out, matchupPanel);
         assert(pregameBreakdown && !button(pregameBreakdown, 'Actual vs proj'), 'pregame keeps the projection outlook without fake actuals');
-        if (width >= 768) assert.match(textOf(pregameBreakdown), /Projected points · your lineup plan/, 'desktop pregame still retains its original projection guidance');
+        assert.match(textOf(pregameBreakdown), /Forecast unavailable.*Lineup plan.*Optimal lineup/, 'the incomplete forecast still identifies the two lineup bases');
+        assert.doesNotMatch(textOf(pregameBreakdown), /Win probability/, 'partial lineups have no matchup probability');
     }
 
     // Reviewing actuals uses the submitted score feed even when the optimizer
@@ -475,7 +511,7 @@ async function checkScheduleForecastCoverage() {
     let reviewPanel = select(review.out, matchupPanel);
     assert.equal(reviewPanel.props['data-score-view'], 'actual', 'started submitted scores automatically select actual review');
     assert(!button(reviewPanel, 'Actual vs proj') && !button(reviewPanel, 'Projection'), 'actual review needs no redundant display switch');
-    assert.match(textOf(reviewPanel), /-2\.50You.*0\.00Them/, 'review header preserves provider zero and negative team totals');
+    assert.match(textOf(reviewPanel), /Your team.*-2\.50.*Opponent Name.*0\.00/, 'review header preserves provider zero and negative team totals');
     assert.doesNotMatch(textOf(reviewPanel), /Final points/, 'an incomplete opponent lineup cannot promote the whole matchup to a final');
     assert(!textOf(reviewPanel).includes('Win probability'), 'final actual totals are not mixed with a fresh win forecast');
     button(reviewPanel, 'Show all players').props.onClick(); await review.render();
@@ -492,7 +528,7 @@ async function checkScheduleForecastCoverage() {
     assert(!all(select(staleReview.out, matchupPanel)).some(node => String(node.props.className).startsWith('gd-review-player-points') && /is-strong|is-quiet|is-typical/.test(node.props.className)), 'stale actuals cannot keep final-performance coloring');
     assert(!all(select(staleReview.out, matchupPanel)).some(node => node.type === 'em' && /vs pregame/.test(textOf(node))), 'stale actuals lose final variance claims');
     const actualWithoutProjection = await fixture({ initialView: 'matchup', withMatchup: true, noProjection: true });
-    assert.match(textOf(select(actualWithoutProjection.out, matchupPanel)), /-2\.50You.*0\.00Them/, 'submitted actual review does not depend on optimizer projections being available');
+    assert.match(textOf(select(actualWithoutProjection.out, matchupPanel)), /Your team.*-2\.50.*Opponent Name.*0\.00/, 'submitted actual review does not depend on optimizer projections being available');
 
     // Pregame benchmarks use the selected league's stats on phone and desktop.
     // Kickoff switches to actuals; neither display can write lineup plans or baselines.
@@ -510,7 +546,7 @@ async function checkScheduleForecastCoverage() {
         const panel = select(basis.out, matchupPanel);
         assert.equal(panel.props['data-score-view'], 'average');
         assert.match(textOf(panel), /2026 average points/);
-        assert.match(textOf(select(panel, node => node.props.className === 'gd-matchup-totals')), /8\.0You.*8\.0Them/, 'Pregame lineups use league-scored averages on both sides');
+        assert.match(textOf(select(panel, node => node.props.className === 'gd-matchup-teams')), /Your team8\.0.*Opponent Name8\.0/, 'Pregame lineups use league-scored averages on both sides');
         button(basis.out, 'Show all players').props.onClick(); await basis.render();
         const myRows = all(select(basis.out, matchupPanel)).filter(node => node.props['data-slot-index'] != null);
         assert.match(textOf(myRows[0]), /Zero Starter10\.0Avg · 4 games/);
@@ -518,7 +554,7 @@ async function checkScheduleForecastCoverage() {
         assert.match(textOf(myRows[2]), /Missing Starter0\.0Avg · 4 games/, 'A verified average zero remains readable');
         assert.doesNotMatch(textOf(select(basis.out, matchupPanel)), /Win probability|vs pregame/);
         basis.props.statsSeason = 2025; await basis.render();
-        assert.match(textOf(select(select(basis.out, matchupPanel), node => node.props.className === 'gd-matchup-totals')), /—You.*—Them/, 'The explicitly supplied stats season takes precedence over the league label');
+        assert.match(textOf(select(select(basis.out, matchupPanel), node => node.props.className === 'gd-matchup-teams')), /Your team—.*Opponent Name—/, 'The explicitly supplied stats season takes precedence over the league label');
         basis.props.statsSeason = 2026; await basis.render();
         await basis.kickoff('KC');
         assert.equal(select(basis.out, matchupPanel).props['data-score-view'], 'actual', 'Kickoff restores submitted actual scores automatically');
@@ -541,7 +577,7 @@ async function checkScheduleForecastCoverage() {
     matchupWeek.props.onChange({ target: { value: '1' } }); await history.render();
     let historyPanel = select(history.out, matchupPanel);
     assert.equal(select(historyPanel, node => node.type === 'select' && node.props['aria-label'] === 'Matchup week').props.value, 1);
-    assert.match(textOf(historyPanel), /Week 1.*20\.00You.*0\.00Them/, 'a completed matchup displays its own provider totals');
+    assert.match(textOf(historyPanel), /Week 1.*Your team.*20\.00.*0\.00/, 'a completed matchup displays its own provider totals');
     assert(history.scoreFeedCalls.some(call => call.week === 1 && call.enabled), 'historical review requests the chosen submitted score week');
     assert(history.scoreWeeks.includes(1), 'historical game-final evidence uses the selected past week');
     assert(!history.projectionWeeks.includes(1), 'reviewing a past week never requests a new historical lineup optimization');
@@ -651,7 +687,8 @@ async function checkScheduleForecastCoverage() {
     assert(future.projectionWeeks.includes(3), 'projections request the selected future week');
     assert(future.scoreWeeks.includes(3), 'kickoff states request the selected future week');
     assert(future.contextWeeks.includes(3), 'NFL opponents request the selected future week');
-    assert(future.opponentWeeks.includes(3), 'fantasy opponent requests the selected future week');
+    assert(future.scoreFeedCalls.some(call => call.week === 3 && call.enabled), 'future-week opponent comes from the selected board');
+    assert.deepEqual(future.opponentWeeks, [], 'no parallel opponent lookup may override the selected board');
     assert(!select(future.out, node => node.props.className === 'gd-scoreboard'), 'future plan never displays this week’s actual scoreboard');
     select(planList(future.out), node => node.type === 'button' && textOf(node).includes('Zero Starter')).props.onClick(); await future.render();
     const futurePick = select(future.out, node => node.type === 'button' && textOf(node).includes('Bench Option'));

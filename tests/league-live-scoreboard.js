@@ -71,7 +71,10 @@ assert.equal(nodes(tree).filter(n => n.type === 'article').length, 2);
 assert(tree.props.className.includes('lls-expanded') && !tree.props.className.includes('lls-compact'), 'Full board must not use the compact horizontal scroller');
 assert(!nodes(tree).some(n => n.type === 'button' && text(n).startsWith('All ')));
 assert(text(tree).includes('League scoreboard'));
-nodes(tree).find(n => n.props?.['aria-label'] === 'Open your matchup in Game Day').props.onClick();
+assert(!nodes(tree).some(n => n.props?.['aria-label'] === 'Open your matchup in Game Day'), 'An incomplete group keeps its local starter disclosure');
+assert(nodes(tree).some(n => n.type === 'details' && text(n).includes('p3')));
+const pairedOwn = render({ fullBoard: true, overview: true, myRoster: rows[0] });
+nodes(pairedOwn).find(n => n.props?.['aria-label'] === 'Open your matchup in Game Day').props.onClick();
 assert.equal(tab, 'lineup');
 assert.equal(tabOptions?.view, 'matchup', 'Overview matchup cards request the Matchup view');
 const rival = nodes(tree).find(n => n.props?.['aria-label'] === 'Open Owner 1 vs Owner 2 matchup in Game Day');
@@ -88,13 +91,13 @@ assert.deepEqual(JSON.parse(JSON.stringify(tabOptions)), { view: 'matchup', matc
     const hero = { fullBoard: true, overview: true, standardLeague: true, myRoster: rows[0], featured: { week: 2, teams: logos } };
     const list = extra => nodes(render({ ...hero, ...extra })).filter(n => n.type === 'article');
     const current = list();
-    assert.deepEqual(moves, [logos[1], logos[2]], 'Both readings stay on the matching hero teams');
+    assert.deepEqual(moves, [], 'The historical list never supplies current hero projections');
     assert.equal(current.length, 1, 'The hero game appears only once');
     assert(text(current[0]).includes('Owner 3'), 'The rest of the league remains visible');
     assert.equal(list({selectedWeek: 1}).length, 2, 'An earlier week restores the whole board');
     assert.equal(list({featured:{week:2,teams:{1:logos[1]}}}).length, 2, 'A missing destination must never drop a game');
     assert.equal(list({overview:false}).length, 2, 'League Scores always shows the entire slate');
-    assert.equal(moves.length, 2, 'Different weeks and destinations cannot change the hero');
+    assert.equal(moves.length, 0, 'Different weeks and destinations cannot change the hero');
     delete scope.ReactDOM;
 }
 const namedTeams = render({ fullBoard: true, standardLeague: true, currentLeague: { ...props.currentLeague,
@@ -121,7 +124,7 @@ for (const extra of [
     assert.equal(tab, null);
 }
 hooks = [];
-const current = render({ fullBoard: true, selectedWeek: 2 });
+const current = render({ fullBoard: true, selectedWeek: 2, myRoster: rows[0] });
 nodes(current).find(n => n.props?.['aria-label'] === 'Open your matchup in Game Day').props.onClick();
 assert.equal(tab, 'lineup', 'Current-season current-week own matchup retains Game Day shortcut');
 // Real NFL states contextualize partial fantasy scores; totals never infer completion.
@@ -157,7 +160,8 @@ const estimates={live:{statLine:{median:{rush_yd:100}},points:{median:10}},later
 assert.equal(finish({points:40,starters:['done','later'],players_points:{done:40,later:0}},progressPlayers,progressGames,props.currentLeague,2,estimates,service),60,'Completed points plus remaining estimate avoids double counting');
 assert.equal(finish({points:45,starters:['done','live'],players_points:{done:40,live:5}},progressPlayers,progressGames,props.currentLeague,2,estimates,service),50,'Live earned points are replaced by their full-game estimate');
 assert.equal(finish({points:55,starters:['done','live'],players_points:{done:40,live:15}},progressPlayers,progressGames,props.currentLeague,2,estimates,service),55,'Live projection cannot remove points already earned');
-assert.equal(finish({points:-2,starters:['done','bye','0']},progressPlayers,progressGames,props.currentLeague,2,{},service),-2,'Completed signed actual total is preserved');
+assert.equal(finish({points:-2,starters:['done','bye','0']},progressPlayers,progressGames.slice(0,1),props.currentLeague,2,{},service),-2,'Completed signed actual total is preserved');
+assert.equal(finish({points:-2,starters:['done','bye','0']},progressPlayers,progressGames,props.currentLeague,2,{},service),null,'Unfilled slot stays open while games remain');
 assert.equal(finish({points:0,starters:['later']},progressPlayers,progressGames,props.currentLeague,2,{later:{statLine:{median:{pass_yd:0,pass_td:0}},points:{median:0}}},service),0,'A genuine zero projection remains zero');
 for (const median of [{},{gp:1},{season:2026,week:2}]) assert.equal(finish({points:0,starters:['later']},progressPlayers,progressGames,props.currentLeague,2,{later:{statLine:{median},points:{median:0}}},service),null,'Metadata-only projections stay unavailable');
 for (const row of [{points:null,starters:['done']},{points:40,starters:['postponed']},{points:40,starters:['missing']},{points:40,starters:['live']},{points:40,starters:['later']}]) assert.equal(finish(row,progressPlayers,progressGames,props.currentLeague,2,{},service),null,'Required missing data stays unavailable');

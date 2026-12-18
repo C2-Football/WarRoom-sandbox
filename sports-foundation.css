@@ -84,6 +84,7 @@
     }
     .wr-standard-league .wr-workspace-views { flex: 1 1 auto; }
 }
+.wr-standard-league .wr-main-content > .sl-topbar { position: relative; }
 @media (min-width: 768px) and (max-width: 1023px) {
     .wr-standard-league .wr-main-content > .sl-topbar { position: sticky; z-index: 65; top: var(--wr-dev-banner-height,0px); }
     .wr-standard-league .wr-hamburger { width: 44px; height: 44px; }

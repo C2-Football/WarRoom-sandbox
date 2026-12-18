@@ -84,6 +84,13 @@ async function run() {
             } });
             const plans = [];
             const requests = [];
+            // The legacy widget and custom-view fixture uses the layout contract.
+            // lens-generative-browser.cjs exercises the connected planner.
+            await context.route('**/js/shared/dashboard-builder.js*', async route => {
+                const response = await route.fetch();
+                const body = await response.text() + '\n{ const request = window.WR.DashboardBuilder.request; window.WR.DashboardBuilder.request = options => request({ ...options, dataContext: null }); }';
+                return route.fulfill({ response, body });
+            });
             await context.route('**/functions/v1/ai-analyze', async route => {
                 if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
                 const body = route.request().postDataJSON();
@@ -97,7 +104,7 @@ async function run() {
                 const analysis = response.raw ?? JSON.stringify({ version: 1, reply: response.reply || 'Your dashboard preview is ready.', layout: response.layout });
                 try {
                     await route.fulfill({ status: response.status || 200, headers, contentType: 'application/json',
-                        body: response.status ? JSON.stringify({ error: 'Fixture AI temporarily unavailable.' }) : JSON.stringify({ analysis }) });
+                        body: response.status ? JSON.stringify({ error: 'PRIVATE_PROVIDER_DETAIL at relay.js:17' }) : JSON.stringify({ analysis }) });
                 } catch (error) {
                     if (!/closed|disposed|cancel|aborted/i.test(error.message)) throw error;
                 }
@@ -168,6 +175,13 @@ async function run() {
                 await dialog().getByRole('textbox', { name: 'Describe your lens', exact: true }).fill(prompt);
                 await reachable(dialog().getByRole('button', { name: 'Update preview', exact: true }), 'Update preview');
                 await click(dialog().getByRole('button', { name: 'Update preview', exact: true }));
+            };
+            const retry = async response => {
+                const action = dialog().getByRole('button', { name: 'Retry request', exact: true });
+                await reachable(action, 'Retry request');
+                assert.equal(await dialog().getByRole('button', { name: 'Update preview', exact: true }).count(), 0);
+                plans.push(response);
+                await click(action);
             };
             const ready = async () => {
                 await dialog().getByRole('button', { name: 'Save lens', exact: true }).waitFor();
@@ -243,6 +257,13 @@ async function run() {
             try {
                 await load(leagueA);
                 assert.equal(await page.getByRole('button', { name: 'Add Widget', exact: true }).count(), 0, 'The old picker must be replaced');
+                const toolbar = await page.locator('.dashboard-lenses-header-actions button').evaluateAll(buttons => buttons.map(button => {
+                    const { top, width, height, right } = button.getBoundingClientRect();
+                    return { center: top + height / 2, width, height, right };
+                }));
+                const minTarget = size.touch ? 44 : 32;
+                assert(toolbar.length >= 3 && toolbar.every(item => item.width >= minTarget && item.height >= minTarget && item.right <= size.width + 1), 'Lens toolbar must fit with reachable controls: ' + JSON.stringify(toolbar));
+                assert(toolbar.some(item => item !== toolbar.at(-1) && Math.abs(item.center - toolbar.at(-1).center) <= 1), 'Options must not be left alone on another row');
                 const initialBackground = await rememberBackground();
                 await open();
                 await fit('Initial builder');
@@ -268,12 +289,18 @@ async function run() {
                     assert.equal(await dialog().getByRole('button', { name: 'Save lens', exact: true }).evaluate(el => document.activeElement === el), true, 'Shift+Tab wraps to the last dialog control');
                 }
                 if (size.label === 'phone') {
-                    await page.setViewportSize({ width: 390, height: 360 });
-                    await tab('Edit');
-                    await fit('Reduced-height phone builder');
-                    await reachable(dialog().getByRole('textbox', { name: 'Describe your lens', exact: true }), 'Reduced-height composer');
-                    await reachable(dialog().getByRole('button', { name: 'Save lens', exact: true }), 'Reduced-height Save');
-                    await page.screenshot({ path: path.join(output, 'phone-reduced-height.png') });
+                    for (const [width,height] of [[390,360],[667,320]]) {
+                        await page.setViewportSize({ width, height });
+                        await tab('Edit');
+                        await fit('Reduced-height phone builder');
+                        await reachable(dialog().getByRole('textbox', { name: 'Describe your lens', exact: true }), 'Reduced-height composer');
+                        await reachable(dialog().getByRole('button', { name: 'Save lens', exact: true }), 'Reduced-height Save');
+                        for (const selector of ['.alex-builder-status', '.alex-builder-eyebrow']) {
+                            const rect = await dialog().locator(selector).boundingBox();
+                            assert(rect && rect.width > 44 && rect.height > 10 && rect.y >= 0 && rect.y + rect.height <= height, selector + ' remains legible at ' + width + 'x' + height + ': ' + JSON.stringify(rect));
+                        }
+                        await page.screenshot({ path: path.join(output, 'phone-reduced-height-' + height + '.png') });
+                    }
                     await page.setViewportSize({ width: size.width, height: size.height });
                 }
                 await page.evaluate(() => { window.__builderQuotaFailure = true; });
@@ -302,8 +329,11 @@ async function run() {
                 equalLayout(await previewKeys(), revisedPlan.map(item => item.key), 'Conversation applies the follow-up to the preview');
                 await click(dialog().getByRole('button', { name: 'Undo', exact: true }));
                 equalLayout(await previewKeys(), initialPlan.map(item => item.key), 'Undo restores the previous draft without AI');
+                assert.match(await dialog().locator('.alex-builder-status').innerText(), /undone/i);
+                assert.equal(await dialog().locator('.alex-builder-message-assistant').count(), 1, 'Undo does not fabricate a second answer');
                 await submit('Move the calendar first and make the matchup smaller.', { layout: revisedPlan });
                 await ready();
+                assert.deepEqual(requests.at(-1).context.messages.map(message => message.role), ['user', 'assistant', 'user'], 'Keep the real conversation after undo');
                 await click(dialog().getByRole('button', { name: 'Close builder', exact: true }));
                 await click(dialog().getByRole('button', { name: 'Discard changes', exact: true }));
                 equalLayout((await saved()).layout, initialPlan, 'Discard leaves the saved dashboard intact');
@@ -311,21 +341,43 @@ async function run() {
                 await open();
                 await submit('Put the calendar first.', { status: 503 });
                 await dialog().getByRole('alert').waitFor();
+                const promptBox = dialog().getByRole('textbox', { name: 'Describe your lens', exact: true });
+                assert.equal(await promptBox.inputValue(), 'Put the calendar first.');
+                assert.equal(await dialog().locator('.alex-builder-message').count(), 0);
+                assert.match(await dialog().getByRole('alert').innerText(), /unavailable/i);
+                assert.doesNotMatch(await dialog().innerText(), /PRIVATE_PROVIDER_DETAIL|relay\.js/);
                 equalLayout((await saved()).layout, initialPlan, 'Provider failure preserves saved dashboard');
-                await submit('Put the calendar first.', { raw: '{"version":1,"reply":"invalid","layout":[{"id":"x","key":"run-code","size":"md"}]}' });
+                await retry({ status: 429 });
+                await dialog().getByRole('alert').filter({ hasText: /limit/i }).waitFor();
+                assert.doesNotMatch(await dialog().innerText(), /PRIVATE_PROVIDER_DETAIL|relay\.js/);
+                assert.equal(requests.at(-1).context.messages.length, 1, 'Retry never resends a failed turn as history');
+                await retry({ raw: '{"version":1,"reply":"invalid","layout":[{"id":"x","key":"run-code","size":"md"}]}' });
                 await dialog().getByRole('alert').waitFor();
                 equalLayout(await previewKeys(), initialPlan.map(item => item.key), 'Invalid AI output preserves the draft');
                 equalLayout((await saved()).layout, initialPlan, 'Invalid AI output cannot write storage');
 
                 let release;
+                const started = page.waitForRequest(req => req.url().endsWith('/ai-analyze') && req.postData()?.includes('Move calendar first.'));
                 const hold = new Promise(resolve => { release = resolve; });
                 await submit('Move calendar first.', { layout: revisedPlan, hold });
                 await dialog().getByRole('button', { name: 'Cancel request', exact: true }).waitFor();
+                await started;
+                const countBeforeCancel = requests.length;
+                const progress = await dialog().locator('.alex-builder-status').innerText();
+                assert(progress && (await dialog().innerText()).split(progress).length === 2, 'Show progress once');
                 await click(dialog().getByRole('button', { name: 'Cancel request', exact: true }));
                 release();
                 await ready();
                 await page.waitForTimeout(100);
+                assert.equal(requests.length, countBeforeCancel, 'Cancel never submits the preserved prompt again');
+                assert.equal(await promptBox.inputValue(), 'Move calendar first.');
+                assert.equal((await dialog().innerText()).match(/cancelled/gi)?.length, 1);
+                assert.equal(await dialog().locator('.alex-builder-message').count(), 0, 'No false conversation on failure or cancellation');
                 equalLayout(await previewKeys(), initialPlan.map(item => item.key), 'Canceled late reply must not replace the draft');
+                await submit('Keep this layout.', { layout: initialPlan });
+                await ready();
+                assert.equal(requests.at(-1).context.messages.length, 1, 'Cancelled and failed questions are absent from the next request');
+                assert.equal(await dialog().locator('.alex-builder-message').count(), 2, 'Only the answered question and reply enter the log');
                 await click(dialog().getByRole('button', { name: 'Close builder', exact: true }));
                 if (await dialog().getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await click(dialog().getByRole('button', { name: 'Discard changes', exact: true }));
 

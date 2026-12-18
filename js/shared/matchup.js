@@ -7,7 +7,7 @@
 //   resolveOpponentRosterId({league, myRosterId, week}) → Promise<id|null>
 //   dist(starterPids, projections)  → { mean, sd, n }
 //   forecast(myDist, oppDist)       → { winPct, projMe, projOpp, margin }
-//     (winPct/margin are null when either side has no projectable players)
+//     (winPct/margin are null when either side has incomplete projections)
 // ══════════════════════════════════════════════════════════════════
 (function (root) {
     'use strict';
@@ -24,31 +24,35 @@
     // Team scoring distribution from a set of starters' projections. Mean = sum
     // of medians; per-player sd ≈ half the floor↔ceiling band; team variance =
     // sum of player variances (treated independent).
-    function dist(starterPids, projections, key) {
+    function dist(starterPids, projections, key, expected = starterPids?.length) {
         const obj = key || 'median';
         let mean = 0, varSum = 0, n = 0;
+        const seen = new Set();
         (starterPids || []).forEach(pid => {
+            if (!pid || String(pid) === '0' || seen.has(String(pid))) return;
+            seen.add(String(pid));
             const p = projections && projections[pid];
-            if (!p || !p.points || p.available === false) return;
+            if (!p || !p.points || p.available === false || p.scoringSupport?.supported === false) return;
             const pts = p.points;
             const med = pts[obj] ?? pts.median;
             if (!Number.isFinite(med)) return;
             const f = pts.floor != null ? pts.floor : med;
             const c = pts.ceiling != null ? pts.ceiling : med;
+            if (!Number.isFinite(f) || !Number.isFinite(c)) return;
             const sd = Math.max(0.5, (c - f) / 2);
             mean += med; varSum += sd * sd; n++;
         });
         // n = contributing players — 0 means "no data", not "projects 0".
-        return { mean: Math.round(mean * 10) / 10, sd: Math.sqrt(varSum), n };
+        return { mean: Math.round(mean * 10) / 10, sd: Math.sqrt(varSum), n, complete: n > 0 && n === expected && n === starterPids.length };
     }
 
     // P(my team outscores opponent), plus projected (expected) scores + margin.
-    // No forecast when either side has zero contributing players (n===0): an
+    // No forecast when either side has incomplete coverage: an
     // empty/unprojectable lineup is "no data", not a 0-point projection, so a
     // confident 1%/99% would be wrong on both ends.
     function forecast(myDist, oppDist) {
-        if (!myDist.n || !oppDist.n) {
-            return { winPct: null, projMe: myDist.mean, projOpp: oppDist.mean, margin: null };
+        if (!myDist.n || !oppDist.n || myDist.complete === false || oppDist.complete === false) {
+            return { winPct: null, projMe: myDist.n && myDist.complete !== false ? myDist.mean : null, projOpp: oppDist.n && oppDist.complete !== false ? oppDist.mean : null, margin: null };
         }
         const denom = Math.sqrt(myDist.sd * myDist.sd + oppDist.sd * oppDist.sd) || 1;
         const z = (myDist.mean - oppDist.mean) / denom;
@@ -78,25 +82,6 @@
         return 'sleeper';
     }
 
-    // Cache Sleeper weekly matchup rows per (league, week). resolveOpponentRosterId
-    // is re-invoked on every lineup-tab revisit (and overlaps with what other tabs
-    // fetch), yet the roster→matchup mapping is stable through the week. In-memory
-    // with in-flight dedup; 5-min TTL. Errors are not cached.
-    const _matchupRowsCache = {};      // 'lid|week' -> { ts, rows }
-    const _matchupRowsInflight = {};
-    function _fetchSleeperMatchups(lid, week) {
-        const k = lid + '|' + week;
-        const hit = _matchupRowsCache[k];
-        if (hit && Date.now() - hit.ts < 5 * 60 * 1000) return Promise.resolve(hit.rows);
-        if (_matchupRowsInflight[k]) return _matchupRowsInflight[k];
-        _matchupRowsInflight[k] = fetch('https://api.sleeper.app/v1/league/' + lid + '/matchups/' + week)
-            .then(r => r.ok ? r.json() : [])
-            .then(rows => { rows = rows || []; _matchupRowsCache[k] = { ts: Date.now(), rows }; return rows; })
-            .catch(() => [])
-            .finally(() => { delete _matchupRowsInflight[k]; });
-        return _matchupRowsInflight[k];
-    }
-
     // Resolve the opponent roster_id for (league, myRosterId, week). Returns null
     // when no matchup is scheduled / data unavailable. Sleeper + MFL supported;
     // a generic window.S.matchups fallback covers anything that pre-populates it.
@@ -108,12 +93,8 @@
         const plat = _platform(league);
         try {
             if (plat === 'sleeper') {
-                const lid = league.league_id || league.id;
-                const rows = await _fetchSleeperMatchups(lid, week);
-                const mine = (rows || []).find(r => String(r.roster_id) === myRosterId);
-                if (!mine || mine.matchup_id == null) return null;
-                const opp = rows.find(r => String(r.roster_id) !== myRosterId && String(r.matchup_id) === String(mine.matchup_id));
-                return opp ? opp.roster_id : null;
+                const rows = await App.LeagueLiveScores.loadWeek(league, week);
+                return App.LeagueLiveScores.pairFor(rows, myRosterId)?.opponent.roster_id ?? null;
             }
             if (plat === 'mfl') {
                 const lid = league._mflLeagueId || String(league.id || '').replace(/^mfl_/, '').replace(/_\d+$/, '');
@@ -122,31 +103,25 @@
                 const url = 'https://api.myfantasyleague.com/' + yr + '/export?TYPE=schedule&L=' + lid + '&W=' + week + '&JSON=1' + (key ? '&APIKEY=' + encodeURIComponent(key) : '');
                 const d = await _mflProxyGet(url);
                 let ws = d && d.schedule && d.schedule.weeklySchedule;
-                if (Array.isArray(ws)) ws = ws.find(w => Number(w.week) === week) || ws[0];
+                if (Array.isArray(ws)) ws = ws.find(w => Number(w.week) === week);
                 const matchups = ws && ws.matchup ? (Array.isArray(ws.matchup) ? ws.matchup : [ws.matchup]) : [];
                 for (const m of matchups) {
                     const fr = m && m.franchise ? (Array.isArray(m.franchise) ? m.franchise : [m.franchise]) : [];
                     const ids = fr.map(f => String(f.id));
-                    if (ids.includes(myRosterId)) { const o = ids.find(id => id !== myRosterId); return o || null; }
+                    if (ids.length === 2 && ids.includes(myRosterId)) { const o = ids.find(id => id !== myRosterId); return o || null; }
                 }
                 return null;
             }
             // Generic: a pre-loaded matchups map { week: [{roster_id, matchup_id}] }.
-            const m = (root.S && root.S.matchups && root.S.matchups[week]) || (league.matchups && league.matchups[week]);
-            if (Array.isArray(m)) {
-                const mine = m.find(r => String(r.roster_id) === myRosterId);
-                if (mine && mine.matchup_id != null) {
-                    const opp = m.find(r => String(r.roster_id) !== myRosterId && String(r.matchup_id) === String(mine.matchup_id));
-                    return opp ? opp.roster_id : null;
-                }
-            }
+            const rows = league.matchups?.[week] || (String(root.S?.currentLeagueId) === String(league.league_id || league.id) ? root.S?.matchups?.[week] : null);
+            return App.LeagueLiveScores.pairFor(rows, myRosterId)?.opponent.roster_id ?? null;
         } catch (e) { if (root.wrLog) root.wrLog('matchup.resolveOpponent', e); }
         return null;
     }
 
     // Resolve opponents for a SET of weeks in one go — powers the season
     // schedule rail. Returns { [week]: { oppRosterId, myPts, oppPts } } (pts are
-    // actuals for completed weeks, 0 for upcoming). Sleeper fans out one cached
+    // null when a score is missing). Sleeper shares the scoreboard’s week
     // fetch per week; MFL pulls the whole weeklySchedule in a single export.
     async function resolveSeasonOpponents(opts) {
         const league = opts.league || {};
@@ -157,13 +132,12 @@
         const plat = _platform(league);
         try {
             if (plat === 'sleeper') {
-                const lid = league.league_id || league.id;
+                const scores = App.LeagueLiveScores;
                 await Promise.all(weeks.map(async wk => {
-                    const rows = await _fetchSleeperMatchups(lid, wk);
-                    const mine = (rows || []).find(r => String(r.roster_id) === myRosterId);
-                    if (!mine || mine.matchup_id == null) return;
-                    const opp = rows.find(r => String(r.roster_id) !== myRosterId && String(r.matchup_id) === String(mine.matchup_id));
-                    if (opp) out[wk] = { oppRosterId: opp.roster_id, myPts: Number(mine.points) || 0, oppPts: Number(opp.points) || 0 };
+                    const rows = await scores.loadWeek(league, wk);
+                    const pair = scores.pairFor(rows, myRosterId);
+                    if (pair) out[wk] = { oppRosterId: pair.opponent.roster_id, myPts: scores.rosterPoints(pair.mine), oppPts: scores.rosterPoints(pair.opponent) };
+                    else if (rows?.some(row => String(row.roster_id) === myRosterId && row.matchup_id === null)) out[wk] = { bye: true };
                 }));
                 return out;
             }
@@ -183,11 +157,13 @@
                     for (const m of matchups) {
                         const fr = m && m.franchise ? (Array.isArray(m.franchise) ? m.franchise : [m.franchise]) : [];
                         const ids = fr.map(f => String(f.id));
-                        if (ids.includes(myRosterId)) {
+                        if (ids.length === 2 && ids.includes(myRosterId)) {
                             const o = ids.find(id => id !== myRosterId);
                             if (o) {
                                 const me = fr.find(f => String(f.id) === myRosterId), him = fr.find(f => String(f.id) === o);
-                                out[wk] = { oppRosterId: o, myPts: Number(me && me.score) || 0, oppPts: Number(him && him.score) || 0 };
+                                const points = raw => typeof raw === 'number' && Number.isFinite(raw) ? raw
+                                    : typeof raw === 'string' && raw.trim() && Number.isFinite(Number(raw)) ? Number(raw) : null;
+                                out[wk] = { oppRosterId: o, myPts: points(me.score), oppPts: points(him.score) };
                             }
                             break;
                         }
@@ -198,7 +174,7 @@
             // Generic fallback: resolve week-by-week.
             await Promise.all(weeks.map(async wk => {
                 const id = await resolveOpponentRosterId({ league, myRosterId, week: wk });
-                if (id != null) out[wk] = { oppRosterId: id, myPts: 0, oppPts: 0 };
+                if (id != null) out[wk] = { oppRosterId: id, myPts: null, oppPts: null };
             }));
         } catch (e) { if (root.wrLog) root.wrLog('matchup.resolveSeason', e); }
         return out;

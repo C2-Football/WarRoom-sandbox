@@ -52,9 +52,9 @@
         const rows = Array.isArray(options.rows) ? options.rows : [];
         const mine = rows.find(row => row?.roster_id != null && String(row.roster_id) === String(myRosterId));
         if (!mine || mine.matchup_id == null) return empty(mine ? 'bye' : 'missing-roster');
-        const opponents = rows.filter(row => row?.roster_id != null && String(row.roster_id) !== String(myRosterId) && String(row.matchup_id) === String(mine.matchup_id));
-        if (opponents.length !== 1) return empty('missing-opponent');
-        const theirs = opponents[0];
+        const { pairFor, rosterPoints } = App.LeagueLiveScores;
+        const theirs = pairFor(rows, myRosterId)?.opponent;
+        if (!theirs) return empty('missing-opponent');
         if (!Array.isArray(mine.starters) || !Array.isArray(theirs.starters)) return empty('missing-submitted-lineup');
         const duplicate = starters => { const ids = starters.map(pidOf).filter(Boolean); return new Set(ids).size !== ids.length; };
         if (duplicate(mine.starters) || duplicate(theirs.starters)) return empty('duplicate-submitted-player');
@@ -66,7 +66,7 @@
         const scoreEvidence = row => row.starters.some(value => {
             const pid = pidOf(value), state = stateFor(pid), points = rawPoints(row, pid);
             return started(state) || (state === 'unknown' && finite(points) && points !== 0);
-        }) || ((number(row.custom_points) ?? number(row.points)) !== null && (number(row.custom_points) ?? number(row.points)) !== 0
+        }) || (rosterPoints(row) != null && rosterPoints(row) !== 0
             && row.starters.some(value => stateFor(pidOf(value)) === 'unknown'));
         const hasStarted = phase !== 'future' && (scoreEvidence(mine) || scoreEvidence(theirs));
         const baseSlots = (league.roster_positions || []).map(normSlot).filter(slot => !bench.has(slot));
@@ -78,7 +78,10 @@
         if (!count) return empty('missing-submitted-lineup');
         const player = (row, index) => {
             const reported = index < row.starters.length && Object.prototype.hasOwnProperty.call(row.starters, index);
-            const pid = reported ? pidOf(row.starters[index]) : null, state = reported ? stateFor(pid) : 'unknown', raw = rawPoints(row, pid);
+            const pid = reported ? pidOf(row.starters[index]) : null, raw = rawPoints(row, pid);
+            const observed = reported ? stateFor(pid) : 'unknown';
+            // A current team affiliation cannot erase earned historical points.
+            const state = phase === 'past' && ['upcoming', 'bye'].includes(observed) && finite(raw) && raw !== 0 ? 'unknown' : observed;
             const actual = (!hasStarted && phase !== 'past') || !reported ? null : !pid || state === 'bye' ? 0 : state === 'upcoming' ? null : started(state) || (state === 'unknown' && finite(raw) && (raw !== 0 || phase === 'past')) ? raw : null;
             const saved = pid ? forecasts.players?.[pid] : null;
             const savedKind = saved && finite(saved.points) && ['pregame', 'first-view'].includes(saved.kind) ? saved.kind : null;
@@ -123,9 +126,11 @@
         h2h.forEach(row => { if (!groupMap.has(row.slot)) groupMap.set(row.slot, []); groupMap.get(row.slot).push(row); });
         const positionTotals = Array.from(groupMap, ([slot, group]) => ({ slot, ...aggregate(group), players: group }));
         const totals = aggregate(h2h);
-        const teamTotal = row => hasStarted || phase === 'past' ? number(row.custom_points) ?? number(row.points) : null;
+        const teamTotal = row => hasStarted || phase === 'past' ? rosterPoints(row) : null;
         const totalMine = teamTotal(mine), totalTheirs = teamTotal(theirs);
-        const allFinal = hasStarted && h2h.some(row => row.myPid || row.theirPid) && h2h.every(row => row.myReported && row.theirReported && (!row.myPid || row.myState === 'final' || row.myState === 'bye') && (!row.theirPid || row.theirState === 'final' || row.theirState === 'bye'));
+        const openSlot = phase !== 'past' && !options.weekSettled && h2h.some(row => !row.myPid || !row.theirPid);
+        const allFinal = !openSlot && fresh && finite(totalMine) && finite(totalTheirs) && hasStarted && h2h.some(row => row.myPid || row.theirPid) && h2h.every(row => row.myReported && row.theirReported && (!row.myPid || row.myState === 'final' || row.myState === 'bye') && (!row.theirPid || row.theirState === 'final' || row.theirState === 'bye'));
+        const unverified = h2h.some(row => [row.myState, row.theirState].includes('unknown'));
         const laterEstimates = h2h.some(row => ['first-view', 'current'].includes(row.myProjectionKind) || ['first-view', 'current'].includes(row.theirProjectionKind));
         const hasPregame = h2h.some(row => row.myProjectionKind === 'pregame' || row.theirProjectionKind === 'pregame');
         const sourceNote = hasPregame ? 'Submitted starters · saved pregame where available.' : 'Submitted starters · no pregame saved on this device.';
@@ -133,7 +138,7 @@
             + (laterEstimates ? ' Later estimates marked.' : '')
             + (finite(mine.custom_points) || finite(theirs.custom_points) ? ' Totals include custom league scoring.' : '');
         return { available: true, reason: null, hasStarted, allFinal,
-            headerLabel: !hasStarted && phase !== 'past' ? 'Pregame projection' : status === 'stale' || !scoresReady ? 'Last available points' : !gamesFresh || !hasStarted ? 'Actual points · status unverified' : allFinal ? 'Final points' : 'Actual points',
+            headerLabel: !hasStarted && phase !== 'past' ? 'Pregame projection' : status === 'stale' || !scoresReady ? 'Last available points' : !gamesFresh || !hasStarted || unverified ? 'Actual points · status unverified' : allFinal ? 'Final points' : 'Actual points',
             status, freshness, ready: fresh, scoresReady, gamesFresh: gamesFresh === true, phase, sourceNote: sourceDetail,
             totalMine, totalTheirs, projectedMine: totals.myProjection, projectedTheirs: totals.theirProjection,
             baselineMine: totals.myBaseline, baselineTheirs: totals.theirBaseline,

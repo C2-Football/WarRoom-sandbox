@@ -97,13 +97,6 @@
   .wr-mission-control .gd-plan-stats small { font:500 8px var(--font-mono,monospace); white-space:nowrap; }
   .wr-mission-control .gd-row-chevron { display:none; }
   .wr-mission-control .gd-matchup { padding:12px; border-radius:13px; background:var(--mc-surface); }
-  .wr-mission-control .gd-matchup-focus { gap:6px; }
-  .wr-mission-control .gd-matchup-focus strong { font-size:17px; }
-  .wr-mission-control .gd-matchup-focus small,.wr-mission-control .gd-matchup-focus span { font-size:10px; }
-  .wr-mission-control .gd-matchup-slot { padding:8px 4px; }
-  .wr-mission-control .gd-matchup-player>span { font-size:11px; }
-  .wr-mission-control .gd-matchup-player>strong { font-size:15px; }
-  .wr-mission-control .gd-matchup-slot-label,.wr-mission-control .gd-matchup-edge { font-size:10px; }
   .wr-mission-control .mc-metric-picker { width:auto; }
   .wr-mission-control .wr-roster-mobile-list-heading { gap:6px; }
   .wr-mission-control .wr-roster-mobile-list-heading h3 { flex:1; }

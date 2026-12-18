@@ -1,6 +1,6 @@
 // Read-only Game Day entry for a selected league game. This component never
 // mounts the lineup planner or substitutes a different roster for myRoster.
-function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData, statsData, stats2025Data, setActiveTab, getOwnerName, standardLeague = false }) {
+function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData, statsData, stats2025Data, setActiveTab, onReturnToGames, getOwnerName, standardLeague = false }) {
     const App = window.App || {};
     const Live = App.LeagueLiveScores;
     const leagueId = String(currentLeague?.league_id || currentLeague?.id || '');
@@ -60,9 +60,7 @@ function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData
 
     const rows = rosterIds.map(id => (board.rows || []).find(row => String(row.roster_id) === id));
     const [left, right] = rows;
-    const pairReady = validTarget && !!left && !!right && left.matchup_id != null && right.matchup_id != null
-        && String(left.matchup_id) === String(right.matchup_id)
-        && (board.rows || []).filter(row => row.matchup_id != null && String(row.matchup_id) === String(left.matchup_id)).length === 2;
+    const pairReady = validTarget && !!left && !!right && Live.pairFor(board.rows, rosterIds[0])?.opponent === right;
     const games = validTarget && nfl.key === targetKey ? nfl.games : [];
     const projections = React.useMemo(() => {
         if (!pairReady || !games.length || !App.WeeklyProj?.projectRoster) return {};
@@ -78,12 +76,12 @@ function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData
     const navigation = <nav className="wr-seg gd-view-nav gd-league-matchup-nav" aria-label="Game Day views">
         <button type="button" aria-pressed={false} onClick={() => setActiveTab?.('lineup')}>My lineup</button>
         <button type="button" aria-pressed={true} className="is-on">Matchup</button>
-        <button type="button" aria-pressed={false} onClick={() => setActiveTab?.('dashboard')}>All games</button>
+        <button type="button" aria-pressed={false} onClick={onReturnToGames || (() => setActiveTab?.('dashboard'))}>All games</button>
     </nav>;
     if (!validTarget) return <div className="gd-league-matchup">{navigation}<p className="gd-muted" role="status">This game is no longer available in the current week. Choose a game from Overview.</p></div>;
     if (!pairReady) return <div className="gd-league-matchup">{navigation}<p className="gd-muted" role="status">{['idle', 'loading', 'refreshing'].includes(board.status) && !(board.rows || []).length ? 'Loading this matchup…' : board.error || board.supported === false ? 'Scores are unavailable for this matchup. Try refreshing or choose a game from Overview.' : 'This matchup is unavailable. Choose a game from Overview.'}</p><button type="button" className="gd-secondary" onClick={() => board.refresh?.()}>Refresh scores</button></div>;
 
-    const fmt = value => value == null || !Number.isFinite(Number(value)) ? '—' : Number(value).toFixed(2);
+    const fmt = App.SportsScore.points;
     const nameFor = row => {
         const roster = rosters.find(item => String(item.roster_id) === String(row.roster_id));
         const user = (currentLeague?.users || []).find(item => String(item.user_id) === String(roster?.owner_id));
@@ -91,9 +89,8 @@ function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData
         return teamName || getOwnerName?.(row.roster_id) || user?.display_name || roster?.ownerName || user?.metadata?.team_name || roster?.metadata?.team_name || roster?.name || ('Team ' + row.roster_id);
     };
     const names = rows.map(nameFor);
-    const projectedFinish = row => Live.projectedFinish?.(row, playersData, games, currentLeague, week, projections) ?? null;
-    const normalize = team => ({ WSH: 'WAS', JAC: 'JAX', LA: 'LAR', AZ: 'ARI', OAK: 'LV', SD: 'LAC' })[String(team || '').toUpperCase()] || String(team || '').toUpperCase();
-    const gameFor = pid => games.find(game => normalize(game.home) === normalize(playersData?.[pid]?.team) || normalize(game.away) === normalize(playersData?.[pid]?.team));
+    const projectedFinish = (row, scope = currentLeague) => Live.projectedFinish?.(row, playersData, games, scope, week, projections) ?? null;
+    const gameFor = pid => Live.playerGame(games, playersData?.[pid]);
     const statusFor = pid => {
         const game = gameFor(pid), status = App.NflContext?.gameStatus?.(game) || 'unknown';
         if (status === 'final') return 'Final';
@@ -106,20 +103,30 @@ function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData
     const playerFinish = (row, pid) => {
         const actual = Live.playerPoints(row, pid);
         if (App.NflContext?.gameStatus?.(gameFor(pid)) === 'final' && actual == null) return null;
-        return projectedFinish({ starters: [pid], points: actual == null ? 0 : actual, players_points: actual == null ? {} : { [pid]: actual } });
+        if (actual == null && App.NflContext?.gameStatus?.(gameFor(pid)) !== 'upcoming') return null;
+        return projectedFinish({ starters: [pid], points: actual ?? 0, players_points: { [pid]: actual } }, { season });
     };
-    const slots = (currentLeague?.roster_positions || []).filter(slot => !['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'RES', 'RESERVE'].includes(String(slot).toUpperCase()));
+    const slots = Live.starterSlots(currentLeague);
     const count = Math.max(left.starters?.length || 0, right.starters?.length || 0);
     const slotLabel = slot => ({ REC_FLEX: 'FLEX', SUPER_FLEX: 'SFLEX', WRTQ: 'SFLEX', DEF: 'D/ST' })[slot] || String(slot || 'Slot').replace(/_/g, ' ');
+    const missingSchedule = count > 0 && !games?.length;
     const playerRow = (row, side, index) => {
         const reported = Array.isArray(row.starters) && index < row.starters.length;
         const pid = row.starters?.[index], empty = !pid || String(pid) === '0';
         const player = playersData?.[pid];
+        const status = !empty && reported ? statusFor(pid) : null;
+        const finish = status && status !== 'Final' && Live.freshScores(board) && !Live.interrupted(row) ? playerFinish(row, pid) : null;
         const name = !reported ? 'Not reported' : empty ? 'Empty slot' : player?.full_name || [player?.first_name, player?.last_name].filter(Boolean).join(' ') || ('Player ' + pid);
-        return <div className={'gd-league-starter is-' + (side ? 'right' : 'left')} key={side}>
-            <div className="gd-league-starter-person"><small title={names[side]}>{names[side]}</small><strong>{name}</strong><span>{!reported ? 'Starter not reported' : empty ? 'No player submitted' : [player?.position, player?.team, statusFor(pid)].filter(Boolean).join(' · ')}</span></div>
-            <div className="gd-league-starter-points"><strong>{fmt(empty ? null : Live.playerPoints(row, pid))}</strong><small>Actual</small></div>
-            <div className="gd-league-starter-points is-finish"><strong>{fmt(empty ? null : playerFinish(row, pid))}</strong><small>Finish</small></div>
+        const actual = empty ? null : Live.playerPoints(row, pid);
+        const detail = empty ? '' : [player?.position, player?.team, missingSchedule && status === 'Status unavailable' ? null : status].filter(Boolean).join(' · ');
+        return <div className={'gd-league-starter is-' + (side ? 'right' : 'left')} key={side} role="group" aria-label={names[side]} title={names[side]}>
+            {App.SportsScore.mark(currentLeague, row.roster_id, names[side])}
+            <div className="gd-league-starter-person"><strong>{name}</strong>{detail && <span>{detail}</span>}</div>
+            {(actual != null || finish != null || (!empty && !missingSchedule)) && <div className="gd-league-starter-points">
+                <strong aria-label={actual == null ? 'Actual points unavailable' : 'Actual points ' + fmt(actual)}>{fmt(actual)}</strong>
+                {finish != null && <small>Actual</small>}
+            </div>}
+            {finish != null && <div className="gd-league-starter-points is-finish"><strong>{fmt(finish)}</strong><small>Finish</small></div>}
         </div>;
     };
     const loading = ['idle', 'loading', 'refreshing'].includes(board.status);
@@ -127,15 +134,17 @@ function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData
     return <div className="gd-league-matchup">{navigation}
         <section className="gd-matchup gd-league-game" aria-label={names[0] + ' versus ' + names[1] + ' matchup'}>
             <div className="gd-league-game-heading"><span className="gd-matchup-eyebrow">Week {week} · League matchup</span><button type="button" disabled={loading} onClick={() => { board.refresh?.(); setContextRefresh(value => value + 1); }}>{loading ? 'Updating…' : 'Refresh scores'}</button></div>
-            <div className="gd-league-game-scores">{rows.map((row, side) => <React.Fragment key={row.roster_id}>{side ? <span className="gd-league-game-versus">VS</span> : null}<div className={'gd-league-game-side is-' + (side ? 'right' : 'left')}>
-                <h2>{names[side]}</h2><strong className="gd-league-game-total">{fmt(Live.rosterPoints(row))}</strong><span className="gd-league-game-actual">Actual points</span>
-                <span className="gd-league-game-finish">Proj. finish <strong>{fmt(projectedFinish(row))}</strong>{projectedFinish(row) != null && Live.finishAssumption?.(row, projections, playersData, games) && <small> · if they play</small>}</span>
-                <small>{Live.starterProgress?.(row, playersData, games, currentLeague, week)?.text || 'Game status unavailable'}</small>
-            </div></React.Fragment>)}</div>
-            <p className={'gd-league-game-update' + (board.error || board.status === 'stale' ? ' is-stale' : '')} role="status">{board.error || board.status === 'stale' ? 'Scores could not refresh. Showing the last successful update.' : updated ? 'Updated ' + updated : 'Submitted lineups · League scoring'}</p>
-            <div className="gd-matchup-section-heading"><h3>Slot by slot</h3><span>Submitted starters</span></div>
+            <div className="gd-league-game-scores"><div className="gd-matchup-teams">
+                {rows.map((row, side) => <div key={row.roster_id} className="gd-league-game-side">
+                    {App.SportsScore.team({ league: currentLeague, rosterId: row.roster_id, name: names[side], nameAs: 'h2', actual: Live.rosterPoints(row),
+                        metadata: App.SportsScore.finishLine(Live.finishReading(row, playersData, games, currentLeague, week, projections, board)) })}
+                </div>)}
+            </div></div>
+            <div className="gd-matchup-section-heading"><h3>Submitted starters</h3>
+                <span className={'gd-league-game-update' + (board.error || board.status === 'stale' ? ' is-stale' : '')} role="status">{board.error || board.status === 'stale' ? 'Refresh failed · last successful update' : updated ? 'Updated ' + updated : null}</span>
+            </div>
+            {missingSchedule && <div className="gd-league-game-update" role="status">Game status unavailable</div>}
             <div className="gd-league-slots">{count ? Array.from({ length: count }, (_, index) => <div className="gd-league-slot" key={index}><strong className="gd-league-slot-label">{slotLabel(slots[index])}</strong><div>{playerRow(left, 0, index)}{playerRow(right, 1, index)}</div></div>) : <p className="gd-muted">Starter details have not been reported.</p>}</div>
-            <p className="gd-league-game-help">Finish combines points already earned with estimates for unfinished games. A dash means required data is unavailable.</p>
         </section>
     </div>;
 }

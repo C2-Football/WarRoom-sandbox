@@ -353,6 +353,7 @@
     let sbClient = null;
     let accountRequestPending = false;
     let accountRequestVersion = 0;
+    const unknownSignup = 'Account creation unconfirmed. Try signing in before creating another account.';
 
     if (returnTo) document.querySelector('.back-link').href = returnTo;
     if (GAME_LOGIN) {
@@ -399,10 +400,36 @@
       messageEl.textContent = message;
       messageEl.classList.toggle('success', type === 'success');
       messageEl.classList.add('show');
-      if (type !== 'success') setTimeout(() => messageEl.classList.remove('show'), 6000);
     }
 
+    function clearMessage() {
+      messageEl.classList.remove('show', 'success');
+      messageEl.textContent = '';
+    }
+
+    function changeIntent() {
+      if (accountRequestPending) return;
+      accountRequestVersion++;
+      clearMessage();
+      const reset = document.getElementById('btnReset');
+      reset.disabled = false;
+      reset.textContent = 'Forgot password?';
+    }
+
+    function setAccountPending(pending) {
+      accountRequestPending = pending;
+      for (const id of ['identifier', 'password', 'displayName', 'signupEmail', 'signupPassword',
+        'tabSignin', 'tabSignup', 'btnReset', 'btnSignin', 'btnSignup', 'btnGoogle', 'btnApple']) {
+        document.getElementById(id).disabled = pending;
+      }
+    }
+
+    signinForm.addEventListener('input', changeIntent);
+    signupForm.addEventListener('input', changeIntent);
+
     function switchMode(mode) {
+      if (accountRequestPending) return;
+      changeIntent();
       const signin = mode === 'signin';
       signinForm.hidden = !signin;
       signupForm.hidden = signin;
@@ -410,7 +437,6 @@
       document.getElementById('tabSignup').classList.toggle('active', !signin);
       document.getElementById('tabSignin').setAttribute('aria-selected', String(signin));
       document.getElementById('tabSignup').setAttribute('aria-selected', String(!signin));
-      messageEl.classList.remove('show', 'success');
       (signin ? document.getElementById('identifier') : document.getElementById('signupEmail')).focus();
     }
 
@@ -433,10 +459,11 @@
           throw new Error(typeof data?.error === 'string' ? data.error : 'The account service is unavailable. Please try again.');
         }
         if (!data || typeof data !== 'object' || Array.isArray(data)) {
-          throw new Error('The account service returned an incomplete response. Please try again.');
+          throw new Error(endpoint === 'fw-signup' ? unknownSignup : 'The account service returned an incomplete response. Please try again.');
         }
         return data;
       } catch (error) {
+        if (endpoint === 'fw-signup' && (controller.signal.aborted || error?.name === 'TypeError')) throw new Error(unknownSignup);
         if (controller.signal.aborted) throw new Error('The request timed out. Check your connection and try again.');
         if (error?.name === 'TypeError') throw new Error('Unable to connect. Check your connection and try again.');
         throw error;
@@ -447,10 +474,9 @@
 
     async function authenticate(endpoint, body, button, workingLabel) {
       if (accountRequestPending) return null;
-      accountRequestPending = true;
-      accountRequestVersion++;
+      changeIntent();
+      setAccountPending(true);
       const originalLabel = button.textContent;
-      button.disabled = true;
       button.textContent = workingLabel;
       try {
         const sessionBefore = localStorage.getItem(SESSION_KEY);
@@ -461,7 +487,7 @@
         }
         if (typeof data.token !== 'string' || !data.token.trim()
             || (endpoint !== 'get-session-token' && (!data.user?.id || !data.user?.email))) {
-          throw new Error('Sign-in could not be confirmed. Please try again.');
+          throw new Error(endpoint === 'fw-signup' ? unknownSignup : 'Sign-in could not be confirmed. Please try again.');
         }
         const legacy = endpoint === 'get-session-token';
         const updates = legacy ? [
@@ -480,15 +506,15 @@
         return data;
       } catch (error) {
         showMessage(error?.message || 'Unable to connect. Please try again.');
-        button.disabled = false;
+        setAccountPending(false);
         button.textContent = originalLabel;
-        accountRequestPending = false;
         return null;
       }
     }
 
     signinForm.addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (accountRequestPending) return;
       const identifier = document.getElementById('identifier').value.trim();
       const password = document.getElementById('password').value;
       if (!identifier || !password) { showMessage('Email or username and password are required.'); return; }
@@ -506,6 +532,7 @@
 
     signupForm.addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (accountRequestPending) return;
       const email = document.getElementById('signupEmail').value.trim();
       const password = document.getElementById('signupPassword').value;
       const displayName = document.getElementById('displayName').value.trim();
@@ -513,17 +540,16 @@
       if (password.length < 8) { showMessage('Password must be at least 8 characters.'); return; }
       const data = await authenticate('fw-signup', { email, password, displayName, productSlug: !GAME_LOGIN && upgradeOffer ? upgradeOffer.productSlug : 'war_room' }, document.getElementById('btnSignup'), 'Creating account…');
       if (!data) return;
-      showMessage('Account created. Setting up Dynasty HQ…', 'success');
+      showMessage('Account created.', 'success');
       setTimeout(() => { window.location.href = GAME_LOGIN || upgradeOffer ? WARROOM_URL : setupUrl; }, 500);
     });
 
-    async function startOAuth(provider, button) {
+    async function startOAuth(provider) {
       if (accountRequestPending) return;
+      changeIntent();
       const db = getSbClient();
       if (!db) { showMessage('Secure sign-in is still loading. Please try again.'); return; }
-      accountRequestPending = true;
-      accountRequestVersion++;
-      button.disabled = true;
+      setAccountPending(true);
       let timeout;
       try {
         const sessionBefore = localStorage.getItem(SESSION_KEY);
@@ -545,24 +571,27 @@
         window.location.href = data.url;
       } catch (error) {
         showMessage(error?.message || 'Unable to start secure sign-in. Please try again.');
-        button.disabled = false;
-        accountRequestPending = false;
+        setAccountPending(false);
       } finally {
         clearTimeout(timeout);
       }
     }
 
-    document.getElementById('btnGoogle').addEventListener('click', (event) => startOAuth('google', event.currentTarget));
-    document.getElementById('btnApple').addEventListener('click', (event) => startOAuth('apple', event.currentTarget));
+    document.getElementById('btnGoogle').addEventListener('click', () => startOAuth('google'));
+    document.getElementById('btnApple').addEventListener('click', () => startOAuth('apple'));
     document.getElementById('tabSignin').addEventListener('click', () => switchMode('signin'));
     document.getElementById('tabSignup').addEventListener('click', () => switchMode('signup'));
     if (new URLSearchParams(window.location.search).get('mode') === 'signup') switchMode('signup');
     document.getElementById('btnReset').addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      if (button.disabled || accountRequestPending || signinForm.hidden) return;
+      changeIntent();
       const email = document.getElementById('identifier').value.trim();
       if (!email) { showMessage('Enter your email first, then request a reset link.'); return; }
       if (!email.includes('@')) { showMessage('Password reset links are available for email accounts.'); return; }
-      const button = event.currentTarget;
-      if (button.disabled) return;
+      const version = accountRequestVersion;
+      const isCurrent = () => version === accountRequestVersion && !signinForm.hidden
+        && document.getElementById('identifier').value.trim() === email;
       button.disabled = true;
       button.textContent = 'Sending reset link…';
       try {
@@ -570,9 +599,15 @@
         if (data.ok !== true) throw new Error('The reset request could not be confirmed. Please try again.');
         // The service deliberately does not reveal whether an account exists or
         // whether email was delivered. Acknowledgement is not delivery proof.
-        showMessage('Reset request received. Check your inbox for the next step.', 'success');
-      } catch (error) { showMessage(error?.message || 'Unable to request a reset. Check your connection and try again.'); }
-      finally { button.disabled = false; button.textContent = 'Forgot password?'; }
+        if (isCurrent()) showMessage('Reset request received. Check your inbox for the next step.', 'success');
+      } catch (error) {
+        if (isCurrent()) showMessage(error?.message || 'Unable to request a reset. Check your connection and try again.');
+      } finally {
+        if (version === accountRequestVersion) {
+          button.disabled = false;
+          button.textContent = 'Forgot password?';
+        }
+      }
     });
 
     (async function restoreSession() {

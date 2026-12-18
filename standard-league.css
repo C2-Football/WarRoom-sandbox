@@ -24,7 +24,7 @@
 .sl-start-setting small { color: var(--sl-muted); }
 .wr-standard-league .wr-content-frame[data-view] { min-width: 0; }
 .wr-standard-league :is(.dhs-table-scroll, .wr-table-scroll, .analytics-table-wrap) { max-width: 100%; overscroll-behavior-x: contain; }
-.wr-standard-league .wr-content-frame :is(td, .gd-matchup-totals, .lls-score) { font-variant-numeric: tabular-nums; }
+.wr-standard-league .wr-content-frame :is(td, .gd-matchup-teams, .lls-score) { font-variant-numeric: tabular-nums; }
 .wr-standard-league .wr-time-bar[hidden] { display: none !important; }
 @media (min-width: 768px) {
     .wr-standard-league {

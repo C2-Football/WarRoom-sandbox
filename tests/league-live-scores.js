@@ -24,6 +24,30 @@ assert.equal(L.supported({ league_id: '123', _espn: true }), false);
 const rows = [{ roster_id: 1, matchup_id: 1, points: 0 }, { roster_id: 2, matchup_id: '1', points: -1 }, { roster_id: 3, matchup_id: null }, { roster_id: 4, matchup_id: null }];
 assert.deepEqual(L.groupRows(rows).map(g => g.teams.length), [2, 1, 1]);
 globalThis.S = { nflState: { season: '2026', week: 2, display_week: 2, season_type: 'regular' } };
+{
+    const rules = { ...league, roster_positions: ['QB','RB','WR','BN','TAXI','IR'] };
+    const roster = { roster_id: 1, starters: ['old','b','c'] };
+    const weekly = { ...rows[0], starters: ['new','b',0] };
+    const board = { supported: true, week: 2, status: 'ready', rows: [weekly, rows[1]] };
+    assert.deepEqual(L.submittedRoster(rules,roster,board).starters, ['new','b','0']);
+    assert.deepEqual(roster.starters, ['old','b','c'], 'no source mutation');
+    for (const starters of [['a','b'],['a','b','b'],['a',null,'c'],['a',' ','c']]) {
+        assert.equal(L.submittedLineup({ starters },rules), null);
+        assert.equal(L.submittedRoster(rules,roster,{ ...board, rows: [{ ...weekly, starters }] }), null);
+    }
+    for (const overrides of [{ week: 1 }, { updatedAt: Date.now() - 120000 }, { status: 'stale' }, { error: 'Offline' }, { rows: [weekly, weekly] }]) {
+        assert.equal(L.submittedRoster(rules,roster,{ ...board, ...overrides }),null);
+    }
+    assert.equal(L.submittedRoster(rules,roster,{ ...board, rows: [{ ...weekly, status: 'suspended' }] }),null);
+    assert.ok(!L.freshScores({ ...board, updatedAt: Date.now() - 180000 }));
+    assert.equal(L.pairFor(rows,1).opponent.roster_id,2);
+    for (const bad of [[rows[0]], [...rows,rows[1]], [...rows,{ roster_id: 9, matchup_id: 1 }], rows.map(r => ({...r,matchup_id:' '}))]) {
+        assert.equal(L.pairFor(bad,1),null);
+    }
+    assert.equal(L.rosterPoints({ points: 21, custom_points: -1 }), -1);
+    assert.equal(L.rosterPoints({ points: 21, custom_points: 'bad' }), null);
+    for (const status of ['cancelled','suspended','postponed']) assert.equal(L.rosterPoints({ points: 21, status }),null);
+}
 assert.equal(L.currentWeek(league), 2);
 assert.equal(L.currentWeek({ season: '2025', settings: { leg: 17 } }), 17);
 assert.equal(L.currentWeek({ season: '2027' }), 1);
@@ -69,6 +93,25 @@ async function run() {
     let unsupported;
     client.subscribe({ id: 'espn_2' }, 1, state => { unsupported = state; })();
     assert.equal(unsupported.status, 'unsupported');
+    let resolveFetch, signal, transfers = 0;
+    const shared = L.createClient({ document: doc, setTimeout: callback => { timers.set(callback, callback); return callback; },
+        clearTimeout: callback => timers.delete(callback),
+        fetch: (_, options) => new Promise(resolve => { transfers++; signal = options.signal; resolveFetch = resolve; }) });
+    const stop = shared.subscribe(league, 2, () => {});
+    await Promise.resolve();
+    stop();
+    let replacement;
+    const leave = shared.subscribe(league, 2, value => { replacement = value; });
+    const schedule = shared.loadWeek(league, 2);
+    await Promise.resolve();
+    assert.equal(signal.aborted, false, 'in-flight request handed to replacement');
+    resolveFetch({ ok: true, json: async () => rows });
+    assert.equal(await schedule, rows);
+    assert.equal(replacement.rows, rows);
+    leave();
+    assert.equal(await shared.loadWeek(league,2),rows);
+    assert.equal(transfers,1,'score, schedule, and the fresh cache share a request');
+    assert.equal(timers.size,0,'reader-only access leaves no polling timer');
     console.log('League live scores: scoring, season selection, sharing, stale recovery, visibility and cleanup passed.');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

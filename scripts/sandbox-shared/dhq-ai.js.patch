@@ -147,3 +147,25 @@
 
      // Championship + tenure data
      const champs = champCounts[r.roster_id] || 0;
+@@ -824,7 +840,9 @@
+
+   // Build the full prompt
+   let fullContext = '';
+-  if (config.instructions) fullContext += config.instructions + '\n\n';
++  // An ongoing conversation shares the strategy endpoint but has no strategy-change event.
++  const chat = type === 'strategy-analysis' && options?.conversation === true;
++  if (config.instructions && !chat) fullContext += config.instructions + '\n\n';
+   if (newsContext) fullContext += newsContext + '\n';
+   if (context) fullContext += context + '\n\n';
+
+@@ -874,7 +892,9 @@
+   // retry so each pick fires exactly one LLM call; the rule-based pick line already
+   // populated the stream, so a dropped reaction degrades gracefully.
+   const retries = (type === 'pick-analysis') ? 0 : 2;
+-  const reply = await callClaude(systemPrefixed, finalWebSearch, retries, maxTokens, type);
++  const reply = await callClaude(systemPrefixed, finalWebSearch, retries, maxTokens, type, {
++    signal: options?.signal, onGrounding: options?.onGrounding,
++  });
+
+   // Validate response — fast, non-blocking, appends notes if issues found
+   const validated = validateAIResponse(type, reply, {

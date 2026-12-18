@@ -26,18 +26,42 @@
         return String(value);
     }
     function timestamp(value) { const date=new Date(value); return value && Number.isFinite(date.getTime()) ? date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}) : 'Timestamp unavailable'; }
+    function fieldLabel(field) {
+        const {label,unit}=field;
+        if(!unit || unit==='percent') return label;
+        const words=unit.toLowerCase().replaceAll('/',' per ');
+        return (' '+label.toLowerCase()+' ').includes(' '+words+' ') ? label : label+' ('+unit+')';
+    }
     function DataTable({dataset,columns,title,expanded=false}) {
         const fields=(columns || dataset.fields.map(field=>field.id)).map(id=>dataset.fields.find(field=>field.id===id));
         const first=fields[0];
-        const priorities=['position','teamRecord','ppg','value'];
-        const summaryFields=[...priorities.map(id=>fields.find(field=>field.id===id)).filter(Boolean),...fields.slice(1)].filter((field,index,all)=>field.id!==first.id && all.findIndex(item=>item.id===field.id)===index).slice(0,4);
-        const ownerField=fields.find(field=>field.id==='teamName' && field.id!==first.id);
+        const ownerField=fields.find(field=>field.id==='teamName' && field!==first);
+        const priorities=['position','teamRecord','ppg','value'].map(id=>fields.find(field=>field.id===id)).filter(Boolean);
+        const summaryFields=[...new Set([...priorities,...fields])].filter(field=>field!==first && field!==ownerField).slice(0,4);
+        const details=dataset.fields.filter(field=>field!==first && field!==ownerField && !summaryFields.includes(field));
+        const Summary=details.length ? 'summary' : 'div';
         if(!dataset.rows.length) return <p className="lens-composition-empty">{dataset.status==='unavailable' ? 'This data is unavailable.' : 'No reported rows match this view.'}</p>;
         return <div className="lens-composition-data" data-lens-interactive="true">
             <div className="lens-composition-table-wrap" tabIndex="0" role="region" aria-label={title+' data table'} data-alex-scroll="true" data-lens-interactive="true">
-                <table><caption className="lens-visually-hidden">{title}: {dataset.rows.length} reported rows</caption><thead><tr>{fields.map(field=><th key={field.id} scope="col">{field.label}{field.unit && field.unit!=='percent' ? <small>{field.unit}</small> : null}</th>)}</tr></thead><tbody>{dataset.rows.map((row,index)=><tr key={index}>{fields.map((field,col)=>col===0 ? <th scope="row" key={field.id}>{format(row[field.id],field)}</th> : <td key={field.id}>{format(row[field.id],field)}</td>)}</tr>)}</tbody></table>
+                <table><caption className="lens-visually-hidden">{title}: {dataset.rows.length} reported rows</caption><thead><tr>{fields.map(field=><th key={field.id} scope="col">{fieldLabel(field)}</th>)}</tr></thead><tbody>{dataset.rows.map((row,index)=><tr key={index}>{fields.map((field,col)=>col===0 ? <th scope="row" key={field.id}>{format(row[field.id],field)}</th> : <td key={field.id}>{format(row[field.id],field)}</td>)}</tr>)}</tbody></table>
             </div>
-            {expanded && <div className="lens-composition-row-details">{dataset.rows.map((row,index)=><details key={index} data-lens-interactive="true"><summary data-lens-interactive="true"><span className="lens-composition-row-number">{index+1}</span><span className="lens-composition-row-name">{format(row[first.id],first)}{ownerField && <small>{format(row[ownerField.id],ownerField)}</small>}</span><span className="lens-composition-expand" aria-hidden="true">+</span><span className="lens-composition-row-facts">{summaryFields.map(field=><span key={field.id}><small>{field.label}</small><strong>{format(row[field.id],field)}</strong></span>)}</span></summary><dl>{dataset.fields.map(field=><div key={field.id}><dt>{field.label}{field.unit && field.unit!=='percent' ? ' ('+field.unit+')' : ''}</dt><dd>{format(row[field.id],field)}</dd></div>)}</dl></details>)}</div>}
+            {expanded && <div className="lens-composition-row-details">{dataset.rows.map((row,index)=>{
+                const summary=<Summary key={index} className="lens-composition-row-summary" data-lens-interactive="true">
+                    <span className="lens-composition-row-number">{index+1}</span>
+                    <span className="lens-composition-row-name">
+                        <span className="lens-visually-hidden">{fieldLabel(first)} </span>{format(row[first.id],first)}
+                        {ownerField && <small><span className="lens-visually-hidden">{ownerField.label} </span>{format(row[ownerField.id],ownerField)}</small>}
+                    </span>
+                    {details.length>0 && <span className="lens-composition-expand" aria-hidden="true">+</span>}
+                    {summaryFields.length>0 && <span className="lens-composition-row-facts">{summaryFields.map(field=>
+                        <span key={field.id}><small>{fieldLabel(field)}</small><strong>{format(row[field.id],field)}</strong></span>
+                    )}</span>}
+                </Summary>;
+                if(!details.length) return summary;
+                return <details key={index} data-lens-interactive="true">{summary}
+                    <dl>{details.map(field=><div key={field.id}><dt>{fieldLabel(field)}</dt><dd>{format(row[field.id],field)}</dd></div>)}</dl>
+                </details>;
+            })}</div>}
         </div>;
     }
     function Chart({block,dataset,accent}) {

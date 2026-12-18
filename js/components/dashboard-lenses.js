@@ -274,7 +274,7 @@
 
             {form && <form className="dashboard-lenses-form" onSubmit={submitName} aria-labelledby={id + '-form-title'}>
                 <h3 id={id + '-form-title'}>{form === 'create' ? 'Create a lens' : 'Rename lens'}</h3>
-                <label htmlFor={id + '-name'}>Lens name<input id={id + '-name'} ref={inputRef} value={name} onChange={event => setName(event.target.value)} maxLength={60} placeholder="e.g. Sunday decisions" autoComplete="off" required onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); cancelForm(); } }} /></label>
+                <label htmlFor={id + '-name'}>Lens name<input id={id + '-name'} ref={inputRef} value={name} onChange={event => setName(event.target.value)} maxLength={60} autoComplete="off" required onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); cancelForm(); } }} /></label>
                 <div className="dashboard-lenses-form-actions"><button type="submit" className="dashboard-lenses-button dashboard-lenses-primary" disabled={!name.trim()}>{form === 'create' ? 'Create lens' : 'Save name'}</button><button type="button" className="dashboard-lenses-button" onClick={cancelForm}>Cancel</button></div>
             </form>}
 

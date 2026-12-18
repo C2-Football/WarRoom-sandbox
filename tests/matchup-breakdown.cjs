@@ -26,6 +26,8 @@ const ctx = { window: {}, React: {
     },
 } };
 vm.createContext(ctx);
+vm.runInContext(fs.readFileSync('js/shared/league-live-scores.js', 'utf8'), ctx);
+vm.runInContext(fs.readFileSync('js/components/sports-score.js', 'utf8'), ctx);
 vm.runInContext(fs.readFileSync('js/shared/matchup-score-comparison.js', 'utf8'), ctx);
 vm.runInContext(babel.transform(fs.readFileSync('js/tabs/lineup.js', 'utf8'), { presets: ['react'] }).code, ctx);
 const text = node => node == null ? '' : typeof node === 'object' ? node.children.map(text).join(' ').replace(/\s+/g, ' ') : String(node);
@@ -56,10 +58,10 @@ const props = {
 };
 let tree = render(props);
 assert.match(text(tree), /TE \+3\.5/);
-assert.match(text(tree), /Incomplete data/);
-assert.match(text(tree), /2 slots/);
-assert.match(text(tree), /You lead 2 of 4 slots/);
-assert.match(text(tree), /Projected points · your lineup plan.*Their current lineup:.*Green: your edge/, 'desktop keeps its matchup guidance');
+assert.match(text(tree), /WR — 20\.0 Unavailable/);
+assert.match(text(tree), /2 within 2 pts/);
+assert.match(text(tree), /2 of 3 ahead/);
+assert.match(text(tree), /Projected points.*Lineup plan.*Optimal lineup.*Opponent’s current lineup 90\.0/, 'desktop keeps its matchup guidance');
 assert.doesNotMatch(text(tree), /Slot by slot/, 'The separate duplicate comparison list is removed');
 assert.equal(slotRows(tree).length, 0, 'Position bars appear before opening their player detail');
 const groupButton = all(tree).find(node => node.type === 'button' && node.props['aria-label']?.startsWith('Show TE player comparisons'));
@@ -75,10 +77,10 @@ assert(!text(tree).includes('Their receiver'), 'Opening TE leaves other position
 button(tree, 'Show all players').props.onClick(); tree = render(props);
 const rows = slotRows(tree);
 assert.deepEqual(rows.map(row => row.props['data-slot-index']).sort(), [0, 1, 2, 3], 'Every comparison is mounted exactly once across the position disclosures');
-assert.match(text(rows[0]), /You \+3\.5/);
-assert.match(text(rows[1]), /You \+0\.5/);
-assert.match(text(rows[2]), /Even/);
-assert.match(text(rows[3]), /Unavailable/);
+assert.match(text(all(tree).find(node => node.props['data-position'] === 'TE')), /You \+3\.5/);
+assert.match(text(all(tree).find(node => node.props['data-position'] === 'K')), /You \+0\.5/);
+assert.match(text(all(tree).find(node => node.props['data-position'] === 'QB')), /Even/);
+assert.match(text(rows[3]), /Unknown — Opponent Their receiver 20\.0/);
 assert.doesNotMatch(rows[3].props.className, /is-behind|is-close/);
 assert(all(tree).filter(n => n.props.role === 'img').every(n => n.props['aria-label']), 'position bars have numeric text alternatives');
 assert(!all(tree).some(n => ['details', 'dialog'].includes(n.type)));
@@ -87,14 +89,14 @@ button(tree, 'Hide all players').props.onClick(); tree = render(props);
 assert.equal(slotRows(tree).length, 0);
 const compact = render({ ...props, compact: true }, true);
 assert.match(compact.props.className, /gd-matchup-compact/, 'phone matchup uses the compact layout hook');
-assert.match(text(compact), /80\.0.*You.*100\.0.*Them/, 'phone matchup keeps both projected scores');
+assert.match(text(compact), /Your team Lineup plan 80\.0.*Opponent Optimal lineup 100\.0/, 'phone matchup keeps both projected scores');
 assert.doesNotMatch(text(compact), /Projected points · your lineup plan|Their current lineup:|Green: your edge/, 'phone matchup omits desktop-only explanatory copy');
 assert.equal(slotRows(compact).length, 0, 'phone matchup opens with position bars and no persistent duplicate list');
 assert.doesNotMatch(text(render({ ...props, pro: false }, true)), /11\.9|40\.3|Win probability|Your biggest edge|Show all players/);
 const zeroOpponent = render({ ...props, pro: false, matchup: { ...props.matchup, oppCurTotal: 0 } }, true);
-assert.match(text(zeroOpponent), /0\.0 Them/, 'A valid zero opponent forecast stays visible on the free view');
+assert.match(text(zeroOpponent), /Opponent Current lineup 0\.0/, 'A valid zero opponent forecast stays visible on the free view');
 const negativeOpponent = render({ ...props, pro: false, matchup: { ...props.matchup, oppCurTotal: -2.5 } }, true);
-assert.match(text(negativeOpponent), /-2\.5 Them/);
+assert.match(text(negativeOpponent), /Opponent Current lineup -2\.5/);
 
 // FLEX matchups can use different player positions on the two sides. Group
 // by actual lineup slot so neither pair nor its points is counted twice.
@@ -113,15 +115,15 @@ button(tree, 'Show all players').props.onClick(); tree = render(flexProps);
 assert.deepEqual(slotRows(tree).map(row => row.props['data-slot-index']).sort(), [0, 1, 2, 3, 4, 5]);
 assert.equal(slotRows(tree).filter(row => row.props['data-slot'] === 'FLEX').length, 2);
 assert.match(text(slotRows(tree).find(row => row.props['data-slot-index'] === 1)), /0\.0.*-2\.0/, 'Inline flex detail preserves genuine zero and negative projections');
-assert.match(text(all(tree).find(node => node.props['data-position'] === 'SUPER_FLEX')), /SUPER FLEX.*Second QB.*Superflex TE/);
-assert.match(text(all(tree).find(node => node.props['data-position'] === 'REC_FLEX')), /REC FLEX.*Empty slot.*0\.0/);
+assert.match(text(all(tree).find(node => node.props['data-position'] === 'SUPER_FLEX')), /SFLX.*Second QB.*Superflex TE/);
+assert.match(text(all(tree).find(node => node.props['data-position'] === 'REC_FLEX')), /W\/T.*Empty slot.*0\.0/);
 assert.equal(all(tree).filter(node => node.props.className === 'gd-matchup-you' || node.props.className === 'gd-matchup-player gd-matchup-you').length, 6);
 const negativeBar = all(tree).find(node => node.props.role === 'img' && node.props['aria-label']?.includes('FLEX: you'));
 assert(negativeBar, 'Accessible labels preserve signed group values');
 tree = render({ ...flexProps, week: 4 });
 assert.equal(slotRows(tree).length, 0, 'Expansions reset when the matchup week changes');
 const unavailable = { ...props.matchup, fc: { winPct: null, projMe: null, projOpp: null, margin: null }, posStrength: [{ pos: 'WR', mine: null, theirs: 20 }], h2h: [props.matchup.h2h[3]] };
-assert.match(text(render({ ...props, matchup: unavailable }, true)), /Forecast unavailable.*Incomplete data/);
+assert.match(text(render({ ...props, matchup: unavailable }, true)), /Forecast unavailable.*WR — 20\.0 Unavailable/);
 assert.equal(render({ ...props, matchup: null }), null);
 
 // Exercise the rendered view with the real submitted-lineup comparison model.
@@ -144,15 +146,15 @@ tree = render(reviewProps, true);
 assert.match(tree.props.className, /gd-matchup-review/, 'a started matchup automatically opens actual points');
 assert.equal(tree.props['data-score-view'], 'actual');
 assert(!button(tree, 'Actual vs proj') && !button(tree, 'Projection'), 'One matchup surface replaces score-mode tabs');
-assert.match(text(tree), /Final points.*2\.50 You Proj 13\.0.*14\.00 Them Proj 11\.0/);
+assert.match(text(tree), /Final points Lost by 11\.50.*Your team Proj 13\.0 2\.50.*Proj 11\.0 14\.00/);
 assert.doesNotMatch(text(tree), /Win probability|Matchup outlook/, 'actual scores are not presented as a new forecast');
-assert.match(text(tree), /Submitted starters.*saved pregame/, 'the rendered comparison retains its baseline source explanation');
 button(tree, 'Show all players').props.onClick(); tree = render(reviewProps);
 const reviewRows = slotRows(tree);
 assert.equal(reviewRows.length, 4);
+assert.match(text(tree), /Submitted starters.*saved pregame/, 'expanded comparisons retain the baseline source');
 assert.equal(reviewRows.filter(row => row.props['data-slot'] === 'FLEX').length, 2, 'actual mode retains both FLEX pairs without duplication');
-assert.match(text(reviewRows[0]), /Actual QB.*0\.00 Pregame 0\.0.*0\.0 vs pregame/);
-assert.match(text(reviewRows[1]), /Actual Flex.*-2\.50 Pregame -5\.0.*\+\s*2\.5 vs pregame/, 'a negative actual is compared against its signed saved baseline');
+assert.match(text(reviewRows[0]), /Actual QB.*0\.00 Pregame 0\.0.*0\.00 vs pregame/);
+assert.match(text(reviewRows[1]), /Actual Flex.*-2\.50 Pregame -5\.0.*\+\s*2\.50 vs pregame/, 'a negative actual is compared against its signed saved baseline');
 assert.match(text(reviewRows[2]), /Missing Flex.*— Pregame 10\.0/, 'a missing final stays unavailable instead of a scored zero');
 assert.match(text(reviewRows[2]), /You Awaiting score Missing Flex/, 'a missing provider total is not labeled a final player score');
 assert.match(text(reviewRows[3]), /First View TE.*5\.00 First view 8\.0/, 'first-view projections stay visibly distinguished from pregame forecasts');
@@ -163,7 +165,7 @@ assert(all(reviewRows[2]).filter(node => String(node.props.className).startsWith
 assert.doesNotMatch(text(tree), /Quarterback|Their receiver|Kicker/, 'actual view uses submitted players rather than the optimizer pairs');
 tree = render({ ...reviewProps, comparison: { ...completedComparison, totalMine: 3 } });
 assert.equal(tree.props['data-score-view'], 'actual');
-assert.match(text(tree), /3\.00 You Proj 13\.0/, 'live refresh updates actual alongside the saved projection');
+assert.match(text(tree), /Your team Proj 13\.0 3\.00/, 'live refresh updates actual alongside the saved projection');
 
 const beforeGame = buildComparison({ rows: comparisonOptions.rows.map(row => ({ ...row, points: 0 })), gameState: () => 'upcoming' });
 tree = render({ ...reviewProps, comparison: beforeGame }, true);
@@ -244,46 +246,47 @@ const basisProps = { ...props, compact: true, week: 6,
     ] },
 };
 const control = value => all(value).find(node => node.type === 'select' && node.props['aria-label'] === 'Matchup point comparison basis');
-const totals = value => all(value).find(node => node.props.className === 'gd-matchup-totals');
+const totals = value => all(value).find(node => node.props.className === 'gd-matchup-teams');
+const scores = value => all(totals(value)).filter(node => node.props['data-sport-score']).map(text).join(' vs ');
 const changeBasis = (value, input = basisProps) => { assert(control(latestTree), 'Point basis selector is available'); control(latestTree).props.onChange({ target: { value } }); return render(input); };
 const sourceBefore = JSON.stringify(basisProps);
 tree = render(basisProps, true);
 assert.equal(control(tree).props.value, 'projected');
-assert.match(text(totals(tree)), /60\.0 You vs 43\.0 Them/);
+assert.match(scores(tree), /^60\.0 vs 43\.0$/);
 assert.match(text(tree), /Win probability/);
 tree = changeBasis('average');
 assert.equal(tree.props['data-score-view'], 'average');
 assert.match(text(tree), /2026 average points/);
-assert.match(text(totals(tree)), /24\.0 You vs 30\.0 Them/, 'Average totals use signed current-season league points, including LB bonuses');
+assert.match(scores(tree), /^24\.0 vs 30\.0$/, 'Average totals use signed current-season league points, including LB bonuses');
 assert.doesNotMatch(text(tree), /Win probability|Matchup outlook|saved pregame/, 'Historical averages never masquerade as a forecast or saved baseline');
 button(tree, 'Show all players').props.onClick(); tree = render(basisProps);
 assert.match(text(slotRows(tree)[0]), /mineLB 0\.0 Avg · 2 games.*theirLB 5\.0 Avg · 2 games/);
 assert.match(text(slotRows(tree)[1]), /mineDB -3\.0 Avg.*theirDL 4\.0 Avg/, 'A negative empirical average stays signed');
 assert(!all(tree).some(node => /is-strong|is-quiet|is-typical/.test(node.props.className || '')), 'Empirical comparisons do not receive saved-pregame performance colors');
 tree = changeBasis('idp-average');
-assert.match(text(totals(tree)), /33\.0 You vs 34\.0 Them/, 'Hybrid uses averages for OLB/ILB/CB/EDGE and retains QB/DST projections');
+assert.match(scores(tree), /^33\.0 vs 34\.0$/, 'Hybrid uses averages for OLB/ILB/CB/EDGE and retains QB/DST projections');
 assert.match(text(slotRows(tree)[2]), /mineQB 30\.0 Proj.*theirQB 20\.0 Proj/);
 assert.match(text(slotRows(tree)[3]), /mineDEF 6\.0 Proj.*theirDEF 5\.0 Proj/, 'D/ST is not an individual defensive player');
 tree = changeBasis('projected');
-assert.match(text(totals(tree)), /60\.0 You vs 43\.0 Them/);
+assert.match(scores(tree), /^60\.0 vs 43\.0$/);
 assert.match(text(tree), /Win probability/);
 assert.equal(JSON.stringify(basisProps), sourceBefore, 'Choosing a display basis never changes assigned players, planner projections or source stats');
 
 tree = changeBasis('average');
 const missingBasis = { ...basisProps, benchmarkContext: { ...basisProps.benchmarkContext, statsData: { ...basisStats, mineDB: { pts: 99, gp: 0, season: 2026 } } } };
 tree = render(missingBasis);
-assert.match(text(totals(tree)), /— You vs 30\.0 Them/, 'Missing GP makes the whole side unavailable, not a partial team total');
+assert.match(scores(tree), /^— vs 30\.0$/, 'Missing GP makes the whole side unavailable, not a partial team total');
 assert.match(text(slotRows(tree)[1]), /mineDB — Avg/, 'Missing averages remain distinguishable from verified zero');
 const previousSeason = { ...basisProps, benchmarkContext: { ...basisProps.benchmarkContext, statsSeason: 2025 } };
 tree = render(previousSeason);
-assert.match(text(totals(tree)), /— You vs — Them/, 'Prior-season stats cannot be presented as the selected current-season average');
+assert.match(scores(tree), /^— vs —$/, 'Prior-season stats cannot be presented as the selected current-season average');
 
 tree = render({ ...basisProps, pro: false }, true);
 assert.equal(control(tree), undefined, 'A display basis cannot expose the existing Pro opponent-lineup breakdown through the free header');
 viewer = 'viewer-b'; tree = render(basisProps, true); tree = changeBasis('average');
 viewer = 'viewer-c'; tree = render(basisProps, false, false);
 assert.equal(control(tree).props.value, 'projected', 'A different account never inherits the prior empirical selection before effects');
-assert.match(text(totals(tree)), /60\.0 You vs 43\.0 Them/);
+assert.match(scores(tree), /^60\.0 vs 43\.0$/);
 viewer = 'viewer-a';
 
 // A started matchup still opens saved actual/projection review. Average mode
@@ -311,13 +314,13 @@ assert.equal(JSON.stringify(completedComparison), savedBefore, 'Average display 
     assert.equal(requests[0].options.players, basisPlayers);
     assert.equal(requests[0].options.week, null, 'Native averages use an explicit season aggregate, never this week as a proxy');
     assert.match(text(latestTree), /Loading averages/);
-    assert.match(text(totals(latestTree)), /— You vs — Them/);
+    assert.match(scores(latestTree), /^— vs —$/);
     tree = changeBasis('idp-average', mflProps); await flush();
     assert.equal(requests.length, 2);
     requests[0].resolve({ statsByPid: nativeStats(999) }); await flush();
     assert.doesNotMatch(text(latestTree), /999\.0|3996\.0/, 'A late full-average response cannot become a hybrid result');
     requests[1].resolve({ statsByPid: nativeStats(4) }); await flush();
-    assert.match(text(totals(latestTree)), /44\.0 You vs 33\.0 Them/, 'Only the currently selected native request populates the IDP display');
+    assert.match(scores(latestTree), /^44\.0 vs 33\.0$/, 'Only the currently selected native request populates the IDP display');
     assert.doesNotMatch(text(latestTree), /Loading averages/);
 
     // Switch league/account while a request is in flight. The previous values
@@ -339,6 +342,6 @@ assert.equal(JSON.stringify(completedComparison), savedBefore, 'Average display 
     assert.doesNotMatch(text(latestTree), /777\.0|3108\.0/);
     tree = changeBasis('average', otherLeague); await flush();
     requests.at(-1).resolve({ statsByPid: nativeStats(2), error: 'Unrelated raw stats unavailable' }); await flush();
-    assert.match(text(totals(latestTree)), /8\.0 You vs 8\.0 Them/, 'Verified current-league official averages remain usable despite unrelated raw-stat errors');
+    assert.match(scores(latestTree), /^8\.0 vs 8\.0$/, 'Verified current-league official averages remain usable despite unrelated raw-stat errors');
     console.log('PASS matchup breakdown: signed/missing slot disclosures; actual/saved projections; scoped empirical bases; native async races; no forecast grades or source mutation');
 })().catch(error => { console.error(error); process.exitCode = 1; });

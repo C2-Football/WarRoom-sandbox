@@ -134,7 +134,14 @@
         if (next.includes(key)) return next.length > 3 ? next.filter(value => value !== key) : next;
         return next.length < 4 ? [...next, key] : next;
     }
-    function Picker({ preference }) {
+    function Picker({ preference, formGames }) {
+        const definitionFor = key => {
+            const def = definitions.find(item => item.key === key);
+            if (key === 'ppg' && formGames === 'season') return { ...def, title: 'Form · season', name: 'Current form, season points per game' };
+            return key === 'ppg' && formGames && formGames !== 5
+                ? { ...def, title: 'Last ' + formGames + ' PPG', name: 'Last ' + formGames + ' games PPG' }
+                : def;
+        };
         const React = root.React, h = React.createElement;
         const vp = root.WR?.useViewport ? root.WR.useViewport() : { isPhone: false };
         const [openedScope, setOpenedScope] = React.useState(null);
@@ -203,7 +210,7 @@
             if (next.join('|') === now.signature) return;
             if (movedKey) {
                 focusAfterMove.current = { key: now.key, metric: movedKey };
-                const name = definitions.find(def => def.key === movedKey).name;
+                const name = definitionFor(movedKey).name;
                 setAnnouncement(name + ', column ' + (next.indexOf(movedKey) + 1) + ' of ' + next.length + '.');
             }
             now.preference.setSelected(next);
@@ -273,7 +280,7 @@
                 h('span', null, selected.length === 4 ? 'Remove one to swap.' : 'Minimum 3 columns.')),
             h('ul', { ref: listRef, className: 'mc-metric-list', 'aria-label': 'Stats in column order', 'aria-describedby': id.current + '-help' },
                 ordered.map(metric => {
-                    const def = definitions.find(item => item.key === metric), index = selected.indexOf(metric), active = index !== -1;
+                    const def = definitionFor(metric), index = selected.indexOf(metric), active = index !== -1;
                     return h('li', { key: metric, 'data-metric-key': metric, 'data-metric-selected': active ? 'true' : 'false',
                         className: 'mc-metric-row' + (active ? ' is-selected' : ' is-available') + (preview?.metric === metric ? ' is-dragging' : ''), style: rowStyle(metric, index) },
                         h('label', { className: 'mc-metric-choice' },

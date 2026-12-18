@@ -196,7 +196,7 @@ async function run() {
                 await dialog().waitFor();
                 const preview = dialog().getByRole('tab', { name: 'Preview', exact: true });
                 if (await preview.isVisible()) await click(preview);
-                await click(panel().getByRole('button', { name: /Reminders.*Come back/ }));
+                await click(panel().getByRole('button', { name: 'Reminders', exact: true }));
                 await button('Check delivery status').waitFor(); await idle();
             };
             const addDraft = async (title, channel) => {
@@ -234,6 +234,13 @@ async function run() {
                 await click(button('Verify email'));
                 await panel().getByRole('alert').waitFor();
                 assert(!state.verified && !state.optedIn, 'Rejected code cannot connect email');
+                const code = panel().getByLabel('Email verification code', { exact: true });
+                assert.equal(await code.inputValue(), '', 'a rejected code is discarded');
+                await code.fill('111111');
+                await click(button('Resend verification code'));
+                await idle();
+                assert.equal(await code.inputValue(), '', 'a new code invalidates the previous input');
+                assert.equal(await button('Verify email').isDisabled(), true);
                 await panel().getByLabel('Email verification code', { exact: true }).fill('123456');
                 await click(button('Verify email'));
                 await button('Turn off email reminders').waitFor();

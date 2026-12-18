@@ -417,7 +417,10 @@
             document.getElementById('step1Card').style.display = 'none';
             clearRecipient();
         } catch (e) {
-            showErr(issueError, e.message || 'Dashboard could not be created. Try again.');
+            const interrupted = e?.name === 'TypeError' || /failed to fetch|load failed|network|timeout|timed out|abort/i.test(e?.message || '');
+            showErr(issueError, interrupted || !e?.message
+                ? 'Gift creation unconfirmed. Check recipient access before retrying.'
+                : e.message);
         } finally {
             issuing = field.disabled = verify.disabled = false;
             issue.disabled = details.inert = !verified;

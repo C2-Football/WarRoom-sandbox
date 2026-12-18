@@ -36,7 +36,6 @@
 .dashboard-lenses-form p,.dashboard-lenses-remove-confirm p,.dashboard-lenses-restore p,.dashboard-lenses-error p { margin:5px 0 0; color:var(--silver,#bdb8ad); font-size:.8rem; line-height:1.5; overflow-wrap:anywhere; }
 .dashboard-lenses-form label { display:flex; flex:1 1 240px; flex-direction:column; gap:6px; min-width:0; font-size:.75rem; line-height:1.4; font-weight:600; }
 .dashboard-lenses-form input { width:100%; min-width:0; max-width:100%; min-height:44px; padding:10px 12px; color:var(--white,#f5f2ea); border:1px solid var(--border,rgba(189,184,173,.3)); border-radius:var(--card-radius-sm,8px); background:var(--black,#101216); font:400 16px/1.4 var(--font-body,'DM Sans',sans-serif); }
-.dashboard-lenses-form input::placeholder { color:var(--text-muted,#979388); }
 .dashboard-lenses-form-actions { display:flex; gap:8px; flex-wrap:wrap; }
 .dashboard-lenses-remove-confirm>div { flex:1 1 240px; }
 .dashboard-lenses-restore { padding-block:8px; }
@@ -67,8 +66,9 @@
     .dashboard-lenses-heading h2 { margin:0; font-size:1.85rem; }
     .dashboard-lenses-heading p,.dashboard-lenses-heading .dashboard-lenses-eyebrow { display:none; }
     .dashboard-lenses-eyebrow { font-size:.59rem; }
-    .dashboard-lenses-header-actions { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) 44px; width:100%; gap:6px; }
-    .dashboard-lenses-header-actions .dashboard-lenses-button { padding-inline:8px; font-size:.75rem; }
+    .dashboard-lenses .dashboard-lenses-header > .dashboard-lenses-header-actions { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) 44px; width:100%; gap:6px; align-items:stretch; }
+    .dashboard-lenses-header > .dashboard-lenses-header-actions:has(.dashboard-lenses-reports) { grid-template-columns:minmax(0,.8fr) repeat(2,minmax(0,1.25fr)) 44px; }
+    .dashboard-lenses-header-actions .dashboard-lenses-button { padding:6px 3px; font-size:.75rem; }
     .dashboard-lenses-header-actions .dashboard-lenses-primary>span { display:none; }
     .dashboard-lenses-navigation { padding-inline:16px; gap:8px; }
     .dashboard-lenses-tabs { flex-basis:auto; }

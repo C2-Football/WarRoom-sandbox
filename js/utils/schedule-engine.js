@@ -22,9 +22,6 @@
 (function (root) {
     'use strict';
     const App = root.App = root.App || {};
-    const _cache = {};                 // cacheKey -> { ts, data }
-    const TTL_MS = 8 * 60 * 1000;
-
     function currentWeek() {
         return (App.WeeklyProj && App.WeeklyProj.currentWeek && App.WeeklyProj.currentWeek()) || 1;
     }
@@ -66,25 +63,23 @@
         if (!myRoster || !M || !WP || !M.resolveSeasonOpponents) return null;
 
         const myRosterId = myRoster.roster_id;
-        const leagueId = league.league_id || league.id || '';
-        const curWk = currentWeek();
-        const pws = Number(league.settings && league.settings.playoff_week_start) || 15;
+        const curWk = root.S?.nflState && App.LeagueLiveScores ? App.LeagueLiveScores.currentWeek(league) : currentWeek();
+        const firstWeek = Math.max(1, Math.min(18, Number(league.settings?.start_week) || 1));
+        const pws = league.settings?.playoff_teams === 0 ? 19 : Number(league.settings?.playoff_week_start) || 15;
         const lastReg = Math.max(1, Math.min(18, pws - 1));
+        const posted = league.settings?.last_scored_leg;
+        const through = Number.isInteger(posted) && posted >= 0 && posted <= 18 ? posted : curWk - 1;
         const weeks = [];
-        for (let w = 1; w <= lastReg; w++) weeks.push(w);
+        for (let w = firstWeek; w <= lastReg; w++) weeks.push(w);
 
-        const startersKey = ((myRoster.starters) || []).join(',');
+        // Only provider rows are cached. Recompute forecasts from the caller's
+        // current player, injury, scoring and projection inputs on each build.
         const playersData = opts.playersData;
-        const rosterKey = ((myRoster.players) || []).length;   // roster size (bye watch keys off the whole roster)
-        const cacheKey = [leagueId, myRosterId, curWk, lastReg, startersKey, rosterKey].join('|');
-        const hit = _cache[cacheKey];
-        if (hit && Date.now() - hit.ts < TTL_MS) return hit.data;
-
+        const oppMap = await M.resolveSeasonOpponents({ league, myRosterId, weeks });
         const rostersById = {};
         (league.rosters || []).forEach(r => { rostersById[String(r.roster_id)] = r; });
 
-        const oppMap = await M.resolveSeasonOpponents({ league, myRosterId, weeks });
-        const scheduleUnset = Object.keys(oppMap).length === 0;      // no posted matchups (pre-season)
+        const scheduleUnset = !Object.values(oppMap).some(game => game.oppRosterId != null);
         const projOpts = {
             playersData,
             statsData: opts.statsData,
@@ -110,10 +105,10 @@
 
         const rows = weeks.map(w => {
             const entry = oppMap[w];
-            const noOpp = !entry;                                 // no matchup scheduled this week
+            const bye = entry?.bye === true;
             const oppRoster = entry ? rostersById[String(entry.oppRosterId)] : null;
-            const isPast = w < curWk;
-            const isCurrent = w === curWk;
+            const isPast = w < curWk || w <= through;
+            const isCurrent = w === curWk && !isPast;
             let winPct = null, margin = null, myProj = null, oppProj = null, result = null, mine = null;
 
             // My per-week optimal (current + future) powers BOTH the forecast and
@@ -123,20 +118,21 @@
                 catch (e) { if (root.wrLog) root.wrLog('schedule.mine', e); }
             }
 
-            if (entry && oppRoster) {
+            if (entry && !bye) {
                 // Only completed weeks count as final — live points mid-week
                 // stay on the forecast path instead of stamping a W/L.
-                const hasActual = isPast && (entry.myPts > 0 || entry.oppPts > 0);
+                const hasActual = w <= through && Number.isFinite(entry.myPts) && Number.isFinite(entry.oppPts);
                 if (hasActual) {
                     result = entry.myPts > entry.oppPts ? 'W' : entry.myPts < entry.oppPts ? 'L' : 'T';
-                    myProj = Math.round(entry.myPts * 10) / 10;
-                    oppProj = Math.round(entry.oppPts * 10) / 10;
-                } else if (mine) {
+                    myProj = entry.myPts;
+                    oppProj = entry.oppPts;
+                } else if (mine && oppRoster) {
                     try {
                         const theirs = WP.optimalForRoster(oppRoster, league, { ...projOpts, week: w });
                         const myDist = M.dist(mine.optimal.starters.map(s => s.pid), mine.projections, 'median');
                         const oppDist = M.dist(theirs.optimal.starters.map(s => s.pid), theirs.projections, 'median');
-                        const complete = myDist.n > 0 && myDist.n === mine.optimal.slots?.length
+                        const complete = mine.optimal.complete !== false && theirs.optimal.complete !== false
+                            && myDist.n > 0 && myDist.n === mine.optimal.slots?.length
                             && oppDist.n > 0 && oppDist.n === theirs.optimal.slots?.length;
                         const fc = complete ? M.forecast(myDist, oppDist) : null;
                         if (fc?.winPct != null) {
@@ -163,9 +159,9 @@
             const thin = unfilled > 0 || byeCount >= 2;
 
             return {
-                week: w, bye: noOpp,
+                week: w, bye,
                 oppRosterId: entry && entry.oppRosterId,
-                oppName: oppRoster ? rosterName(oppRoster, league) : (noOpp ? 'BYE' : '—'),
+                oppName: oppRoster ? rosterName(oppRoster, league) : (bye ? 'BYE' : '—'),
                 isPast, isCurrent, winPct, margin, myProj, oppProj, result,
                 byes: { count: byeCount, unfilled, thin, pids: byePids },
             };
@@ -189,33 +185,28 @@
 
         const st = (myRoster.settings) || {};
         const wins = Number(st.wins) || 0, losses = Number(st.losses) || 0, ties = Number(st.ties) || 0;
-        const pf = Number(st.fpts) || 0;
+        const pf = Number.isFinite(st.fpts) ? st.fpts + (Number(st.fpts_decimal) || 0) / 100 : null;
         const projWins = wins + futureWins;
         const projLosses = losses + futureLosses;
         const r1 = n => Math.round(n * 10) / 10;
 
-        const missingWeeks = rows.filter(row => !row.isPast && !row.bye && row.winPct == null).length;
+        const missingWeeks = rows.filter(row => row.week > through && !row.bye && row.winPct == null).length;
+        const missingRecord = missingWeeks || Number(league.settings?.league_average_match) === 1 && winPctCount > 0;
         const summary = {
             week: curWk,
             record: wins + '-' + losses + (ties ? '-' + ties : ''),
-            projWins: missingWeeks ? null : r1(projWins),
-            projLosses: missingWeeks ? null : r1(projLosses),
-            projRecord: missingWeeks ? null : r1(projWins) + '-' + r1(projLosses) + (ties ? '-' + ties : ''),
-            projPF: missingWeeks ? null : r1(pf + futurePF),
+            projWins: missingRecord ? null : r1(projWins),
+            projLosses: missingRecord ? null : r1(projLosses),
+            projRecord: missingRecord ? null : r1(projWins) + '-' + r1(projLosses) + (ties ? '-' + ties : ''),
+            projPF: missingWeeks || pf == null ? null : r1(pf + futurePF),
             // Forward-looking only: average of remaining-week forecasts. No
             // record-percentage fallback — a season record is not a "WIN%".
             winPct: !missingWeeks && winPctCount ? Math.round(winPctSum / winPctCount) : null,
             remainingWeeks: winPctCount,
         };
 
-        const data = { weeks: rows, summary, byeWatch, scheduleUnset };
-        // Only cache once the roster/stat data is actually loaded — a bye watch
-        // (or any projected/actual result) means the core lineup resolved.
-        const hasSignal = byeWatch.length > 0 || coreStarterPids.length > 0
-            || rows.some(r => (r.myProj || 0) > 0 || (r.oppProj || 0) > 0 || r.result);
-        if (hasSignal && !missingWeeks) _cache[cacheKey] = { ts: Date.now(), data };
-        return data;
+        return { weeks: rows, summary, byeWatch, scheduleUnset };
     }
 
-    App.Schedule = App.Schedule || { buildSeason, buildTeamBye, _cache };
+    App.Schedule = App.Schedule || { buildSeason, buildTeamBye };
 })(typeof window !== 'undefined' ? window : globalThis);

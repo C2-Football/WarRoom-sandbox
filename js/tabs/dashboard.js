@@ -446,10 +446,10 @@ function LeagueOverviewHome(props) {
     const [postseason, onLedger] = window.App.OverviewPostseason?.useOverview(currentLeague, leagueSkin, teamId, week) || [];
     const board = window.App.LeagueLiveScores.useScores({ league: currentLeague, week,
         enabled: !spectator && (!!weeklyView || !!postseason && !postseason.champion) && teamId != null });
-    const match = spectator ? null : board.groups?.find(group => group.teams.some(row => String(row.roster_id) === String(teamId)));
-    const myScore = match?.teams.find(row => String(row.roster_id) === String(teamId));
-    const opponent = match?.teams.length === 2 && match.matchupId != null && leagueSkin?.type !== 'chopped'
-        ? match.teams.find(row => String(row.roster_id) !== String(teamId)) : null;
+    const myRows = spectator ? [] : (board.rows || []).filter(row => String(row.roster_id) === String(teamId));
+    const myScore = myRows.length === 1 ? myRows[0] : null;
+    const opponent = myScore && leagueSkin?.type !== 'chopped'
+        ? window.App.LeagueLiveScores.pairFor(board.rows, teamId)?.opponent : null;
     const [insightsOpen, setInsightsOpen] = React.useState(false);
     const [finishedPlayersTarget, setFinishedPlayersTarget] = React.useState(null);
     const [standingTarget, setStandingTarget] = React.useState(null);

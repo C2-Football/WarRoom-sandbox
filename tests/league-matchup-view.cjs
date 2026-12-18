@@ -39,7 +39,7 @@ async function fixture({ deferred = false, direct = false, mutate } = {}) {
         { roster_id: 3, owner_id: 'right', starters: ['wrong-right'] },
         { roster_id: 4, owner_id: 'second-left' }, { roster_id: 5, owner_id: 'second-right' },
     ];
-    let board = { status: 'ready', supported: true, updatedAt: Date.parse('2026-10-12T19:00:00Z'), rows: [
+    let board = { status: 'ready', supported: true, updatedAt: Date.now(), rows: [
         { roster_id: 1, matchup_id: 1, starters: ['own'], players_points: { own: 100 }, points: 100 },
         { roster_id: 2, matchup_id: 10, starters: ['zero'], players_points: { zero: 0 }, points: 999, custom_points: 0 },
         { roster_id: 3, matchup_id: 10, starters: ['negative'], players_points: { negative: -2.5 }, points: -2.5, custom_points: -7.25 },
@@ -123,9 +123,10 @@ async function fixture({ deferred = false, direct = false, mutate } = {}) {
 (async () => {
     const game = await fixture();
     const names = byClass(game.out, 'gd-league-game-side').map(text);
-    assert.match(names[0], /^Left manager0\.00Actual pointsProj\. finish 0\.00/);
-    assert.match(names[1], /^Right manager-7\.25Actual pointsProj\. finish 7\.25/);
-    assert.match(text(game.out), /Zero actual starter.*0\.00Actual0\.00Finish/);
+    assert.match(names[0], /Left managerFinal0\.00$/);
+    assert.match(names[1], /Right managerProj\. finish 7\.25.*-7\.25$/);
+    assert.match(text(game.out), /Zero actual starter.*0\.00/);
+    assert.doesNotMatch(text(byClass(game.out, 'gd-league-starter')[0]), /Finish/);
     assert.match(text(game.out), /Negative actual starter.*-2\.50Actual12\.00Finish/);
     assert.doesNotMatch(text(game.out), /My own player|wrong-left|wrong-right|Win probability|optimal|Your biggest edge/);
     assert.equal(button(game.out, 'Matchup').props['aria-pressed'], true);
@@ -157,7 +158,9 @@ async function fixture({ deferred = false, direct = false, mutate } = {}) {
     assert.match(text(game.out), /Austin Comets.*Brooklyn Knights/);
     assert.doesNotMatch(text(game.out), /Scoreboard manager name|Right manager/);
     game.props.matchupTarget = { ...game.props.matchupTarget, rosterIds: [4, '5'] }; await game.render();
-    assert.match(text(game.out), /Second left.*Future starter.*Second right/);
+    assert.match(text(game.out), /Second left.*Second right.*Future starter/);
+    assert.deepEqual(byClass(game.out, 'gd-league-starter').map(row => row.props['aria-label']), ['Second left', 'Second right']);
+    assert.equal(text(game.out).split('Second left').length, 2, 'team names appear once and marks identify each starter');
     assert.doesNotMatch(text(game.out), /Scoreboard manager name|Negative actual starter|Zero actual starter/);
     assert(game.calls.projections.slice(-1).every(call => JSON.stringify(call.ids) === '["future","final"]'));
 
@@ -199,7 +202,7 @@ async function fixture({ deferred = false, direct = false, mutate } = {}) {
 
     const stale = await fixture({ mutate: ({ board }) => { board.status = 'stale'; board.error = 'offline'; } });
     assert.match(text(stale.out), /last successful update/);
-    assert.match(text(stale.out), /-7\.25Actual points/);
+    assert.match(text(stale.out), /Right manager.*-7\.25/);
     stale.dispose();
     const loading = await fixture({ mutate: ({ board }) => { board.status = 'loading'; board.rows = []; } });
     assert.match(text(loading.out), /Loading this matchup/); loading.dispose();
@@ -207,28 +210,28 @@ async function fixture({ deferred = false, direct = false, mutate } = {}) {
     assert.match(text(unavailable.out), /Scores are unavailable/); unavailable.dispose();
 
     const missing = await fixture({ mutate: ({ board }) => { board.rows.find(row => row.roster_id === 2).starters = []; } });
-    assert.match(text(missing.out), /Not reportedStarter not reported/);
+    assert.match(text(missing.out), /Not reported/);
     assert.doesNotMatch(text(missing.out), /No player submitted/);
     missing.dispose();
     const empty = await fixture({ mutate: ({ board }) => { board.rows.find(row => row.roster_id === 2).starters = ['0']; } });
-    assert.match(text(empty.out), /Empty slotNo player submitted/); empty.dispose();
+    assert.match(text(empty.out), /Empty slot/); empty.dispose();
     const missingActual = await fixture({ mutate: ({ board }) => { board.rows.find(row => row.roster_id === 2).players_points = {}; } });
-    assert.match(text(byClass(missingActual.out, 'gd-league-starter')[0]), /—Actual—Finish/, 'Final player without actual remains missing, never zero');
+    assert.match(text(byClass(missingActual.out, 'gd-league-starter')[0]), /—$/, 'Final player without actual remains missing, never zero');
     missingActual.dispose();
     const missingProjection = await fixture({ mutate: ({ ctx }) => { ctx.window.App.WeeklyProj.projectRoster = () => ({}); } });
-    assert.match(text(byClass(missingProjection.out, 'gd-league-game-side')[1]), /-7\.25Actual pointsProj\. finish —/, 'Actual scores remain visible when unfinished-player estimates are missing');
-    assert.match(text(byClass(missingProjection.out, 'gd-league-starter')[1]), /-2\.50Actual—Finish/);
+    assert.match(text(byClass(missingProjection.out, 'gd-league-game-side')[1]), /Right manager(?!Proj).*?-7\.25$/, 'Actual scores remain visible when unfinished-player estimates are missing');
+    assert.match(text(byClass(missingProjection.out, 'gd-league-starter')[1]), /-2\.50$/);
     missingProjection.dispose();
     const missingLiveActual = await fixture({ mutate: ({ board }) => { board.rows.find(row => row.roster_id === 3).players_points = {}; } });
-    assert.match(text(byClass(missingLiveActual.out, 'gd-league-starter')[1]), /—Actual—Finish/, 'An unreported live player score never becomes a synthetic zero');
+    assert.match(text(byClass(missingLiveActual.out, 'gd-league-starter')[1]), /—$/, 'An unreported live player score never becomes a synthetic zero');
     missingLiveActual.dispose();
     const liveFloor = await fixture({ mutate: ({ board }) => { const row = board.rows.find(row => row.roster_id === 3); row.players_points.negative = 30; row.custom_points = 30; } });
-    assert.match(text(byClass(liveFloor.out, 'gd-league-game-side')[1]), /30\.00Actual pointsProj\. finish 30\.00/);
+    assert.match(text(byClass(liveFloor.out, 'gd-league-game-side')[1]), /Proj\. finish 30\.00.*30\.00$/);
     assert.match(text(byClass(liveFloor.out, 'gd-league-starter')[1]), /30\.00Actual30\.00Finish/, 'A live finish never drops below points already earned');
     liveFloor.dispose();
     const noContext = await fixture({ mutate: ({ ctx }) => { ctx.window.App.NflContext.loadScores = async () => []; } });
-    assert.match(text(byClass(noContext.out, 'gd-league-game-side')[0]), /0\.00Actual pointsProj\. finish —/);
-    assert.match(text(noContext.out), /Status unavailable/); noContext.dispose();
+    assert.match(text(byClass(noContext.out, 'gd-league-game-side')[0]), /Left manager0\.00$/);
+    assert.match(text(noContext.out), /Game status unavailable/); noContext.dispose();
 
     const priorProjections = game.calls.projections.length;
     await game.emitProjection({ week: 4, season: 2026 });
@@ -237,13 +240,13 @@ async function fixture({ deferred = false, direct = false, mutate } = {}) {
     assert(game.calls.projections.slice(priorProjections).every(call => call.options.week === 5 && JSON.stringify(call.ids) === '["future","final"]'));
 
     const pending = await fixture({ deferred: true, direct: true });
-    assert.match(text(pending.out), /Proj\. finish —/);
+    assert.doesNotMatch(text(pending.out), /Proj\. finish/);
     pending.props.matchupTarget = { ...pending.props.matchupTarget, rosterIds: [4, 5] }; await pending.render();
     assert.equal(pending.pendingScores.length, 2);
     pending.pendingScores[1](pending.games); await pending.render();
-    assert.match(text(pending.out), /Second left0\.00Actual pointsProj\. finish 20\.00/);
+    assert.match(text(pending.out), /Second leftProj\. finish 20\.00.*0\.00/);
     pending.pendingScores[0]([{ home: 'ATL', away: 'ARI', state: 'final' }]); await pending.render();
-    assert.match(text(pending.out), /Second left0\.00Actual pointsProj\. finish 20\.00/, 'Canceled old target response cannot replace current NFL context');
+    assert.match(text(pending.out), /Second leftProj\. finish 20\.00.*0\.00/, 'Canceled old target response cannot replace current NFL context');
     assert.doesNotMatch(text(pending.out), /Zero actual starter|Left manager/);
     pending.props.currentLeague = { ...pending.props.currentLeague, league_id: 'another-league' }; await pending.render();
     assert.match(text(pending.out), /no longer available/);

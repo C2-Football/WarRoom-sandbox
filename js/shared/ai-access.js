@@ -47,34 +47,51 @@
   legacyKeys.forEach(function (key) { try { localStorage.removeItem(key); sessionStorage.removeItem(key); } catch (_) {} });
   window.DHQAI = { get: get, save: save, clear: clear, isSignedIn: function () { return !!owner(); } };
   window.OD = window.OD || {};
+  // The standalone panel and replies with their own citations share a single
+  // source policy. Provider markup only belongs inside a restricted frame.
+  function attribution(grounding) {
+    var sources = [], seen = new Set();
+    (Array.isArray(grounding?.sources) ? grounding.sources : []).slice(0, 12).forEach(function (source) {
+      if (typeof source?.url !== 'string') return;
+      try {
+        var url = new URL(source.url);
+        if (url.protocol !== 'https:' || url.username || url.password || seen.has(url.href)) return;
+        seen.add(url.href);
+        sources.push({ url: url.href, title: typeof source.title === 'string' && source.title.trim() || url.hostname });
+      } catch (_) { /* Ignore malformed provider URLs. */ }
+    });
+    var html = typeof grounding?.searchSuggestions === 'string' && grounding.searchSuggestions.trim();
+    var suggestions = html ? {
+      title: 'Google Search suggestions', sandbox: 'allow-popups allow-popups-to-escape-sandbox', referrerPolicy: 'no-referrer',
+      srcDoc: '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src https: data:; base-uri \'none\'; form-action \'none\'">' + html.slice(0, 50000),
+    } : null;
+    return sources.length || suggestions ? { sources: sources, suggestions: suggestions } : null;
+  }
   function showSources(grounding) {
     if (!window.document?.body) return;
     var document = window.document;
     var panel = document.getElementById('dhq-ai-sources');
     if (panel) panel.remove();
-    if (!grounding || (!grounding.sources?.length && !grounding.searchSuggestions)) return;
+    var content = attribution(grounding);
+    if (!content) return;
     panel = document.createElement('aside'); panel.id = 'dhq-ai-sources';
     panel.setAttribute('aria-label', 'Sources for latest AI response');
     panel.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:10050;width:min(380px,calc(100vw - 24px));max-height:35vh;overflow:auto;background:#191b24;color:#e6e9ed;border:1px solid #505360;border-radius:var(--card-radius-sm, 8px);padding:12px;font:14px system-ui';
     var heading = document.createElement('strong'); heading.textContent = 'Sources for latest AI response'; panel.appendChild(heading);
     var close = document.createElement('button'); close.textContent = 'Close'; close.type = 'button'; close.style.cssText = 'float:right;min-height:32px;cursor:pointer'; close.onclick = function () { panel.remove(); }; panel.appendChild(close);
     var list = document.createElement('ul');
-    (grounding.sources || []).slice(0, 12).forEach(function (source) {
-      try {
-        var url = new URL(source.url); if (url.protocol !== 'https:') return;
-        var li = document.createElement('li'), link = document.createElement('a');
-        link.href = url.href; link.textContent = source.title || url.hostname;
-        link.target = '_blank'; link.rel = 'noopener noreferrer'; link.style.color = '#dfbd61';
-        li.appendChild(link); list.appendChild(li);
-      } catch (_) {}
+    content.sources.forEach(function (source) {
+      var li = document.createElement('li'), link = document.createElement('a');
+      link.href = source.url; link.textContent = source.title;
+      link.target = '_blank'; link.rel = 'noopener noreferrer'; link.style.color = '#dfbd61';
+      li.appendChild(link); list.appendChild(li);
     });
-    panel.appendChild(list);
-    if (grounding.searchSuggestions) {
-      var frame = document.createElement('iframe'); frame.title = 'Google Search suggestions';
-      // Isolate provider HTML from the app and its session credentials. No scripts or same-origin access.
-      frame.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
-      frame.referrerPolicy = 'no-referrer'; frame.style.cssText = 'width:100%;height:110px;border:0;background:white';
-      frame.srcdoc = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src https: data:">' + String(grounding.searchSuggestions).slice(0, 50000);
+    if (content.sources.length) panel.appendChild(list);
+    if (content.suggestions) {
+      var frame = document.createElement('iframe'); frame.title = content.suggestions.title;
+      frame.setAttribute('sandbox', content.suggestions.sandbox);
+      frame.referrerPolicy = content.suggestions.referrerPolicy; frame.style.cssText = 'width:100%;height:110px;border:0;background:white';
+      frame.srcdoc = content.suggestions.srcDoc;
       panel.appendChild(frame);
     }
     document.body.appendChild(panel);
@@ -111,19 +128,21 @@
     });
     var data = await response.json().catch(function () { return {}; });
     if (!response.ok) {
-      if (response.status === 401) clear();
+      if (response.status === 401 && !args.signal?.aborted && token() === jwt) clear();
       var error = new Error(data.error || 'AI request could not be completed.'); error.status = response.status; throw error;
     }
     if (!args.inlineGrounding) showSources(data.grounding);
     return data;
   };
   window.hasServerAI = window.hasAnyAI = function () { return !!token(); };
-  window.callClaude = async function (messages, useWebSearch, retries, maxTokens, callType) {
-    var data = await window.OD.callAI({ type: callType || 'recon-chat', context: {
+  window.callClaude = async function (messages, useWebSearch, retries, maxTokens, callType, request) {
+    var inline = typeof request?.onGrounding === 'function';
+    var data = await window.OD.callAI({ type: callType || 'recon-chat', signal: request?.signal, inlineGrounding: inline, context: {
       messages: messages, useWebSearch: !!useWebSearch, maxTokens: maxTokens || 600,
       callType: callType || 'recon-chat', system: typeof window.DHQ_IDENTITY === 'string' ? window.DHQ_IDENTITY : undefined,
     } });
-    return data.analysis;
+    if (inline) request.onGrounding(attribution(data?.grounding));
+    return data?.analysis;
   };
   window.App = window.App || {};
   window.App.callClaude = window.callClaude;

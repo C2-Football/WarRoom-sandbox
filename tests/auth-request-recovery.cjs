@@ -76,7 +76,7 @@ function harness(fetchImpl, oauth, kind = 'login', restore = async () => ({ data
   };
 }
 
-const response = (data, status = 200) => ({ ok: status >= 200 && status < 300, json: async () => data });
+const response = (data, status = 200) => ({ status, ok: status >= 200 && status < 300, json: async () => data });
 
 (async () => {
   for (const [label, fetchImpl] of [
@@ -101,6 +101,42 @@ const response = (data, status = 200) => ({ ok: status >= 200 && status < 300, j
   assert.equal(retry.success(), true);
   assert.match(retry.message(), /request received/i);
   assert.doesNotMatch(retry.message(), /on the way|sent|delivered/i, 'accepted request is not email delivery proof');
+  await retry.fire('panelSignin', 'input');
+  assert.equal(retry.message(), '', 'editing clears the previous receipt');
+  assert.equal(retry.success(), false);
+
+  for (const change of ['mode', 'address', 'retry']) {
+    let resolve, n = 0;
+    const h = harness(() => ++n === 1 ? new Promise(r => { resolve = r; }) : response({ error: 'Retry later.' }, 429));
+    const pending = h.fire('btnReset', 'click');
+    if (change === 'mode') await h.fire('tabSignup', 'click');
+    else {
+      h.element('identifier').value = 'second@example.test';
+      await h.fire('panelSignin', 'input');
+      if (change === 'retry') await h.fire('btnReset', 'click');
+    }
+    resolve(response({ ok: true }));
+    await pending;
+    assert.equal(h.message(), change === 'retry' ? 'Retry later.' : '', 'stale receipt after ' + change);
+    assert.equal(h.element('btnReset').disabled, false);
+  }
+
+  for (const data of [{}, null, { token: 'incomplete' }]) {
+    let finish;
+    const h = harness(() => new Promise(r => { finish = r; }));
+    await h.fire('tabSignup', 'click');
+    const pending = h.fire('panelSignup', 'submit');
+    for (const id of ['signupEmail', 'signupPassword', 'tabSignin', 'btnGoogle', 'btnReset']) assert.ok(h.element(id).disabled);
+    await h.fire('tabSignin', 'click');
+    assert.equal(h.element('panelSignin').hidden, true, 'account cannot switch during signup');
+    finish(response(data));
+    await pending;
+    assert.match(h.message(), /account creation unconfirmed.*try signing in/i);
+    assert.equal(h.element('tabSignin').disabled, false);
+    assert.equal(h.stored.size, 0);
+    await h.fire('panelSignup', 'input');
+    assert.equal(h.message(), '');
+  }
 
   for (const body of [{}, { token: '' }, { token: 'synthetic' }, { token: 'synthetic', user: { email: 'isolated@example.test' } }]) {
     const h = harness(async () => response(body));
@@ -292,13 +328,34 @@ const response = (data, status = 200) => ({ ok: status >= 200 && status < 300, j
   assert.equal(legacy.stored.get('wr_active_connection_owner_v1'),'legacy:legacy-owner');
   assert.equal(JSON.parse(legacy.stored.get('od_auth_v1')).username,'legacy-owner');
 
-  for (const [body, status] of [[{}, 200], [{ error: 'Expired link' }, 400]]) {
-    const h = harness(async () => response(body, status), null, 'reset');
+  for (const error of ['Invalid or expired reset token.', 'Reset link expired. Request a new link.', 'Expired link']) {
+    const h = harness(async () => response({ error }, 400), null, 'reset');
+    h.element('doneLink').classList.add('hidden');
     await h.fire('resetForm', 'submit');
+    assert.ok(h.element('resetForm').classList.contains('hidden'));
+    assert.ok(!h.element('doneLink').classList.contains('hidden'));
+    assert.ok(h.element('submitBtn').disabled);
+    assert.equal(h.element('password').value + h.element('confirm').value, '');
+    assert.match(h.element('alert').textContent, /invalid or expired.*new link/i);
+    assert.doesNotMatch(h.element('alert').textContent, /token/i);
+  }
+  for (const [body, status] of [[{}, 200], [{ error: 'Password is too long.' }, 400]]) {
+    const h = harness(async () => response(body, status), null, 'reset');
+    h.element('doneLink').classList.add('hidden');
+    const pending = h.fire('resetForm', 'submit');
+    assert.equal(h.element('confirm').disabled, true);
+    await pending;
+    assert.equal(h.element('doneLink').classList.contains('hidden'), false);
+    assert.equal(h.element('confirm').disabled, false);
     assert.match(h.element('alert').className, /alert-error/);
     assert.equal(h.element('resetForm').classList.contains('hidden'), false);
     assert.equal(h.element('submitBtn').disabled, false);
+    await h.fire('resetForm', 'input');
+    assert.equal(h.element('alert').textContent, '');
   }
+  const network = harness(async () => { throw new TypeError('Failed to fetch'); }, null, 'reset');
+  await network.fire('resetForm', 'submit');
+  assert.match(network.element('alert').textContent, /connection.*try signing in/i);
   const reset = harness(async () => response({ ok: true }), null, 'reset');
   await reset.fire('resetForm', 'submit');
   assert.match(reset.element('alert').className, /alert-success/);

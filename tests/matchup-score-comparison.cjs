@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const context = { window: {} };
 vm.createContext(context);
-for (const file of ['js/shared/lineup-forecast-snapshots.js', 'js/shared/matchup-score-comparison.js']) vm.runInContext(fs.readFileSync(file, 'utf8'), context);
+for (const file of ['js/shared/league-live-scores.js', 'js/shared/lineup-forecast-snapshots.js', 'js/shared/matchup-score-comparison.js']) vm.runInContext(fs.readFileSync(file, 'utf8'), context);
 const { build } = context.window.App.MatchupScoreComparison;
 const clone = value => JSON.parse(JSON.stringify(value));
 const league = { league_id: '1356311207652360192', season: 2026, roster_positions: ['QB', 'RB', 'FLEX', 'BN', 'IR'], scoring_settings: { rec: 0.5 } };
@@ -186,3 +186,8 @@ assert.equal(byePlayer.h2h[2].myDelta, null);
 assert.equal(byePlayer.h2h[2].myTone, 'neutral');
 
 console.log('PASS submitted matchup score review: scoped saved forecasts, custom totals, signed and missing actuals, strict final variance, neutral stale data, and exact slot alignment');
+
+const unfilled = fixture();
+unfilled.rows[0].starters[1] = '0';
+assert.equal(build(unfilled).allFinal, false, 'an open slot can be filled before the last game');
+assert.equal(build({ ...unfilled, weekSettled: true }).allFinal, true);

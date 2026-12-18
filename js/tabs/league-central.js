@@ -27,18 +27,15 @@
 //
 // Exposes: window.LeagueCentralTab
 // ══════════════════════════════════════════════════════════════════
-const overviewNflTeam = team => {
-    const key = String(team || '').trim().toUpperCase();
-    return ({ WSH: 'WAS', JAC: 'JAX', LA: 'LAR', AZ: 'ARI', OAK: 'LV', SD: 'LAC' })[key] || key;
-};
+const overviewNflTeam = team => window.App.LeagueLiveScores.teamCode(team);
 
 // Compare the reported score with the player's league-scored average entering
 // the week. Prior games and the current result use the same scoring rules.
 function buildLeagueOverviewForm({ board, roster, week, finalTeams, playersData = {}, playedStats = {}, historyFor, includeAll = false }) {
     if (board?.week !== week || board.error || !['ready', 'refreshing'].includes(board.status) || !finalTeams.size) return [];
-    if (roster?.roster_id == null || !Array.isArray(roster.players)) return [];
+    if (roster?.roster_id == null) return [];
     const ownScores = (board.rows || []).find(row => String(row.roster_id) === String(roster.roster_id))?.players_points;
-    const owned = new Set([...roster.players, ...(roster.reserve || []), ...(roster.taxi || [])].map(String));
+    const owned = new Set([...(roster.players || []), ...(roster.starters || []), ...(roster.reserve || []), ...(roster.taxi || [])].map(String));
     const notes = [];
     for (const [pid, points] of Object.entries(ownScores || {})) {
         const player = playersData[pid];
@@ -95,11 +92,11 @@ function buildLeagueOverviewCup({ cup, week, rosterId, finishes = {}, liveScores
         if (!weeks.includes(week)) return note(week > weeks.at(-1) ? 'Review the final Cup results in League.' : 'Next Cup round: Week ' + weeks.find(w => w > week) + '.');
         const qualifying = legacy ? week <= 11 : !['knockout','survivor'].includes(cup.format) && week < cup.startWeek + cup.groupWeeks;
         if (Number.isFinite(liveScores[id])) {
-            scoreText = 'Your score ' + liveScores[id].toFixed(1);
+            scoreText = 'Your score ' + liveScores[id].toFixed(2);
             try {
                 const matches = qualifying ? engine.fixtures(cup).filter(m=>m.week===week) : cup.format==='survivor' ? [] : engine.knockout(cup).flat().filter(m=>m.week===week);
                 const match = matches.find(m=>[m.a,m.b].includes(id)), other = match && (match.a===id?match.b:match.a);
-                if (other && Number.isFinite(liveScores[other])) scoreText += ' · ' + name(other) + ' ' + liveScores[other].toFixed(1);
+                if (other && Number.isFinite(liveScores[other])) scoreText += ' · ' + name(other) + ' ' + liveScores[other].toFixed(2);
             } catch (_) { /* current score remains useful before prior stages settle */ }
         }
         const prior = weeks.filter(w => w < week);
@@ -170,7 +167,7 @@ function buildLeagueOverviewOutlook({ board, roster, league, week, games, player
     const spectator = window.App.Chopped?.spectator?.(league, roster);
     if (spectator) return { headline:spectator.label, detail:null, finishes:{}, result:null, final:false, playoff:null };
     const live = window.App.LeagueLiveScores;
-    const valid = board?.supported && board.week === week && !board.error && ['ready','refreshing'].includes(board.status);
+    const valid = board?.supported && board.week === week && live.freshScores(board);
     const rows = valid ? board.rows || [] : [];
     const me = roster?.roster_id == null ? null : rows.find(row => String(row.roster_id) === String(roster.roster_id));
     const finishes = Object.fromEntries(rows.map(row => [String(row.roster_id), live.projectedFinish?.(row, playersData, games, league, week, projections) ?? null]));
@@ -184,15 +181,13 @@ function buildLeagueOverviewOutlook({ board, roster, league, week, games, player
             detail: known ? own.toFixed(1) + ' projected points · ' + (own-low).toFixed(1) + ' above the lowest forecast. Official results decide the chop.' : 'Waiting for forecasts for every surviving team.',
             result: null, final: false, playoff: null, finishes };
     }
-    const opponents = me?.matchup_id == null ? [] : rows.filter(row => row !== me && row.matchup_id === me.matchup_id);
-    const opponent = opponents.length === 1 ? opponents[0] : null;
+    const opponent = live.pairFor(rows, me?.roster_id)?.opponent;
     const own = me ? finishes[String(me.roster_id)] : null, other = opponent ? finishes[String(opponent.roster_id)] : null;
     const known = Number.isFinite(own) && Number.isFinite(other);
-    const delta = known ? own - other : null;
+    const delta = known ? Number(own.toFixed(2)) - Number(other.toFixed(2)) : null;
     const progress = me && live.starterProgress?.(me, playersData, games, league, week);
     const theirs = opponent && live.starterProgress?.(opponent, playersData, games, league, week);
-    const complete = p => p && p.finished > 0 && !p.remaining && !p.unknown;
-    const final = complete(progress) && complete(theirs);
+    const final = known && live.lineupFinished(progress, games) && live.lineupFinished(theirs, games);
     const result = !known ? null : delta > 0 ? 'win' : delta < 0 ? 'loss' : 'tie';
     let headline = 'Your matchup forecast is loading.';
     let detail = 'Waiting for current scores and complete starter forecasts.';
@@ -200,7 +195,7 @@ function buildLeagueOverviewOutlook({ board, roster, league, week, games, player
     if (known) {
         headline = final ? result === 'win' ? 'You won this week.' : result === 'loss' ? 'You lost this week.' : 'You finished tied.'
             : result === 'win' ? 'You’re projected to win.' : result === 'loss' ? 'You’re projected to lose.' : 'You’re projected to tie.';
-        detail = own.toFixed(1) + '–' + other.toFixed(1) + ' vs ' + name(opponent.roster_id) + (final ? ' · awaiting official results' : ' projected finish');
+        detail = own.toFixed(2) + '–' + other.toFixed(2) + ' vs ' + name(opponent.roster_id) + (final ? ' · awaiting official results' : ' projected finish');
     }
     const leverage = odds?.status === 'ready' && odds.sim?.leverage?.week === week ? odds.sim.leverage : null;
     const playoff = leverage && [leverage.ifWin,leverage.ifLose,leverage.current].every(Number.isFinite) ? {
@@ -215,7 +210,7 @@ function buildLeagueOverviewOutlook({ board, roster, league, week, games, player
 function buildLeagueOverviewDecision({ league, roster, playersData = {}, skin, week, games = [], now = Date.now() }) {
     const spectator = window.App?.Chopped?.spectator?.(league, roster);
     if (spectator) return { week, spectator, flags: [], lockedFlags: [], starterProgress: {}, finalTeams: new Set(), next: null, nextStarterGame: null };
-    const positions = (league?.roster_positions || []).filter(pos => !['BN', 'IR', 'TAXI', 'RESERVE'].includes(String(pos).toUpperCase()));
+    const positions = window.App.LeagueLiveScores.starterSlots(league);
     const automatic = skin?.type === 'best_ball' || Number(league?.settings?.best_ball) === 1;
     const known = !!roster && Array.isArray(roster.starters);
     const gameStatus = game => {
@@ -271,7 +266,7 @@ function buildLeagueOverviewDecision({ league, roster, playersData = {}, skin, w
         nextStarterGame, startersInNextStarterGame: countStarters(nextStarterGame), live: games.some(game => ['live', 'locked'].includes(gameStatus(game))), complete };
 }
 
-function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersData, statsData, priorData, scoreBoard, odds, getOwnerName, setActiveTab, finishedPlayersTarget }) {
+function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersData, statsData, priorData, scoreBoard, odds, getOwnerName, setActiveTab, finishedPlayersTarget, featured }) {
     // This is always the current week, independent of the scoreboard's history picker.
     const week = window.App.LeagueLiveScores.currentWeek(currentLeague);
     const season = Number(currentLeague?.season);
@@ -307,7 +302,8 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
         return () => { alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
     }, [key, liveSeason]);
     const current = schedule.key === key ? schedule : { status: 'loading', games: [], now: Date.now() };
-    const decision = buildLeagueOverviewDecision({ league: currentLeague, roster: myRoster, playersData, skin: leagueSkin, week, games: current.games, now: current.now });
+    const submitted = window.App.LeagueLiveScores.submittedRoster(currentLeague, myRoster, scoreBoard);
+    const decision = buildLeagueOverviewDecision({ league: currentLeague, roster: submitted, playersData, skin: leagueSkin, week, games: current.games, now: current.now });
     const [, refreshHistory] = React.useState(0);
     React.useEffect(() => {
         const refresh = () => refreshHistory(value => value + 1);
@@ -336,7 +332,7 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
         return () => { active = false; };
     }, [finishedKey]);
     const results = historyReady || showCurrentResults ? buildLeagueOverviewForm({
-        board: scoreBoard, roster: myRoster, week, finalTeams: decision.finalTeams, playersData,
+        board: scoreBoard, roster: submitted, week, finalTeams: decision.finalTeams, playersData,
         historyFor: historyReady ? wp.weeklyHistory : () => [], includeAll: inMatchup,
         playedStats: played.key === key ? played.stats : {},
     }) : [];
@@ -378,14 +374,20 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
     }, [cupKey, started, showCupTopic]);
     const ownerName = id => getOwnerName?.(id) || 'Team ' + id;
     let projections = {};
-    if (started && wp?.projectRoster) {
+    if ((started || featured) && wp?.projectRoster) {
         try { projections = wp.projectRoster([...new Set((scoreBoard?.rows || []).flatMap(row => row.starters || []).filter(pid => pid && String(pid) !== '0'))], {
             playersData, statsData: statsData || window._wrStatsData || {}, priorData: priorData || state?.priorData || {}, scoring: currentLeague?.scoring_settings || {}, week,
         }); } catch (_) { /* incomplete forecasts stay unavailable */ }
     }
-    const outlook = started ? buildLeagueOverviewOutlook({ board: current.status === 'ready' ? scoreBoard : null, roster: myRoster, league: currentLeague, week,
+    const outlook = started ? buildLeagueOverviewOutlook({ board: current.status === 'ready' ? scoreBoard : null, roster: submitted, league: currentLeague, week,
         games: current.games, playersData, projections, odds, name: ownerName,
         chopped: leagueSkin?.type === 'chopped' || !!window.App.Chopped?.isChopped?.(currentLeague) }) : null;
+    // Historical browsing cannot supply the featured team's starters,
+    // schedule or projections. Use the same evidence as Ask Alex.
+    const pair = featured?.week === week && current.status === 'ready' && scoreBoard?.week === week
+        && window.App.LeagueLiveScores.pairFor(scoreBoard.rows, myRoster?.roster_id);
+    const featuredRows = pair && [pair.mine, pair.opponent].every(row => featured.teams?.[row.roster_id])
+        ? [pair.mine, pair.opponent] : [];
     const cupIds = leagueOverviewCupParticipants(cupState.cup);
     const knownCup = showCupTopic && cupState.key === cupKey && Array.isArray(cupIds) ? cupState.cup : null;
     const cupParticipant = !!knownCup && myRoster?.roster_id != null && Array.isArray(cupIds) && cupIds.some(id => String(id) === String(myRoster.roster_id));
@@ -442,23 +444,30 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
         .filter(([status]) => decision.starterProgress[status])
         .map(([status, label]) => decision.starterProgress[status] + ' ' + label).join(' · ');
     if (decision.spectator) return null;
+    const showAverages = displayedResults.some(player => player.average != null);
     const renderFormPlayer = player => {
-        const direction = player.delta == null || Math.abs(player.delta) < 0.05 ? 'neutral' : player.delta > 0 ? 'above' : 'below';
+        const direction = player.delta == null || Math.abs(player.delta) < 0.005 ? 'neutral' : player.delta > 0 ? 'above' : 'below';
         return <li key={player.pid} data-trend={direction}>
             <strong className="mc-form-name" aria-label={player.name + (player.starter ? '' : ', bench')}>{player.name}{inMatchup && !player.starter && <small>Bench</small>}</strong>
-            <span className="mc-form-final" aria-label={'Final score: ' + player.points.toFixed(1) + ' points'}>{player.points.toFixed(1)}</span>
-            <span className="mc-form-average" aria-label={player.average == null ? 'Season average unavailable' : 'Season average: ' + player.average.toFixed(1) + ' points'}>{player.average == null ? '—' : player.average.toFixed(1)}</span>
-            <span className="mc-form-delta" aria-label={player.delta == null ? 'Difference unavailable' : direction === 'neutral' ? 'At season average' : Math.abs(player.delta).toFixed(1) + ' points ' + direction + ' season average'}><strong>{player.delta == null ? '—' : direction === 'neutral' ? '0.0' : (player.delta > 0 ? '+' : '−') + Math.abs(player.delta).toFixed(1)}</strong></span>
+            <span className="mc-form-final" aria-label={'Final score: ' + player.points.toFixed(2) + ' points'}>{player.points.toFixed(2)}</span>
+            {showAverages && <span className="mc-form-average" aria-label={player.average == null ? 'Season average unavailable' : 'Season average: ' + player.average.toFixed(1) + ' points'}>{player.average == null ? '—' : player.average.toFixed(1)}</span>}
+            {showAverages && <span className="mc-form-delta" aria-label={player.delta == null ? 'Difference unavailable' : direction === 'neutral' ? 'At season average' : Math.abs(player.delta).toFixed(2) + ' points ' + direction + ' season average'}><strong>{player.delta == null ? '—' : direction === 'neutral' ? '0.00' : (player.delta > 0 ? '+' : '−') + Math.abs(player.delta).toFixed(2)}</strong></span>}
         </li>;
     };
-    const playerResults = (inMatchup || showPerformance) && displayedResults.length > 0 ? <div className="mc-overview-form">
-            <div className="mc-form-columns"><span id="mc-overview-form-heading">Finished players</span><span>Final</span><span>Avg</span><span aria-label="Difference from average">+/−</span></div>
-            <ul aria-labelledby="mc-overview-form-heading">{displayedResults.slice(0,3).map(renderFormPlayer)}</ul>
-            {displayedResults.length > 3 && <details><summary>{displayedResults.length - 3} more player {displayedResults.length === 4 ? 'result' : 'results'}</summary><ul aria-label="More of your player results">{displayedResults.slice(3).map(renderFormPlayer)}</ul></details>}
-        </div> : null;
+    const resultTable = <div className="mc-overview-form" data-scores-only={!showAverages || undefined}>
+        <div className="mc-form-columns"><span id="mc-overview-form-heading">{inMatchup ? 'Player' : 'Finished players'}</span><span>Final</span>{showAverages && <><span>Avg</span><span aria-label="Difference from average">+/−</span></>}</div>
+        <ul aria-labelledby="mc-overview-form-heading">{(inMatchup ? displayedResults : displayedResults.slice(0, 3)).map(renderFormPlayer)}</ul>
+        {!inMatchup && displayedResults.length > 3 && <details><summary>{displayedResults.length - 3} more player {displayedResults.length === 4 ? 'result' : 'results'}</summary><ul aria-label="More of your player results">{displayedResults.slice(3).map(renderFormPlayer)}</ul></details>}
+    </div>;
+    const playerResults = !displayedResults.length ? null : inMatchup
+        ? <details key={week}><summary>Finished players · {displayedResults.length}</summary>{resultTable}</details>
+        : showPerformance ? resultTable : null;
 
-    return <section className="mc-overview-decisions" aria-label="Alex Insights">
-        <header><div><strong>Alex Insights</strong><span className="mc-insights-week">{week ? 'Week ' + week + (started ? ' · Live week' : '') : 'Your roster'}</span></div><button type="button" className="mc-insights-settings" aria-label="Alex settings for all leagues" onClick={() => setActiveTab?.('gm-settings')}>Settings</button></header>
+    return <section className="mc-overview-decisions" aria-label="Alex Insights" data-lineup-alert={showLineup && !!primaryFlag || undefined}>
+        {featuredRows.map(row => ReactDOM.createPortal(
+            window.App.SportsScore.finishLine(window.App.LeagueLiveScores.finishReading(row, playersData, current.games, currentLeague, week, projections, scoreBoard)),
+            featured.teams[row.roster_id], String(row.roster_id)))}
+        <header><div><strong>Alex Insights</strong>{!inMatchup && !!week && <span className="mc-insights-week">Week {week}{decision.live ? ' · Live' : ''}</span>}</div><button type="button" className="mc-insights-settings" aria-label="Alex settings for all leagues" onClick={() => setActiveTab?.('gm-settings')}>Settings</button></header>
         {started ? <div className="mc-live-week">
             {showLeagueOutlook && outlook?.chop && <div className="mc-week-impact mc-chop-insight" aria-label="Your Chopped survival outlook">
                 <strong>{outlook.chop.title}</strong>
@@ -466,10 +475,10 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
                 <p data-tone={outlook.chop.tone}>{outlook.chop.detail}</p>
             </div>}
             {inMatchup ? (finishedPlayersTarget && playerResults ? ReactDOM.createPortal(playerResults, finishedPlayersTarget) : null) : playerResults}
-            {inMatchup && showLineup && !decision.automatic && (primaryFlag || decision.nextStarterGame || starterProgress) && <div className="mc-primary-move">
+            {inMatchup && showLineup && !decision.automatic && (primaryFlag || decision.nextStarterGame || decision.starterProgress.live > 0) && <div className="mc-primary-move">
                 <div><h3>{primaryFlag ? primaryMove.message : decision.nextStarterGame ? 'Your next starters' : 'Your starting lineup'}</h3>
                     {primaryFlag && primaryMove.detail && <p className="mc-next-note">{primaryMove.detail}</p>}
-                    {starterProgress && <p className="mc-next-note">{starterProgress}</p>}
+                    {starterProgress && (primaryFlag || !finishedPlayersTarget) && <p className="mc-next-note">{starterProgress}</p>}
                     {decision.nextStarterGame && <p className="mc-next-kickoff">{scheduleLabel} · {nextStarters} {nextStarters === 1 ? 'starter' : 'starters'}</p>}
                 </div>
                 <button type="button" onClick={() => setActiveTab?.('lineup')}>Game Day →</button>
@@ -1145,7 +1154,7 @@ function LeagueCentralTab({
     const showOverviewStandings = overview && !isChopped && overviewContext?.enabled
         && window.App.LeagueLiveStandings?.overviewWindow({ league: currentLeague, nflState: window.S?.nflState,
             week: Number(overviewBoard.week), currentWeek: Number(currentWeek), games: overviewContext.games || [] });
-    const overviewStandings = showOverviewStandings && overviewContext.history?.updatedAt
+    const overviewStandings = !separateOverviewFeed ? liveTable : overviewContext?.enabled && overviewContext.history?.updatedAt
         && ['ready', 'refreshing', 'stale'].includes(overviewContext.history.status)
         ? window.App.LeagueLiveStandings.compute({ league: currentLeague, standings: enrichedStandings,
             priorWeeks: overviewContext.history.priorWeeks, board: overviewBoard, week: overviewBoard.week,
@@ -1153,10 +1162,10 @@ function LeagueCentralTab({
     const overviewHasLive = overviewStandings && overviewStandings.status !== 'official' && overviewBoard.updatedAt != null && overviewBoard.rows.length > 0;
     const overviewStandingsStatus = overviewHasLive ? (overviewStandings.status === 'baseline' ? 'baseline' : 'live')
         : overviewBoard.status === 'loading' && !overviewBoard.updatedAt ? 'loading' : 'official';
-    const overviewSummaryTeams = showOverviewStandings ? (overviewHasLive ? overviewStandings.rows : enrichedStandings) : tableTeams;
-    const overviewSummaryLive = showOverviewStandings ? overviewHasLive : liveReady;
+    const overviewSummaryTeams = overviewHasLive ? overviewStandings.rows : enrichedStandings;
+    const overviewSummaryLive = overviewHasLive && overviewStandings.status !== 'baseline';
     const overviewTeam = overviewSummaryTeams.find(team => sameId(team.rosterId, myRoster?.roster_id));
-    const overviewRank = overviewTeam ? (overviewSummaryLive ? overviewTeam.rank : overviewSummaryTeams.indexOf(overviewTeam) + 1) : null;
+    const overviewRank = overviewTeam ? (overviewHasLive ? overviewTeam.rank : overviewSummaryTeams.indexOf(overviewTeam) + 1) : null;
     if (overview && spectator) return <div ref={centralRef} className="la-mobile la-central mc-league-overview">
         <div className="league-sports-week-field">{renderScoreboard()}</div>
     </div>;
@@ -1164,10 +1173,11 @@ function LeagueCentralTab({
         const showStanding = summary => finishedPlayersTarget?.standingTarget
             ? ReactDOM.createPortal(summary, finishedPlayersTarget.standingTarget) : summary;
         const teamSections = <>
-        {(!sportsOverview || myRoster) && <LeagueOverviewDecisions currentLeague={currentLeague} leagueSkin={resolvedLeagueSkin} myRoster={myRoster} playersData={playersData} statsData={statsData} priorData={priorData} scoreBoard={overviewBoard} odds={odds} finishedPlayersTarget={finishedPlayersTarget?.teams ? finishedPlayersTarget.playerResults : finishedPlayersTarget} getOwnerName={_getOwnerName} setActiveTab={setActiveTab} />}
+        {(!sportsOverview || myRoster) && <LeagueOverviewDecisions currentLeague={currentLeague} leagueSkin={resolvedLeagueSkin} myRoster={myRoster} playersData={playersData} statsData={statsData} priorData={priorData} scoreBoard={overviewBoard} odds={odds} featured={finishedPlayersTarget?.teams ? finishedPlayersTarget : null} finishedPlayersTarget={finishedPlayersTarget?.teams ? finishedPlayersTarget.playerResults : finishedPlayersTarget} getOwnerName={_getOwnerName} setActiveTab={setActiveTab} />}
         {isChopped && window.WrChopBlock && <window.WrChopBlock active compact phone={isPhone} currentLeague={currentLeague} myRoster={myRoster} onOpenLeague={() => setActiveTab?.('central')} />}
         {!isChopped && overviewTeam && showStanding(<button type="button" className="mc-overview-summary" aria-label="Open your league standing and season outlook" onClick={() => setActiveTab?.('central')}>
-            <span><small>{overviewSummaryLive ? 'Live record' : 'Record'}</small><strong>{window.App.SportsScore.record(overviewTeam)}</strong></span>
+            {(!finishedPlayersTarget?.teams || window.App.SportsScore.record(overviewTeam) !== window.App.SportsScore.record(myRoster?.settings)) &&
+                <span><small>{overviewSummaryLive ? 'Live record' : 'Record'}</small><strong>{window.App.SportsScore.record(overviewTeam)}</strong></span>}
             <span><small>Standing</small><strong>{overviewRank != null ? '#' + overviewRank : '—'}<em> / {overviewSummaryTeams.length}</em></strong></span>
             <span><small>{overviewHealth != null ? 'Roster health' : 'Points for'}</small><strong>{overviewHealth != null ? overviewHealth : score(overviewTeam.pointsFor)}</strong></span>
         </button>)}
@@ -1181,7 +1191,7 @@ function LeagueCentralTab({
         </>;
         const competition = <>
         {renderScoreboard()}
-        {!window.App?.Chopped?.spectator?.(currentLeague, myRoster) && (!showOverviewStandings || !window.MobileLiveStandings) && <div className="mc-context-actions"><button type="button" onClick={() => setActiveTab?.(isChopped ? 'fa' : 'central')}>{isChopped ? 'Explore waivers →' : 'Full standings →'}</button>{!sportsOverview && <button type="button" onClick={() => setActiveTab?.('lineup')}>Game Day →</button>}</div>}
+        {(!sportsOverview || isChopped) && !window.App?.Chopped?.spectator?.(currentLeague, myRoster) && (!showOverviewStandings || !window.MobileLiveStandings) && <div className="mc-context-actions"><button type="button" onClick={() => setActiveTab?.(isChopped ? 'fa' : 'central')}>{isChopped ? 'Explore waivers →' : 'Full standings →'}</button>{!sportsOverview && <button type="button" onClick={() => setActiveTab?.('lineup')}>Game Day →</button>}</div>}
         </>;
         return <div ref={centralRef} className="la-mobile la-central mc-league-overview">
             {sportsOverview

@@ -36,10 +36,21 @@ function WrWireBylawsEditor({ league, state, report, priorSeasons, retry }) {
     const mounted = React.useRef(true);
     const fileInput = React.useRef(null);
     const submission = React.useRef(null);
+    const feedbackRef = React.useRef(null);
+    const [listAction, setListAction] = React.useState(false);
     const api = window.WrWireBylaws;
     React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-    async function act(work) {
+    React.useEffect(() => {
+        if (error || notice) feedbackRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+    }, [error, notice, listAction]);
+    const edit = setter => event => {
+        setNotice('');
+        setError('');
+        setter(event.target.value);
+    };
+    async function act(work, fromList = false) {
         if (pending.current) return;
+        setListAction(fromList);
         pending.current = true; setBusy(true); setError(''); setNotice('');
         try { await work(); }
         catch (e) { if (mounted.current) setError(e.message || 'The document could not be read.'); }
@@ -72,6 +83,7 @@ function WrWireBylawsEditor({ league, state, report, priorSeasons, retry }) {
     const verified = !api.forecastHold(league, state) && !window.App?.PlayoffSeeding?.formatHold?.(league, priorSeasons);
     const psycho = verified && window.WrWireSeventhSeed?.applies(league, priorSeasons);
     const docs = state?.docs || [];
+    const feedback = (error || notice) && <p ref={feedbackRef} className="wr-wire-source-feedback" role={error ? 'alert' : 'status'}>{error || notice}</p>;
     return <section className="wr-wire-bylaws-editor" aria-label="League rules and reporting notes">
         <header><h3>League rules &amp; reporting notes</h3></header>
         {verified && window.WrWireFieldSeeding?.isCtb(league) && <section className="wr-wire-seed-rule"><h4>CTB playoff qualification</h4><p>{window.WrWireFieldSeeding.ctbRule.text}</p></section>}
@@ -95,20 +107,20 @@ function WrWireBylawsEditor({ league, state, report, priorSeasons, retry }) {
             {doc.imported && <button type="button" disabled={busy} aria-label={'Remove ' + doc.name} onClick={() => act(async () => {
                 await api.remove(league, doc.key);
                 if (mounted.current) setNotice('Source removed.');
-            })}>Remove</button>}
+            }, true)}>Remove</button>}
         </li>)}</ul>}
+        {listAction && feedback}
         {window.App?.AccountStorage?.owner?.() ? <form onSubmit={save}>
-            <label>Source type<select value={category} disabled={busy} onChange={e => setCategory(e.target.value)}><option value="bylaws">League bylaws</option><option value="general">Reporting note</option><option value="playoff_ruling">Playoff ruling</option></select></label>
+            <label>Source type<select value={category} disabled={busy} onChange={edit(setCategory)}><option value="bylaws">League bylaws</option><option value="general">Reporting note</option><option value="playoff_ruling">Playoff ruling</option></select></label>
             {category === 'playoff_ruling' && <p role="status">The latest ruling takes precedence in this season’s playoff report until removed.</p>}
             {category === 'general' && <p role="status">Published under the source title in your latest edition.</p>}
-            <label>Source title (optional)<input value={title} maxLength={100} onChange={e => setTitle(e.target.value)} disabled={busy} /></label>
-            <label>{'Source text · ' + api.MAX_TEXT.toLocaleString('en-US') + ' characters max'}<textarea value={draft} maxLength={api.MAX_TEXT} onChange={e => setDraft(e.target.value)} disabled={busy} rows={5} /></label>
+            <label>Source title (optional)<input value={title} maxLength={100} onChange={edit(setTitle)} disabled={busy} /></label>
+            <label>{'Source text · ' + api.MAX_TEXT.toLocaleString('en-US') + ' characters max'}<textarea value={draft} maxLength={api.MAX_TEXT} onChange={edit(setDraft)} disabled={busy} rows={5} /></label>
             <div className="wr-wire-source-actions"><input ref={fileInput} type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" aria-label="Choose a league rules file" hidden onChange={pick} />
                 <button type="button" disabled={busy} onClick={() => fileInput.current?.click()}>Choose .txt or .md file</button>
                 <button type="submit" disabled={busy || !draft.trim()}>Import for my account</button></div>
         </form> : <p>Sign in to verify or import league rules.</p>}
-        {error && <p role="alert">{error}</p>}
-        {notice && <p role="status">{notice}</p>}
+        {!listAction && feedback}
     </section>;
 }
 window.WrWireBylawsEditor = WrWireBylawsEditor;

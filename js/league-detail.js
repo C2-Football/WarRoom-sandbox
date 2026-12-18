@@ -587,8 +587,8 @@
         const activeTab = propActiveTab !== undefined ? propActiveTab : localActiveTab;
         const [localRouteContext, setLocalRouteContext] = useState(null);
         const entryContext = routeContext === undefined ? localRouteContext : routeContext;
-        const gameDayEntry = activeTab === 'lineup' && entryContext?.view === 'matchup' ? entryContext : null;
         const gameDayScope = [currentLeague?.league_id || currentLeague?.id || '', currentLeague?.season || '', myRoster?.roster_id || ''].join('|');
+        const gameDayEntry = activeTab === 'lineup' && (!entryContext?.scope || entryContext.scope === gameDayScope) ? entryContext : null;
         // Keep the entry view in the shell so it survives deferred module loading.
         // Ordinary navigation clears the intent; it never changes the default dock destination.
         const setActiveTab = React.useCallback((tab, options) => {
@@ -604,6 +604,24 @@
             if (onTabChange) onTabChange(tab, context);
             else setLocalActiveTab(tab);
         }, [onTabChange, gameDayScope, routeContext]);
+        const changeGameDayView = (view, week) => {
+            const context = { scope: gameDayScope };
+            if (['matchup', 'odds'].includes(view)) context.view = view;
+            if (Number.isInteger(week) && week >= 1 && week <= 18) context.week = week;
+            if (routeContext === undefined) setLocalRouteContext(context);
+            onTabChange?.('lineup', context, { replace: true });
+        };
+        const returnToGames = () => {
+            if (window.App.NavigationGuard?.canNavigate() === false) return;
+            const parent = window.history?.state?.parent;
+            if (parent?.view === 'league' && String(parent.leagueId) === String(league.id) && ['dashboard','central'].includes(parent.tab)) {
+                window.history.back();
+                return;
+            }
+            if (onTabChange) onTabChange('dashboard', null, { replace: true });
+            else setActiveTab('dashboard');
+            window.WR?.Journey?.restore('scores');
+        };
         const returnFromDetail = fallback => {
             if (window.App.NavigationGuard?.canNavigate() === false) return;
             const parent = window.history?.state?.parent;
@@ -3296,7 +3314,7 @@
                     // iPad pass (G3): the inline paddingTop was overriding the base
                     // .header --sat rule, putting the league title under the status
                     // bar in installed-PWA. env()=0 off-device → desktop identical.
-                    : { position: 'relative', marginBottom: '0', paddingTop: 'calc(0.6rem + var(--sat, 0px))', paddingBottom: '0.6rem' }}>
+                    : { position: wideLeagueHeader ? undefined : 'relative', marginBottom: '0', paddingTop: 'calc(0.6rem + var(--sat, 0px))', paddingBottom: '0.6rem' }}>
                     {(phoneHdrKit || wideLeagueHeader) ? (() => {
                         // ── ONE-ROW PHONE HEADER ── tap the name to switch leagues.
                         // Secondary controls live in the menu's League options.
@@ -3787,8 +3805,11 @@
                     getAcquisitionInfo={getAcquisitionInfo}
                 /> : viewTab === 'lineup' && differentCompetitionYear ? showCompetitionSeason('Game Day') : viewTab === 'lineup' ? <LineupTabLazy
                     standardLeague={standardLeague}
-                    initialView={gameDayEntry && (!gameDayEntry.scope || gameDayEntry.scope === gameDayScope) ? gameDayEntry.view : 'week'}
-                    matchupTarget={gameDayEntry && (!gameDayEntry.scope || gameDayEntry.scope === gameDayScope) ? gameDayEntry.matchup : null}
+                    initialView={gameDayEntry?.view || 'week'}
+                    initialWeek={gameDayEntry?.week}
+                    onGameDayView={changeGameDayView}
+                    onReturnToGames={returnToGames}
+                    matchupTarget={gameDayEntry?.matchup || null}
                     getOwnerName={getOwnerName}
                     myRoster={myRoster}
                     currentLeague={currentLeague}

@@ -55,10 +55,11 @@
     }
 
     function startedRosters({ rows = [], games = [], playersData = {}, historical = false }) {
+        const { teamCode } = App.LeagueLiveScores;
         const startedTeams = new Set();
         games.forEach(game => {
             if (/POSTPONED|CANCEL|SUSPEND|DELAY/i.test(game.statusName || '')) return;
-            if (game.state === 'in' || game.completed) { startedTeams.add(game.home); startedTeams.add(game.away); }
+            if (game.state === 'in' || game.completed) { if (game.home) startedTeams.add(teamCode(game.home)); if (game.away) startedTeams.add(teamCode(game.away)); }
         });
         return rows.filter(row => {
             if (!row || row.roster_id == null) return false;
@@ -68,7 +69,7 @@
             return (row.starters || []).some(pid => {
                 if (!pid || String(pid) === '0') return false;
                 const actual = App.LeagueLiveScores.playerPoints(row, pid);
-                return (actual != null && actual !== 0) || startedTeams.has(playersData[pid]?.team);
+                return (actual != null && actual !== 0) || startedTeams.has(teamCode(playersData[pid]?.team));
             });
         }).map(row => String(row.roster_id));
     }

@@ -118,6 +118,26 @@ assert(JSON.stringify(facts[0]).includes('"children":[0]')===false,'format produ
 assert(JSON.stringify(facts[0]).includes('"0"'));
 assert(JSON.stringify(facts[1]).includes('Unavailable'));
 assert(nodes.filter(node=>node.type==='summary').every(node=>node.props['data-lens-interactive']));
+const detailLabels=nodes.filter(node=>node.type==='dt').map(node=>node.children.join(''));
+assert.deepEqual(detailLabels,Array(60).fill('Reported'),'only the date remains outside each player summary');
+const compactRows=fields=>{
+    const {children}=window.WR.LensCompositionDataTable({dataset:{...dataset,rows:rows.slice(0,1),fields},title:'Player data',expanded:true});
+    return children.find(child=>child?.props.className==='lens-composition-row-details').children.flat();
+};
+const [shortRow]=compactRows(fields.filter(field=>['name','teamName','ppg','position'].includes(field.id)));
+assert.equal(shortRow.type,'div','a complete row has no disclosure control');
+assert.equal(shortRow.props.className,'lens-composition-row-summary');
+assert(!JSON.stringify(shortRow).includes('lens-composition-expand'));
+assert.equal(JSON.stringify(shortRow).split('Fantasy team 0').length,2,'the owner appears only once');
+assert(JSON.stringify(shortRow).includes('PPG (points/game)'),'units remain available without a disclosure');
+const [pointsRow]=compactRows([fields[0],{...fields[2],label:'Points per game'},{...fields[3],label:'Points for',unit:'points'}]);
+assert(!JSON.stringify(pointsRow).includes('(points'), 'self-explanatory point labels never repeat the unit');
+const [longRow]=compactRows(fields);
+assert.equal(longRow.type,'details','supplemental evidence stays accessible');
+assert.equal(longRow.children[0].type,'summary');
+assert.equal(longRow.children[1].type,'dl');
+assert(!JSON.stringify(longRow.children[1]).includes('Player 1'));
+console.log('PASS compact rows disclose only unrepresented evidence and present short rows without a toggle');
 const unavailableTree=window.WR.LensCompositionView({composition:{...valid,datasets:[unreported]}}),unavailableNodes=[];
 function flatten(node){if(!node || typeof node!=='object')return;if(Array.isArray(node))return node.forEach(flatten);if(typeof node.type==='function')return flatten(node.type({...node.props,children:node.children}));unavailableNodes.push(node);flatten(node.children);}
 flatten(unavailableTree);

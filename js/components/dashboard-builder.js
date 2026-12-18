@@ -7,6 +7,29 @@
     const queryFor = view => Object.fromEntries(['source', 'columns', 'filters', 'sort', 'limit', 'groupBy', 'aggregate'].filter(key => view[key] !== undefined).map(key => [key, view[key]]));
     let nextDialogId = 0;
 
+    // Only known, actionable local guidance may pass through. Transport errors
+    // can contain credentials, request data or implementation details.
+    const requestGuidance = new Set([
+        'Describe your change in 2,000 characters or fewer.',
+        'Open a league before building its dashboard.',
+        'Your account changed. Open Build with Alex again.',
+        'Your league changed. Open Build with Alex again.',
+        'Alex’s research tools are still loading. Please try again.',
+        'The lens renderer is still loading. Please try again.',
+        'Alex needs a data question to build this lens. Name the players, team, league comparison, or reporting you want to see.',
+        'Alex could not verify the reporting needed for this lens. Try again or choose connected league data.',
+        'This lens has too much evidence for one edit. Ask Alex for a narrower comparison or start another lens.',
+        'A dashboard can contain up to 24 sections.',
+    ]);
+    function requestFailure(failure) {
+        const status = failure?.status;
+        if (status === 401 || failure?.message === 'Sign in to use AI.') return 'Sign in to use Alex.';
+        if (status === 429 || /\b429\b|rate.?limit/i.test(failure?.message)) return 'Request limit reached. Try again later.';
+        if (status === 408 || status === 504) return 'Alex took too long to respond.';
+        if (!status && requestGuidance.has(failure?.message)) return failure.message;
+        return status >= 500 ? 'Alex is temporarily unavailable.' : 'Alex couldn’t update the preview. Try again or revise your request.';
+    }
+
     function lockBackgroundScroll(dialog, overlay, opener) {
         const pagePosition = { x: window.scrollX, y: window.scrollY };
         const snapshots = new Map();
@@ -129,11 +152,10 @@
         const [busy, setBusy] = React.useState(false);
         const [progress, setProgress] = React.useState('');
         const [saving, setSaving] = React.useState(false);
-        const [error, setError] = React.useState('');
+        const [error, setError] = React.useState(null);
         const [status, setStatus] = React.useState('');
         const [tab, setTab] = React.useState('edit');
         const [discardOpen, setDiscardOpen] = React.useState(false);
-        const [lastAttempt, setLastAttempt] = React.useState(null);
         const [selectedViewId, setSelectedViewId] = React.useState(focusId || '');
         const [titleText, setTitleText] = React.useState('');
         const dialogRef = React.useRef(null);
@@ -164,15 +186,17 @@
 
         React.useEffect(() => { setTitleText(selectedView?.title || ''); }, [selectedView?.id, selectedView?.title]);
 
-        function cancelRequest() {
+        function cancelRequest(event) {
+            // React reuses this control as Submit when busy clears. Suppress the
+            // browser's default click action before it can resubmit the draft.
+            event.preventDefault();
             requestRef.current += 1;
             abortRef.current?.abort();
             clearTimeout(timeoutRef.current);
             timeoutRef.current = null;
             setBusy(false);
-            setLastAttempt(null);
-            setMessages(current => [...current, { role: 'assistant', content: 'Cancelled that request. No changes were made to your preview.' }]);
-            setStatus('Request cancelled. Your preview is unchanged.');
+            setProgress('');
+            setStatus('Request cancelled.');
         }
 
         function close() {
@@ -266,47 +290,47 @@
             return () => observer.disconnect();
         }, []);
 
-        async function runRequest(attempt, retry = false) {
-            if (busy || saving) return;
+        async function submit(event) {
+            event.preventDefault();
+            const prompt = input.trim();
+            if (!prompt || busy || saving) return;
             const sequence = ++requestRef.current;
-            const requestScope = scope;
             abortRef.current?.abort();
             const controller = new window.AbortController();
             abortRef.current = controller;
             setProgress('Planning your lens…');
-            setError(''); setStatus(''); setBusy(true); setLastAttempt(attempt);
+            setError(null); setStatus(''); setBusy(true);
             setDiscardOpen(false);
-            if (!retry) setMessages([...attempt.messages, { role: 'user', content: attempt.prompt }]);
-            setInput('');
+            // Keep the original text editable after failure or cancellation.
+            // Only validated replies and their questions enter future requests.
+            const conversation = messages.slice(-12);
             try {
                 const result = await Promise.race([
                     window.WR.DashboardBuilder.request({
-                        prompt: attempt.prompt, messages: attempt.messages,
-                        layout: attempt.layout, catalog, league, lensName, focusId: attempt.focusId,
+                        prompt, messages: conversation,
+                        layout: copy(draft), catalog, league, lensName, focusId: selectedViewId || focusId || activeComposition?.id,
                         dataContext, signal: controller.signal,
                         onProgress: value => { if (mountedRef.current && sequence === requestRef.current) setProgress(typeof value === 'string' ? value : value?.message || 'Building your lens…'); },
                     }),
                     new Promise((_, reject) => {
-                        timeoutRef.current = setTimeout(() => { reject(new Error('Alex is taking longer than expected. Try your request again.')); controller.abort(); }, 180000);
+                        timeoutRef.current = setTimeout(() => { reject({ status: 408 }); controller.abort(); }, 180000);
                     }),
                 ]);
-                if (!mountedRef.current || sequence !== requestRef.current || requestScope !== scope) return;
+                if (!mountedRef.current || sequence !== requestRef.current) return;
                 const nextLayout = normalizeLayout ? normalizeLayout(result.layout) : result.layout;
-                if (!same(attempt.layout, nextLayout)) {
-                    setHistory(previous => [...previous.slice(-19), copy(attempt.layout)]);
+                if (!same(draft, nextLayout)) {
+                    setHistory(previous => [...previous.slice(-19), copy(draft)]);
                     setDraft(copy(nextLayout));
+                    setStatus('Preview updated.');
+                } else {
+                    setStatus('Preview unchanged.');
                 }
-                setMessages([...attempt.messages, { role: 'user', content: attempt.prompt }, { role: 'assistant', content: result.reply }]);
-                setStatus(same(attempt.layout, nextLayout) ? 'Alex replied. Your preview is unchanged.' : 'Preview updated. Save when you’re ready.');
-                setLastAttempt(null);
+                setMessages([...conversation, { role: 'user', content: prompt }, { role: 'assistant', content: result.reply }]);
+                setInput('');
             } catch (failure) {
                 if (!mountedRef.current || sequence !== requestRef.current) return;
-                const requestError = failure?.message || 'Alex could not update your preview. Please try again.';
-                setError(failure?.status === 429 || /\b429\b|rate.?limit/i.test(requestError)
-                    ? 'Alex has reached a request limit. Your preview is safe. Try again later.'
-                    : requestError);
-                setMessages([...attempt.messages, { role: 'user', content: attempt.prompt }, { role: 'assistant', content: 'That request was not applied. Your dashboard preview is unchanged.' }]);
-                setInput(attempt.prompt);
+                setError({ message: requestFailure(failure), request: true });
+                setTab('edit');
             } finally {
                 if (sequence === requestRef.current) {
                     clearTimeout(timeoutRef.current); timeoutRef.current = null;
@@ -315,11 +339,10 @@
             }
         }
 
-        function submit(event) {
-            event?.preventDefault();
-            const prompt = input.trim();
-            if (!prompt || busy || saving) return;
-            runRequest({ prompt, layout: copy(draft), messages: messages.slice(-12), focusId: selectedViewId || focusId || activeComposition?.id });
+        function editPrompt(value) {
+            setInput(value);
+            if (error?.request) setError(null);
+            setStatus('');
         }
 
         function replaceView(nextSlot, message) {
@@ -329,11 +352,10 @@
                 if (same(next, draft)) return true;
                 setHistory(previous => [...previous.slice(-19), copy(draft)]);
                 setDraft(next);
-                setError(''); setLastAttempt(null); setStatus(message || 'Visual updated. Save when you’re ready.');
+                setError(null); setStatus(message || 'Visual updated.');
                 return true;
             } catch (failure) {
-                setError(failure?.message || 'That change could not be applied.');
-                setStatus('That change could not be applied. Your preview is unchanged.');
+                setError({ message: failure?.message || 'That change could not be applied.' });
                 return false;
             }
         }
@@ -345,8 +367,8 @@
                     ? { ...item, composition: { ...item.composition, ...patch } } : item), catalog);
                 if (same(next, draft)) return;
                 setHistory(previous => [...previous.slice(-19), copy(draft)]);
-                setDraft(next); setError(''); setStatus('Appearance updated. Save when you’re ready.');
-            } catch (failure) { setError(failure.message); }
+                setDraft(next); setError(null); setStatus('Appearance updated.');
+            } catch (failure) { setError({ message: failure.message }); }
         }
 
         function updateView(patch) {
@@ -357,7 +379,7 @@
             if (!selectedView || !titleDirty) return true;
             const title = titleText.trim();
             if (!title) { setTitleText(selectedView.title); return false; }
-            return replaceView({ ...selectedView, title }, 'View renamed. Save when you’re ready.');
+            return replaceView({ ...selectedView, title }, 'View renamed.');
         }
 
         function changeDisplay(display) {
@@ -373,18 +395,17 @@
         }
 
         function undo() {
-            if (titleDirty && !busy && !saving) { setTitleText(selectedView.title); setStatus('Title change undone.'); return; }
+            if (titleDirty && !busy && !saving) { setTitleText(selectedView.title); setError(null); setStatus('Title change undone.'); return; }
             if (!history.length || busy || saving) return;
             const previous = history[history.length - 1];
             setDraft(copy(previous));
             setHistory(history.slice(0, -1));
-            setMessages(current => [...current, { role: 'assistant', content: 'Undid the last preview change.' }]);
-            setError(''); setStatus('Last preview change undone.'); setLastAttempt(null);
+            setError(null); setStatus('Last preview change undone.');
         }
 
         async function save() {
             if (!dirty || busy || saving) return;
-            setSaving(true); setError(''); setStatus('');
+            setSaving(true); setError(null); setStatus('');
             try {
                 let next = draft;
                 if (titleDirty) {
@@ -398,7 +419,7 @@
                 setStatus('Saved on this device.');
             } catch (failure) {
                 if (mountedRef.current) {
-                    setError(failure?.message || 'Your dashboard could not be saved. Your preview is still here.');
+                    setError({ message: failure?.message || 'Your dashboard could not be saved. Your preview is still here.' });
                     setTab('edit');
                 }
             } finally { if (mountedRef.current) setSaving(false); }
@@ -407,7 +428,7 @@
         const suggestions = focusedLabel
             ? ['Move this section to the top', 'Show more detail in this section', 'Remove this section']
             : ['Find the best players on struggling teams I could target in a trade', 'Explore how player production has changed week by week', 'Build a visual report of my league’s strengths and weaknesses'];
-        const chooseSuggestion = prompt => { setInput(prompt); setTab('edit'); inputRef.current?.focus(); };
+        const chooseSuggestion = prompt => { editPrompt(prompt); setTab('edit'); inputRef.current?.focus(); };
         const changeTab = next => { if (next === 'preview') inputRef.current?.blur(); setTab(next); setDiscardOpen(false); };
         const tabKeyDown = event => {
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -443,7 +464,7 @@
                         <div className="alex-builder-editor" id={id + '-edit'} role="tabpanel" aria-labelledby={id + '-edit-tab'}>
                             <div className="alex-builder-conversation" ref={logRef}>
                                 {focusedLabel && <p className="alex-builder-focus">Editing: <strong>{focusedLabel}</strong></p>}
-                                {!messages.length && <div className="alex-builder-suggestions">
+                                {!messages.length && !input && <div className="alex-builder-suggestions">
                                     {suggestions.map(prompt => <button type="button" key={prompt} className="alex-builder-button" onClick={() => chooseSuggestion(prompt)}>{prompt}</button>)}
                                 </div>}
                                 <div className="alex-builder-log" role="log" aria-label="Conversation with Alex" aria-live="polite" aria-relevant="additions text">
@@ -452,15 +473,13 @@
                                         <p>{message.content}</p>
                                     </div>)}
                                 </div>
-                                {busy && <div className="alex-builder-working" aria-hidden="true">{progress || 'Building your lens…'}</div>}
                             </div>
                             <form className="alex-builder-composer" onSubmit={submit}>
-                                {error && <div className="alex-builder-error" role="alert"><p>{error}</p>{lastAttempt && !busy && <button type="button" className="alex-builder-button" onClick={() => runRequest(lastAttempt, true)}>Retry request</button>}</div>}
                                 <label htmlFor={id + '-prompt'}>{lensName ? 'Describe your lens' : 'Describe your dashboard'}</label>
-                                <textarea ref={inputRef} id={id + '-prompt'} value={input} onChange={event => setInput(event.target.value)} maxLength={2000} rows={2} disabled={busy || saving} onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) submit(event); }} />
+                                <textarea ref={inputRef} id={id + '-prompt'} value={input} onChange={event => editPrompt(event.target.value)} maxLength={2000} rows={2} disabled={busy || saving} onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) submit(event); }} />
                                 {busy
                                     ? <button type="button" className="alex-builder-button" onClick={cancelRequest}>Cancel request</button>
-                                    : <button type="submit" className="alex-builder-button alex-builder-primary" disabled={!input.trim() || saving}>Update preview</button>}
+                                    : <button type="submit" className="alex-builder-button alex-builder-primary" disabled={!input.trim() || saving}>{error?.request ? 'Retry request' : 'Update preview'}</button>}
                             </form>
                         </div>
                         <div className="alex-builder-preview" id={id + '-preview'} role="tabpanel" aria-labelledby={id + '-preview-tab'}>
@@ -519,7 +538,8 @@
                         </div>
                     </div>
                     <footer className="alex-builder-footer">
-                        <p role="status" className="alex-builder-status">{saving ? (lensName ? 'Saving your lens…' : 'Saving your dashboard…') : busy ? progress || 'Building your lens…' : status || (dirty ? (lensName ? 'Your lens stays unchanged until you save.' : 'Your Home stays unchanged until you save.') : 'Saved on this device for this account and league.')}</p>
+                        {error ? <p role="alert" className="alex-builder-error">{error.message}</p>
+                            : <p role="status" className="alex-builder-status">{saving ? (lensName ? 'Saving your lens…' : 'Saving your dashboard…') : busy ? progress || 'Building your lens…' : status || (dirty ? 'Unsaved changes' : 'Saved on this device for this account and league.')}</p>}
                         <div className="alex-builder-footer-actions">
                             <button type="button" className="alex-builder-button" onClick={undo} disabled={(!history.length && !titleDirty) || busy || saving}>Undo</button>
                             <button type="button" className="alex-builder-button alex-builder-primary" onClick={save} disabled={!dirty || busy || saving}>{lensName ? 'Save lens' : 'Save dashboard'}</button>

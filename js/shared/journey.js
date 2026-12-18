@@ -5,7 +5,7 @@
     'use strict';
     const views = {
         'league-team': ['history'], fa: ['claims', 'market', 'coverage'], trades: ['log', 'desk', 'builder', 'dna'],
-        compare: ['players', 'teams', 'group', 'division', 'league'], lineup: ['matchup'],
+        compare: ['players', 'teams', 'group', 'division', 'league'], lineup: ['matchup', 'odds'],
     };
     const token = value => /^[a-z0-9_-]{1,80}$/i.test(value || '') ? String(value) : '';
     const weekNumber = value => /^([1-9]|1[0-8])$/.test(value) ? Number(value) : null;
@@ -15,12 +15,15 @@
         if (Object.hasOwn(views, tab) && views[tab].includes(input.view)) out.view = input.view;
         if (out.view === 'matchup') {
             const m = input.matchup || {};
-            const ids = (m.rosterIds || []).map(token);
+            const ids = Array.isArray(m.rosterIds) ? m.rosterIds.map(token) : [];
             if (weekNumber(m.week) && ids.length === 2 && ids.every(Boolean) && ids[0] !== ids[1]
                 && String(m.leagueId) === String(leagueId) && Number(m.season) === Number(season)) {
                 out.matchup = { leagueId, season, week: Number(m.week), rosterIds: ids };
+            } else if (!ids.some(Boolean) && weekNumber(input.week)) {
+                out.week = Number(input.week);
             }
         }
+        if (tab === 'lineup' && !input.view && weekNumber(input.week)) out.week = Number(input.week);
         if (tab === 'league-team' && token(input.rosterId)) {
             out.rosterId = String(input.rosterId);
             if (yearNumber(input.year)) out.year = Number(input.year);
@@ -92,7 +95,7 @@
     const opener = () => trigger?.isConnected ? trigger : root.document.activeElement;
     function selector(el) {
         if (!el) return '';
-        for (const attr of ['data-research-pid','data-hub-league','id','aria-label']) {
+        for (const attr of ['data-research-pid','data-hub-league','data-game','id','aria-label']) {
             const key = el.getAttribute(attr);
             if (key) return '[' + attr + '="' + root.CSS.escape(key) + '"]';
         }
@@ -110,9 +113,10 @@
         replace({ ...current(), anchor: { target, index, scroll, x: root.scrollX, y: root.scrollY } });
     }
     let cancelRestore;
-    function restore() {
+    function restore(destination) {
         cancelRestore?.();
-        const anchor = current().anchor;
+        const anchor = destination === 'scores'
+            ? { target: '[aria-label="Scoreboard week"]', index: 0, scroll: [], x: 0, y: 0 } : current().anchor;
         if (!anchor) return;
         const { target, index, scroll, x, y } = anchor;
         // Lazy modules and public data can finish after the route component.
@@ -129,7 +133,19 @@
                 el.focus({ preventScroll: true });
                 for (const [key, left, top] of scroll) el.closest(key)?.scrollTo(left, top);
             }
+            if (destination === 'scores') {
+                if (el?.getClientRects().length) {
+                    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+                    stop();
+                }
+                return;
+            }
             root.scrollTo({ left: x, top: y, behavior: 'instant' });
+            if (target.startsWith('[data-game=') && el?.getClientRects().length) {
+                const rect = el.getBoundingClientRect();
+                if (rect.top < 80 || rect.bottom > root.innerHeight - 80) el.scrollIntoView({ block: 'center', behavior: 'instant' });
+                return stop();
+            }
             if (target.startsWith('[data-research-pid=') && el?.getClientRects().length) {
                 // A different layout can put the same player outside the old
                 // viewport. Let Research apply its measured header and dock.
