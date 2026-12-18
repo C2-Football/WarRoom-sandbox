@@ -88,7 +88,10 @@ const surfaces = [
     name: 'free agency',
     file: 'js/free-agency.js',
     checks: [
-      ['function openFaPlayer(pid)', 'centralizes free-agent player opening'],
+      ['function openFaPlayer(pid, plan)', 'centralizes free-agent player opening with optional terms'],
+      ['openFaPlayer(row.pid, planFor(row))', 'the suggested player keeps the measured claim in the profile'],
+      ['window.WR?.openAcquisition?.(planFor(row))', 'the direct plan uses the same terms as the profile'],
+      ['String(acquisitionContext.pid)===String(pid)', 'an unrelated profile never inherits the active drop'],
       ['window.WR.openPlayerCard(pid, { scoringSettings:', 'uses unified player card'],
       ["<button key={x.pid} className={'fa-hq-candidate' + (isPrimary ? ' is-primary' : '')} title=\"Plan this waiver\"", 'recommendation candidates are real buttons with destination labels'],
       ["window.WR.openAcquisition({ pid: x.pid, position: x.pos, leagueId: acquisitionLeagueId, source: 'ranked-waiver-plan'", 'recommendation candidates carry player and league context into a waiver plan'],

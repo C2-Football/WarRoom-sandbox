@@ -134,6 +134,15 @@ assert.equal(window.WR.acquisitionContext.pid, 'fa');
 assert.equal(window.WR.acquisitionContext.week, 9);
 assert.equal(window.WR.acquisitionContext.dropPid, 'mine');
 assert.ok(flatten(tree).some(node => node.children.some(value => typeof value === 'string' && value.includes('Owned in 1 of 3 synced leagues'))));
+const precisePlan={pid:'fa',dropPid:'mine',position:'TE',week:13,source:'mission-waiver-board',reason:'+26.23 ROS lineup points · This week -6.0 pts'};
+for (const [selected,expectedDrop] of [['fa','mine'],['different',null]]) {
+    const viewed=card('fa',{context:{...precisePlan,pid:selected}});
+    flatten(viewed).find(n=>n.type==='button' && n.children.includes('Plan waiver')).props.onClick();
+    const opened=window.WR.acquisitionContext;
+    assert.equal(opened.dropPid,expectedDrop);
+    assert.equal(opened.week,expectedDrop ? 13 : null);
+    assert.equal(opened.reason,expectedDrop ? precisePlan.reason : '');
+}
 tree = card('other');
 button = flatten(tree).find(node => node.type === 'button' && node.children.includes('Build a trade'));
 assert.ok(button);
