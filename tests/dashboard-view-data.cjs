@@ -85,6 +85,8 @@ check('unknown sources, code-shaped fields and typed-invalid filters are rejecte
 check('filters run before sorting and limits, with missing values excluded unless requested', () => {
     const filtered = roster({ columns: ['name', 'age'], filters: [{ field: 'position', op: 'eq', value: 'wr' }, { field: 'age', op: 'gte', value: 23 }], sort: { field: 'age', direction: 'desc' }, limit: 1 });
     assert.deepEqual(filtered.rows, [{ name: 'Devon Delta', age: 29 }]);
+    assert.equal(filtered.totalRows, 2, 'report coverage after filtering and before limiting');
+    assert.equal(roster({ aggregate: { op: 'count' }, limit: 1 }).totalRows, 1, 'a single count is not truncated');
     const missing = roster({ columns: ['name'], filters: [{ field: 'age', op: 'isMissing' }] });
     assert.deepEqual(missing.rows, [{ name: 'Casey Gamma' }]);
     assert.equal(roster({ filters: [{ field: 'age', op: 'neq', value: 26 }] }).rows.length, 2);

@@ -418,12 +418,11 @@
         };
         const panel = (
             <div className="alex-builder-overlay" ref={overlayRef}>
-                <section className="alex-builder" role="dialog" aria-modal="true" aria-labelledby={id + '-title'} aria-describedby={id + '-description'} ref={dialogRef} tabIndex={-1}>
+                <section className="alex-builder" role="dialog" aria-modal="true" aria-labelledby={id + '-title'} ref={dialogRef} tabIndex={-1}>
                     <header className="alex-builder-header">
                         <div>
                             <span className="alex-builder-eyebrow">{lensName ? lensName + ' · ' : 'YOUR HOME · '}{leagueName}</span>
                             <h2 id={id + '-title'}>Build with Alex</h2>
-                            <p id={id + '-description'}>{lensName ? 'Describe what this lens should show. Preview it here, then save.' : 'Describe what matters. Preview it here, then save to Home.'}</p>
                         </div>
                         <button type="button" className="alex-builder-button alex-builder-close" aria-label="Close builder" onClick={close} disabled={saving}>Close</button>
                     </header>
@@ -444,12 +443,8 @@
                         <div className="alex-builder-editor" id={id + '-edit'} role="tabpanel" aria-labelledby={id + '-edit-tab'}>
                             <div className="alex-builder-conversation" ref={logRef}>
                                 {focusedLabel && <p className="alex-builder-focus">Editing: <strong>{focusedLabel}</strong></p>}
-                                {!messages.length && <div className="alex-builder-welcome">
-                                    <h3>{lensName ? 'What should this lens help you see?' : 'What should Home help you do?'}</h3>
-                                    <p>Tell Alex what you want to understand. Alex gathers relevant league data and research, then creates visuals around your question. Ask follow-up questions to reshape the result.</p>
-                                    <div className="alex-builder-suggestions">
-                                        {suggestions.map(prompt => <button type="button" key={prompt} className="alex-builder-button" onClick={() => chooseSuggestion(prompt)}>{prompt}</button>)}
-                                    </div>
+                                {!messages.length && <div className="alex-builder-suggestions">
+                                    {suggestions.map(prompt => <button type="button" key={prompt} className="alex-builder-button" onClick={() => chooseSuggestion(prompt)}>{prompt}</button>)}
                                 </div>}
                                 <div className="alex-builder-log" role="log" aria-label="Conversation with Alex" aria-live="polite" aria-relevant="additions text">
                                     {messages.map((message, index) => <div key={index} className={'alex-builder-message alex-builder-message-' + message.role}>
@@ -462,22 +457,21 @@
                             <form className="alex-builder-composer" onSubmit={submit}>
                                 {error && <div className="alex-builder-error" role="alert"><p>{error}</p>{lastAttempt && !busy && <button type="button" className="alex-builder-button" onClick={() => runRequest(lastAttempt, true)}>Retry request</button>}</div>}
                                 <label htmlFor={id + '-prompt'}>{lensName ? 'Describe your lens' : 'Describe your dashboard'}</label>
-                                <textarea ref={inputRef} id={id + '-prompt'} value={input} onChange={event => setInput(event.target.value)} maxLength={2000} rows={2} placeholder={focusedLabel ? 'Show this as a chart, or change what it compares…' : 'Find strong players on struggling teams I could trade for…'} disabled={busy || saving} onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) submit(event); }} />
+                                <textarea ref={inputRef} id={id + '-prompt'} value={input} onChange={event => setInput(event.target.value)} maxLength={2000} rows={2} disabled={busy || saving} onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) submit(event); }} />
                                 {busy
                                     ? <button type="button" className="alex-builder-button" onClick={cancelRequest}>Cancel request</button>
                                     : <button type="submit" className="alex-builder-button alex-builder-primary" disabled={!input.trim() || saving}>Update preview</button>}
                             </form>
                         </div>
                         <div className="alex-builder-preview" id={id + '-preview'} role="tabpanel" aria-labelledby={id + '-preview-tab'}>
-                            <div className="alex-builder-preview-heading"><h3>{lensName ? lensName + ' preview' : 'Home preview'}</h3><span>{draft.length} {draft.length === 1 ? 'section' : 'sections'} · {dirty ? 'Unsaved changes' : 'Saved layout'}</span></div>
+                            <div className="alex-builder-preview-heading"><h3>{lensName ? lensName + ' preview' : 'Home preview'}</h3><span>{draft.length > 0 && draft.length + (draft.length === 1 ? ' section' : ' sections')}</span></div>
                             {activeComposition && <details className="alex-builder-visual-options">
-                                <summary><span>Appearance<small>Refine the design, or ask Alex for a different visual</small></span></summary>
+                                <summary><span>Appearance</span></summary>
                                 <div className="alex-builder-visual-fields">
                                     {compositions.length > 1 && <div className="alex-builder-field alex-builder-field-wide"><label htmlFor={id + '-composition'}>Composition</label><select id={id + '-composition'} value={activeComposition.id} onChange={event => setSelectedViewId(event.target.value)} disabled={busy || saving}>{compositions.map(item => <option key={item.id} value={item.id}>{item.title || item.composition.title}</option>)}</select></div>}
                                     <div className="alex-builder-field"><label htmlFor={id + '-style'}>Style</label><select id={id + '-style'} value={activeComposition.composition.theme?.style || 'analytic'} onChange={event => updateComposition({ theme: { ...activeComposition.composition.theme, style: event.target.value } })} disabled={busy || saving}><option value="analytic">Analytic</option><option value="editorial">Editorial</option><option value="bold">Bold</option></select></div>
                                     <div className="alex-builder-field"><label htmlFor={id + '-accent'}>Accent color</label><input id={id + '-accent'} type="color" value={activeComposition.composition.theme?.accent || '#80c7ff'} onChange={event => updateComposition({ theme: { ...activeComposition.composition.theme, accent: event.target.value } })} disabled={busy || saving} /></div>
                                     <div className="alex-builder-field alex-builder-field-wide"><label htmlFor={id + '-arrangement'}>Arrangement</label><select id={id + '-arrangement'} value="" onChange={event => { if (event.target.value) updateComposition({ blocks: activeComposition.composition.blocks.map(block => ({ ...block, span: Number(event.target.value), tabletSpan: Number(event.target.value) === 12 ? 12 : 6 })) }); }} disabled={busy || saving}><option value="">Designed by Alex</option><option value="12">Full-width sections</option><option value="6">Side-by-side sections</option></select></div>
-                                    <p className="alex-builder-visual-hint alex-builder-field-wide">Phone layouts stack automatically. Ask Alex to change the comparisons, labels, chart shapes, or supporting research.</p>
                                 </div>
                             </details>}
                             {selectedView && <details className="alex-builder-visual-options">
@@ -518,11 +512,10 @@
                                         <legend>Accent color</legend>
                                         <div>{['gold', 'teal', 'blue', 'rose'].map(accent => <button type="button" key={accent} className={'alex-builder-button alex-builder-color alex-builder-color-' + accent} aria-label={accent[0].toUpperCase() + accent.slice(1) + ' accent'} aria-pressed={(selectedView.view.appearance?.accent || 'gold') === accent} onClick={() => updateView({ appearance: { ...selectedView.view.appearance, accent } })}><span aria-hidden="true" />{accent[0].toUpperCase() + accent.slice(1)}</button>)}</div>
                                     </fieldset>
-                                    <p className="alex-builder-visual-hint alex-builder-field-wide">Changes update the preview. Ask Alex to change the data, filters, or totals.</p>
                                 </div>
                             </details>}
                             {(!creating || customViews.length > 0) && window.WR.DashboardReminderPanel && <window.WR.DashboardReminderPanel scope={scope} league={league} views={[...customViews, ...otherReminderViews]} savedViews={[...saved.filter(item => item.key === 'custom-view' && item.view), ...otherReminderViews]} />}
-                            <div className="alex-builder-preview-content" ref={previewRef} onClickCapture={event => { if (event.target.closest('[data-lens-source], [data-lens-interactive]')) return; event.preventDefault(); event.stopPropagation(); }} onKeyDownCapture={event => { if (event.target.closest('[data-lens-source], [data-lens-interactive]')) return; if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); } }}>{draft.length ? renderPreview(draft) : <div className="alex-builder-empty-canvas"><h3>Your blank canvas</h3><p>Describe what you want to see. Only the views you create will appear here.</p></div>}</div>
+                            <div className="alex-builder-preview-content" ref={previewRef} onClickCapture={event => { if (event.target.closest('[data-lens-source], [data-lens-interactive]')) return; event.preventDefault(); event.stopPropagation(); }} onKeyDownCapture={event => { if (event.target.closest('[data-lens-source], [data-lens-interactive]')) return; if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); } }}>{draft.length ? renderPreview(draft) : <div className="alex-builder-empty-canvas"><h3>No sections yet</h3></div>}</div>
                         </div>
                     </div>
                     <footer className="alex-builder-footer">

@@ -26,8 +26,14 @@
         const dataset = data.catalog().find(item => item.id === view.source);
         const labelFor = id => dataset?.fields.find(field => field.id === id)?.label || id;
         const filterCopy = (view.filters || []).map(filter => labelFor(filter.field) + ' ' + ({ eq: 'is', neq: 'is not', gt: 'above', gte: 'at least', lt: 'below', lte: 'at most', contains: 'includes', in: 'in', not_in: 'not in', isMissing: 'is unavailable', isPresent: 'is available' }[filter.op] || filter.op) + (filter.value == null ? '' : ' ' + (Array.isArray(filter.value) ? filter.value.join(', ') : filter.value))).join(' · ');
-        const aggregation = view.aggregate ? ({ count: 'Count', sum: 'Total', avg: 'Average', min: 'Minimum', max: 'Maximum' }[view.aggregate.op] + (view.aggregate.field ? ' ' + labelFor(view.aggregate.field) : '') + (view.groupBy ? ' by ' + labelFor(view.groupBy) : '')) : '';
         const provenance = typeof result.source === 'string' ? result.source : result.source?.label || dataset?.label;
+        const title = widget.title.trim().toLowerCase();
+        const contextParts = [provenance?.trim().toLowerCase() === title ? null : provenance, result.source?.season];
+        if (result.status === 'ready' && rows.length < result.totalRows) contextParts.push(rows.length + ' of ' + result.totalRows);
+        const source = contextParts.filter(Boolean).join(' · ');
+        const measure = yField?.label || 'Value';
+        const group = view.groupBy && labelFor(view.groupBy);
+        const barLabel = display === 'bar' ? measure + ' by ' + (xField?.label || group || 'label') : '';
         const table = <div className="alex-data-scroll" data-alex-scroll="true" tabIndex={0} role="region" aria-label={widget.title + ' data table'}>
             <table><caption className="alex-data-sr-only">{widget.title}</caption><thead><tr>{fields.map(field => <th key={field.id} scope="col">{field.label}</th>)}</tr></thead>
                 <tbody>{rows.map((row, index) => <tr key={index}>{fields.map(field => <td key={field.id} className={field.type === 'number' ? 'alex-data-number' : ''}>{format(row[field.id], field)}</td>)}</tr>)}</tbody>
@@ -38,12 +44,13 @@
         const range = max - min || 1;
         const baseline = -min / range * 100;
         return <section className={'alex-data-view alex-data-' + (appearance?.accent || 'gold') + ' alex-data-' + (appearance?.density || 'comfortable')} aria-label={widget.title} data-view-display={display}>
-            <header><span className="alex-data-kicker">{dataset?.label || 'League data'}</span><h3>{widget.title}</h3>
-                {(aggregation || filterCopy) && <p>{[aggregation, filterCopy].filter(Boolean).join(' · ')}</p>}
+            <header><h3>{widget.title}</h3>
+                {barLabel && barLabel.toLowerCase() !== title && <p>{barLabel}</p>}
+                {filterCopy && <p>{filterCopy}</p>}
             </header>
             {result.status !== 'ready' ? <p className="alex-data-empty" role="status">{result.note || (result.status === 'empty' ? 'No records match this view.' : 'This data is unavailable right now.')}</p> : <div className="alex-data-body">
-                {display === 'table' && <>{fields.length > 3 && <p className="alex-data-table-hint">Scroll across to see all columns →</p>}{table}</>}
-                {display === 'metric' && <div className="alex-data-metric"><strong>{format(rows[0]?.[y], yField)}</strong><span>{yField?.label || 'Value'}</span></div>}
+                {display === 'table' && table}
+                {display === 'metric' && <div className="alex-data-metric"><strong>{format(rows[0]?.[y], yField)}</strong>{title !== measure.toLowerCase() && <span>{measure}</span>}</div>}
                 {display === 'cards' && <div className="alex-data-cards">{rows.map((row, index) => <dl key={index}>{fields.map(field => <div key={field.id}><dt>{field.label}</dt><dd>{format(row[field.id], field)}</dd></div>)}</dl>)}</div>}
                 {display === 'bar' && <div className="alex-data-bars" role="list" aria-label={(yField?.label || 'Value') + ' by ' + (xField?.label || 'label')}>
                     {rows.map((row, index) => {
@@ -56,7 +63,7 @@
                     })}
                 </div>}
             </div>}
-            <footer>{provenance || dataset?.label}{result.source?.season ? ' · ' + result.source.season : ''}{result.status === 'ready' && <> · {rows.length} {view.aggregate ? 'result' : 'record'}{rows.length === 1 ? '' : 's'}{rows.length === view.limit ? ' shown (limit ' + view.limit + ')' : ''}</>}{result.status === 'ready' && result.note && <span>{result.note}</span>}</footer>
+            {(source || (result.status === 'ready' && result.note)) && <footer>{source}{result.status === 'ready' && result.note && <span>{result.note}</span>}</footer>}
         </section>;
     }
     window.WR.DashboardDataView = DashboardDataView;

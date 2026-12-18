@@ -202,7 +202,7 @@
                 if (response.status === 429) fail('Please wait before trying again. Too many reminder requests were made.');
                 if (response.status === 400 && body?.action === 'email-confirm') fail('That code is invalid or expired. Check the code or request a new one.');
                 if (response.status === 400 && body?.action === 'push-subscribe') fail('This push subscription could not be connected. Try connecting this device again.');
-                fail(method === 'GET' ? 'Delivery not connected. Your reminder draft can still be saved.' : 'The service did not confirm this change. Check delivery status before trying again.');
+                fail(method === 'GET' ? 'Delivery status unavailable. Try again later.' : 'The service did not confirm this change. Check delivery status before trying again.');
             }
             if (value?.version !== 1 || value?.accountId !== auth.accountId || value?.leagueId !== leagueId) fail('Reminder delivery returned an incomplete response. Check delivery status again.');
             return value;
@@ -223,7 +223,7 @@
         return { ...draft, state: value.state, revision: value.revision, nextRunAt: value.state === 'enabled' ? value.nextRunAt : null };
     }
 
-    async function checkService({ scope, leagueId, signal } = {}) {
+    async function checkService({ scope, leagueId, signal, disconnectedDevice } = {}) {
         const id = String(leagueId ?? '');
         const auth = credentials();
         if (!matchesScope(auth, scope, id)) return unavailable('Sign in to connect delivery. Drafts stay in this browser for this account and league.');
@@ -232,7 +232,10 @@
             let deviceBinding = null;
             if (deviceKey) { try { deviceBinding = (await workerMessage('dhq-reminder-binding'))?.binding; } catch (_) { /* explicit Connect push can repair this device */ } }
             if (credentials()?.token !== auth.token) return unavailable('Your account changed. Reopen the dashboard builder.');
-            const value = await request(auth, id, 'GET', null, signal, deviceKey);
+            // The local subscription disappears on disconnect. Verify that exact
+            // device on the server before reporting an opt-out.
+            const verifyKey = /^[a-f0-9]{64}$/.test(disconnectedDevice || '') ? disconnectedDevice : null;
+            const value = await request(auth, id, 'GET', null, signal, verifyKey || deviceKey);
             if (!plain(value.channels) || !Array.isArray(value.reminders) || value.reminders.length > MAX_REMINDERS) fail('Reminder delivery returned an incomplete response.');
             const reminders = value.reminders.map(serverReminder);
             if (new Set(reminders.map(item => item.id)).size !== reminders.length) fail('Reminder delivery returned duplicate records.');
@@ -247,12 +250,14 @@
                     available: value.channels.email?.available === true,
                     recipientVerified: value.channels.email?.recipientVerified === true,
                     optedIn: value.channels.email?.optedIn === true,
+                    optedOut: value.channels.email?.optedIn === false,
                     maskedEmail: typeof value.channels.email?.maskedEmail === 'string' ? value.channels.email.maskedEmail.slice(0, 200) : '',
                     verificationPending: value.channels.email?.verificationPending === true,
                 },
                 push: { ready: !!pushReady, available: push?.available === true,
                     vapidPublicKey: typeof push?.vapidPublicKey === 'string' && /^[A-Za-z0-9_-]{87}$/.test(push.vapidPublicKey) ? push.vapidPublicKey : null,
                     subscriptionReady: !!subscriptionReady,
+                    disconnected: !!verifyKey && push?.subscriptionReady === false && !deviceKey,
                 },
             } };
             proofs.set(service, { auth, scope, leagueId: id, checkedAt: Date.now(), deviceKey: pushReady ? deviceKey : null,
@@ -426,11 +431,21 @@
         return confirmed;
     }
 
+    function scheduleConfirmed(service, receipt) {
+        if (service?.status !== 'ready' || !receipt) return false;
+        const latest = service.reminders.find(item => item.id === receipt.id);
+        if (!latest || latest.state !== receipt.state || latest.revision < receipt.revision) return false;
+        // Pausing targets the remote reminder by ID even if an edited draft
+        // exists. Enabling also needs the requested channel, view and timing.
+        return latest.state === 'paused' ||
+            JSON.stringify(validateDraft(latest)) === JSON.stringify(validateDraft(receipt));
+    }
+
     function statusLabel(draft, service) {
         const remote = service?.status === 'ready' && service.reminders.find(item => item.id === draft.id);
         if (remote?.state === 'enabled') return JSON.stringify(validateDraft(remote)) === JSON.stringify(validateDraft(draft)) ? 'Scheduled' : 'Earlier schedule is active';
         if (remote?.state === 'paused') return 'Paused';
-        return service?.channels?.[draft.channel]?.ready ? 'Draft · ready to enable' : 'Delivery not connected';
+        return service?.status === 'ready' && service.channels?.[draft.channel]?.ready ? 'Draft · ready to enable' : 'Local draft';
     }
 
     function scheduleLabel(schedule) {
@@ -446,5 +461,5 @@
         return Array.from(result.values());
     }
 
-    return { validateSchedule, validateDraft, timezone, pushSupport, channelAction, connectPush, disconnectPush, stopLocalPush, disconnectForSignOut, clearPushForAccountChange, read, saveDraft, removeDraft, newId, checkService, configure, statusLabel, scheduleLabel, mergeReminders };
+    return { validateSchedule, validateDraft, timezone, pushSupport, channelAction, connectPush, disconnectPush, stopLocalPush, disconnectForSignOut, clearPushForAccountChange, read, saveDraft, removeDraft, newId, checkService, configure, scheduleConfirmed, statusLabel, scheduleLabel, mergeReminders };
 });

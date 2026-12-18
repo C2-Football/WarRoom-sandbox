@@ -51,7 +51,7 @@
             const result = await api.checkService({ scope, leagueId, signal: controller.signal });
             if (current !== sequence.current || startedScope !== scopeRef.current) return;
             setService(result); setBusy(false);
-            if (result.status !== 'ready') setMessage(result.reason);
+            if (!result.channels?.email?.verificationPending || result.channels.email.ready) setEmailCode('');
         }
 
         function startDraft() {
@@ -95,12 +95,12 @@
                 const fresh = await api.checkService({ scope, leagueId, signal: controller.signal });
                 if (current !== sequence.current || startedScope !== scopeRef.current) return;
                 setService(fresh);
-                await api.configure({ scope, leagueId, draft, service: fresh, action, viewSaved: viewIsSaved(draft.viewId), signal: controller.signal });
+                const receipt = await api.configure({ scope, leagueId, draft, service: fresh, action, viewSaved: viewIsSaved(draft.viewId), signal: controller.signal });
                 if (current !== sequence.current || startedScope !== scopeRef.current) return;
                 const checked = await api.checkService({ scope, leagueId, signal: controller.signal });
                 if (current !== sequence.current || startedScope !== scopeRef.current) return;
                 setService(checked);
-                setMessage(checked.status === 'ready' ? (action === 'pause' ? 'Reminder paused.' : 'Reminder schedule confirmed by the delivery service.') : 'The change was accepted. Check delivery status to see the current schedule.');
+                if (!api.scheduleConfirmed(checked, receipt)) setError('Schedule change unconfirmed. Check delivery status before retrying.');
             } catch (failure) {
                 if (current === sequence.current && startedScope === scopeRef.current) {
                     setService(null); setError(failure.message || 'This change could not be confirmed. Check delivery status again.');
@@ -120,23 +120,30 @@
                 const fresh = await api.checkService({ scope, leagueId, signal: controller.signal });
                 if (current !== sequence.current || startedScope !== scopeRef.current) return;
                 setService(fresh);
-                if (action === 'push-unsubscribe') await api.disconnectPush({ scope, leagueId, service: fresh, signal: controller.signal });
-                else await api.channelAction({ scope, leagueId, service: fresh, action, code: emailCode.trim(), signal: controller.signal });
+                if (action === 'email-start') setEmailCode('');
+                const receipt = action === 'push-unsubscribe'
+                    ? await api.disconnectPush({ scope, leagueId, service: fresh, signal: controller.signal })
+                    : await api.channelAction({ scope, leagueId, service: fresh, action, code: emailCode.trim(), signal: controller.signal });
                 if (current !== sequence.current || startedScope !== scopeRef.current) return;
-                const checked = await api.checkService({ scope, leagueId, signal: controller.signal });
+                const checked = await api.checkService({ scope, leagueId, signal: controller.signal,
+                    disconnectedDevice: action === 'push-unsubscribe' ? receipt?.deviceKey : undefined });
                 if (current !== sequence.current || startedScope !== scopeRef.current) return;
                 setService(checked);
                 if (action === 'email-confirm' || action === 'email-disable') setEmailCode('');
-                const notices = {
-                    'email-start': 'Verification code sent to your account email.',
-                    'email-confirm': checked.channels?.email?.ready ? '' : 'Email verification is pending. Check delivery status again.',
-                    'email-disable': 'Email reminders turned off. Existing email schedules are paused.',
-                    'push-unsubscribe': 'Push disconnected on this device. Its push schedules are paused.',
-                };
-                setMessage(checked.status === 'ready' ? notices[action] : 'The change was accepted. Check delivery status to confirm the current setup.');
+                const email = checked.channels?.email;
+                const confirmed = checked.status === 'ready' && ({
+                    'email-start': email?.available && email.verificationPending && !email.ready,
+                    'email-confirm': email?.ready,
+                    'email-disable': email?.optedOut && !checked.reminders.some(item => item.channel === 'email' && item.state === 'enabled'),
+                    'push-unsubscribe': checked.channels?.push?.disconnected,
+                })[action];
+                if (!confirmed) setError('Delivery change unconfirmed. Check delivery status before retrying.');
+                else if (action === 'email-disable') setMessage('Email reminders turned off.');
+                else if (action === 'push-unsubscribe') setMessage('Push disconnected on this device.');
             } catch (failure) {
                 if (current === sequence.current && startedScope === scopeRef.current) {
                     if (action !== 'email-confirm') setService(null);
+                    else setEmailCode('');
                     setError(failure.message || 'Delivery setup could not be confirmed. Check delivery status again.');
                 }
             } finally { if (current === sequence.current && startedScope === scopeRef.current) setBusy(false); }
@@ -175,23 +182,23 @@
             </button>
             {expanded && <div id={id + '-body'} className="dashboard-reminders-body">
                 <div className="dashboard-reminders-service" aria-busy={busy}>
-                    {!email?.ready && !push?.ready && <strong>{service?.status === 'ready' ? 'Connect email or push to enable reminders.' : 'Delivery not connected'}</strong>}
+                    {!busy && !error && service?.status === 'unavailable' && <strong role="status">{service.reason || 'Delivery not connected'}</strong>}
                     <button type="button" className="alex-builder-button" disabled={busy} onClick={checkDelivery}>{busy ? 'Checking…' : 'Check delivery status'}</button>
                 </div>
                 {service?.status === 'ready' && <div className="dashboard-reminders-channels">
                     <div className="dashboard-reminders-channel">
                         <h4>Email reminders</h4>
-                        <p className="dashboard-reminders-note">{email?.maskedEmail ? 'Your account email: ' + email.maskedEmail : 'Reminders go to the email on your Dynasty HQ account.'}</p>
+                        <p className="dashboard-reminders-note">{email?.maskedEmail || 'Reminders go to your Dynasty HQ account email.'}</p>
                         {!email?.available && <p className="dashboard-reminders-note">Email delivery is temporarily unavailable.</p>}
                         {email?.ready && <p className="dashboard-reminders-connected" role="status">Email connected</p>}
                         {email?.available && !email?.ready && <>
                             <p className="dashboard-reminders-note">Verify your email to opt in to the reminders you enable. You can turn them off here or unsubscribe from any reminder email.</p>
-                            <button type="button" className="alex-builder-button" disabled={busy} onClick={() => channelChange('email-start')}>Send verification code</button>
+                            <button type="button" className="alex-builder-button" disabled={busy} onClick={() => channelChange('email-start')}>{email.verificationPending ? 'Resend verification code' : 'Send verification code'}</button>
                             {email?.verificationPending && <form className="dashboard-reminders-verify" onSubmit={event => { event.preventDefault(); channelChange('email-confirm'); }}>
                                 <label htmlFor={id + '-email-code'}>Email verification code</label>
-                                <input id={id + '-email-code'} aria-label="Email verification code" value={emailCode} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} onChange={event => setEmailCode(event.target.value.replace(/[^0-9]/g, ''))} disabled={busy} required />
+                                <input id={id + '-email-code'} aria-describedby={id + '-expiry'} value={emailCode} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} onChange={event => { setEmailCode(event.target.value.replace(/[^0-9]/g, '')); setError(''); }} disabled={busy} required />
                                 <button type="submit" className="alex-builder-button alex-builder-primary" disabled={busy || !/^\d{6}$/.test(emailCode)}>Verify email</button>
-                                <p className="dashboard-reminders-note">The code expires after 15 minutes.</p>
+                                <p id={id + '-expiry'} className="dashboard-reminders-note">Codes expire after 15 minutes.</p>
                             </form>}
                         </>}
                         {email?.optedIn && <button type="button" className="alex-builder-button" disabled={busy} onClick={() => channelChange('email-disable')}>Turn off email reminders</button>}
@@ -217,8 +224,8 @@
                         return <li key={draft.id}>
                             <div className="dashboard-reminders-row-head"><strong>{draft.title}</strong><span>{draft.channel === 'email' ? 'Email' : 'Push'}</span></div>
                             <p>{api.scheduleLabel(draft.schedule)}</p>
-                            <p className="dashboard-reminders-state">{api.statusLabel(draft, service)}</p>
-                            {active && <p>Next: {new Date(remote.nextRunAt).toLocaleString([], { timeZone: remote.schedule.timeZone })} · {remote.schedule.timeZone.replace(/_/g, ' ')}</p>}
+                            <p className="dashboard-reminders-state" role="status">{api.statusLabel(draft, service)}</p>
+                            {active && <p>Next {remote.channel === 'email' ? 'email' : 'push'} · {new Date(remote.nextRunAt).toLocaleString([], { timeZone: remote.schedule.timeZone })} · {remote.schedule.timeZone.replace(/_/g, ' ')}</p>}
                             {!viewExists && <p>This view is not in the current preview. Restore it before enabling this draft.</p>}
                             {viewExists && !persisted && <p>Save your lens before enabling this reminder.</p>}
                             <div className="dashboard-reminders-actions">

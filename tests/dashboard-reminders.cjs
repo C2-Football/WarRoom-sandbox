@@ -106,7 +106,7 @@ async function main() {
         assert.equal(saved.revision, 1);
         assert.deepEqual(clean(api.read(scope).reminders), [draft]);
         assert.equal(requests.length, 0); assert.equal(permissionCalls, 0);
-        assert.equal(api.statusLabel(saved.reminders[0], null), 'Delivery not connected');
+        assert.equal(api.statusLabel(saved.reminders[0], null), 'Local draft');
         assert.doesNotMatch([...storage.values()].join(), /enabled|recipient|Bearer|token/);
     });
     await check('local drafts are isolated by account and league', () => {
@@ -182,8 +182,24 @@ async function main() {
             const fixture = setup(), result = await service(fixture);
             fixture.respond(mutation);
             await assert.rejects(fixture.api.configure({ scope, leagueId: 'league-one', draft, service: result, viewSaved: true }));
-            assert.equal(fixture.api.statusLabel(draft, null), 'Delivery not connected');
+            assert.equal(fixture.api.statusLabel(draft, null), 'Local draft');
         }
+    });
+    await check('a write receipt cannot confirm an old, mismatched or missing schedule', () => {
+        const { api } = setup();
+        const receipt = remote(draft, { revision: 7 });
+        const after = (...reminders) => ({ status: 'ready', reminders });
+        assert.equal(api.scheduleConfirmed(null, receipt), false);
+        assert.equal(api.scheduleConfirmed(after(), receipt), false);
+        assert.equal(api.scheduleConfirmed(after(remote()), receipt), false);
+        for (const change of [{ channel: 'push' }, { viewId: 'other' }, { id: 'other' }, { state: 'paused' },
+            { schedule: { ...receipt.schedule, time: '22:30' } }]) {
+            assert.equal(api.scheduleConfirmed(after({ ...receipt, ...change }), receipt), false);
+        }
+        assert.equal(api.scheduleConfirmed(after(receipt), receipt), true);
+        const paused = { ...receipt, state: 'paused', revision: 8, nextRunAt: null };
+        assert.equal(api.scheduleConfirmed(after(receipt), paused), false);
+        assert.equal(api.scheduleConfirmed(after(paused), paused), true);
     });
     await check('network failure after enable consumes capability until reconciliation', async () => {
         const fixture = setup(), result = await service(fixture);

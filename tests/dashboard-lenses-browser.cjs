@@ -269,7 +269,7 @@ async function run() {
                 assert.equal(await dialog().locator('[data-widget-key], .alex-data-view, .dashboard-reminders').count(), 0, 'A new builder has no legacy widgets, data views, or unrelated reminder controls before the first request');
                 assert.equal(await dialog().getByText('Unrelated pinned fixture', { exact: true }).count(), 0, 'The builder does not import global pins');
                 await builderTab('Preview');
-                await dialog().getByRole('heading', { name: 'Your blank canvas', exact: true }).waitFor();
+                await dialog().getByRole('heading', { name: 'No sections yet', exact: true }).waitFor();
                 assert.equal(await dialog().locator('.wr-dashboard-grid, .mc-chop-panel').count(), 0, 'The empty preview never renders the legacy or Chopped canvas');
                 const blankScrollState = () => page.evaluate(() => ({ x: scrollX, y: scrollY, root: document.documentElement.scrollTop, body: document.body.scrollTop, fallback: JSON.stringify(window.__WR_SCROLL_FALLBACK_LAST ?? null) }));
                 const lockedBlank = await blankScrollState();

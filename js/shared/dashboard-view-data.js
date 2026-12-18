@@ -299,6 +299,7 @@
                 return (first < second ? -1 : first > second ? 1 : 0) * direction;
             });
         }
+        response.totalRows = rows.length;
         response.rows = rows.slice(0, query.limit).map(row => Object.fromEntries(query.columns.map(key => [key, row[key] ?? null])));
         response.status = response.rows.length ? 'ready' : 'empty';
         return response;

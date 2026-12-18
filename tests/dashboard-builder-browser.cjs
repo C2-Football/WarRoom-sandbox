@@ -406,7 +406,7 @@ async function run() {
                 await page.screenshot({ path: path.join(output, size.label + '-custom-views.png'), fullPage: false });
                 const reminderPanel = dialog().locator('.dashboard-reminders');
                 await click(reminderPanel.locator('.dashboard-reminders-toggle'));
-                await reminderPanel.getByText('Delivery not connected', { exact: true }).first().waitFor();
+                await reminderPanel.getByRole('status').filter({ hasText: /Sign in to connect delivery|Delivery (not connected|status unavailable|could not be checked)/ }).waitFor();
                 await click(reminderPanel.getByRole('button', { name: 'Add reminder draft', exact: true }));
                 await reminderPanel.getByLabel(/^Reminder title/).fill('Review my roster ages');
                 await reminderPanel.getByLabel(/^Delivery/).selectOption('push');

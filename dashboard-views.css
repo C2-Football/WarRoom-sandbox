@@ -3,11 +3,9 @@
 .alex-data-teal { --view-accent:#5eead4; }
 .alex-data-blue { --view-accent:#93c5fd; }
 .alex-data-rose { --view-accent:#fda4af; }
-.alex-data-kicker { color:var(--view-accent); font-size:11px; letter-spacing:.08em; text-transform:uppercase; }
 .alex-data-view h3 { font-size:18px; margin:5px 0 8px; line-height:1.25; overflow-wrap:anywhere; }
 .alex-data-view header p,.alex-data-view footer { font-size:12px; color:var(--text-secondary,#adb5c0); line-height:1.45; margin:0 0 12px; overflow-wrap:anywhere; }
 .alex-data-body { min-height:0; min-width:0; overflow:auto; flex:1; overscroll-behavior:contain; }
-.alex-data-table-hint { margin:0 0 8px; color:var(--text-secondary,#adb5c0); font-size:11px; }
 .alex-data-scroll { max-width:100%; overflow:auto; pointer-events:auto; }
 .alex-data-scroll:focus-visible { outline:2px solid var(--view-accent); outline-offset:-2px; }
 .alex-data-view table { width:100%; border-collapse:collapse; font-size:13px; }

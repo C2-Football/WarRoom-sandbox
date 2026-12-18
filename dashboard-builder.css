@@ -16,7 +16,7 @@
 .alex-builder-header>div { min-width:0; }
 .alex-builder-eyebrow { display:block; color:var(--gold,#d4af37); font-size:.68rem; line-height:1.4; letter-spacing:.08em; font-weight:600; overflow-wrap:anywhere; }
 .alex-builder h2 { margin:4px 0 0; font-family:var(--font-title,'Rajdhani',sans-serif); font-size:1.75rem; line-height:1.15; font-weight:700; }
-.alex-builder-header p { margin:6px 0 0; color:var(--silver,#bdb8ad); font-size:.82rem; line-height:1.4; }
+
 .alex-builder-button { appearance:none; display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:44px; min-width:44px; padding:10px 14px; margin:0; border:1px solid var(--border,rgba(189,184,173,.24)); border-radius:var(--card-radius-sm,8px); background:var(--black,#101216); color:var(--white,#f5f2ea); font:600 .83rem/1.35 var(--font-body,'DM Sans',sans-serif); text-align:center; cursor:pointer; overflow-wrap:anywhere; }
 .alex-builder-button:hover:not(:disabled) { border-color:var(--gold,#d4af37); }
 .alex-builder-button:focus-visible,.alex-builder textarea:focus-visible { outline:2px solid var(--gold,#d4af37); outline-offset:3px; }
@@ -29,7 +29,7 @@
 .alex-builder-focus { margin:0 0 16px; font-size:.8rem; line-height:1.5; color:var(--silver,#bdb8ad); overflow-wrap:anywhere; }
 .alex-builder-focus strong { color:var(--white,#f5f2ea); }
 .alex-builder h3 { margin:0; font-size:1rem; line-height:1.4; font-weight:600; }
-.alex-builder-welcome>p { margin:8px 0 16px; font-size:.85rem; line-height:1.55; color:var(--silver,#bdb8ad); }
+
 .alex-builder-suggestions { display:flex; flex-direction:column; align-items:stretch; gap:8px; }
 .alex-builder-suggestions .alex-builder-button { justify-content:flex-start; text-align:left; font-weight:500; }
 .alex-builder-message { margin:0 0 18px; overflow-wrap:anywhere; }
@@ -69,7 +69,7 @@
 .alex-builder-color-blue { --alex-swatch:#75b8ee; }
 .alex-builder-color-rose { --alex-swatch:#e6a0b4; }
 .alex-builder-color[aria-pressed="true"] { border-color:var(--alex-swatch); box-shadow:inset 0 0 0 1px var(--alex-swatch); }
-.alex-builder-visual-hint { margin:0; color:var(--silver,#bdb8ad); font-size:.72rem; line-height:1.5; }
+
 .alex-builder-preview-content .wr-dashboard-grid { grid-template-columns:minmax(0,1fr) !important; grid-auto-rows:auto !important; }
 .alex-builder-preview-content .wr-widget { grid-column:1 / -1 !important; grid-row:auto !important; min-width:0 !important; height:auto !important; }
 .alex-builder-empty { margin:10px; color:var(--silver,#bdb8ad); font-size:.9rem; line-height:1.6; }
@@ -96,7 +96,7 @@
     .alex-builder { width:100%; height:100%; border:0; border-radius:0; }
     .alex-builder-header { gap:10px; padding:calc(14px + env(safe-area-inset-top,0px)) 16px 12px; }
     .alex-builder h2 { font-size:1.5rem; }
-    .alex-builder-header p { font-size:.75rem; }
+
     .alex-builder-eyebrow { font-size:.62rem; }
     .alex-builder-close { padding-inline:10px; }
     .alex-builder-tabs { flex:none; display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:8px 16px; border-bottom:1px solid var(--border,rgba(189,184,173,.16)); }
@@ -119,7 +119,7 @@
     .alex-builder-visual-fields { grid-template-columns:minmax(0,1fr); }
 }
 .alex-builder-compact .alex-builder-header { padding:8px 16px; align-items:center; }
-.alex-builder-compact .alex-builder-header p,.alex-builder-compact .alex-builder-eyebrow { display:none; }
+.alex-builder-compact .alex-builder-eyebrow { display:none; }
 .alex-builder-compact h2 { margin:0; font-size:1.25rem; }
 .alex-builder-compact .alex-builder-tabs { padding:4px 16px; }
 .alex-builder-compact .alex-builder-conversation { padding:10px 16px; }
@@ -133,7 +133,7 @@
     .alex-builder-overlay { padding:0; }
     .alex-builder { height:100%; border-radius:0; }
     .alex-builder-header { padding:8px 16px; align-items:center; }
-    .alex-builder-header p,.alex-builder-eyebrow { display:none; }
+    .alex-builder-eyebrow { display:none; }
     .alex-builder h2 { margin:0; font-size:1.25rem; }
     .alex-builder-tabs { padding:4px 16px; }
     .alex-builder-conversation { padding:10px 16px; }
