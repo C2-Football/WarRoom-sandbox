@@ -604,12 +604,15 @@
             if (onTabChange) onTabChange(tab, context);
             else setLocalActiveTab(tab);
         }, [onTabChange, gameDayScope, routeContext]);
-        const changeGameDayView = (view, week) => {
+        const changeGameDayView = (view, week, planWeek, reviewWeek) => {
             const context = { scope: gameDayScope };
             if (['matchup', 'odds'].includes(view)) context.view = view;
             if (Number.isInteger(week) && week >= 1 && week <= 18) context.week = week;
             if (routeContext === undefined) setLocalRouteContext(context);
             onTabChange?.('lineup', context, { replace: true });
+            if (window.WR.Journey?.current?.().tab === 'lineup') {
+                window.WR.Journey.save('gameDay', weekHistoryScope, { planWeek, reviewWeek });
+            }
         };
         const returnToGames = () => {
             if (window.App.NavigationGuard?.canNavigate() === false) return;
@@ -1389,6 +1392,7 @@
         const workspaceHeading = standardLeague && workspaceRoute.tab === 'targets'
             ? window.WR.LeagueWorkspaces.resolve('fa', workspaceOptions).label : workspaceRoute.label;
         const viewTab = workspaceRoute.tab;
+        const weekHistoryScope = JSON.stringify([widgetAccountScope, sleeperUserId, gameDayScope, viewTab]);
         // The full bracket is a detail over Overview. Journey keeps only the
         // opaque Studio key in history, so Back restores the scorecard anchor.
         const bracketScope = JSON.stringify(['overview-bracket', widgetAccountScope, sleeperUserId, gameDayScope]);
@@ -3044,7 +3048,7 @@
                 .includes(window.App.LeagueLiveScores.currentWeek(currentLeague));
         const showLeagueOverview = isCurrentYear && (leagueSkin?.phase === 'in_season' || playoffWeek);
         const weeklyOverview = showLeagueOverview && (standardLeague || alexPhone) ? (finishedPlayersTarget, onPlayoffLedger) => (
-            <div className="mc-overview"><LeagueCentralTabLazy currentLeague={currentLeague} leagueSkin={leagueSkin}
+            <div className="mc-overview"><LeagueCentralTabLazy weekHistoryScope={weekHistoryScope} currentLeague={currentLeague} leagueSkin={leagueSkin}
                 myRoster={myRoster} playersData={playersData} statsData={statsData} priorData={stats2025Data}
                 standings={standings} transactions={transactions} sleeperUserId={sleeperUserId}
                 getOwnerName={standardLeague ? id => standings.find(team => String(team.rosterId) === String(id))?.teamName || getOwnerName(id) : getOwnerName}
@@ -3060,7 +3064,7 @@
             </section>
         );
         const renderCompetition = () => differentCompetitionYear ? showCompetitionSeason('Standings') : React.createElement(LeagueCentralTabLazy, {
-            standardLeague,
+            standardLeague, weekHistoryScope,
             currentLeague, leagueSkin, myRoster, playersData, statsData, priorData: stats2025Data, standings, transactions,
             sleeperUserId, getOwnerName, getPlayerName, timeAgo, setActiveTab,
             homeMerged: false, onOpenTeam: openLeagueTeam,
@@ -3807,6 +3811,7 @@
                     standardLeague={standardLeague}
                     initialView={gameDayEntry?.view || 'week'}
                     initialWeek={gameDayEntry?.week}
+                    weekHistory={window.WR.Journey?.read('gameDay', weekHistoryScope)}
                     onGameDayView={changeGameDayView}
                     onReturnToGames={returnToGames}
                     matchupTarget={gameDayEntry?.matchup || null}

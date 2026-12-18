@@ -558,7 +558,7 @@ function LeagueCentralBracket({ league, teams, onOpenTeam, revision }) {
 }
 
 function LeagueCentralTab({
-    standardLeague,
+    standardLeague, weekHistoryScope,
     currentLeague,
     leagueSkin,
     myRoster,
@@ -645,8 +645,18 @@ function LeagueCentralTab({
     }, [oddsKey, service, onPlayoffLedger]);
 
     // ── This week's scoreboard ──
-    const [scoreSelection, setScoreSelection] = React.useState(null);
-    const scoreWeek = scoreSelection?.key === `${leagueId}|${season}` ? scoreSelection.week : window.App.LeagueLiveScores.currentWeek(currentLeague);
+    const scoreKey = weekHistoryScope || [leagueId, season, myRoster?.roster_id, overview].join('|');
+    const [scoreSelection, setScoreSelection] = React.useState(() => {
+        const saved = weekHistoryScope && window.WR.Journey?.read('scoreboard', weekHistoryScope);
+        return Number.isInteger(saved?.week) && saved.week >= 1 && saved.week <= 18
+            ? { key: scoreKey, week: saved.week, open: Array.isArray(saved.open) ? saved.open : [] } : null;
+    });
+    const scoreWeek = scoreSelection?.key === scoreKey ? scoreSelection.week : window.App.LeagueLiveScores.currentWeek(currentLeague);
+    const openGames = scoreSelection?.key === scoreKey ? scoreSelection.open : [];
+    const rememberScores = (week, open = []) => {
+        setScoreSelection({ key: scoreKey, week, open });
+        if (weekHistoryScope) window.WR.Journey?.save('scoreboard', weekHistoryScope, { week, open });
+    };
     const board = window.App.LeagueLiveScores.useScores({ league: currentLeague, week: scoreWeek });
     const liveContext = window.App.LeagueLiveTable?.useContext({ league: currentLeague, board, playersData });
     // Browsing past scores must not turn the automatic home board historical.
@@ -1142,7 +1152,10 @@ function LeagueCentralTab({
         key: leagueId + ':' + season,
         currentLeague, myRoster, playersData, statsData, priorData, onOpenTeam, standardLeague: standardLeague || sportsOverview,
         getOwnerName: _getOwnerName, getPlayerName: _getPlayerName, setActiveTab,
-        selectedWeek: scoreWeek, onWeekChange: week => setScoreSelection({ key: `${leagueId}|${season}`, week }),
+        selectedWeek: scoreWeek, onWeekChange: week => rememberScores(week), openGames,
+        onGameToggle: (key, open) => {
+            if (open !== openGames.includes(key)) rememberScores(scoreWeek, open ? [...openGames, key] : openGames.filter(id => id !== key));
+        },
         onRefresh: liveContext?.refresh, fullBoard: isPhone || overview || (standardLeague && !homeMerged), overview,
         featured: sportsOverview && finishedPlayersTarget?.teams ? finishedPlayersTarget : null,
     });

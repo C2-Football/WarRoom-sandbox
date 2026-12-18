@@ -167,7 +167,7 @@ function MatchupBreakdown({ matchup, comparison, week, pro, pmeta, upgrade, comp
         ? 'Forecast unavailable' : 'Projected points';
     const savedProjection = value => Number.isFinite(value) ? 'Proj ' + fmt(value) : null;
     const showOdds = pro && !actualMode && !empirical && Number.isFinite(fc.winPct) && margin != null;
-    const showEdges = pro && (!actualMode || comparison.ready) && (best || toughest || (actualMode ? comparison.myDelta != null : comparable.length));
+    const showEdges = pro && !comparison?.interruption && (!actualMode || comparison.ready) && (best || toughest || (actualMode ? comparison.myDelta != null : comparable.length));
     const projectionLabel = kind => kind === 'pregame' ? 'Pregame' : kind === 'first-view' ? 'First view' : kind === 'current' ? 'Est.' : 'Projection';
     const playerStateLabel = (row, side) => !comparison?.ready ? Number.isFinite(row[side + 'Actual']) ? 'Last seen' : 'Awaiting' : row[side + 'State'] === 'final' ? row[side + 'Complete'] ? 'Final' : 'Awaiting score' : ({ upcoming: 'Yet to play', live: 'Live', locked: 'Kickoff', bye: 'Bye' })[row[side + 'State']] || 'Unverified';
     const playerNumber = (row, side) => {
@@ -254,7 +254,7 @@ function LineupTab(props) {
 
 function MyLineupTab({
     myRoster, currentLeague, leagueSkin, playersData, statsData, stats2025Data, statsSeason,
-    sleeperUserId, gmStrategy, setActiveTab, timeRecomputeTs, standardLeague = false, rosterView = false, initialView = 'week', initialWeek, onGameDayView, seasonView = null,
+    sleeperUserId, gmStrategy, setActiveTab, timeRecomputeTs, standardLeague = false, rosterView = false, initialView = 'week', initialWeek, weekHistory, onGameDayView, seasonView = null,
 }) {
     const metricPreference = window.WR?.PlayerMetrics?.useMetrics(sleeperUserId, currentLeague?.league_id || currentLeague?.id);
     const WP = window.App && window.App.WeeklyProj;
@@ -278,7 +278,9 @@ function MyLineupTab({
     const liveWeek = Math.max(1, Math.min(18, Number(Live?.currentWeek?.(currentLeague) || WP?.currentWeek?.() || 1)));
     const leagueScope = [currentLeague?.league_id || currentLeague?.id || '', currentLeague?.season || '', myRoster?.roster_id || ''].join('|');
     const linkedWeek = Number.isInteger(initialWeek) && initialWeek >= 1 && initialWeek <= 18 ? initialWeek : null;
-    const [weekChoice, setWeekChoice] = React.useState({ scope: leagueScope, week: Math.max(liveWeek, linkedWeek || 0) });
+    const validWeek = week => Number.isInteger(week) && week >= 1 && week <= 18 ? week : null;
+    const restoredPlan = initialView === 'week' ? linkedWeek : validWeek(weekHistory?.planWeek);
+    const [weekChoice, setWeekChoice] = React.useState({ scope: leagueScope, week: Math.max(liveWeek, restoredPlan || linkedWeek || 0) });
     const planningWeek = weekChoice.scope === leagueScope ? Math.max(liveWeek, Math.min(18, Number(weekChoice.week) || liveWeek)) : liveWeek;
     const isFutureWeek = planningWeek > liveWeek;
     const planKey = 'wr-lineup-plan-v1|' + leagueScope + '|' + planningWeek;
@@ -430,7 +432,7 @@ function MyLineupTab({
     }
     const planFor = week => {
         setWeekChoice({ scope: leagueScope, week });
-        if (!rosterView && !seasonView) onGameDayView?.('week', week);
+        if (!rosterView && !seasonView) onGameDayView?.('week', week, week, Math.min(week, reviewWeek));
     };
     const weekNavigator = <div className="gd-week-nav" aria-label="Lineup week navigation">
         <button type="button" aria-label="Previous lineup week" disabled={planningWeek <= liveWeek} onClick={() => planFor(planningWeek - 1)}>‹</button>
@@ -949,7 +951,7 @@ function MyLineupTab({
     const liveOpponentName = opponentRoster?.metadata?.team_name || opponentUser?.metadata?.team_name || opponentUser?.display_name || (liveOpponent ? 'Team ' + liveOpponent.roster_id : 'Opponent');
     // Review is independent from planning. Earlier weeks only read submitted
     // score rows and archived baselines; they never edit an old lineup plan.
-    const [reviewChoice, setReviewChoice] = React.useState({ scope: forecastContextKey, week: initialView === 'matchup' && linkedWeek || planningWeek });
+    const [reviewChoice, setReviewChoice] = React.useState({ scope: forecastContextKey, week: initialView === 'matchup' && linkedWeek || validWeek(weekHistory?.reviewWeek) || planningWeek });
     const reviewWeek = reviewChoice.scope === forecastContextKey ? Math.max(1, Math.min(planningWeek, Number(reviewChoice.week) || planningWeek)) : planningWeek;
     const historicalReview = reviewWeek < liveWeek;
     const reviewKey = leagueScope + '|review|' + reviewWeek;
@@ -1003,7 +1005,7 @@ function MyLineupTab({
         if (view === 'matchup') setReviewChoice({ scope: forecastContextKey, week });
         if (view !== 'odds') setPhoneView(view);
         setGdView(view === 'odds' ? 'odds' : 'week');
-        if (!rosterView && !seasonView) onGameDayView?.(view, week);
+        if (!rosterView && !seasonView) onGameDayView?.(view, week, planningWeek, view === 'matchup' ? week : reviewWeek);
     };
     const reviewNavigator = <div className="gd-review-navigation"><label><select aria-label="Matchup week" value={reviewWeek} onChange={event => openView('matchup', Number(event.target.value))}>{Array.from({ length: planningWeek }, (_, i) => i + 1).map(value => <option key={value} value={value}>Week {value}{value === liveWeek ? ' · Current' : value < liveWeek ? ' · Review' : ''}</option>)}</select></label><button type="button" disabled={!reviewScores.supported || ['loading', 'refreshing'].includes(reviewScores.status)} onClick={() => reviewScores.refresh?.()}>Refresh scores</button></div>;
     const awaitingScores = standardLeague && liveTotal == null && liveOpponentTotal == null;

@@ -488,7 +488,7 @@ function LeagueOverviewHome(props) {
         : [currentLeague.season, phase === 'unknown' ? null : leagueSkin?.phaseMeta?.label].filter(Boolean).join(' · ');
     const hasScores = [myScore, opponent].some(row => window.App.LeagueLiveScores.rosterPoints(row) != null);
     const scoreNote = board.error || board.status === 'stale' ? (hasScores ? 'Last available scores' : 'Scores unavailable')
-        : hasScores ? 'Actual points' : 'Awaiting scores';
+        : window.App.LeagueLiveScores.interruptionLabel(myScore, opponent) || (hasScores ? 'Actual points' : 'Awaiting scores');
     const rosterCount = Array.isArray(myRoster?.players) ? myRoster.players.length : null;
 
     function teamRow(id, scoreRow, yourTeam) {

@@ -9,7 +9,7 @@ function leagueScoreboardProjectedFinish(...args) {
     return window.App.LeagueLiveScores.projectedFinish(...args);
 }
 
-function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData, priorData, getOwnerName, getPlayerName, setActiveTab, selectedWeek, onWeekChange, onRefresh, onOpenTeam, fullBoard = false, overview = false, standardLeague = false, featured = null }) {
+function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData, priorData, getOwnerName, getPlayerName, setActiveTab, selectedWeek, onWeekChange, openGames, onGameToggle, onRefresh, onOpenTeam, fullBoard = false, overview = false, standardLeague = false, featured = null }) {
     const service = window.App.LeagueLiveScores;
     const isPhone = !!window.WR?.useViewport?.().isPhone;
     const leagueId = currentLeague?.league_id || currentLeague?.id || '';
@@ -166,11 +166,20 @@ function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData,
         <div className="lls-team-total">{score(teamPoints(row), ownerName(row), 'lls-score')}{projectionLine(row)}</div>
     </div>;
     const matchupTeams = rows => rows.slice().sort((a, b) => Number(own(b)) - Number(own(a)));
+    const disclosure = group => {
+        if (!onGameToggle || !openGames) return {};
+        const stableId = JSON.stringify([week, group.matchupId, group.teams.map(row => String(row.roster_id)).sort()]);
+        return { open: openGames.includes(stableId), onToggle: event => {
+            if (event.target === event.currentTarget) onGameToggle(stableId, event.currentTarget.open);
+        } };
+    };
     const matchupHeader = rows => {
         const [left, right] = matchupTeams(rows);
+        const interruption = service.interruptionLabel(left, right);
         if (standardLeague && fullBoard) return <span className="sports-pair">
+            {interruption && <span className="sports-game-interrupted">{interruption}</span>}
             {[left, right].map(row => {
-                const reading = canOpenGameDay && nflGames.length
+                const reading = !interruption && canOpenGameDay && nflGames.length
                     ? service.finishReading(row, playersData, nflGames, currentLeague, week, projections, board) : null;
                 return <React.Fragment key={row.roster_id}>{window.App.SportsScore.team({
                     league: currentLeague, rosterId: row.roster_id, name: ownerName(row), actual: teamPoints(row),
@@ -299,7 +308,7 @@ function LeagueLiveScoreboard({ currentLeague, myRoster, playersData, statsData,
                 <div className="lls-rank">{teamPoints(row) == null ? 'Awaiting score' : `Position ${ladder.findIndex(r => teamPoints(r) === teamPoints(row)) + 1}`}</div>
                 {team(row)}{(expanded || fullBoard) && <details><summary>Starter scores</summary>{starters(row)}{onOpenTeam && <button type="button" onClick={() => onOpenTeam(row.roster_id)}>Team profile →</button>}</details>}
             </article>) : visibleGroups.map((group, i) => <article className={`lls-card${group.teams.length === 2 ? ' lls-pair' : ''}${group.teams.some(own) ? ' lls-card-own' : ''}`} key={`${group.matchupId ?? 'unpaired'}-${i}`}>
-                {(fullBoard || standardLeague) && canOpenGameDay && board.supported !== false && service.matchedGroup(group, board.rows) && setActiveTab ? <button type="button" className="mc-score-open" data-game={group.teams.map(row => row.roster_id).join('-')} onClick={() => setActiveTab('lineup', { view: 'matchup', ...(group.teams.some(own) ? {} : { matchup: { leagueId: String(leagueId), season: String(currentLeague.season), week: Number(week), rosterIds: matchupTeams(group.teams).map(row => String(row.roster_id)) } }) })} aria-label={group.teams.some(own) ? 'Open your matchup in Game Day' : `Open ${matchupTeams(group.teams).map(ownerName).join(' vs ')} matchup in Game Day`}>{group.teams.length === 2 ? matchupHeader(group.teams) : group.teams.map(team)}{fullBoard && <span className="mc-score-destination" aria-hidden="true">›</span>}</button> : fullBoard ? <details className="mc-matchup-details"><summary>{group.teams.length === 2 ? matchupHeader(group.teams) : group.teams.map(team)}<span className="mc-score-destination">Players &amp; teams <span aria-hidden="true">⌄</span></span></summary>{group.teams.length === 2 ? matchupStarters(group.teams) : group.teams.map(row => <div key={row.roster_id}>{starters(row)}</div>)}{onOpenTeam && <div className="mc-context-actions">{group.teams.map(row => <button type="button" key={row.roster_id} onClick={() => onOpenTeam(row.roster_id)}>{ownerName(row)} →</button>)}</div>}</details> : group.teams.length === 2 ? matchupHeader(group.teams) : group.teams.map(team)}
+                {(fullBoard || standardLeague) && canOpenGameDay && board.supported !== false && service.matchedGroup(group, board.rows) && setActiveTab ? <button type="button" className="mc-score-open" data-game={group.teams.map(row => row.roster_id).join('-')} onClick={() => setActiveTab('lineup', { view: 'matchup', ...(group.teams.some(own) ? {} : { matchup: { leagueId: String(leagueId), season: String(currentLeague.season), week: Number(week), rosterIds: matchupTeams(group.teams).map(row => String(row.roster_id)) } }) })} aria-label={group.teams.some(own) ? 'Open your matchup in Game Day' : `Open ${matchupTeams(group.teams).map(ownerName).join(' vs ')} matchup in Game Day`}>{group.teams.length === 2 ? matchupHeader(group.teams) : group.teams.map(team)}{fullBoard && <span className="mc-score-destination" aria-hidden="true">›</span>}</button> : fullBoard ? <details className="mc-matchup-details" {...disclosure(group)}><summary>{group.teams.length === 2 ? matchupHeader(group.teams) : group.teams.map(team)}<span className="mc-score-destination">Players &amp; teams <span aria-hidden="true">⌄</span></span></summary>{group.teams.length === 2 ? matchupStarters(group.teams) : group.teams.map(row => <div key={row.roster_id}>{starters(row)}</div>)}{onOpenTeam && <div className="mc-context-actions">{group.teams.map(row => <button type="button" key={row.roster_id} onClick={() => onOpenTeam(row.roster_id)}>{ownerName(row)} →</button>)}</div>}</details> : group.teams.length === 2 ? matchupHeader(group.teams) : group.teams.map(team)}
                 {group.teams.length === 1 && <p className="lls-note">No opponent reported this week.</p>}
                 {expanded && !fullBoard && <details><summary>{group.teams.length === 2 ? 'Matchup breakdown' : 'Starter scores'}</summary>{group.teams.length === 2 ? matchupStarters(group.teams) : group.teams.map(row => <div key={row.roster_id}>{starters(row)}</div>)}</details>}
             </article>)}

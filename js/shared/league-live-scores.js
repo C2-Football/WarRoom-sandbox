@@ -22,9 +22,15 @@
         }
         return clamp(nfl.display_week || nfl.week || state.currentWeek || league?.settings?.leg || 1);
     }
-    function interrupted(row) {
-        return /^(cancelled|canceled|postponed|suspended)$/i.test(String(row?.status || '').trim());
+    function interruptionLabel(...rows) {
+        for (const row of rows) {
+            const status = String(row?.status || '').trim().toLowerCase();
+            if (status === 'canceled' || status === 'cancelled') return 'Matchup cancelled';
+            if (status === 'postponed' || status === 'suspended') return 'Matchup ' + status;
+        }
+        return null;
     }
+    const interrupted = row => !!interruptionLabel(row);
     function freshScores(board) {
         return !!board && !board.error && ['ready', 'refreshing'].includes(board.status)
             && (board.updatedAt == null || (Number.isFinite(board.updatedAt) && Date.now() - board.updatedAt <= INTERVAL * 3));
@@ -370,5 +376,5 @@
         return { ...(result.key === key ? result.state : empty(week, isSupported)), refresh };
     }
     App.LeagueLiveScores = { INTERVAL, supported, currentWeek, rosterPoints, rosterScorer, compareRecord, standingTotals, scoreScope,
-        pairFor, matchedGroup, freshScores, interrupted, weekSettled, lineupFinished, finishReading, starterSlots, submittedLineup, submittedRoster, teamCode, playerGame, playerPoints, starterProgress, projectedFinish, finishAssumption, groupRows, createClient, loadWeek, useScores };
+        pairFor, matchedGroup, freshScores, interrupted, interruptionLabel, weekSettled, lineupFinished, finishReading, starterSlots, submittedLineup, submittedRoster, teamCode, playerGame, playerPoints, starterProgress, projectedFinish, finishAssumption, groupRows, createClient, loadWeek, useScores };
 })(typeof window !== 'undefined' ? window : globalThis);

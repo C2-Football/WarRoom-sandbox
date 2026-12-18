@@ -287,7 +287,7 @@
     .gd-position-row .gd-position-bars { display: none; }
     .gd-position-row .gd-position-value { text-align: start; }
     .gd-position-value::before { display: block; content: "You"; color: var(--matchup-muted); font-size: .8rem; font-weight: 400; }
-    .gd-position-value:nth-child(4)::before { content: "Opponent"; }
+    .gd-position-value:nth-child(4)::before { content: "Them"; }
     .gd-matchup-player { grid-template-columns: minmax(0,1fr); }
     .gd-matchup-player > :last-child { justify-self: start; align-items: flex-start; }
 }
@@ -413,7 +413,7 @@
 .gd-league-starter { display: grid; grid-template-columns: 27px minmax(0,1fr) auto; align-items: center; gap: 7px; padding: 9px 0; }
 .gd-league-starter:has(.is-finish) { grid-template-columns: 27px minmax(0,1fr) auto auto; }
 .gd-league-starter + .gd-league-starter { border-top: 1px solid var(--mc-line, rgba(173,194,226,.12)); }
-.gd-league-starter .league-sports-mark { width: 27px; font-size: .68rem; }
+.gd-league-starter .league-sports-mark { width: 27px; font-size: 11px; }
 .gd-league-starter.is-right .league-sports-mark { background: #353f55; border-color: #64738a; }
 .gd-league-starter-person { display: grid; gap: 2px; min-width: 0; }
 .gd-league-starter-person > strong { font-size: 15px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }

@@ -68,7 +68,8 @@
             return started(state) || (state === 'unknown' && finite(points) && points !== 0);
         }) || (rosterPoints(row) != null && rosterPoints(row) !== 0
             && row.starters.some(value => stateFor(pidOf(value)) === 'unknown'));
-        const hasStarted = phase !== 'future' && (scoreEvidence(mine) || scoreEvidence(theirs));
+        const interruption = App.LeagueLiveScores.interruptionLabel(mine, theirs);
+        const hasStarted = phase !== 'future' && (!!interruption || scoreEvidence(mine) || scoreEvidence(theirs));
         const baseSlots = (league.roster_positions || []).map(normSlot).filter(slot => !bench.has(slot));
         const slotMap = new Map(baseSlots.map((slotName, idx) => [idx, slotName]));
         (Array.isArray(options.slots) ? options.slots : []).forEach(slot => {
@@ -137,8 +138,8 @@
         const sourceDetail = sourceNote
             + (laterEstimates ? ' Later estimates marked.' : '')
             + (finite(mine.custom_points) || finite(theirs.custom_points) ? ' Totals include custom league scoring.' : '');
-        return { available: true, reason: null, hasStarted, allFinal,
-            headerLabel: !hasStarted && phase !== 'past' ? 'Pregame projection' : status === 'stale' || !scoresReady ? 'Last available points' : !gamesFresh || !hasStarted || unverified ? 'Actual points · status unverified' : allFinal ? 'Final points' : 'Actual points',
+        return { available: true, reason: null, hasStarted, allFinal, interruption,
+            headerLabel: interruption || (!hasStarted && phase !== 'past' ? 'Pregame projection' : status === 'stale' || !scoresReady ? 'Last available points' : !gamesFresh || !hasStarted || unverified ? 'Actual points · status unverified' : allFinal ? 'Final points' : 'Actual points'),
             status, freshness, ready: fresh, scoresReady, gamesFresh: gamesFresh === true, phase, sourceNote: sourceDetail,
             totalMine, totalTheirs, projectedMine: totals.myProjection, projectedTheirs: totals.theirProjection,
             baselineMine: totals.myBaseline, baselineTheirs: totals.theirBaseline,

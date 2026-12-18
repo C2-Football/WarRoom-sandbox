@@ -191,3 +191,12 @@ const unfilled = fixture();
 unfilled.rows[0].starters[1] = '0';
 assert.equal(build(unfilled).allFinal, false, 'an open slot can be filled before the last game');
 assert.equal(build({ ...unfilled, weekSettled: true }).allFinal, true);
+
+for (const status of ['suspended','cancelled','postponed']) {
+    const interrupted = fixture();
+    interrupted.rows[0].status = status;
+    const snapshot = build(interrupted);
+    assert.equal(snapshot.headerLabel, 'Matchup ' + status);
+    assert.equal(snapshot.totalMine, null);
+    assert.equal(snapshot.allFinal, false);
+}

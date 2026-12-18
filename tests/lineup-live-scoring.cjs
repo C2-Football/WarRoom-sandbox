@@ -29,16 +29,15 @@ assert.equal(NC.gameStatus(parsed[0], now), 'upcoming');
 // Render the no-projection branch: actual scoring must remain available when
 // projections haven't loaded; don't substitute working lineups or invent zero.
 const h = (type, props, ...children) => typeof type === 'function' ? type({ ...props, children }) : ({ type, props, children });
-ctx.React = { createElement: h, Fragment: 'fragment', useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}], useMemo: fn => fn(), useCallback: fn => fn, useEffect: () => {} };
+ctx.React = { createElement: h, useRef: current => ({ current }), Fragment: 'fragment', useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}], useMemo: fn => fn(), useCallback: fn => fn, useEffect: () => {} };
 ctx.window.WR = { useViewport: () => ({ width: 375, isPhone: true }) };
 ctx.window.App.WeeklyProj = { optimalForRoster: () => null };
 ctx.window.App.StartSit = { normSlot: s => s, FLEX_ALLOWED: {}, BASE_POSITIONS: new Set(['QB']) };
-ctx.window.App.LeagueLiveScores = {
+vm.runInContext(fs.readFileSync('js/shared/league-live-scores.js', 'utf8'), ctx);
+Object.assign(ctx.window.App.LeagueLiveScores, {
     currentWeek: () => 1,
     useScores: () => ({ rows: [{ roster_id: 1, starters: ['a', 'b', 'c'], players_points: { a: 0, b: -2.5 }, points: -2.5 }], supported: true, status: 'ready', updatedAt: now }),
-    rosterPoints: row => row.points,
-    playerPoints: (row, pid) => typeof row.players_points[pid] === 'number' ? row.players_points[pid] : null,
-};
+});
 const source = babel.transform(fs.readFileSync('js/tabs/lineup.js', 'utf8'), { presets: ['react'] }).code;
 vm.runInContext(fs.readFileSync('js/components/sports-score.js', 'utf8'), ctx);
 vm.runInContext(source, ctx);

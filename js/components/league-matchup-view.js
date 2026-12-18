@@ -89,6 +89,7 @@ function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData
         return teamName || getOwnerName?.(row.roster_id) || user?.display_name || roster?.ownerName || user?.metadata?.team_name || roster?.metadata?.team_name || roster?.name || ('Team ' + row.roster_id);
     };
     const names = rows.map(nameFor);
+    const interruption = Live.interruptionLabel(...rows);
     const projectedFinish = (row, scope = currentLeague) => Live.projectedFinish?.(row, playersData, games, scope, week, projections) ?? null;
     const gameFor = pid => Live.playerGame(games, playersData?.[pid]);
     const statusFor = pid => {
@@ -133,7 +134,7 @@ function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData
     const updated = board.updatedAt ? new Date(board.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
     return <div className="gd-league-matchup">{navigation}
         <section className="gd-matchup gd-league-game" aria-label={names[0] + ' versus ' + names[1] + ' matchup'}>
-            <div className="gd-league-game-heading"><span className="gd-matchup-eyebrow">Week {week} · League matchup</span><button type="button" disabled={loading} onClick={() => { board.refresh?.(); setContextRefresh(value => value + 1); }}>{loading ? 'Updating…' : 'Refresh scores'}</button></div>
+            <div className="gd-league-game-heading"><span className="gd-matchup-eyebrow">Week {week} · {interruption || 'League matchup'}</span><button type="button" disabled={loading} onClick={() => { board.refresh?.(); setContextRefresh(value => value + 1); }}>{loading ? 'Updating…' : 'Refresh scores'}</button></div>
             <div className="gd-league-game-scores"><div className="gd-matchup-teams">
                 {rows.map((row, side) => <div key={row.roster_id} className="gd-league-game-side">
                     {App.SportsScore.team({ league: currentLeague, rosterId: row.roster_id, name: names[side], nameAs: 'h2', actual: Live.rosterPoints(row),
