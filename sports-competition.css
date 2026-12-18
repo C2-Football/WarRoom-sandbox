@@ -383,16 +383,23 @@
 }
 .wr-standard-league .gd-review-bar .gd-review-navigation select { color:var(--white,#eef3fc); }
 
+.wr-standard-league .gd-league-matchup .gd-review-bar { margin:0; }
+.wr-standard-league .gd-league-matchup .gd-league-game-heading { flex:1 1 18rem; min-width:0; }
+.wr-standard-league .gd-league-game-heading button { color:var(--sport-action,#b6d6ff); font:600 .875rem/1.2 var(--font-body,system-ui); }
+.wr-standard-league .gd-league-matchup .gd-standard-views { width:fit-content; }
+.wr-standard-league .gd-league-matchup .gd-standard-views button { padding-inline:clamp(6px,1.8vw,14px); }
 @media (orientation:landscape) and (max-height:500px) and (min-width:35rem) {
+    .wr-standard-league .gd-league-game-side + .gd-league-game-side { border-top:none; }
+    .wr-standard-league .gd-league-matchup { gap:4px; }
     .wr-standard-league .gd-standard-workspace:has(.gd-review-bar) { padding-block-start:0; gap:4px; }
     .wr-standard-league .gd-standard-workspace .gd-review-bar { margin:0 0 4px; }
-    .wr-standard-league .gd-standard-workspace .gd-standard-views button { padding-inline:10px; }
-    .wr-standard-league .gd-standard-workspace .gd-matchup-review { padding:6px 10px; }
-    .wr-standard-league .gd-matchup-review .gd-matchup-teams { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
-    .wr-standard-league .gd-matchup-review .gd-matchup-teams .league-sports-team {
+    .wr-standard-league :is(.gd-standard-workspace,.gd-league-matchup) .gd-standard-views button { padding-inline:10px; }
+    .wr-standard-league :is(.gd-standard-workspace .gd-matchup-review,.gd-league-matchup .gd-league-game) { padding:6px 10px; }
+    .wr-standard-league :is(.gd-matchup-review,.gd-league-game) .gd-matchup-teams { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+    .wr-standard-league :is(.gd-matchup-review,.gd-league-game) .gd-matchup-teams .league-sports-team {
         padding:4px 0; gap:7px; border-block:0; align-items:start;
     }
-    .wr-standard-league .gd-matchup-review .league-sports-team .league-sports-score { font-size:1.62rem; }
-    .wr-standard-league .gd-matchup-review .league-sports-team .league-sports-mark { width:28px; }
-    .wr-standard-league .gd-matchup-review .league-sports-team .sports-identity { font-size:.97rem; }
+    .wr-standard-league :is(.gd-matchup-review,.gd-league-game) .league-sports-team .league-sports-score { font-size:1.62rem; }
+    .wr-standard-league :is(.gd-matchup-review,.gd-league-game) .league-sports-team .league-sports-mark { width:28px; }
+    .wr-standard-league :is(.gd-matchup-review,.gd-league-game) .league-sports-team .sports-identity { font-size:.97rem; }
 }

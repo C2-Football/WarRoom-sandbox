@@ -414,7 +414,7 @@
             return { team, messages: thread, latest: thread[0] || null, relationship: team.manager === 'ai' ? relationshipFor(state, team.teamId, teamId) : null,
                 profile: team.manager === 'ai' ? App.TimeLeagueStrategy?.profileFor(team) : null,
                 scout: team.manager === 'ai' ? App.TimeLeagueStrategy?.scoutReport?.(state, team.teamId, teamId, options.throughWeek) : null,
-                strategy: team.manager === 'ai' ? App.TimeLeagueStrategy?.forTeam(state, team, options.throughWeek ?? Math.max(0, (state.currentWeek || 1) - (state.weekStage === 'postgame' ? 2 : 1))) : null };
+                strategy: team.manager === 'ai' ? App.TimeLeagueStrategy?.forTeam(state, team, options.throughWeek) : null };
         }).sort((a, b) => (b.latest?.week || 0) - (a.latest?.week || 0) || (b.latest?.sequence || 0) - (a.latest?.sequence || 0) || a.team.name.localeCompare(b.team.name));
     }
     App.TimeLeagueRivals = { messagesFor, threadsFor, sendMessage, normalizeMessages, normalizeRelationships, relationshipFor, hottestRelationship, voices, QUICK_REPLIES, quickRepliesFor, TONES };

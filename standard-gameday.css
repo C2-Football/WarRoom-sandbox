@@ -3,7 +3,7 @@
     color: var(--white,#eef3fc); min-width: 0; max-width: 1240px; box-sizing: border-box;
     margin-inline: auto; padding: clamp(12px,2vw,24px); container-type: inline-size;
 }
-.gd-standard-workspace .gd-standard-views {
+:is(.gd-standard-workspace, .gd-league-matchup) .gd-standard-views {
     display: inline-flex; flex-wrap: wrap; gap: 3px; max-width: 100%; padding: 3px;
     margin: 0 0 12px; border: 1px solid #34465b; border-radius: var(--card-radius);
     background: #121e2b;

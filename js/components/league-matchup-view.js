@@ -73,7 +73,7 @@ function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData
         } catch (_) { return {}; }
     }, [pairReady, targetKey, left, right, games, playersData, statsData, stats2025Data, currentLeague?.scoring_settings, projectionRevision]);
 
-    const navigation = <nav className="wr-seg gd-view-nav gd-league-matchup-nav" aria-label="Game Day views">
+    const navigation = <nav className="gd-standard-views gd-league-matchup-nav" aria-label="Game Day views">
         <button type="button" aria-pressed={false} onClick={() => setActiveTab?.('lineup')}>My lineup</button>
         <button type="button" aria-pressed={true} className="is-on">Matchup</button>
         <button type="button" aria-pressed={false} onClick={onReturnToGames || (() => setActiveTab?.('dashboard'))}>All games</button>
@@ -132,9 +132,11 @@ function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData
     };
     const loading = ['idle', 'loading', 'refreshing'].includes(board.status);
     const updated = board.updatedAt ? new Date(board.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
-    return <div className="gd-league-matchup">{navigation}
-        <section className="gd-matchup gd-league-game" aria-label={names[0] + ' versus ' + names[1] + ' matchup'}>
+    return <div className="gd-league-matchup">
+        <div className="gd-review-bar">{navigation}
             <div className="gd-league-game-heading"><span className="gd-matchup-eyebrow">Week {week} · {interruption || 'League matchup'}</span><button type="button" disabled={loading} onClick={() => { board.refresh?.(); setContextRefresh(value => value + 1); }}>{loading ? 'Updating…' : 'Refresh scores'}</button></div>
+        </div>
+        <section className="gd-matchup gd-league-game" aria-label={names[0] + ' versus ' + names[1] + ' matchup'}>
             <div className="gd-league-game-scores"><div className="gd-matchup-teams">
                 {rows.map((row, side) => <div key={row.roster_id} className="gd-league-game-side">
                     {App.SportsScore.team({ league: currentLeague, rosterId: row.roster_id, name: names[side], nameAs: 'h2', actual: Live.rosterPoints(row),
