@@ -346,7 +346,8 @@ test('Use one fresh, uninterrupted submitted lineup for active swaps and taxi ca
         return f.api.load(f.args);
     };
     assert.equal((await read({})).taxi.candidates[0].pid,'young');
-    for(const patch of [{rows:[row,row]}, {week:5}, {updatedAt:Date.now()-96000}, {error:'stale'},
+    for(const patch of [{rows:[row,row]}, {week:5}, {updatedAt:Date.now()-96000}, {error:'stale'}, {updatedAt:null},
+        {updatedAt:Date.now()+60000}, {leagueId:'other'}, {season:2025}, ...[{week:5},{league_id:'other'},{season:2025}].map(meta=>({rows:[{...row,...meta}]})),
         {rows:[{...row,starters:['passer','passer']}]}, ...['cancelled','postponed','suspended'].map(status=>({rows:[{...row,status}]}))]){
         const loaded=await read(patch);
         assert.equal(loaded.status,'unavailable',JSON.stringify(patch));
@@ -379,6 +380,19 @@ test('A rendered preview cannot outlive team access or a new roster lock',()=>{
     assert.equal(read.status,'ready');
     const current=()=>f.api.currentTaxi(read,f.league,f.roster,6);
     assert.equal(current(),true);
+    f.state.nflState.week=7;
+    assert.equal(current(),false);
+    f.state.nflState.week=6;
+    f.state.nflState.season=2027;
+    assert.equal(current(),false);
+    f.state.nflState.season=2026;
+    for (const patch of [{scoring_settings:{...f.league.scoring_settings,rec:0}}, {settings:{end_week:5}}, {settings:{playoff_end_week:5}}]) {
+        f.state.leagues=[{...f.league,...patch}];
+        assert.equal(current(),false);
+        f.no();
+    }
+    f.state.leagues=[{...f.league,scoring_settings:Object.fromEntries(Object.entries(f.league.scoring_settings).reverse())}];
+    assert.equal(current(),true);
     f.state.rosters=[{...f.roster,locked:true},f.rival];
     assert.equal(current(),false);
     f.state.rosters=undefined;
@@ -387,4 +401,24 @@ test('A rendered preview cannot outlive team access or a new roster lock',()=>{
     f.state.user.user_id='mine';
     f.roster.taxi=[];
     assert.equal(current(),false);
+});
+
+test('Following all changes reaches the full forecast even when another position has a separate upgrade',()=>{
+    const f=fixture();
+    f.league.roster_positions.splice(2,0,'TE','BN');
+    f.players.te1=f.player('Starting TE','TE');
+    f.players.te2=f.player('Bench TE','TE');
+    f.roster.players.push('te1','te2');
+    f.roster.starters.push('te1');
+    Object.assign(f.args.projectionsByPid,{te1:7,te2:10});
+    f.history();
+    const move=f.yes(), final=[...f.roster.starters];
+    assert.deepEqual(plain(move.weekly),{before:46,after:50,delta:4,partial:false});
+    assert.equal(move.displaced.pid,'good');
+    for (const change of move.changes) {
+        assert.equal(final[change.slotIndex],change.from.pid);
+        final[change.slotIndex]=change.to?.pid;
+    }
+    assert.deepEqual(final,['passer','young','te2']);
+    assert.equal(final.reduce((sum,id)=>sum+f.args.projectionsByPid[id],0),move.weekly.after);
 });

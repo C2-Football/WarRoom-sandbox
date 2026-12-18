@@ -80,6 +80,10 @@
         if (!supported(league)) return roster;
         if (!board?.supported || Number(board.week) !== currentWeek(league) || !freshScores(board) || !Array.isArray(board.rows)) return null;
         const rows = board.rows.filter(row => String(row?.roster_id) === String(roster.roster_id));
+        const inScope = item => [item?.league_id,item?.leagueId].every(id=>id==null || String(id)===String(league.league_id || league.id))
+            && (item?.season==null || String(item.season)===String(league.season))
+            && (item?.week==null || Number(item.week)===Number(board.week));
+        if (!Number.isFinite(board.updatedAt) || board.updatedAt > Date.now() || !inScope(board) || !inScope(rows[0])) return null;
         const starters = rows.length === 1 && !interrupted(rows[0]) && submittedLineup(rows[0], league);
         return starters ? { ...roster, starters } : null;
     }

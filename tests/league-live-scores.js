@@ -28,14 +28,14 @@ globalThis.S = { nflState: { season: '2026', week: 2, display_week: 2, season_ty
     const rules = { ...league, roster_positions: ['QB','RB','WR','BN','TAXI','IR'] };
     const roster = { roster_id: 1, starters: ['old','b','c'] };
     const weekly = { ...rows[0], starters: ['new','b',0] };
-    const board = { supported: true, week: 2, status: 'ready', rows: [weekly, rows[1]] };
+    const board = { supported: true, week: 2, status: 'ready', updatedAt: Date.now(), rows: [weekly, rows[1]] };
     assert.deepEqual(L.submittedRoster(rules,roster,board).starters, ['new','b','0']);
     assert.deepEqual(roster.starters, ['old','b','c'], 'no source mutation');
     for (const starters of [['a','b'],['a','b','b'],['a',null,'c'],['a',' ','c']]) {
         assert.equal(L.submittedLineup({ starters },rules), null);
         assert.equal(L.submittedRoster(rules,roster,{ ...board, rows: [{ ...weekly, starters }] }), null);
     }
-    for (const overrides of [{ week: 1 }, { updatedAt: Date.now() - 120000 }, { status: 'stale' }, { error: 'Offline' }, { rows: [weekly, weekly] }]) {
+    for (const overrides of [{ week: 1 }, { updatedAt: null }, { updatedAt: Date.now()+60000 }, { updatedAt: Date.now() - 120000 }, { status: 'stale' }, { error: 'Offline' }, { rows: [weekly, weekly] }]) {
         assert.equal(L.submittedRoster(rules,roster,{ ...board, ...overrides }),null);
     }
     assert.equal(L.submittedRoster(rules,roster,{ ...board, rows: [{ ...weekly, status: 'suspended' }] }),null);

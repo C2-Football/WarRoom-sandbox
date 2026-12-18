@@ -300,15 +300,11 @@
         const pool = active.filter(relevant);
         if (!relevant(candidate) || pool.some(p => p.pts == null)) return null;
         const names = slots.map(s => s.name);
-        const before = SS.optimalLineupWeekly(pool,names);
+        const before = full?.before || SS.optimalLineupWeekly(pool,names);
         const after = SS.optimalLineupWeekly([...pool,candidate],names);
         if (!after.used.has(pid) || after.used.size < before.used.size) return null;
-        // Match the complete roster total where all slots are verified. Locks
-        // and unrelated missing projections restrict display to the compared group.
-        const baseline = full?.before || before;
-        const projected = full ? SS.optimalLineupWeekly([...active,candidate],full.slots) : after;
-        const delta = +(projected.total - baseline.total).toFixed(1);
-        if (!projected.used.has(pid) || delta <= 0) return null;
+        const delta = +(after.total - before.total).toFixed(1);
+        if (delta <= 0) return null;
         const removed = pool.filter(p => before.used.has(p.pid) && !after.used.has(p.pid));
         if (removed.length > 1 || [...after.used].some(id => id !== pid && !before.used.has(id))) return null;
         const displaced = removed[0]?.asset || null;
@@ -340,25 +336,28 @@
         if (!arrival || unnamed(displaced) || changes.some(change=>unnamed(change.from) || unnamed(change.to))) return null;
         const benched = changes.flatMap(change => change.from && !after.used.has(change.from.pid) ? [change.from] : []);
         return { ...asset, id:'taxi:'+args.week+':'+pid, slotName:arrival.slotName, slotIndex:arrival.slotIndex,
-            weekly:{ before:baseline.total, after:projected.total, delta, partial:!full || !baseline.complete || !projected.complete },
+            weekly:{ before:before.total, after:after.total, delta, partial:!full || !before.complete || !after.complete },
             form, displaced, changes, benched };
     }
 
     const taxiProofs = new WeakMap();
     // All available copies of this league must still grant access. A
     // previously selected roster cannot override a newer lock or team owner.
-    function taxiAuthority(league,roster,user,additional) {
+    function taxiAuthority(league,roster,user,additional,week) {
         const state=root.S || {}, id=idOf(league), settings=league.settings || {};
         const active=String(state.currentLeagueId)===id;
         const snapshots=[league,...(active ? [state.league,...(Array.isArray(state.leagues)?state.leagues:[])]
             .filter(l=>l && l!==league && idOf(l)===id) : [])];
         const blocked=n=>n===true || number(n)===1;
+        const scoring = rules=>JSON.stringify(Object.keys(rules || {}).sort().map(key=>[key,number(rules[key]) ?? String(rules[key])]));
         const lists=new Set();
         if (additional!=null) lists.add(additional);
         if (active && state.rosters!=null) lists.add(state.rosters);
         for (const copy of snapshots) {
             const rules=copy.settings || {};
             if (copy.season!=null && String(copy.season)!==String(league.season)
+                || copy.scoring_settings!=null && scoring(copy.scoring_settings)!==scoring(league.scoring_settings)
+                || [rules.end_week,rules.playoff_end_week].some(end=>number(end)>0 && week>number(end))
                 || copy.status && ['complete','offseason','pre_draft','drafting','post_season'].includes(copy.status)
                 || [rules.taxi_locked,rules.disable_taxi_activations,rules.best_ball].some(blocked)
                 || ['type','taxi_slots','taxi_years'].some(k=>rules[k]!=null && settings[k]!=null && String(rules[k])!==String(settings[k]))
@@ -391,8 +390,11 @@
         const state=root.S || {}, proof=taxiProofs.get(taxi);
         if (!proof || !league || !roster || Number(week)!==Number(taxi.week) || taxi.expiresAt<=Date.now()
             || state.currentLeagueId && String(state.currentLeagueId)!==idOf(league)
+            || state.nflState?.season && String(state.nflState.season)!==String(league.season)
+            || ['pre','post'].includes(state.nflState?.season_type)
+            || Number(state.nflState?.display_week || state.nflState?.week || state.currentWeek || week)!==Number(week)
             || state.myRosterId!=null && String(state.myRosterId)!==String(roster.roster_id)) return false;
-        try { return proof===taxiAuthority(league,roster,state.user?.user_id); }
+        try { return proof===taxiAuthority(league,roster,state.user?.user_id,null,week); }
         catch (_) { return false; }
     }
 
@@ -444,7 +446,7 @@
             || startIds.some((pid,i)=>pid && (!owned.has(pid) || taxi.has(pid) || reserve.has(pid)
                 || !players[pid]?.position || players[pid].fantasy_positions != null && !Array.isArray(players[pid].fantasy_positions)
                 || !eligiblePlayer(players[pid],slots[i].eligible)))) return empty('Check roster capacity and player assignments.','unavailable');
-        const proof=taxiAuthority(league,roster,user,input.rosters);
+        const proof=taxiAuthority(league,roster,user,input.rosters,week);
         if (!proof) return empty('Roster or taxi eligibility changed.','unavailable');
         const args = { ...input };
         if (!args.projectionsByPid) {
@@ -469,10 +471,12 @@
         const open = slots.filter(s=>!frozen.has(startIds[s.index]));
         const names = slots.map(s=>s.name);
         const full = open.length === slots.length && active.every(player=>player.pts != null)
-            ? { before:App.StartSit.optimalLineupWeekly(active,names), slots:names } : null;
+            ? { before:App.StartSit.optimalLineupWeekly(active,names) } : null;
         const candidates = [];
         for (const player of promotions) {
-            const affected = affectedSlots(open,active,player);
+            // Every lineup change needed to reach the displayed total belongs
+            // in the plan, including other active upgrades outside this position.
+            const affected = full ? open : affectedSlots(open,active,player);
             const move = taxiChange(args,affected,startIds,active,player,full);
             if (!move) continue;
             const years = number(settings.taxi_years), experience = number(players[player.pid].years_exp);
