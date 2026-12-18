@@ -78,14 +78,14 @@
         return h('details', { className: 'tl-personality-guide' },
             h('summary', null, 'Meet the personalities', h('span', null, `${personas.length} styles`)),
             h('div', { className: 'tl-personality-guide-body' },
-                h('label', { className: 'tl-field' }, h('span', { className: 'tl-label' }, 'Explore a personality'),
-                    h('select', { className: 'tl-select', value: selected, onChange: event => setSelected(event.target.value) },
+                h('label', { className: 'tl-field' },
+                    h('select', { className: 'tl-select', 'aria-label': 'Explore a personality', value: selected, onChange: event => setSelected(event.target.value) },
                         personas.map(([id, item]) => h('option', { key: id, value: id }, item.label)))),
                 h('p', null, scoutTell(draftFormat, { manager: 'ai', aiPersona: selected })),
                 h('div', { className: 'tl-personality-guide-meters' },
-                    h(PersonaMeterRow, { label: 'AGGRESSION', value: persona.aggression }),
-                    h(PersonaMeterRow, { label: 'PATIENCE', value: persona.patience }),
-                    h(PersonaMeterRow, { label: 'RISK', value: persona.riskTolerance }))));
+                    h(PersonaMeterRow, { label: 'Aggression', value: persona.aggression }),
+                    h(PersonaMeterRow, { label: 'Patience', value: persona.patience }),
+                    h(PersonaMeterRow, { label: 'Risk', value: persona.riskTolerance }))));
     }
 
     function LeagueCard({ entry, online, onOpen, onDelete }) {
