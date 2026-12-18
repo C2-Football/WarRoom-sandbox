@@ -760,7 +760,8 @@ function MyLineupTab({
         const topBye = byeWatch.length ? byeWatch[0] : null;   // worst upcoming bye week
         return {
             week: result.week, benchPts, topStart, topName, winPct, oppName, margin, injuries, mode: result.mode, topBye,
-            ctx: { week: result.week, winPct, margin, opponent: oppName, pointsLeftOnBench: benchPts, topUpgrade: topName, topUpgradeSlot: topStart ? topStart.slot : null, injuries: injuries.map(i => i.name + ' (' + i.status + ')'), byeWatch: byeWatch.slice(0, 3).map(b => ({ week: b.week, count: b.count, unfilled: b.unfilled, reason: b.reason, positions: b.positions })), objective: formWinLabel + ' rolling PPG (not weekly projections)', mode: result.mode },
+            ctx: { ...(taxiPreview ? { lineupScope: 'Active roster without a taxi promotion' } : {}),
+                week: result.week, winPct, margin, opponent: oppName, pointsLeftOnBench: benchPts, topUpgrade: topName, topUpgradeSlot: topStart ? topStart.slot : null, injuries: injuries.map(i => i.name + ' (' + i.status + ')'), byeWatch: byeWatch.slice(0, 3).map(b => ({ week: b.week, count: b.count, unfilled: b.unfilled, reason: b.reason, positions: b.positions })), objective: formWinLabel + ' rolling PPG (not weekly projections)', mode: result.mode },
         };
     }
     function seededNote(f) {
@@ -777,7 +778,10 @@ function MyLineupTab({
             lead = '';
         }
         let mid;
-        if (f.benchPts >= 1 && f.topName) mid = ' ' + AV.pick(seed + 'b', ['You’re leaving ' + f.benchPts + ' ' + formWinLabel + ' PPG on the bench', 'There’s ' + f.benchPts + ' ' + formWinLabel + ' PPG sitting on your bench', f.benchPts + ' ' + formWinLabel + ' PPG are on the bench']) + ' — ' + f.topName + (f.topStart && f.topStart.slot ? ' into your ' + String(f.topStart.slot).replace('_', ' ') : '') + ' is the move.';
+        if (taxiPreview && f.benchPts >= 1 && f.topName) {
+            const slot = f.topStart?.slot ? ' at ' + String(f.topStart.slot).replace(/_/g, ' ') : '';
+            mid = ' Without a promotion, the ' + formWinLabel + ' PPG plan starts ' + f.topName + slot + '.';
+        } else if (f.benchPts >= 1 && f.topName) mid = ' ' + AV.pick(seed + 'b', ['You’re leaving ' + f.benchPts + ' ' + formWinLabel + ' PPG on the bench', 'There’s ' + f.benchPts + ' ' + formWinLabel + ' PPG sitting on your bench', f.benchPts + ' ' + formWinLabel + ' PPG are on the bench']) + ' — ' + f.topName + (f.topStart && f.topStart.slot ? ' into your ' + String(f.topStart.slot).replace('_', ' ') : '') + ' is the move.';
         else mid = '';
         let tail = '';
         if (f.injuries && f.injuries.length) tail = ' ' + AV.pick(seed + 'c', ['Keep an eye on', 'Watch', 'Monitor']) + ' ' + AV.joinNatural(f.injuries.map(i => i.name)) + '.';
@@ -815,7 +819,9 @@ function MyLineupTab({
         if (seeded && noteFacts?.winPct != null && AV?.enhance && (typeof AV.hasAmbientAI !== 'function' || AV.hasAmbientAI())) {
             AV.enhance({
                 type: 'start-sit',
-                message: 'Give me a punchy 1-2 sentence game-day coaching note for my fantasy team this week. Are we favored? Any must-start upgrade sitting on the bench? Any injuries to watch, or an upcoming bye-week hole to plan for? Natural prose, no lists, no sign-off.',
+                message: taxiPreview
+                    ? 'Summarize the matchup in one or two sentences. Describe any bench move only as the active-roster option without a taxi promotion. Keep the rolling PPG basis and avoid must-start claims.'
+                    : 'Give me a punchy 1-2 sentence game-day coaching note for my fantasy team this week. Are we favored? Any must-start upgrade sitting on the bench? Any injuries to watch, or an upcoming bye-week hole to plan for? Natural prose, no lists, no sign-off.',
                 context: JSON.stringify(noteFacts.ctx),
                 fallback: seeded, cacheKey: 'gd-note-' + noteKey,
             }).then(text => { if (alive && text && typeof text === 'string') setEnhancement({ key: noteKey, text }); }).catch(() => {});
@@ -831,7 +837,9 @@ function MyLineupTab({
         try {
             text = await window.AlexVoice.enhance({
                 type: 'start-sit',
-                message: 'Give me a fuller game-plan for this week in 3-4 sentences — the start/sit calls worth a second look, where I can attack this matchup, and what would change your read before kickoff. Natural prose, no lists, no sign-off.',
+                message: taxiPreview
+                    ? 'Assess matchup strengths and kickoff risks in three sentences. Scope any start or sit call to the active roster without a taxi promotion. Keep rolling PPG distinct from projected points.'
+                    : 'Give me a fuller game-plan for this week in 3-4 sentences — the start/sit calls worth a second look, where I can attack this matchup, and what would change your read before kickoff. Natural prose, no lists, no sign-off.',
                 context: JSON.stringify(noteFacts.ctx),
                 fallback: null, cacheKey: 'gd-plan-' + noteKey,
             });
