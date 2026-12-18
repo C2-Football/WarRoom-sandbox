@@ -6,7 +6,7 @@
         const label = pos => app.posLabel?.(pos) || pos;
         const leagueId = currentLeague?.league_id || currentLeague?.id;
         const rosterState = app.getRosterDataState?.({roster:myRoster, currentLeague, rosters:currentLeague?.rosters}) || {isUsable:true};
-        const gm = wr.GmMode.useGmEffects(currentLeague);
+        const gm = wr.GmMode?.useGmEffects?.(currentLeague);
         const lens = app.RosterWaiverLens;
         const preview = lens?.usePreview?.({league:currentLeague, roster:myRoster, players:playersData, userId:sleeperUserId, gm,
             enabled:size === 'lg' && rosterState.isUsable});
@@ -44,7 +44,7 @@
                 reason:gap.need ? `Need ${gap.need} more at ${label(gap.pos)}` : `Depth at ${label(gap.pos)}`});
         };
         const status = g => g.need ? `${g.need} open` : g.depth ? 'Depth' : g.rank === 3 ? 'Surplus' : 'Covered';
-        if (size === 'sm') return <button type="button" style={style} className="hq-gap is-compact" onClick={e=>openPosition(primary,e)}>
+        if (size === 'sm') return <button type="button" style={style} className="hq-gap hq-widget is-compact" onClick={e=>openPosition(primary,e)}>
             <span>Gap Plan</span>
             <strong>{primary ? label(primary.pos) : gaps.length ? 'Covered' : '—'}</strong>
             {primary && <span>{status(primary)}</span>}
@@ -56,20 +56,21 @@
             if (move?.handoff && wr.openAcquisition) wr.openAcquisition({...move.handoff, source:'gap-plan'});
             else go('fa',e);
         };
-        const partner = primary && !move && app.RecommendationEligibility?.check?.(currentLeague,myRoster,'trade')?.ok
+        const partner = size === 'lg' && primary && !move && preview?.status === 'empty'
+            && !app.Chopped?.isChopped?.(currentLeague) && app.RecommendationEligibility?.check?.(currentLeague,myRoster,'trade')?.ok
             && all.filter(t=>String(t.rosterId)!==String(myRoster.roster_id) && (t.strengths || []).some(p=>(p?.pos || p)===primary.pos))
                 .sort((a,b)=>(b.posAssessment?.[primary.pos]?.nflStarters || 0)-(a.posAssessment?.[primary.pos]?.nflStarters || 0))[0];
-        return <section style={style} className="hq-gap">
+        return <section style={style} className="hq-gap hq-widget">
             <header><strong>Gap Plan</strong><button type="button" onClick={e=>go('myteam',e)}>My Roster</button></header>
             <div className="hq-gap-rows">
                 {size === 'lg' && move && <button type="button" title={'Plan adding ' + move.name} className="hq-gap-offer" onClick={review}>
                     <b>{label(move.pos)}</b><span><strong>{move.name}</strong><small>{move.dropPid ? 'Drop ' + move.candidate.outgoing[0].name : 'Open spot'}</small></span>
-                    <strong>+{Number(move.candidate.weekly.delta.toFixed(2))} <small>W{preview.week}</small></strong>
+                    <strong>+{Number(move.candidate.weekly.delta.toFixed(2))} <small>W{preview.week}{move.candidate.weekly.partial ? ' · partial' : ''}</small></strong>
                 </button>}
-                {size === 'lg' && partner && <button type="button" className="hq-gap-offer" onClick={e=>go('trades',e)}>
+                {partner && <button type="button" className="hq-gap-offer" onClick={()=>setActiveTab?.('league-team',{rosterId:partner.rosterId})}>
                     <b>{label(primary.pos)}</b><strong>{partner.teamName || partner.ownerName}</strong><span>Surplus</span>
                 </button>}
-                {gaps.length ? <div className="hq-gap-key"><span>Pos</span><span>Coverage</span><span>Active / slots</span></div> : <span>Roster data unavailable</span>}
+                {gaps.length ? <div className="hq-gap-key"><span>Pos</span><span>Coverage</span><span>Playable / slots</span></div> : <span>Roster data unavailable</span>}
                 {gaps.map(g=><button type="button" className={'hq-gap-row rank-'+g.rank} key={g.pos} onClick={e=>openPosition(g,e)}>
                     <b>{label(g.pos)}</b><span>{status(g)}{g.target && <em>Target</em>}</span><span>{g.mine} / {g.required || 'Flex'}</span>
                 </button>)}

@@ -1,664 +1,274 @@
-// ══════════════════════════════════════════════════════════════════
-// js/widgets/market-radar.js — Market Radar widget (v3)
-//
-// Trade opportunities + waiver targets + FAAB — actionable trade intel.
-//
-// sm: deal count + top partner name → Trade Center
-// md: 2-3 owners with surplus at positions you're thin in
-// lg: trade partners + waiver wire + FAAB (compact, no scroll)
-// xl: split — partners (left) | waivers/FAAB (right), no scroll
-// xxl: full dashboard — partners + waivers + FAAB + position-fit matrix
-// ══════════════════════════════════════════════════════════════════
-
-(function() {
+// The dashboard displays the roster lenses' proposals. Team assessments supply
+// scouting context only, never a package, a player to sell or an acceptance rate.
+(function () {
     'use strict';
-
-    function MarketRadarWidget({ size, myRoster, rankedTeams, sleeperUserId, currentLeague, playersData, setActiveTab, navigateWidget }) {
-        const theme = window.WrTheme?.get?.() || {};
-        const colors = theme.colors || {};
-        const fonts = theme.fonts || {};
-        const cardStyle = window.WrTheme?.cardStyle?.() || {};
-        const fs = (rem) => window.WrTheme?.fontSize?.(rem) || (rem + 'rem');
-        const rosterState = window.App?.getRosterDataState?.({ roster: myRoster, currentLeague, rosters: currentLeague?.rosters }) || { isUsable: true };
-        const leagueSkin = window.App?.LeagueSkin?.build?.({ league: currentLeague, rosters: currentLeague?.rosters || [] });
-        const isChopped = window.App?.Chopped?.isChopped?.(currentLeague) || leagueSkin?.type === 'chopped';
-
-        const seasonal = leagueSkin?.type === 'redraft';
-        const gm = window.WR.GmMode.useGmEffects(currentLeague);
-        const lens = window.App?.RosterWaiverLens;
-        const waivers = lens?.usePreview?.({league:currentLeague,roster:myRoster,players:playersData,gm,userId:sleeperUserId,enabled:rosterState.isUsable});
-        const [trades, setTrades] = React.useState(null);
-        React.useEffect(() => {
-            let active = true; setTrades(null);
-            if (!seasonal) return;
-            const options = { league: currentLeague, roster: myRoster, rosters: currentLeague?.rosters, players: playersData,
-                userId: sleeperUserId, accountKey: 'sleeper:' + sleeperUserId, statsData: window.S?.statsData, priorData: window.S?.priorData, projectionsData: window.S?.projectionsData, skin: leagueSkin };
-            Promise.resolve(window.App?.RosterTradeLens?.load?.(options))
-                .then(result => { if (active) setTrades(result); }).catch(() => {});
-            return () => { active = false; };
-        }, [currentLeague, myRoster, playersData, sleeperUserId, seasonal, gm]);
-        // ── GM Strategy (single source of truth) ──
-        const gmTargets = isChopped ? new Set() : (gm.targetPositions || new Set()); // positions to pursue
-        const posture = gm.marketPosture || 'hold';               // buy_low|sell_high|hold|exploit
-        const POSTURE_LABEL = {
-            buy_low: 'BUY-LOW · target sellers',
-            sell_high: 'SELL-HIGH · target buyers',
-            exploit: 'EXPLOIT · target inefficiency',
-            hold: 'HOLD · mutual-fit deals',
-        };
-
-        const myAssess = React.useMemo(() => {
-            if (typeof window.assessTeamFromGlobal === 'function' && myRoster?.roster_id) {
-                return window.assessTeamFromGlobal(myRoster.roster_id);
-            }
-            return null;
-        }, [myRoster?.roster_id]);
-
-        const allAssess = React.useMemo(() => {
-            if (typeof window.assessAllTeamsFromGlobal === 'function') return window.assessAllTeamsFromGlobal() || [];
-            return [];
-        }, []);
-
-        const myNeedPositions = (myAssess?.needs || []).map(n => typeof n === 'string' ? n : n?.pos).filter(Boolean);
-        const myStrengthPositions = (myAssess?.strengths || []).map(s => typeof s === 'string' ? s : s?.pos).filter(Boolean);
-
-        // ── Trade partners: owners with surplus at positions you need ──
-        const tradeTargets = React.useMemo(() => {
-            if (!rosterState.isUsable) return [];
-            if (!window.App?.RecommendationEligibility?.check(currentLeague, myRoster, 'trade')?.ok) return [];
-            if (seasonal) return (trades?.candidates || []).map(c => ({ rosterId: c.partner.rosterId, name: c.partner.name, compat: 0, postureFit: 0, theySurplus: c.incoming.map(a => a.pos), myOffers: c.outgoing.map(a => a.pos), theirNeeds: c.outgoing.map(a => a.pos), theirStrengths: c.incoming.map(a => a.pos), reason: c.reason }));
-            if (!myAssess || !allAssess.length) return [];
-            return allAssess
-                .filter(a => a.rosterId !== myRoster?.roster_id)
-                .map(a => {
-                    const theirNeeds = (a.needs || []).map(n => typeof n === 'string' ? n : n?.pos).filter(Boolean);
-                    const theirStrengths = (a.strengths || []).map(s => typeof s === 'string' ? s : s?.pos).filter(Boolean);
-                    const theirSurplusFillsMe = theirStrengths.filter(s => myNeedPositions.includes(s));
-                    const myStrengthsFillThem = myStrengthPositions.filter(s => theirNeeds.includes(s));
-                    const compat = (theirSurplusFillsMe.length + myStrengthsFillThem.length) * 20;
-                    const roster = (currentLeague?.rosters || []).find(r => r.roster_id === a.rosterId);
-                    const user = roster ? (currentLeague?.users || window.S?.leagueUsers || []).find(u => u.user_id === roster.owner_id) : null;
-                    const name = user?.metadata?.team_name || user?.display_name || ('Team ' + a.rosterId);
-                    const avatar = user?.avatar || null;
-                    // ── GM posture fit: nudge (don't replace) partner ordering ──
-                    // Re-frame WHO to approach by my market posture. A small bonus so
-                    // strategy-aligned partners float up without erasing compatibility.
-                    const win = a.window;
-                    const hurting = (a.healthScore || 0) < 40;       // undervalued / injured / panicking
-                    let postureFit = 0;
-                    if (posture === 'buy_low') postureFit = (win === 'REBUILDING' ? 1 : 0) + (hurting ? 1 : 0);
-                    else if (posture === 'sell_high') postureFit = (win === 'CONTENDING' ? 2 : 0);
-                    else if (posture === 'exploit') postureFit = hurting ? 2 : 0;
-                    else postureFit = (theirSurplusFillsMe.length && myStrengthsFillThem.length) ? 1 : 0; // hold: mutual fit
-                    return {
-                        ...a,
-                        compat, name, avatar, postureFit,
-                        theySurplus: theirSurplusFillsMe,         // their strengths that fill my needs
-                        myOffers: myStrengthsFillThem,             // my strengths that fill their needs
-                        theirNeeds: theirNeeds.slice(0, 3),
-                        theirStrengths: theirStrengths.slice(0, 3),
-                    };
-                })
-                .filter(a => a.compat > 0)
-                .sort((a, b) => (b.compat + b.postureFit * 8) - (a.compat + a.postureFit * 8) || b.compat - a.compat)
-                .slice(0, 8);
-        }, [rosterState.isUsable, myAssess, allAssess, myRoster?.roster_id, posture, seasonal, trades, currentLeague]);
-
-        const dealCount = tradeTargets.length;
-        const topTarget = tradeTargets[0];
-        const dealCol = dealCount >= 3 ? colors.positive : dealCount >= 1 ? colors.accent : colors.textMuted;
-
-        // FAAB
-        const {budget, remaining} = window.App?.FaabPolicy?.read(currentLeague,myRoster) || {};
-        const faab = {budget, remaining, pct:remaining != null && budget > 0 ? remaining/budget*100 : null};
-
-        const waiverTargets = (lens?.targets?.(waivers) || []).slice(0,12);
-
-        // Find a specific player from your surplus that fills their need
-        const swapSuggestions = React.useMemo(() => {
-            if (!rosterState.isUsable || seasonal) return {};
-            const scores = window.App?.PlayerValue?.valueMap ? window.App.PlayerValue.valueMap() : (window.App?.LI?.playerScores || {});
-            const myPlayers = (myRoster?.players || []);
-            const out = {};
-            tradeTargets.forEach(t => {
-                const candidates = myPlayers
-                    .filter(pid => {
-                        const p = playersData?.[pid];
-                        if (!p) return false;
-                        const pos = window.App?.normPos?.(p.position) || p.position || '';
-                        return t.theirNeeds.includes(pos) && myStrengthPositions.includes(pos);
-                    })
-                    .map(pid => ({ pid, name: (playersData[pid]?.full_name || ''), pos: window.App?.normPos?.(playersData[pid]?.position) || '', dhq: scores[pid] || 0 }))
-                    .sort((a, b) => b.dhq - a.dhq);
-                if (candidates.length) out[t.rosterId || t.name] = candidates[0];
-            });
-            return out;
-        }, [rosterState.isUsable, tradeTargets, myRoster, playersData, myStrengthPositions]);
-
-        // ── Leverage Board (xxl): who is DESPERATE, not just who fits ──
-        // Buyers: contending teams with the oldest DHQ-weighted cores — they
-        // pay up for win-now help and overpay with picks for youth.
-        // Sellers: rebuilders hoarding picks — they move vets for futures.
-        const leverage = React.useMemo(() => {
-            if (seasonal || !rosterState.isUsable || !allAssess.length || size !== 'xxl') return { buyers: [], sellers: [] };
-            const scores = window.App?.PlayerValue?.valueMap ? window.App.PlayerValue.valueMap() : (window.App?.LI?.playerScores || {});
-            const withAge = allAssess.filter(a => a.rosterId !== myRoster?.roster_id).map(a => {
-                const roster = (currentLeague?.rosters || []).find(r => r.roster_id === a.rosterId);
-                let dhqSum = 0, ageSum = 0;
-                (roster?.players || []).forEach(pid => {
-                    const dhq = scores[pid] || 0;
-                    const age = playersData?.[pid]?.age;
-                    if (dhq > 0 && Number.isFinite(age)) { dhqSum += dhq; ageSum += age * dhq; }
-                });
-                const user = roster ? (currentLeague?.users || window.S?.leagueUsers || []).find(u => u.user_id === roster.owner_id) : null;
-                return {
-                    rosterId: a.rosterId,
-                    name: user?.metadata?.team_name || user?.display_name || a.ownerName || ('Team ' + a.rosterId),
-                    wAge: dhqSum > 0 ? ageSum / dhqSum : 0,
-                    picks: a.picksAssessment?.totalPicks ?? null,
-                    tradeWindow: a.window,
-                    healthScore: a.healthScore || 0,
-                };
-            });
-            const buyers = withAge.filter(a => a.tradeWindow === 'CONTENDING' && a.wAge > 0)
-                .sort((x, y) => y.wAge - x.wAge).slice(0, 3);
-            const sellers = withAge.filter(a => a.tradeWindow === 'REBUILDING')
-                .sort((x, y) => ((y.picks || 0) - (x.picks || 0)) || (x.healthScore - y.healthScore)).slice(0, 3);
-            return { buyers, sellers };
-        }, [rosterState.isUsable, allAssess, currentLeague, playersData, myRoster?.roster_id, size]);
-
-        const isClickable = size === 'sm' || size === 'md';
-        const goTo = (target, e) => {
-            e?.stopPropagation?.();
-            if (navigateWidget) navigateWidget(target);
-            else if (setActiveTab) setActiveTab(target);
-        };
-        const openTrades = (e) => goTo('trades', e);
-        const openFreeAgency = (e) => goTo('fa', e);
-        const onClick = () => { if (isClickable) (isChopped ? openFreeAgency() : openTrades()); };
-        const openCard = (pid) => {
-            if (window.WR && typeof window.WR.openPlayerCard === 'function') window.WR.openPlayerCard(pid, {context:waiverTargets.find(item => item.pid === pid)?.handoff});
-            else if (typeof window.openPlayerModal === 'function') window.openPlayerModal(pid);
-        };
-
-        // ── Avatar URL helper ──
-        const avatarUrl = (id) => id ? 'https://sleepercdn.com/avatars/thumbs/' + id : null;
-
-        function renderChoppedRadar() {
-            const compact = size === 'sm' || size === 'md';
-            const shown = waiverTargets.slice(0, size === 'xxl' ? 10 : size === 'xl' ? 8 : size === 'lg' ? 6 : 3);
-            const accent = colors.negative || 'var(--k-e74c3c, #e74c3c)';
-            if (size === 'sm') {
-                return (
-                    <div onClick={openFreeAgency} style={{ ...cardStyle, padding: 'var(--card-pad, 14px 16px)', cursor: 'pointer', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', textAlign: 'center', gap: '4px' }}>
-                        <div className="wr-data-value" style={{ fontFamily: fonts.mono, fontSize: fs(2), fontWeight: 700, color: accent, lineHeight: 1 }}>{waiverTargets.length}</div>
-                        <div style={{ fontSize: fs(0.7), color: colors.textMuted, textTransform: 'uppercase', letterSpacing: '0.1em', fontFamily: fonts.ui }}>WAIVER TARGETS</div>
-                        <div style={{ marginTop: '4px', fontSize: fs(0.58), color: colors.textFaint }}>{shown[0] ? 'Top: ' + shown[0].name : 'Pool is quiet'}</div>
-                    </div>
-                );
-            }
-            return (
-                <div onClick={compact ? openFreeAgency : undefined} style={{ ...cardStyle, padding: 'var(--card-pad, 12px 14px)', cursor: compact ? 'pointer' : 'default', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexShrink: 0 }}>
-                        <span aria-hidden="true" style={{ fontSize: '1rem' }}>🪓</span>
-                        <span style={{ fontFamily: fonts.display, fontSize: fs(size === 'xxl' ? 1.05 : 0.9), fontWeight: 700, color: accent, letterSpacing: '0.07em', textTransform: 'uppercase' }}>Waiver Pool Radar</span>
-                        <span style={{ flex: 1 }} />
-                        {!compact && <button onClick={openFreeAgency} style={{ padding: '3px 8px', background: wrAlpha(accent, '1A'), color: accent, border: '1px solid ' + wrAlpha(accent, '47'), borderRadius: 'var(--card-radius-xs, 5px)', cursor: 'pointer', fontSize: fs(0.56), fontFamily: fonts.ui, fontWeight: 700 }}>Open FA</button>}
-                    </div>
-                    <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'grid', gridTemplateColumns: compact ? '1fr' : (size === 'xxl' ? 'repeat(2, minmax(0, 1fr))' : '1fr'), gap: compact ? '3px' : '4px 12px' }}>
-                        {shown.length ? shown.map((p, i) => (
-                            <div key={p.pid || i} role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); openCard(p.pid); }} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCard(p.pid); } }} style={{ display: 'flex', alignItems: 'center', gap: '6px', minHeight: '30px', padding: '3px 5px', borderBottom: '1px solid var(--ov-2, rgba(255,255,255,0.03))', cursor: 'pointer' }}>
-                                <span style={{ flex: 1, minWidth: 0, fontSize: fs(0.66), fontWeight: 700, color: colors.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</span>
-                                <span style={{ fontSize: fs(0.5), fontWeight: 700, color: window.App?.POS_COLORS?.[p.pos] || colors.accent }}>{p.pos}</span>
-                                <span style={{ minWidth: 34, textAlign: 'right', fontFamily: fonts.mono, fontSize: fs(0.56), color: colors.textMuted }}>{p.dhq >= 1000 ? (p.dhq / 1000).toFixed(1) + 'k' : p.dhq}</span>
-                            </div>
-                        )) : <div style={{ fontSize: fs(0.66), color: colors.textFaint, fontStyle: 'italic' }}>No verified weekly upgrade.</div>}
-                    </div>
-                    {renderFaab()}
-                </div>
-            );
-        }
-
-        if (!rosterState.isUsable) {
-            return window.App?.renderRosterDataBlocker?.(rosterState, {
-                title: isChopped ? (size === 'sm' ? 'Waivers paused' : 'Waiver Pool paused') : (size === 'sm' ? 'Market paused' : 'Market Radar paused'),
-                message: isChopped ? 'Waiver and FAAB signals need complete roster IDs.' : 'Trade and waiver signals need complete roster IDs.',
-                detail: rosterState.detail,
-                compact: size === 'sm' || size === 'md',
-                fill: true,
-                actionLabel: size === 'sm' ? null : (isChopped ? 'Open Free Agency' : 'Open Trades'),
-                onAction: isChopped ? openFreeAgency : openTrades,
-                style: { cursor: isClickable ? 'pointer' : 'default' },
-            });
-        }
-
-        if (isChopped) return renderChoppedRadar();
-
-        // ── SM: deal count + top partner name ──
-        if (size === 'sm') {
-            return (
-                <div onClick={onClick} style={{
-                    ...cardStyle, padding: 'var(--card-pad, 14px 16px)', cursor: 'pointer',
-                    display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', textAlign: 'center', gap: '4px',
-                }}>
-                    <div style={{
-                        fontFamily: fonts.mono, fontSize: fs(2.0), fontWeight: 700,
-                        color: dealCol, lineHeight: 1,
-                    }} className="wr-data-value">{dealCount}</div>
-                    <div style={{ fontSize: fs(0.7), color: colors.textMuted, textTransform: 'uppercase', letterSpacing: '0.1em', fontFamily: fonts.ui }}>
-                        {seasonal ? 'WEEKLY LINEUP FITS' : 'TRADE TARGETS'}
-                    </div>
-                    {topTarget ? (
-                        <div style={{
-                            marginTop: '4px', fontSize: fs(0.6), color: colors.textMuted,
-                            fontFamily: fonts.ui, lineHeight: 1.3, padding: '0 4px',
-                            borderTop: '1px solid ' + (colors.border || 'var(--ov-4, rgba(255,255,255,0.06))'),
-                            paddingTop: '4px', width: '100%',
-                        }}>
-                            Top: <span style={{ color: colors.text, fontWeight: 700 }}>{(topTarget.name || '').slice(0, 12)}</span>
-                            <div style={{ fontSize: fs(0.54), color: colors.textFaint, marginTop: '1px' }}>
-                                wants {topTarget.theirNeeds[0] || '?'} · has {topTarget.theySurplus[0] || '?'}
-                            </div>
-                        </div>
-                    ) : (
-                        <div style={{ marginTop: '4px', fontSize: fs(0.58), color: colors.textFaint, fontStyle: 'italic' }}>
-                            {seasonal ? trades?.reason || 'No supported weekly trade improvement.' : 'No matches yet'}
-                        </div>
-                    )}
-                </div>
-            );
-        }
-
-        // ── MD: 2 owners with surplus at my thin positions ──
-        if (size === 'md') {
-            const top2 = tradeTargets.slice(0, 2);
-            return (
-                <div onClick={onClick} style={{ ...cardStyle, padding: 'var(--card-pad, 12px 14px)', cursor: 'pointer', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexShrink: 0 }}>
-                        <span style={{ fontSize: '0.95rem' }}>📡</span>
-                        <span style={{ fontFamily: fonts.display, fontSize: fs(0.85), fontWeight: 700, color: colors.purple || 'var(--k-7c6bf8, #7c6bf8)', letterSpacing: '0.06em', textTransform: 'uppercase' }}>Surplus Match</span>
-                        {gm.hasStrategy && <span title="GM Strategy posture" style={{ fontSize: fs(0.46), fontWeight: 700, color: colors.gold || 'var(--gold, #d4af37)', fontFamily: fonts.ui, letterSpacing: '0.05em', textTransform: 'uppercase', padding: '1px 5px', borderRadius: 3, background: wrAlpha(colors.gold || 'var(--gold, #d4af37)', '12') }}>{(posture || 'hold').replace('_', '-')}</span>}
-                        <span style={{ flex: 1 }} />
-                        <span style={{ fontSize: fs(0.6), color: colors.textMuted, fontFamily: fonts.ui }}>{dealCount} fits</span>
-                    </div>
-                    {!top2.length && (
-                        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: fs(0.7), color: colors.textFaint, fontStyle: 'italic' }}>
-                            No surplus matches for your needs
-                        </div>
-                    )}
-                    {top2.length > 0 && (
-                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px', minHeight: 0 }}>
-                            {top2.map((t, i) => {
-                                const hasTgt = (t.theySurplus || []).some(s => gmTargets.has(String(s)));
-                                const goldCol = colors.gold || 'var(--gold, #d4af37)';
-                                return (
-                                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '4px 6px', background: hasTgt ? wrAlpha(goldCol, '10') : 'var(--ov-1, rgba(255,255,255,0.02))', borderRadius: 'var(--card-radius-xs, 5px)', borderLeft: '2px solid ' + (hasTgt ? goldCol : (colors.purple || 'var(--k-7c6bf8, #7c6bf8)')) }}>
-                                    {t.avatar ? <img src={avatarUrl(t.avatar)} style={{ width: 18, height: 18, borderRadius: '50%', flexShrink: 0 }} alt="" /> : <div style={{ width: 18, height: 18, borderRadius: '50%', background: 'var(--ov-3, rgba(255,255,255,0.05))', flexShrink: 0 }} />}
-                                    <div style={{ flex: 1, minWidth: 0 }}>
-                                        <div style={{ fontSize: fs(0.7), fontWeight: 700, color: colors.text, fontFamily: fonts.ui, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</div>
-                                        <div style={{ fontSize: fs(0.6), color: colors.textMuted, fontFamily: fonts.ui }}>
-                                            surplus: <span style={{ color: hasTgt ? goldCol : colors.positive, fontWeight: hasTgt ? 800 : 700 }}>{t.theySurplus.join('/') || '—'}</span>
-                                        </div>
-                                    </div>
-                                </div>
-                                );
-                            })}
-                        </div>
-                    )}
-                </div>
-            );
-        }
-
-        // ── Reusable partner row ──
-        // opts.oneLine: collapse into a single dense row (used in lg to fit no-scroll)
-        function renderPartner(t, i, opts = {}) {
-            const compact = !!opts.compact;
-            const oneLine = !!opts.oneLine;
-            const compatCol = t.compat >= 60 ? colors.positive : t.compat >= 30 ? colors.accent : colors.warn;
-            const swap = swapSuggestions[t.rosterId || t.name];
-            // Surplus that lands a GM Strategy target position → gold-accented + bold.
-            const surplusHasTarget = (t.theySurplus || []).some(s => gmTargets.has(String(s)));
-            const goldCol = colors.gold || 'var(--gold, #d4af37)';
-            const renderSurplus = (defColor) => (t.theySurplus || []).length
-                ? (t.theySurplus || []).map((s, si) => {
-                    const hit = gmTargets.has(String(s));
-                    return (
-                        <React.Fragment key={si}>
-                            {si > 0 && <span style={{ color: colors.textFaint }}>/</span>}
-                            <span style={{ color: hit ? goldCol : defColor, fontWeight: hit ? 800 : 700 }}>{s}</span>
-                        </React.Fragment>
-                    );
-                })
-                : <span style={{ color: defColor, fontWeight: 700 }}>—</span>;
-
-            if (oneLine) {
-                return (
-                    <div key={i} onClick={openTrades} style={{
-                        display: 'flex', alignItems: 'center', gap: '6px',
-                        padding: '3px 6px',
-                        minHeight: '32px',
-                        background: surplusHasTarget ? wrAlpha(goldCol, '10') : 'var(--ov-1, rgba(255,255,255,0.02))',
-                        borderRadius: 'var(--card-radius-xs, 5px)',
-                        borderLeft: '2px solid ' + (surplusHasTarget ? goldCol : compatCol),
-                        cursor: 'pointer',
-                    }}>
-                        {t.avatar ? <img src={avatarUrl(t.avatar)} style={{ width: 16, height: 16, borderRadius: '50%', flexShrink: 0 }} alt="" /> : <div style={{ width: 16, height: 16, borderRadius: '50%', background: 'var(--ov-3, rgba(255,255,255,0.05))', flexShrink: 0 }} />}
-                        <span style={{ fontSize: fs(0.62), fontWeight: 700, color: colors.text, fontFamily: fonts.ui, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 80, maxWidth: 120 }}>{t.name}</span>
-                        <span style={{ fontSize: fs(0.56), color: colors.textMuted, fontFamily: fonts.ui, flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {renderSurplus(colors.positive)}
-                            {' for '}
-                            <span style={{ color: colors.warn, fontWeight: 700 }}>{t.myOffers.join('/') || '—'}</span>
-                        </span>
-                        <span style={{ fontSize: fs(0.58), fontWeight: 700, color: compatCol, fontFamily: fonts.mono, minWidth: 26, textAlign: 'right' }}>{t.compat}%</span>
-                    </div>
-                );
-            }
-
-            return (
-                <div key={i} onClick={openTrades} style={{
-                    padding: compact ? '4px 6px' : '6px 8px',
-                    minHeight: '32px',
-                    background: surplusHasTarget ? wrAlpha(goldCol, '10') : 'var(--ov-1, rgba(255,255,255,0.02))',
-                    borderRadius: 'var(--card-radius-xs, 5px)',
-                    borderLeft: '2px solid ' + (surplusHasTarget ? goldCol : compatCol),
-                    marginBottom: '4px',
-                    cursor: 'pointer',
-                }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        {t.avatar ? <img src={avatarUrl(t.avatar)} style={{ width: 18, height: 18, borderRadius: '50%', flexShrink: 0 }} alt="" /> : null}
-                        <span style={{ flex: 1, fontSize: fs(compact ? 0.66 : 0.74), fontWeight: 700, color: colors.text, fontFamily: fonts.ui, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</span>
-                        {surplusHasTarget && <span style={{ fontSize: fs(0.5), fontWeight: 700, color: goldCol, letterSpacing: '0.04em' }} title="Surplus matches a GM Strategy target position">TGT</span>}
-                        <span style={{ fontSize: fs(0.62), fontWeight: 700, color: compatCol, fontFamily: fonts.mono }}>{t.compat}%</span>
-                    </div>
-                    <div style={{ fontSize: fs(compact ? 0.56 : 0.62), color: colors.textMuted, fontFamily: fonts.ui, marginTop: '1px' }}>
-                        their surplus: {renderSurplus(colors.positive)}
-                        {' · '}
-                        you offer: <span style={{ color: colors.warn, fontWeight: 700 }}>{t.myOffers.join('/') || '—'}</span>
-                    </div>
-                    {!compact && swap && (
-                        <div style={{ fontSize: fs(0.58), color: colors.purple || 'var(--k-7c6bf8, #7c6bf8)', fontFamily: fonts.ui, marginTop: '2px' }}>
-                            Swap idea: <span style={{ fontWeight: 700 }}>{swap.name}</span> ({swap.pos})
-                        </div>
-                    )}
-                </div>
-            );
-        }
-
-        // ── Reusable waiver row ──
-        function renderWaiver(p, i, compact) {
-            const fillsNeed = myNeedPositions.includes(p.pos);
-            const isTarget = gmTargets.has(String(p.pos));   // GM Strategy pursue position
-            return (
-                <div key={i} role="button" tabIndex={0} onClick={() => openCard(p.pid)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCard(p.pid); } }} title={isTarget ? 'Strategy target position · open player card' : 'Open player card'} style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '2px 4px', minHeight: '32px', borderBottom: '1px solid var(--ov-1, rgba(255,255,255,0.02))', fontSize: fs(compact ? 0.62 : 0.66), cursor: 'pointer', background: isTarget ? wrAlpha(colors.gold || 'var(--gold, #d4af37)', '12') : 'transparent', borderLeft: isTarget ? '2px solid ' + (colors.gold || 'var(--gold, #d4af37)') : '2px solid transparent', marginLeft: isTarget ? '-4px' : 0 }}>
-                    <span style={{ flex: 1, fontWeight: isTarget ? 800 : 700, color: colors.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: fonts.ui }}>{p.name}</span>
-                    <span style={{ fontSize: fs(0.5), padding: '0px 4px', borderRadius: 3, background: wrAlpha(window.App?.POS_COLORS?.[p.pos] || colors.accent, '22'), color: window.App?.POS_COLORS?.[p.pos] || colors.accent, fontWeight: 700 }}>{p.pos}</span>
-                    {isTarget && <span style={{ fontSize: fs(0.5), fontWeight: 700, color: colors.gold || 'var(--gold, #d4af37)' }} title="GM Strategy target position">TGT</span>}
-                    {!isTarget && fillsNeed && <span style={{ fontSize: fs(0.5), fontWeight: 700, color: colors.positive }}>NEED</span>}
-                    <span style={{ fontSize: fs(0.56), color: colors.textMuted, fontFamily: fonts.mono, minWidth: 28, textAlign: 'right' }}>{p.dhq >= 1000 ? (p.dhq / 1000).toFixed(1) + 'k' : p.dhq}</span>
-                </div>
-            );
-        }
-
-        // ── Reusable FAAB bar ──
-        function renderFaab(opts = {}) {
-            if (faab.remaining == null) return null;
-            return (
-                <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: fs(0.6), color: colors.textMuted, marginBottom: '2px', fontFamily: fonts.ui }}>
-                        <span>FAAB</span>
-                        <span>${faab.remaining} / ${faab.budget} ({Math.round(faab.pct)}%)</span>
-                    </div>
-                    <div style={{ height: 6, background: 'var(--ov-4, rgba(255,255,255,0.06))', borderRadius: 3, overflow: 'hidden' }}>
-                        <div style={{ width: faab.pct + '%', height: '100%', background: faab.pct > 50 ? colors.positive : faab.pct > 25 ? colors.warn : colors.negative }} />
-                    </div>
-                </div>
-            );
-        }
-
-        // ── Header ──
-        const postureLabel = POSTURE_LABEL[posture] || POSTURE_LABEL.hold;
-        function header(opts = {}) {
-            return (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexShrink: 0 }}>
-                    <span style={{ fontSize: opts.large ? '1.1rem' : '1rem' }}>📡</span>
-                    <span style={{ fontFamily: fonts.display, fontSize: fs(opts.large ? 1.05 : 0.95), fontWeight: 700, color: colors.purple || 'var(--k-7c6bf8, #7c6bf8)', letterSpacing: '0.07em', textTransform: 'uppercase' }}>Market Radar</span>
-                    {gm.hasStrategy && (
-                        <span title={'GM Strategy posture frames partner selection'} style={{ fontSize: fs(0.5), fontWeight: 700, color: colors.gold || 'var(--gold, #d4af37)', fontFamily: fonts.ui, letterSpacing: '0.06em', textTransform: 'uppercase', padding: '1px 6px', borderRadius: 3, border: '1px solid ' + wrAlpha(colors.gold || 'var(--gold, #d4af37)', '40'), background: wrAlpha(colors.gold || 'var(--gold, #d4af37)', '12'), whiteSpace: 'nowrap' }}>{postureLabel}</span>
-                    )}
-                    <span style={{ flex: 1 }} />
-                    <span style={{ fontSize: fs(0.62), color: colors.textMuted, fontFamily: fonts.ui }}>{dealCount} targets{faab.remaining == null ? '' : ' · $' + faab.remaining}</span>
-                    <button onClick={openTrades} title="Open Trade Center" style={{ padding: '3px 8px', background: wrAlpha(colors.purple || 'var(--k-7c6bf8, #7c6bf8)', '1A'), color: colors.purple || 'var(--k-7c6bf8, #7c6bf8)', border: '1px solid ' + wrAlpha(colors.purple || 'var(--k-7c6bf8, #7c6bf8)', '47'), borderRadius: 'var(--card-radius-xs, 5px)', cursor: 'pointer', fontSize: fs(0.56), fontFamily: fonts.ui, fontWeight: 700, whiteSpace: 'nowrap' }}>Trades</button>
-                    <button onClick={openFreeAgency} title="Open Free Agency" style={{ padding: '3px 8px', background: wrAlpha(colors.info || 'var(--k-3498db, #3498db)', '1A'), color: colors.info || 'var(--k-3498db, #3498db)', border: '1px solid ' + wrAlpha(colors.info || 'var(--k-3498db, #3498db)', '47'), borderRadius: 'var(--card-radius-xs, 5px)', cursor: 'pointer', fontSize: fs(0.56), fontFamily: fonts.ui, fontWeight: 700, whiteSpace: 'nowrap' }}>FA</button>
-                </div>
-            );
-        }
-
-        // ── LG: 4 single-line partners + 4 waivers + FAAB (no scroll, 320px) ──
-        if (size === 'lg') {
-            return (
-                <div style={{ ...cardStyle, padding: 'var(--card-pad, 12px 14px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                    {header()}
-                    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '6px', overflow: 'hidden' }}>
-                        <div style={{ flexShrink: 0 }}>
-                            <div style={{ fontSize: fs(0.6), fontWeight: 700, color: colors.accent, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '3px', fontFamily: fonts.ui }}>Trade Partners</div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                                {tradeTargets.length === 0 ? <div style={{ fontSize: fs(0.62), color: colors.textFaint, fontStyle: 'italic' }}>No matches</div> : tradeTargets.slice(0, 4).map((t, i) => renderPartner(t, i, { oneLine: true }))}
-                            </div>
-                        </div>
-                        <div style={{ flexShrink: 0 }}>
-                            <div style={{ fontSize: fs(0.6), fontWeight: 700, color: colors.accent, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '3px', fontFamily: fonts.ui }}>Waiver Wire</div>
-                            {waiverTargets.length === 0 ? <div style={{ fontSize: fs(0.62), color: colors.textFaint, fontStyle: 'italic' }}>{waivers ? 'No weekly upgrade' : 'Checking waivers…'}</div> : waiverTargets.slice(0, 4).map((p, i) => renderWaiver(p, i, true))}
-                        </div>
-                        <div style={{ flexShrink: 0, marginTop: 'auto' }}>{renderFaab()}</div>
-                    </div>
-                </div>
-            );
-        }
-
-        // ── XL: 3-col split — partners | waivers | top ideas + FAAB ──
-        if (size === 'xl') {
-            const ideas = tradeTargets.slice(0, 2).map(t => ({
-                partner: t,
-                swap: swapSuggestions[t.rosterId || t.name],
-                targetPos: t.theySurplus[0] || t.theirNeeds[0] || '?',
-            }));
-            return (
-                <div style={{ ...cardStyle, padding: 'var(--card-pad, 12px 14px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                    {header()}
-                    <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr)', gap: '14px', overflow: 'hidden' }}>
-                        {/* Col 1: Trade Partners */}
-                        <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px', overflow: 'hidden' }}>
-                            <div style={{ fontSize: fs(0.6), fontWeight: 700, color: colors.accent, textTransform: 'uppercase', letterSpacing: '0.08em', fontFamily: fonts.ui }}>Trade Partners</div>
-                            {tradeTargets.length === 0 ? <div style={{ fontSize: fs(0.66), color: colors.textFaint, fontStyle: 'italic' }}>No matches</div> : tradeTargets.slice(0, 5).map((t, i) => renderPartner(t, i, { compact: true }))}
-                        </div>
-                        {/* Col 2: Waiver Wire */}
-                        <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                            <div style={{ fontSize: fs(0.6), fontWeight: 700, color: colors.accent, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '3px', fontFamily: fonts.ui }}>Waiver Wire</div>
-                            {waiverTargets.length === 0 ? <div style={{ fontSize: fs(0.62), color: colors.textFaint, fontStyle: 'italic' }}>{waivers ? 'No weekly upgrade' : 'Checking waivers…'}</div> : waiverTargets.slice(0, 8).map((p, i) => renderWaiver(p, i, true))}
-                        </div>
-                        {/* Col 3: Top ideas + FAAB */}
-                        <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '6px', overflow: 'hidden' }}>
-                            <div style={{ fontSize: fs(0.6), fontWeight: 700, color: colors.accent, textTransform: 'uppercase', letterSpacing: '0.08em', fontFamily: fonts.ui }}>Top Ideas</div>
-                            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '6px', overflow: 'hidden' }}>
-                                {ideas.length === 0 ? <div style={{ fontSize: fs(0.62), color: colors.textFaint, fontStyle: 'italic' }}>No matches</div> : ideas.map((idea, i) => {
-                                    const t = idea.partner;
-                                    const compatCol = t.compat >= 60 ? colors.positive : t.compat >= 30 ? colors.accent : colors.warn;
-                                    return (
-                                        <div key={i} style={{ padding: '6px 8px', background: 'var(--ov-1, rgba(255,255,255,0.02))', border: '1px solid ' + wrAlpha(compatCol, '44'), borderRadius: 'var(--card-radius-xs, 5px)' }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '2px' }}>
-                                                {t.avatar ? <img src={avatarUrl(t.avatar)} style={{ width: 14, height: 14, borderRadius: '50%' }} alt="" /> : null}
-                                                <span style={{ flex: 1, fontSize: fs(0.62), fontWeight: 700, color: colors.text, fontFamily: fonts.ui, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</span>
-                                                <span style={{ fontSize: fs(0.54), fontWeight: 700, color: compatCol, fontFamily: fonts.mono }}>{t.compat}%</span>
-                                            </div>
-                                            <div style={{ fontSize: fs(0.56), color: colors.textMuted, fontFamily: fonts.ui }}>
-                                                {idea.swap
-                                                    ? <>Send <span style={{ color: colors.warn, fontWeight: 700 }}>{idea.swap.name}</span> for <span style={{ color: colors.positive, fontWeight: 700 }}>{idea.targetPos}</span></>
-                                                    : <>Their <span style={{ color: colors.positive, fontWeight: 700 }}>{idea.targetPos}</span> surplus</>}
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                            <div style={{ flexShrink: 0 }}>{renderFaab()}</div>
-                        </div>
-                    </div>
-                </div>
-            );
-        }
-
-        // ── XXL: full dashboard — packed across all real estate ──
-        if (size === 'xxl') {
-            // Position-fit matrix: for each of my needs, who has surplus?
-            const matrix = myNeedPositions.slice(0, 6).map(pos => {
-                const owners = allAssess
-                    .filter(a => a.rosterId !== myRoster?.roster_id)
-                    .filter(a => (a.strengths || []).some(s => (typeof s === 'string' ? s : s?.pos) === pos))
-                    .map(a => {
-                        const roster = (currentLeague?.rosters || []).find(r => r.roster_id === a.rosterId);
-                        const user = roster ? (currentLeague?.users || window.S?.leagueUsers || []).find(u => u.user_id === roster.owner_id) : null;
-                        return user?.metadata?.team_name || user?.display_name || ('Team ' + a.rosterId);
-                    })
-                    .slice(0, 3);
-                return { pos, owners };
-            });
-
-            // Concrete top trade ideas: top 3 partners with a specific player swap
-            const ideas = tradeTargets.slice(0, 3).map(t => {
-                const swap = swapSuggestions[t.rosterId || t.name];
-                return {
-                    partner: t,
-                    swap,
-                    targetPos: t.theySurplus[0] || t.theirNeeds[0] || '?',
-                };
-            });
-
-            // FAAB context: average remaining FAAB across league
-            const faabContext = (() => {
-                if (faab.remaining == null) return null;
-                const allRemaining = (currentLeague.rosters || []).map(r => window.App.FaabPolicy.read(currentLeague,r).remaining);
-                if (!allRemaining.length || !allRemaining.every(Number.isFinite)) return null;
-                const avg = allRemaining.reduce((s, v) => s + v, 0) / Math.max(allRemaining.length, 1);
-                const sorted = [...allRemaining].sort((a, b) => b - a);
-                const myRank = sorted.indexOf(faab.remaining) + 1;
-                return { avg: Math.round(avg), myRank, total: allRemaining.length };
-            })();
-
-            return (
-                <div style={{ ...cardStyle, padding: 'var(--card-pad, 14px 16px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                    {header({ large: true })}
-                    {/* Top strip: Surplus matrix | Leverage Board | FAAB context */}
-                    <div style={{ marginBottom: '10px', flexShrink: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1.6fr) minmax(0, 1.2fr) minmax(0, 1fr)', gap: '10px' }}>
-                        {matrix.length > 0 ? (
-                            <div style={{ padding: '8px 10px', background: wrAlpha(colors.purple || 'var(--k-7c6bf8, #7c6bf8)', '0F'), border: '1px solid ' + wrAlpha(colors.purple || 'var(--k-7c6bf8, #7c6bf8)', '33'), borderRadius: 'var(--card-radius-sm, 8px)' }}>
-                                <div style={{ fontSize: fs(0.6), fontWeight: 700, color: colors.purple || 'var(--k-7c6bf8, #7c6bf8)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '4px', fontFamily: fonts.ui }}>Surplus by Position (your needs)</div>
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '6px' }}>
-                                    {matrix.map((m, i) => (
-                                        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: fs(0.62), fontFamily: fonts.ui }}>
-                                            <span style={{ minWidth: 24, fontWeight: 700, color: window.App?.POS_COLORS?.[m.pos] || colors.warn, fontFamily: fonts.ui }}>{m.pos}</span>
-                                            <span style={{ flex: 1, color: colors.textMuted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                                {m.owners.length ? m.owners.slice(0, 3).map(o => o.slice(0, 10)).join(', ') : <em style={{ color: colors.textFaint }}>nobody has surplus</em>}
-                                            </span>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        ) : <div />}
-                        {/* Leverage Board */}
-                        <div style={{ padding: '8px 10px', background: 'var(--ov-1, rgba(255,255,255,0.02))', border: '1px solid ' + (colors.border || 'var(--ov-4, rgba(255,255,255,0.06))'), borderRadius: 'var(--card-radius-sm, 8px)', minWidth: 0, overflow: 'hidden' }}>
-                            <div style={{ fontSize: fs(0.6), fontWeight: 700, color: colors.accent, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '4px', fontFamily: fonts.ui }}>Leverage Board</div>
-                            {(leverage.buyers.length === 0 && leverage.sellers.length === 0) && (
-                                <div style={{ fontSize: 'var(--text-micro, 0.6875rem)', color: colors.textFaint, fontStyle: 'italic', fontFamily: fonts.ui }}>No clear buyers or sellers yet.</div>
-                            )}
-                            {leverage.buyers.map(t => (
-                                <div key={'b' + t.rosterId} onClick={openTrades} role="button" tabIndex={0}
-                                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTrades(e); } }}
-                                    title="Open Trade Center"
-                                    style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '2px 0', cursor: 'pointer' }}>
-                                    <span style={{ fontSize: fs(0.6) }}>🔥</span>
-                                    <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--text-micro, 0.6875rem)', fontWeight: 700, color: colors.text, fontFamily: fonts.ui, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</span>
-                                    <span style={{ fontSize: 'var(--text-micro, 0.6875rem)', color: colors.warn || 'var(--k-f0a500, #f0a500)', fontFamily: fonts.ui, whiteSpace: 'nowrap' }}>buys now · core {t.wAge.toFixed(1)}</span>
-                                </div>
-                            ))}
-                            {leverage.sellers.map(t => (
-                                <div key={'s' + t.rosterId} onClick={openTrades} role="button" tabIndex={0}
-                                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTrades(e); } }}
-                                    title="Open Trade Center"
-                                    style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '2px 0', cursor: 'pointer' }}>
-                                    <span style={{ fontSize: fs(0.6) }}>🧊</span>
-                                    <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--text-micro, 0.6875rem)', fontWeight: 700, color: colors.text, fontFamily: fonts.ui, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</span>
-                                    <span style={{ fontSize: 'var(--text-micro, 0.6875rem)', color: colors.info || 'var(--k-3498db, #3498db)', fontFamily: fonts.ui, whiteSpace: 'nowrap' }}>{Number.isFinite(t.picks) ? 'sells vets · ' + t.picks + ' picks' : 'sells vets'}</span>
-                                </div>
-                            ))}
-                        </div>
-                        {faabContext && (
-                            <div style={{ padding: '8px 10px', background: 'var(--ov-1, rgba(255,255,255,0.02))', border: '1px solid ' + (colors.border || 'var(--ov-4, rgba(255,255,255,0.06))'), borderRadius: 'var(--card-radius-sm, 8px)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                <div style={{ fontSize: fs(0.6), fontWeight: 700, color: colors.accent, textTransform: 'uppercase', letterSpacing: '0.08em', fontFamily: fonts.ui }}>FAAB · You vs League</div>
-                                <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', fontFamily: fonts.mono }}>
-                                    <span style={{ fontSize: fs(1.2), fontWeight: 700, color: faab.pct > 50 ? colors.positive : faab.pct > 25 ? colors.warn : colors.negative }}>${faab.remaining}</span>
-                                    <span style={{ fontSize: fs(0.6), color: colors.textMuted }}>vs ${faabContext.avg} avg</span>
-                                </div>
-                                <div style={{ height: 6, background: 'var(--ov-4, rgba(255,255,255,0.06))', borderRadius: 3, overflow: 'hidden', position: 'relative' }}>
-                                    <div style={{ width: faab.pct + '%', height: '100%', background: faab.pct > 50 ? colors.positive : faab.pct > 25 ? colors.warn : colors.negative }} />
-                                </div>
-                                <div style={{ fontSize: fs(0.58), color: colors.textMuted, fontFamily: fonts.ui }}>
-                                    Rank #{faabContext.myRank} of {faabContext.total} · {Math.round(faab.pct)}% of ${faab.budget}
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                    {/* Top trade ideas — concrete swap suggestions */}
-                    {ideas.length > 0 && (
-                        <div style={{ marginBottom: '10px', flexShrink: 0 }}>
-                            <div style={{ fontSize: fs(0.6), fontWeight: 700, color: colors.accent, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '4px', fontFamily: fonts.ui }}>Top Trade Ideas</div>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(' + ideas.length + ', 1fr)', gap: '8px' }}>
-                                {ideas.map((idea, i) => {
-                                    const t = idea.partner;
-                                    const compatCol = t.compat >= 60 ? colors.positive : t.compat >= 30 ? colors.accent : colors.warn;
-                                    return (
-                                        <div key={i} style={{ padding: '8px 10px', background: 'var(--ov-1, rgba(255,255,255,0.02))', border: '1px solid ' + wrAlpha(compatCol, '44'), borderRadius: 'var(--card-radius-sm, 8px)' }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                                                {t.avatar ? <img src={avatarUrl(t.avatar)} style={{ width: 18, height: 18, borderRadius: '50%' }} alt="" /> : null}
-                                                <span style={{ flex: 1, fontSize: fs(0.7), fontWeight: 700, color: colors.text, fontFamily: fonts.ui, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</span>
-                                                <span style={{ fontSize: fs(0.6), fontWeight: 700, color: compatCol, fontFamily: fonts.mono }}>{t.compat}%</span>
-                                            </div>
-                                            <div style={{ fontSize: fs(0.6), color: colors.textMuted, fontFamily: fonts.ui, lineHeight: 1.4 }}>
-                                                {idea.swap ? (
-                                                    <>
-                                                        Send <span style={{ color: colors.warn, fontWeight: 700 }}>{idea.swap.name}</span> ({idea.swap.pos}, {idea.swap.dhq >= 1000 ? (idea.swap.dhq / 1000).toFixed(1) + 'k' : idea.swap.dhq})
-                                                        <br />
-                                                        for their <span style={{ color: colors.positive, fontWeight: 700 }}>{idea.targetPos}</span> depth
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        Pursue their <span style={{ color: colors.positive, fontWeight: 700 }}>{idea.targetPos}</span> surplus
-                                                    </>
-                                                )}
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
-                    {/* Two-col: partners | waivers */}
-                    <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1fr)', gap: '16px', overflow: 'hidden' }}>
-                        <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px', overflow: 'hidden' }}>
-                            <div style={{ fontSize: fs(0.62), fontWeight: 700, color: colors.accent, textTransform: 'uppercase', letterSpacing: '0.08em', fontFamily: fonts.ui }}>Trade Partners</div>
-                            {tradeTargets.length === 0 ? <div style={{ fontSize: fs(0.66), color: colors.textFaint, fontStyle: 'italic' }}>No matches</div> : tradeTargets.map((t, i) => renderPartner(t, i, { compact: true }))}
-                        </div>
-                        <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                            <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-                                <div style={{ fontSize: fs(0.62), fontWeight: 700, color: colors.accent, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '3px', fontFamily: fonts.ui }}>Waiver Wire</div>
-                                {waiverTargets.length === 0 ? <div style={{ fontSize: fs(0.62), color: colors.textFaint, fontStyle: 'italic' }}>{waivers ? 'No weekly upgrade' : 'Checking waivers…'}</div> : waiverTargets.map((p, i) => renderWaiver(p, i, false))}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            );
-        }
-
-        return null;
+    const finite = Number.isFinite;
+    const signed = n => (n > 0 ? '+' : '') + n.toLocaleString(undefined,{maximumFractionDigits:2});
+    const label = pos => window.App?.posLabel?.(pos) || pos;
+    const same = (a,b) => String(a) === String(b);
+    const leagueId = league => league?.league_id || league?.id;
+    const active = league => !window.S?.currentLeagueId || same(window.S.currentLeagueId, leagueId(league));
+    const pendingReads = new WeakMap();
+    function account(userId) {
+        const id = (window.App?.OD || window.OD)?.getCurrentUserId?.();
+        return window.WR?.WaiverPlans?.account?.() || (id ? 'account:' + id : userId ? 'viewer:' + userId : '');
     }
 
+    // Scope asynchronous results to the team and the evidence that produced
+    // them. A league change must hide the prior package before effects run.
+    function useTradePreview({league, roster, players, userId, skin, gm, enabled}) {
+        const app = window.App, service = app?.RosterTradeLens, state = window.S || {};
+        const [loaded, setLoaded] = React.useState(null);
+        const [revision, refresh] = React.useState(0);
+        const accountKey = account(userId);
+        const rosters = league?.rosters;
+        const signature = enabled && JSON.stringify([accountKey, leagueId(league), league.season, userId, roster?.roster_id,
+            app.WeeklyProj?.currentWeek?.(), app.LI?.builtAt, app.LI_LOADED, skin?.type, skin?.phase,
+            league.settings, league.scoring_settings, league.roster_positions, league.locked_players,
+            service?.contextFor?.({league, roster, rosters, userId, accountKey})?.revision,
+            roster?.players?.map(id => window._playerTags?.[id]), gm?.mode, gm?.hasStrategy, gm?.acceptanceFloor,
+            gm?.maxOverpayPct, [...(gm?.untouchable || [])], [...(gm?.targetPositions || [])], [...(gm?.sellPositions || [])], gm?.sellRules]);
+        const request = React.useMemo(() => !enabled || !players || !active(league) ? null : {
+            league, roster, rosters, players, gm, userId, accountKey, skin, basis:'projected', horizon:'week',
+            statsData:state.statsData, statsSeason:state.statsSeason, priorData:state.priorData,
+            priorStatsData:state.priorData, projectionsData:state.projectionsData,
+        }, [enabled, signature, revision, league, roster, rosters, players, gm, userId, state.statsData,
+            state.statsSeason, state.priorData, state.projectionsData]);
+        React.useEffect(() => {
+            if (!enabled) return;
+            const change = event => {
+                if (event.detail?.leagueId && !same(event.detail.leagueId,leagueId(league))) return;
+                if (event.type === 'wr:projections-loaded' && event.detail?.week &&
+                    (event.detail.week !== app.WeeklyProj?.currentWeek?.()+1 || pendingReads.has(league))) return;
+                refresh(v => v+1);
+            };
+            const events = ['wr:player-tags-changed','wr:roster-data-updated','wr:auth-changed','wr:projections-loaded','wr:ros-market-loaded'];
+            events.forEach(key => window.addEventListener(key,change));
+            return () => events.forEach(key => window.removeEventListener(key,change));
+        }, [enabled,league]);
+        React.useEffect(() => {
+            if (!request) return;
+            let current = true;
+            const save = result => { if (current) setLoaded({request, result}); };
+            // Several saved views can render this card concurrently. Only
+            // share the pending read for the identical input snapshot.
+            let pending = pendingReads.get(league);
+            if (!pending || pending.signature !== signature || pending.revision !== revision ||
+                ['players','roster','rosters','statsData','priorData','projectionsData'].some(k=>pending.request[k]!==request[k])) {
+                const promise = Promise.resolve().then(() => service.load(request))
+                    .catch(() => ({status:'unavailable',reason:'Trade data unavailable.'}));
+                pending = {request,signature,revision,promise};
+                pendingReads.set(league,pending);
+                promise.finally(()=>{ if (pendingReads.get(league)===pending) pendingReads.delete(league); });
+            }
+            pending.promise.then(save);
+            return () => { current = false; };
+        }, [request,service]);
+        const result = request && request === loaded?.request ? loaded.result : null;
+        function packageFor(c) {
+            if (result?.status !== 'ready' || !active(league) || account(userId) !== request.accountKey
+                || !app.RecommendationEligibility?.check?.(league,roster,'trade')?.ok || c.conditionalParticipation
+                || !c.incoming?.length || !c.outgoing?.length || !c.partner || !finite(c.weekly?.delta)) return null;
+            const context = service.toBuilderContext(c,result);
+            return context && service.validateBuilderContext(context,request)?.ok ? context : null;
+        }
+        const offers = result?.status === 'ready' ? result.candidates.filter(packageFor) : [];
+        return {result, offers, packageFor, reload:() => refresh(v => v+1)};
+    }
+
+    function MarketRadarWidget({size, myRoster, sleeperUserId, currentLeague, playersData, setActiveTab, navigateWidget}) {
+        const app = window.App || {}, wr = window.WR || {}, league = currentLeague, rosters = league?.rosters || [];
+        const style = window.WrTheme?.cardStyle?.() || {};
+        const rosterState = app.getRosterDataState?.({roster:myRoster,currentLeague,rosters}) || {isUsable:true};
+        const skin = app.LeagueSkin?.build?.({league,rosters,myRoster,nflState:window.S?.nflState});
+        const isChopped = app.Chopped?.isChopped?.(league) || skin?.type === 'chopped';
+        const gm = wr.GmMode?.useGmEffects?.(league);
+        const usable = rosterState.isUsable && active(league) && window.wrIsPro?.() !== false;
+        const waiverLens = app.RosterWaiverLens;
+        const waivers = waiverLens?.usePreview?.({league,roster:myRoster,players:playersData,gm,userId:sleeperUserId,enabled:usable});
+        const waiverTargets = usable ? waiverLens?.targets?.(waivers) || [] : [];
+        const eligibility = usable && !isChopped && skin?.features?.showTrades !== false &&
+            skin?.showTrades !== false && app.RecommendationEligibility?.check?.(league,myRoster,'trade');
+        const trade = useTradePreview({league,roster:myRoster,players:playersData,userId:sleeperUserId,skin,gm,enabled:!!eligibility?.ok});
+        const {result,offers} = trade;
+        const canTrade = !!eligibility?.ok && result?.status !== 'disabled';
+        const {budget,remaining} = app.FaabPolicy?.read(league,myRoster) || {};
+        const wide = size === 'xl' || size === 'xxl';
+        const go = tab => (navigateWidget || setActiveTab)?.(tab);
+        const openTrades = () => go('trades');
+        const openFreeAgency = () => go('fa');
+        const openTeam = rosterId => setActiveTab?.('league-team',{rosterId});
+        const openCard = (pid) => {
+            if (!active(league)) return;
+            if (window.WR && typeof window.WR.openPlayerCard === 'function') window.WR.openPlayerCard(pid, {context:waiverTargets.find(item => same(item.pid,pid))?.handoff});
+            else if (typeof window.openPlayerModal === 'function') window.openPlayerModal(pid);
+        };
+        const review = c => {
+            const context = trade.packageFor(c);
+            if (!context) { trade.reload(); return; }
+            window._wrTradeBuilderTarget = {...context,returnTab:window.S?.activeTab || 'lenses',ts:Date.now()};
+            openTrades();
+            window.dispatchEvent(new CustomEvent('wr:open-trade-builder',{detail:window._wrTradeBuilderTarget}));
+        };
+        const plan = p => {
+            if (!active(league)) return;
+            if (wr.openAcquisition) wr.openAcquisition(p.handoff);
+            else { wr.acquisitionContext = p.handoff; openFreeAgency(); }
+        };
+        if (!rosterState.isUsable) return app.renderRosterDataBlocker?.(rosterState,{
+            title:isChopped ? 'Waiver Pool Radar' : 'Market Radar', compact:size === 'sm' || size === 'md', fill:true,
+            actionLabel:isChopped ? 'Open Free Agency' : 'Open Trades', onAction:isChopped ? openFreeAgency : openTrades,
+        }) || null;
+        if (!usable) return null;
+
+        const waiverStatus = !waivers ? 'Checking waivers…' : waivers.status === 'unavailable' || waivers.status === 'disabled'
+            ? waivers.reason : 'No verified weekly upgrade';
+        const tradeStatus = !result ? 'Checking trades…' : result.status === 'unavailable'
+            ? result.reason : result.participationNotice || (result.candidates?.some(c=>c.conditionalParticipation)
+                ? 'Player availability unconfirmed' : 'No qualifying package');
+        const strategy = gm?.hasStrategy && result?.strategy;
+        function compact(title) {
+            const count = canTrade ? offers.length : waiverTargets.length;
+            const pending = canTrade ? !result : !waivers;
+            const unavailable = canTrade ? result?.status === 'unavailable' : ['unavailable','disabled'].includes(waivers?.status);
+            return <button type="button" className="hq-widget hq-market is-compact" style={style} onClick={canTrade ? openTrades : openFreeAgency}>
+                <span>{title}</span>
+                <strong>{pending ? '…' : unavailable ? '—' : count} {canTrade ? count === 1 ? 'trade idea' : 'trade ideas' : count === 1 ? 'upgrade' : 'upgrades'}</strong>
+                <span>{canTrade ? offers[0]?.partner.name || 'Trade Center' : waiverTargets[0]?.name || 'Waivers'}</span>
+            </button>;
+        }
+        function budgetLine() {
+            if (!finite(remaining) || !(budget>0)) return null;
+            const balances = size === 'xxl' ? rosters.filter(r=>!app.Chopped?.isEliminated?.(r)).map(r=>app.FaabPolicy.read(league,r).remaining) : [];
+            const comparable = balances.length > 1 && balances.every(finite) && balances.includes(remaining);
+            return <div className="hq-market-budget">
+                <div><b>FAAB</b><span>${remaining.toLocaleString()} / ${budget.toLocaleString()}</span></div>
+                <meter min={0} max={budget} value={remaining} aria-label="FAAB remaining" aria-valuetext={'$'+remaining+' of $'+budget}/>
+                {comparable && <div><span>League avg. ${Math.round(balances.reduce((s,n)=>s+n,0)/balances.length).toLocaleString()}</span>
+                    <span>Rank #{1+balances.filter(n=>n>remaining).length} of {balances.length}</span></div>}
+            </div>;
+        }
+        function waiver(p) {
+            const c = p.candidate;
+            return <div key={p.pid} className="hq-market-waiver">
+                <div role="button" tabIndex={0} onClick={() => openCard(p.pid)}
+                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCard(p.pid); } }}
+                    className="hq-market-player">
+                    <b>{label(p.pos)}</b>
+                    <span><strong>{p.name}</strong>{gm?.targetPositions?.has(p.pos) && <em>Target</em>}
+                        <small>{p.dropPid ? 'Drop '+c.outgoing[0].name : 'Open spot'}</small></span>
+                    <span className="hq-widget-gain">{signed(c.weekly.delta)} <small>W{waivers.week}{c.weekly.partial ? ' · partial' : ''}</small></span>
+                </div>
+                <button type="button" aria-label={'Plan waiver for '+p.name} onClick={()=>plan(p)}>Plan</button>
+            </div>;
+        }
+        function packageRow(c) {
+            const delta = c.weekly.delta, score = c.acceptance?.likelihood, theirs = c.partnerWeekly?.delta;
+            const scout = c.partner.scouting;
+            const assets = (items,direction) => <div className="hq-market-assets">
+                <span>{direction}</span>
+                <div>{items.map(a=><button key={a.pid} type="button" onClick={()=>openCard(a.pid)}>{a.name} <small>{label(a.pos)}</small></button>)}</div>
+            </div>;
+            return <article className="hq-market-offer" key={c.id}>
+                <div className="hq-market-teams">
+                    <button type="button" onClick={()=>openTeam(c.partner.rosterId)}>{c.partner.name}</button>
+                    <button type="button" aria-label={'Review trade with '+c.partner.name} onClick={()=>review(c)}>Review trade</button>
+                </div>
+                <div className="hq-market-sides">{assets(c.incoming,'Get')}{assets(c.outgoing,'Send')}</div>
+                <details>
+                    <summary>
+                        <b className={delta>0 ? 'hq-widget-gain' : delta<0 ? 'hq-widget-cost' : ''}>W{result.week} · You {signed(delta)}</b>
+                        {finite(theirs) && <span>Them {signed(theirs)}</span>}
+                        {finite(c.price?.delta) && <span>{signed(c.price.delta)} {c.price.unit}</span>}
+                        {finite(score) && <span>Negotiation {score}/100</span>}
+                    </summary>
+                    {finite(c.price?.give) && finite(c.price?.receive) && <div>Get {c.price.receive.toLocaleString()} · Send {c.price.give.toLocaleString()} {c.price.unit}</div>}
+                    {c.futureFit?.ageDifference > 0 && <div>{c.futureFit.ageDifference} years younger</div>}
+                    {scout?.key && scout.key !== 'NONE' && <div>{scout.label} · {scout.source === 'saved' ? 'Saved' : scout.tradeCount+' completed trades'}</div>}
+                    {(c.cautions || []).map(note=><div className="hq-widget-cost" key={note}>{note}</div>)}
+                </details>
+            </article>;
+        }
+        function more(items,render,unit,limit) {
+            if (!items.length) return null;
+            const rest = items.slice(limit);
+            return <>{items.slice(0,limit).map(render)}
+                {rest.length>0 && <details><summary>{rest.length} more {unit}{rest.length===1?'':'s'}</summary>{rest.map(render)}</details>}
+            </>;
+        }
+        function renderRadar(title,waiverLimit) {
+            if (size === 'sm') return compact(title);
+            const rosterScouting = wide && canTrade && skin?.type !== 'redraft';
+            return <section className={'hq-widget hq-market size-'+size} style={style}>
+                <header>
+                    <strong>{title}</strong>
+                    {canTrade && <button type="button" title="Open Trade Center" onClick={openTrades}>Trades</button>}
+                    <button type="button" title="Open Free Agency" onClick={openFreeAgency}>Waivers</button>
+                </header>
+                <div className="hq-widget-scroll">
+                    <div className={'hq-market-lists'+(canTrade ? ' is-split' : '')}>
+                        {canTrade && <div>
+                            {(strategy || !offers.length) && <div className="hq-market-strategy">
+                                {!offers.length && <span>{tradeStatus}</span>}
+                                {strategy && <span>{strategy.label}{gm.targetPositions?.size>0 && ' · Target '+[...gm.targetPositions].map(label).join(' · ')}</span>}
+                            </div>}
+                            {more(offers,packageRow,'package',size==='xxl' ? 2 : 1)}
+                        </div>}
+                        <div>{more(waiverTargets,waiver,'upgrade',waiverLimit)
+                            || <div className="hq-widget-status">{waiverStatus}</div>}
+                            {budgetLine()}
+                        </div>
+                    </div>
+                    {rosterScouting && <Scouting league={league} roster={myRoster} players={playersData} openTeam={openTeam} size={size}/>}
+                </div>
+            </section>;
+        }
+        function renderChoppedRadar() {
+            return renderRadar('Waiver Pool Radar', {md:3,lg:6,xl:8,xxl:10}[size]);
+        }
+        if (isChopped) return renderChoppedRadar();
+        return renderRadar('Market Radar', {md:1,lg:2,xl:4,xxl:6}[size]);
+    }
+
+    function Scouting({league,roster,players,openTeam,size}) {
+        const app = window.App, lens = app.RosterTradeLens, rosters = league.rosters;
+        if (!same(window.S?.currentLeagueId,leagueId(league)) || !same(app.LI?.sourceLeagueId,leagueId(league))
+            || !app.LI_LOADED || !Array.isArray(window.S?.rosters)
+            || lens.contextFor({league,roster,rosters}).revision !== lens.contextFor({league,roster,rosters:window.S.rosters}).revision) return null;
+        const all = window.assessAllTeamsFromGlobal?.() || [];
+        const mine = all.find(t=>same(t.rosterId,roster.roster_id));
+        if (!mine) return null;
+        const teams = all.filter(t=>t!==mine);
+        const matrix = (mine.needs || []).map(n=>n.pos || n).map(pos=>({
+            pos, owners:teams.filter(t=>t.strengths?.some(s=>(s.pos || s)===pos)),
+        }));
+        const values = size === 'xxl' && app.PlayerValue?.valueMap?.();
+        const cores = values ? teams.filter(t=>t.window==='CONTENDING').map(t=>{
+            let total=0, weighted=0;
+            rosters.find(r=>same(r.roster_id,t.rosterId))?.players?.forEach(pid=>{
+                const price=values[pid], age=players?.[pid]?.age;
+                if (price>0 && finite(age)) { total+=price; weighted+=price*age; }
+            });
+            return {team:t,age:total ? weighted/total : null};
+        }).filter(r=>r.age).sort((a,b)=>b.age-a.age).slice(0,3) : [];
+        const rebuilders = size==='xxl' ? teams.filter(t=>t.window==='REBUILDING' && finite(t.picksAssessment?.totalPicks))
+            .sort((a,b)=>b.picksAssessment.totalPicks-a.picksAssessment.totalPicks).slice(0,3) : [];
+        if (!matrix.length && !cores.length && !rebuilders.length) return null;
+        const teamButton = t => <button key={t.rosterId} type="button" onClick={()=>openTeam(t.rosterId)}>{t.teamName || t.ownerName || 'Team '+t.rosterId}</button>;
+        return <details className="hq-market-scout" open={size==='xxl'}>
+            <summary>Team scouting</summary>
+            <div className="hq-market-matrix">
+                {matrix.length>0 && <div><b>Surplus by need</b>
+                    {matrix.map(({pos,owners})=><div key={pos}><b>{label(pos)}</b><span>{owners.length ? owners.map(teamButton) : 'None'}</span></div>)}
+                </div>}
+                {cores.length>0 && <div><b>Contenders · value-weighted age</b>
+                    {cores.map(({team,age})=><div key={team.rosterId}>{teamButton(team)}<span>{age.toFixed(1)}</span></div>)}
+                </div>}
+                {rebuilders.length>0 && <div><b>Rebuilders · draft picks</b>
+                    {rebuilders.map(t=><div key={t.rosterId}>{teamButton(t)}<span>{t.picksAssessment.totalPicks}</span></div>)}
+                </div>}
+            </div>
+        </details>;
+    }
     window.MarketRadarWidget = MarketRadarWidget;
 })();
