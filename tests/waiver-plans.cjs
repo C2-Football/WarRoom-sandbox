@@ -28,12 +28,23 @@ button(targetRow,'Edit plan').props.onClick();assert.equal(ctx.plannedBid,'9');a
 ctx.plannedBid='12';tree=ctx.renderAcquisitionPlan();button(tree,'Update claim plan').props.onClick();assert.equal(store.get(league,'add-a').bid,12);assert.equal(store.list(league).length,2);assert.equal(notebookWrites,0,'Editing a plan does not append duplicate notebook prose or modify watches');
 ctx.plannedBid='80';tree=ctx.renderAcquisitionPlan();button(tree,'Update claim plan').props.onClick();assert.match(ctx.missionNotice,/remaining budget/);assert.equal(store.get(league,'add-a').bid,12);
 ctx.claimPlans=store.list(league);tree=ctx.renderMissionClaims();const row=walk(tree).find(n=>n.props.className==='mc-claim-row'&&text(n).includes('Target A'));button(row,'Remove').props.onClick();assert.equal(store.get(league,'add-a'),null);assert.equal(ctx.acquisitionContext,null);
-// The real acquisition event effect hydrates saved bid/drop, even when the incoming
-// recommendation suggests a different drop. It does not erase edits on tab changes.
+// A saved bid survives a new recommendation. Its obsolete drop does not.
+ctx.claimData={current:ctx};
 store.save(league,{pid:'add-a',dropPid:'drop-b',bid:17});
 let receive;Object.assign(ctx,{onViewChange(){},useEffect:fn=>fn(),claimScope:store.scope(league),initialView:null,setFaSearch(){},setRookieOnly(){},setRookieTeamFilter(){},setRookieCollegeFilter(){},setRookieSlotFilter(){}});
 window.acquisitionContext={pid:'add-a',dropPid:'drop-a',leagueId:'league-a'};window.WR.acquisitionContext=window.acquisitionContext;window.addEventListener=(name,fn)=>{if(name==='wr:acquisition-context')receive=fn;};window.removeEventListener=()=>{};
-let hook;babel.packages.traverse.default(ast,{CallExpression(p){if(p.node.callee.name==='useEffect'&&source.slice(p.node.start,p.node.end).includes("window.addEventListener('wr:acquisition-context'"))hook=source.slice(p.node.start,p.node.end)}});vm.runInContext(hook,ctx);assert.equal(ctx.plannedBid,'17');assert.equal(ctx.acquisitionContext.dropPid,'drop-b');assert(receive);
+let hook;babel.packages.traverse.default(ast,{CallExpression(p){if(p.node.callee.name==='useEffect'&&source.slice(p.node.start,p.node.end).includes("window.addEventListener('wr:acquisition-context'"))hook=source.slice(p.node.start,p.node.end)}});vm.runInContext(hook,ctx);assert.equal(ctx.plannedBid,'17');assert.equal(ctx.acquisitionContext.dropPid,'drop-a');assert(receive);
+assert.equal(ctx.acquisitionContext.reviewSavedDrop,true);
+assert.equal(store.get(league,'add-a').dropPid,'drop-b');
+for (const dropPid of [null, 'drop-a','drop-b']) {
+    receive({detail:{leagueId:'league-a',pid:'add-a',dropPid,reason:'New season evidence',source:'mission-waiver-board'}});
+    assert.equal(ctx.acquisitionContext.dropPid,dropPid);
+    assert.equal(ctx.acquisitionContext.reason,'New season evidence');
+    assert.equal(ctx.acquisitionContext.reviewSavedDrop,dropPid!=='drop-b');
+    assert.equal(ctx.plannedBid,'17');
+}
+receive({detail:{...store.get(league,'add-a'),leagueId:'league-a',dropSource:'saved'}});
+assert.equal(ctx.acquisitionContext.dropPid,'drop-b');
 // Phone planning keeps its budget and primary save above optional bid history.
 Object.assign(ctx,{_faPhone:true,isPro:true,FaabCommandCard:()=>null});
 tree=ctx.renderAcquisitionPlan();

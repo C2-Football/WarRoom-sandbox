@@ -86,9 +86,10 @@
         const conflict = plan => !!plan?.dropPid && (replacementConflict(add, players?.[plan.dropPid])
             || dropRestriction(plan.dropPid,roster,league));
         if (request.dropSource === 'edited' || request.dropSource === 'saved') return request;
-        if (saved && !conflict(saved)) return { ...request, ...saved, leagueId:request.leagueId, dropSource:'saved' };
         const current = conflict(request) ? { ...request, dropPid:null, reason:'' } : request;
-        return saved ? { ...current, bid:saved.bid, reviewSavedDrop:true } : current;
+        if (!saved) return current;
+        const changed = String(saved.dropPid || '') !== String(current.dropPid || '');
+        return { ...current, bid:saved.bid, reviewSavedDrop:changed };
     }
     const WaiverDropPolicy = Object.freeze({ positionOf, replacementConflict, taggedReplacement, planFor, dropRestriction });
 

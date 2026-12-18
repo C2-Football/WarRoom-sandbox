@@ -40,3 +40,16 @@ assert.equal(c.matchWaiverRecommendations([forged],[stream]).length,0);
 assert.equal(c.matchWaiverRecommendations([{...forged,dropPid:'oldK'}],[stream])[0].reason,stream.fit.label,'Unstructured text cannot replace the selected kicker drop');
 assert.equal(c.matchWaiverRecommendations([{name:stream.name,reason:'Drop a QB'}],[stream,{...stream,pid:'another'}]).length,0,'Ambiguous names are never silently reassigned');
 assert.equal(c.matchWaiverRecommendations([{name:stream.name,pid:'other',reason:'Upgrade'}],[stream]).length,0);
+
+const here = {league_id:'active',settings:{type:2}};
+window._wrGmStrategy = {leagueId:'foreign',faFilters:{excludePositions:['K']}};
+assert.equal(c.getGmFaFilters(here).excludePositions.length,0);
+window.WR.GmMode = {effects:id=>({faFilters:id==='active'?null:{excludePositions:['WR']}})};
+assert.equal(c.getGmFaFilters(here).excludePositions.length,0);
+assert.equal(c.getGmFaFilters({league_id:'another'}).excludePositions.join(','),'WR');
+window.App.LI._projectedYear = 2029;
+window.App.PlayerValue.quote = () => ({value:3000});
+for (const type of ['keeper','dynasty']) assert.equal(c.waiverValue('stafford',here,{type}),null);
+assert.equal(c.waiverValue('stafford',here,{type:'redraft'}),3000,'An unrelated future year does not block season-only values');
+delete window.App.LI._projectedYear;
+assert.equal(c.waiverValue('stafford',here,{type:'keeper'}),3000);

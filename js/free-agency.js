@@ -195,10 +195,14 @@
         const leagueId = currentLeague?.league_id || currentLeague?.id;
         let strat = null;
         try {
-            strat = (typeof localStorage !== 'undefined' && localStorage.getItem('dhq_gm_strategy_v1') ? window.GMStrategy?.getStrategy?.(leagueId) : null)
-                || window.App?.WrStorage?.get?.(window.App?.WR_KEYS?.GM_STRATEGY?.(leagueId))
-                || window._wrGmStrategy
-                || null;
+            if (window.WR?.GmMode?.effects) strat = window.WR.GmMode.effects(leagueId);
+            else {
+                const scoped = value => value && (value.leagueId == null || String(value.leagueId) === String(leagueId)) ? value : null;
+                const key = window.App?.WR_KEYS?.GM_STRATEGY?.(leagueId);
+                strat = scoped(window.GMStrategy?.getStrategy?.(leagueId))
+                    || (key && scoped(window.App?.WrStorage?.get?.(key)))
+                    || scoped(window._wrGmStrategy);
+            }
         } catch (_) {}
         const f = (strat && strat.faFilters) || {};
         const excludePositions = (Array.isArray(f.excludePositions) ? f.excludePositions : [])
@@ -297,6 +301,8 @@
     function waiverValue(pid, league, skin) {
         const PV=window.App?.PlayerValue;
         const type=window.App?.LeagueSkin?.build?.({league})?.type || skin?.type || ({0:'redraft',1:'keeper',2:'dynasty',3:'chopped'})[league?.settings?.type];
+        // Trade and future-year scenarios never price a current waiver move.
+        if ((!type || type === 'keeper' || type === 'dynasty') && window.App?.LI?._projectedYear) return null;
         if (PV?.quote) return PV.quote(pid, {league,skin:{type}}).value;
         if (type === 'keeper') return PV?.getKeeperValue?.(pid,{league,skin:{type}}) ?? null;
         if (['redraft','chopped','best_ball','dfs'].includes(type)) return PV?.getSeasonValue ? PV.getSeasonValue(pid) : PV?.getValue?.(pid,{skin:skin || {type}}) ?? null;
@@ -843,12 +849,17 @@
         }, [_faPhone, metricPreference?.selected.join('|'), faSort.key]);
         const [faSelectedPid, setFaSelectedPid] = useState(null);
         const [faSearch, setFaSearch] = useState('');
+        // Look up live roster data on the next event without replaying the
+        // acquisition and wiping an in-progress bid on every league refresh.
+        const claimData = React.useRef(null);
+        claimData.current = { playersData, myRoster, currentLeague };
         useEffect(() => {
             const receive = event => {
                 const next = window.WR?.PlayerNotebook?.contextFor(event?.detail || window.WR?.acquisitionContext, acquisitionLeagueId);
                 if (!next) { if (!event) setAcquisitionContext(null); return; }
-                const saved = next.pid ? window.WR?.WaiverPlans?.get(currentLeague, next.pid) : null;
-                const draft = window.App.WaiverDropPolicy.planFor(next, saved, playersData, myRoster, currentLeague);
+                const latest = claimData.current;
+                const saved = next.pid ? window.WR?.WaiverPlans?.get(latest.currentLeague, next.pid) : null;
+                const draft = window.App.WaiverDropPolicy.planFor(next, saved, latest.playersData, latest.myRoster, latest.currentLeague);
                 setAcquisitionContext(draft);
                 setPlannedBid(saved?.bid == null ? '' : String(saved.bid));
                 setMissionNotice(draft.reviewSavedDrop ? 'Review the drop before updating your saved plan.' : '');
