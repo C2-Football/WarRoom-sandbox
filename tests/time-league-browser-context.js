@@ -211,6 +211,8 @@ test('A conversation opens a new trade only for that seat, week and partner and 
     assert.equal(conversation.props.threadRequest.teamId, 't2');
     conversation.props.onNavigate('trades');
     assert.equal(component(draw(), 'Team').props.tradeRequest, null);
+    component(draw(),'Team').props.onNavigate('messages');
+    assert.equal(component(draw(),'Rivals').props.threadRequest,null,'Normal navigation must not reopen an earlier requested chat');
     const closed = mount({ ...sample, weekStage: 'lineup' }, 'messages');
     component(closed(), 'Rivals').props.onPropose('t2');
     assert(component(closed(), 'Rivals'));

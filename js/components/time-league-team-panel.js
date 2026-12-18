@@ -1057,9 +1057,12 @@
         const handledTradeRequest = React.useRef('');
         const [originalTerms, setOriginalTerms] = useState(null);
         const summaryRef = React.useRef(null);
-        const requestedTrade = requestOwned && tradeRequest.tradeId
-            ? league.trades.find(trade => trade.tradeId === tradeRequest.tradeId && [trade.fromTeamId, trade.toTeamId].includes(team.teamId)) : null;
-        const tradeRequestKey = requestedTrade ? JSON.stringify([league.leagueId, team.teamId, requestedTrade.tradeId, tradeRequest.requestId]) : '';
+        const [sent, setSent] = useState(null);
+        const justSent = sent?.leagueId === league.leagueId && sent.teamId === team.teamId
+            && sent.requestId === tradeRequest?.requestId && sent.week === league.currentWeek ? sent.tradeId : '';
+        const requestedId = justSent || (requestOwned && tradeRequest.tradeId);
+        const requestedTrade = requestedId && league.trades.find(trade => trade.tradeId === requestedId && [trade.fromTeamId, trade.toTeamId].includes(team.teamId));
+        const tradeRequestKey = requestedTrade ? JSON.stringify([league.leagueId, team.teamId, requestedId, tradeRequest?.requestId]) : '';
         React.useEffect(() => {
             if (!requestedTrade || handledTradeRequest.current === tradeRequestKey) return;
             const nextView = requestedTrade.status === 'pending' ? 'inbox' : 'history';
@@ -1067,7 +1070,10 @@
             const row = requestedTradeRef.current;
             if (!row) return;
             handledTradeRequest.current = tradeRequestKey;
-            const focus = () => { row.focus?.({ preventScroll: true }); row.scrollIntoView?.({ block: 'center', behavior: 'auto' }); };
+            const focus = () => {
+                row.focus?.({ preventScroll: true });
+                row.scrollIntoView?.({ block: row.offsetHeight > window.innerHeight * .5 ? 'start' : 'center', behavior: 'instant' });
+            };
             if (typeof window.requestAnimationFrame !== 'function') { focus(); return; }
             let second;
             const first = window.requestAnimationFrame(() => { second = window.requestAnimationFrame(focus); });
@@ -1118,6 +1124,7 @@
         const acceptanceProblem = balanced ? Engine.tradeProblem(league, offer) : null;
         const aiPreview = counterparty?.manager === 'ai' && balanced && typeof AI.previewTrade === 'function' ? AI.previewTrade(league, offer, cards, tradeData) : null;
         const acceptancePercent = aiPreview && [0, 100].includes(aiPreview.percent) ? aiPreview.percent : null;
+        const impact = balanced && comparable && !acceptanceProblem && AI.tradeImpact?.(league, offer, cards, tradeData);
         const counter = deskOpen && !onlineMeta && comparable && acceptancePercent === 0 && AI.counterOffer?.(league, offer, cards, tradeData);
         const canUndo = originalTerms && originalTerms.league === league && originalTerms.offer.toTeamId === counterpartyId;
         const focusSummary = () => {
@@ -1181,7 +1188,11 @@
                 const next = Engine.proposeTrade(league, { ...offer, note }, nowIso());
                 if (next === league) { setMessage('This offer cannot be submitted. Check that both teams still own their selected players.'); return; }
                 const saved = await apply(next, { type: 'trade', teamId: team.teamId, toTeamId: counterparty.teamId, giveEntryIds: give, receiveEntryIds: receive, note });
-                if (saved) { setOriginalTerms(null); setGiveIds([]); setReceiveIds([]); setNote(''); setReceiptId(''); setMessage('Offer sent.'); setDeskView('inbox'); }
+                if (saved) {
+                    setSent({ tradeId: next.trades.at(-1).tradeId, leagueId: league.leagueId, teamId: team.teamId,
+                        week: league.currentWeek, requestId: tradeRequest?.requestId });
+                    setOriginalTerms(null); setGiveIds([]); setReceiveIds([]); setNote(''); setReceiptId(''); setDeskView('inbox');
+                }
                 else setMessage('Offer was not saved. Your selections are still here to try again.');
             } catch (_error) { setMessage('Offer could not be saved. Please try again.'); }
             finally { tradeBusy.current = false; setSending(false); }
@@ -1206,6 +1217,12 @@
             : (perGame ? 'Season averages' : 'Archived season totals') + ' use reference scoring, which can differ from your league.';
         const hasSelections = give.length > 0 || receive.length > 0;
         const counts = `${give.length} for ${receive.length}`;
+        const starterDelta = (mine, rival) => h('div', { className: 'tl-starter-change' }, 'Est. starter pts/game',
+            h('b', { className: 'tabular' }, h('span', { className:mine < 0 ? 'is-cost' : '' }, 'You ' + signed(mine)),
+                ' · ', h('span', { className:rival < 0 ? 'is-cost' : '' }, 'Rival ' + signed(rival))));
+        const starterName = (side, label) => h('div', { key:label, className:'tl-impact-team' },
+            h('strong', null, label), side.in.length || side.out.length ? h('span', null,
+                [side.out.join(', ') || 'Open', side.in.join(', ') || 'Open'].join(' → ')) : h('span', null, 'No change'));
         const assessment = hasSelections && h('section', { className: 'tl-trade-brief', tabIndex: -1, ref: summaryRef,
             'aria-label': 'Trade summary', 'aria-live': 'polite', 'aria-atomic': true },
             balanced && h('div', { className: 'tl-trade-brief-metrics' },
@@ -1214,6 +1231,10 @@
                 h('div', { className: `tl-trade-point-delta${pointDelta > 0 ? ' is-positive' : pointDelta < 0 ? ' is-negative' : ''}` },
                     h('small', null, 'To your side'), h('strong', { className: 'tabular' }, deltaLabel),
                     h('span', null, concealed ? 'est. pts/game' : perGame ? 'ref. pts/game' : 'reference pts'))),
+            impact && h('details', { className:'tl-trade-impact' },
+                h('summary', null, starterDelta(impact.owner.gain, impact.rival.gain)),
+                starterName(impact.owner, 'You'), starterName(impact.rival, 'Rival'),
+                h('small', null, impact.basis)),
             !balanced && h('div', { className:'tl-trade-incomplete' }, h('strong', null, counts),
                 h('span', null, give.length > receive.length ? `Select ${give.length - receive.length} more to receive` : `Select ${receive.length - give.length} more to send`)),
             acceptanceProblem ? h('p', { className: 'tl-acq-problem' }, `Cannot accept this package with the current rosters. ${acceptanceProblem} You can still propose it. Both rosters are checked again after waivers.`)
@@ -1225,8 +1246,7 @@
                 h('strong', null, counterparty.name + ' counters'),
                 h('div', null, 'Send ', h('b', null, names(counter.terms.giveEntryIds))),
                 h('div', null, 'Get ', h('b', null, names(counter.terms.receiveEntryIds))),
-                h('div', { className: 'tl-starter-change' }, 'Est. starter pts/game', h('b', { className: 'tabular' },
-                    `You ${signed(counter.gain)} · Rival ${signed(counter.rivalGain)}`)),
+                starterDelta(counter.gain, counter.rivalGain),
                 h('button', { type:'button', className:'tl-btn', disabled:sending, onClick:() => review(counter.terms) }, 'Review counter')),
             canUndo && h('button', { type: 'button', className:'tl-btn tl-counter-undo', disabled:sending, onClick:() => review(originalTerms.offer) }, 'Undo counter'));
         const side = (label, owner, ids, onToggle) => {
@@ -1308,7 +1328,8 @@
                         return h('div', { key: trade.tradeId, 'data-trade-id': trade.tradeId, tabIndex: -1, ref: requestedTrade?.tradeId === trade.tradeId ? requestedTradeRef : null, style: { padding: '10px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' } },
                             h('header', { className: 'tl-offer-title' },
                                 h('strong', null, (incoming ? 'From ' : 'To ') + (incoming ? from?.name ?? trade.fromTeamId : to?.name ?? trade.toTeamId)),
-                                h('time', null, 'Week ' + trade.week)),
+                                h('time', { role: trade.tradeId === justSent ? 'status' : undefined },
+                                    (trade.tradeId === justSent ? 'Sent · Week ' : 'Week ') + trade.week)),
                             h('dl', { className: 'tl-offer-terms' },
                                 h('dt', null, 'You get'), h('dd', null, names(incoming ? trade.giveEntryIds : trade.receiveEntryIds)),
                                 h('dt', null, 'You send'), h('dd', null, names(incoming ? trade.receiveEntryIds : trade.giveEntryIds))),

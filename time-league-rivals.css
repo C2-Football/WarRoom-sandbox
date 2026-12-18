@@ -165,3 +165,13 @@
 .tl-play .tl-typing-dots i { width: 6px; height: 6px; border-radius: 50%; background: #bdd0e3; animation: tl-typing-dot 1s ease-in-out infinite; }
 @keyframes tl-typing-dot { 0%, 60%, 100% { opacity: .45; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
 @media (prefers-reduced-motion: reduce) { .tl-play .tl-typing-dots i { animation: none; opacity: .8; } }
+/* Owner names and proposed players are arbitrary, including unbroken text. */
+.tl-root.tl-play .tl-chat-back { scroll-margin-block:64px; }
+.tl-root.tl-play .tl-chat-trade-list { grid-template-columns:minmax(0,1fr); }
+.tl-root.tl-play :is(.tl-chat-trades, .tl-chat-proposal, .tl-chat-proposal header > *, .tl-chat-proposal dl > *, .tl-chat-typing, .tl-chat-typing small) {
+  min-width:0;
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.tl-root.tl-play .tl-typing-dots { flex:none; }

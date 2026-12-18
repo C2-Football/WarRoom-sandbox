@@ -48,6 +48,14 @@ for (const persona of E.AI_PERSONA_IDS) for (const level of ['rookie', 'veteran'
     assert.deepEqual(counter.terms.receiveEntryIds, ['Hands']);
     assert.equal(E.tradeProblem(state, counter.terms), null);
     assert.equal(AI.previewTrade(state, counter.terms, trades).percent, 100);
+    const impact = AI.tradeImpact(state, counter.terms, trades);
+    assert.equal(impact.owner.gain, counter.gain);
+    assert.equal(impact.rival.gain, counter.rivalGain);
+    const sentAce = counter.terms.giveEntryIds[0] === 'Ace';
+    assert.deepEqual(impact.owner.in, sentAce ? ['Passer','Hands'] : ['Hands']);
+    assert.deepEqual(impact.owner.out, sentAce ? ['Ace','Thin'] : ['Thin']);
+    assert.equal(AI.tradeImpact(state, counter.terms, trades, {throughWeek:0}), null);
+    assert.equal(AI.tradeImpact({...state, seasonsRevealed:false}, counter.terms, trades), null);
     assert.deepEqual(AI.counterOffer(JSON.parse(freeze), weak, trades), counter);
     assert.equal(JSON.stringify(state), freeze);
     for (const [offer, expected] of [[counter.terms, 'accepted'], [weak, 'rejected']]) {

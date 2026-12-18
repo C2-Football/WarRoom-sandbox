@@ -1082,6 +1082,7 @@
         const [tab, setTab] = useState('home');
         const navigateTab = useCallback(nextTab => {
             if (nextTab !== 'trades') setTradeRequest(null);
+            if (nextTab !== 'messages') setMailThread(null);
             setTab(nextTab === 'standings' ? 'home' : nextTab);
             window.requestAnimationFrame(() => document.querySelector('.tl-root')?.scrollIntoView({ block: 'start', behavior: 'auto' }));
         }, []);

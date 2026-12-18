@@ -755,6 +755,51 @@
                 : [...bases].join(' + ') + ' · Roster fit and trade value' };
     }
 
+    // A roster-wide change can have the opposite sign to the sum of the
+    // traded players. Keep both sides on one public per-game scoring basis.
+    function tradeImpact(state, offer, cards, data = {}) {
+        const E = App.TimeLeagueEngine;
+        if (!modern(state) || !state.seasonsRevealed || state.phase !== 'season' || data.throughWeek != null
+            || !offer?.giveEntryIds?.length || offer.giveEntryIds.length !== offer.receiveEntryIds?.length
+            || E.tradeProblem(state, offer)) return null;
+        const from = state.teams.find(team => team.teamId === offer.fromTeamId);
+        const to = state.teams.find(team => team.teamId === offer.toTeamId);
+        if (!from || !to || from === to) return null;
+        cards = E.cardsFor(state, cards);
+        const prices = new Map(), bases = new Set();
+        const read = entry => {
+            if (!prices.has(entry.entryId)) prices.set(entry.entryId, tradeRead(state, entry, cards, data));
+            return prices.get(entry.entryId);
+        };
+        const price = entry => read(entry).average ?? 0;
+        const selected = (roster, ids) => roster.filter(entry => ids.includes(entry.entryId));
+        const mine = selected(from.roster, offer.giveEntryIds);
+        const theirs = selected(to.roster, offer.receiveEntryIds);
+        if (mine.length !== offer.giveEntryIds.length || theirs.length !== offer.receiveEntryIds.length) return null;
+        const side = (roster, outgoing, incoming) => {
+            const after = [...roster.filter(entry => !outgoing.includes(entry)), ...incoming.map(entry => incomingPlayer(state, entry))];
+            const beforePlan = tradeLineup(roster, state.settings, price);
+            const afterPlan = tradeLineup(after, state.settings, price);
+            if (!beforePlan.legal || !afterPlan.legal || !pricedLineup(roster, beforePlan, read) || !pricedLineup(after, afterPlan, read)) return null;
+            for (const [pool, plan] of [[roster, beforePlan], [after, afterPlan]]) {
+                for (const entry of pool) if (!plan.reserveSlots.has(entry.entryId)) bases.add(read(entry).basis);
+            }
+            const change = (pool, a, b) => pool.filter(entry => a.starterSlots.has(entry.entryId) && !b.starterSlots.has(entry.entryId)).map(entry => entry.name);
+            return {
+                gain: Math.round((afterPlan.starters - beforePlan.starters) * 100) / 100,
+                in: change(after, afterPlan, beforePlan),
+                out: change(roster, beforePlan, afterPlan),
+            };
+        };
+        for (const entry of [...mine, ...theirs]) {
+            if (read(entry).average == null) return null;
+            bases.add(read(entry).basis);
+        }
+        const owner = side(from.roster, mine, theirs), rival = side(to.roster, theirs, mine);
+        if (!owner || !rival || bases.size !== 1 || bases.has('Mixed scoring')) return null;
+        return { owner, rival, basis: [...bases][0] };
+    }
+
     // A one-for-one counter is an editable quote, never a submitted offer.
     // Change just one player, preferring the owner's original target. Protect
     // both starting lineups and price the reply with the recipient's own rule.
@@ -1008,7 +1053,7 @@
 
     const api = {
         AI_PERSONAS, AI_DIFFICULTY_LABELS, entryValueFromCard, aiDraftChoice, aiAuctionStep, auctionTell, aiPrepareWeek, aiSubmitWaiverClaims,
-        aiRespondToTrades, aiGenerateTrades, strategyFor, adaptivePersona, tradeRead, previewTrade, counterOffer,
+        aiRespondToTrades, aiGenerateTrades, strategyFor, adaptivePersona, tradeRead, previewTrade, tradeImpact, counterOffer,
     };
     App.TimeLeagueAI = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -132,7 +132,12 @@
             setSelection({ key: storageKey, teamId: thread.team.teamId });
             setError(null);
             markRead(thread.messages.filter(message => message.toTeamId === teamId).map(message => message.id));
-            if (trigger) window.requestAnimationFrame?.(() => openerRef.current?.focus?.({ preventScroll: true }));
+            if (trigger) window.requestAnimationFrame?.(() => {
+                const back = openerRef.current;
+                if (!back || !back.getClientRects?.().length) return;
+                back.focus?.({ preventScroll: true });
+                back.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+            });
         };
         React.useEffect(() => {
             if (compact || threadRequest?.key !== storageKey) return;

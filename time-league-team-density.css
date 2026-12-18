@@ -60,7 +60,14 @@
 .tl-root.tl-play .tl-trade-value-grade strong { color:var(--gold); }
 .tl-root.tl-play .tl-trade-point-delta.is-positive strong { color:var(--mint); }
 .tl-root.tl-play .tl-trade-point-delta.is-negative strong { color:var(--warn); }
-.tl-root.tl-play .tl-trade-records [data-trade-id] { scroll-margin-block:120px; }
+.tl-root.tl-play .tl-trade-records [data-trade-id] { scroll-margin-block:clamp(58px,14dvh,120px); }
+.tl-root.tl-play .tl-trade-desk :is(.tl-offer-title, .tl-offer-title strong, .tl-trade-offer-reason, .tl-offer-terms dd, .tl-trade-records, [data-trade-id], .tl-feedrow > div, .tl-trade-receipt, .tl-trade-receipt > *, .tl-trade-gm) {
+  min-width:0;
+  max-width:100%;
+  overflow-wrap:anywhere;
+  white-space:normal;
+}
+.tl-root.tl-play .tl-offer-title time[role=status] { color:var(--mint); }
 .tl-root.tl-play .tl-trade-records [data-trade-id]:focus { outline:2px solid var(--mint); outline-offset:3px; }
 .tl-root.tl-play .tl-trade-decision-rail { display:grid; gap:12px; min-width:0; }
 .tl-root.tl-play .tl-trade-decision-rail .tl-trade-brief { margin:0; border:1px solid var(--border); border-radius:12px; background:var(--slate); }
@@ -534,3 +541,12 @@
     .tl-root.tl-play .tl-trade-desk .tl-trade-package-player small { grid-row:2; }
     .tl-root.tl-play .tl-trade-desk .tl-trade-package-player > span:last-child { grid-column:2; grid-row:1/3; }
 }
+.tl-root.tl-play .tl-trade-impact { margin-top:6px; font-size:14px; color:var(--text-secondary); }
+.tl-root.tl-play .tl-trade-impact summary { display:flex; align-items:center; gap:8px; min-height:44px; cursor:pointer; }
+.tl-root.tl-play .tl-trade-impact summary::-webkit-details-marker { display:none; }
+.tl-root.tl-play .tl-trade-impact summary::after { content:''; border:solid currentColor; border-width:0 2px 2px 0; width:6px; height:6px; transform:rotate(45deg); flex:none; }
+.tl-root.tl-play .tl-trade-impact[open] summary::after { transform:rotate(225deg); }
+.tl-root.tl-play .tl-trade-impact .tl-starter-change { flex:1; }
+.tl-root.tl-play .tl-starter-change .is-cost { color:#ffb19f; }
+.tl-root.tl-play .tl-impact-team { display:grid; grid-template-columns:3.2em 1fr; gap:8px; margin-block:4px; overflow-wrap:anywhere; }
+.tl-root.tl-play .tl-trade-impact small { font-size:13px; }

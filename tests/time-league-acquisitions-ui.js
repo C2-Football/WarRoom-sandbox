@@ -396,6 +396,8 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         assert(region(tree, 'Select Ace').props.checked && !region(tree, 'Select Thin').props.checked);
         assert.equal(region(tree, 'Trade offer note').props.value, 'Keep this note');
         assert(text(region(tree, 'Rival response to current terms')).includes('Would accept now'));
+        const impact = walk(tree).find(node => node.props?.className === 'tl-trade-impact');
+        assert(text(impact).includes('Est. starter pts/game') && text(impact).includes('Hands'), 'Reviewed changes show the two lineups separately from the price grade');
         button(tree, 'Undo counter').props.onClick(); tree = render('trades');
         assert(region(tree, 'Select Thin').props.checked && !region(tree, 'Select Ace').props.checked);
         button(tree, 'Review counter').props.onClick(); tree = render('trades');
