@@ -775,7 +775,7 @@ window.App.PlayerValue = (function () {
         const ceiling = ROS_SCALE_CEILING;
         const scale = maxVor > 0 ? ceiling / maxVor : 1;
         for (const pid in vor) values[pid] = Math.min(10000, Math.round(vor[pid] * scale));
-        const result = { season: String(league.season || ''), configurationKey: leagueKey(league), calculatedAt: Date.now(), fetchedAt: ctx.fetchedAt ?? null, providerAsOf: ctx.providerAsOf ?? null, sourceFreshness: window.Sleeper?.seasonFreshness?.(league.season) || null, marketFetchedAt: _rosMarket.fetchedAt ?? null, horizon, availability, healthyPoints, leagueId, week, remainingWeeks, points, values, scale, bestDHQ: ceiling, maxVor, replacementPerWk, marketBasis, marketIdentity: ctx.marketIdentity || 'none', marketApplied: marketBasis ? (marketBasis.cbsApplied || marketBasis.fantasyCalcAvailable) : !!market };
+        const result = { season: String(league.season || ''), configurationKey: leagueKey(league), calculatedAt: Date.now(), fetchedAt: ctx.fetchedAt ?? null, providerAsOf: ctx.providerAsOf ?? null, sourceFreshness: window.Sleeper?.seasonFreshness?.(league.season) || null, marketFetchedAt: _rosMarket.fetchedAt ?? null, horizon, availability, healthyPoints, perWeek:perWkByPid, leagueId, week, remainingWeeks, points, values, scale, bestDHQ: ceiling, maxVor, replacementPerWk, marketBasis, marketIdentity: ctx.marketIdentity || 'none', marketApplied: marketBasis ? (marketBasis.cbsApplied || marketBasis.fantasyCalcAvailable) : !!market };
         // Side-channel only: failure or absence of the ledger never changes ROS.
         if (ctx._captureForecast && window.App?.ForecastLedger?.capture) {
             try {

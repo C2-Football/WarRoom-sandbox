@@ -318,12 +318,63 @@
         };
     }
 
+    // Fixed rosters, many one-for-one alternatives. For each release and
+    // eligibility set solve two cases with the same starter matcher: without
+    // the new player and with that player included. In the second case the
+    // best remaining assignment is independent of the newcomer's point total.
+    // A real point value is substituted only after matching. Ties keep the
+    // incumbent. Multi-asset packages still use the full optimizer.
+    function lineupComparisons(players, positions, allowPartial = false) {
+        const score = p => p.pts;
+        const pool = [], unknown = new Set(), cache = new Map();
+        for (const row of players) {
+            if (row.available === false) continue;
+            if (!Number.isFinite(row.pts)) {
+                if (!allowPartial) continue;
+                unknown.add(String(row.pid));
+                pool.push({ ...row, pts:-Number.MAX_SAFE_INTEGER });
+            } else pool.push(row);
+        }
+        const summarize = (available, force) => {
+            const match = optimalLineupWeekly(available, positions);
+            const starters = match.starters.filter(s => s.pid !== force);
+            const pids = starters.map(s => s.pid);
+            const unscored = pids.filter(pid => unknown.has(pid)).sort();
+            const total = starters.reduce((sum, row) => unknown.has(row.pid) ? sum : sum + score(row), 0);
+            return { count:pids.length, total, pids, unscored, forced:force != null && match.used.has(force) };
+        };
+        const before = summarize(pool);
+        const keys = row => [normSlot(row.position || row.pos), ...(row.fantasy_positions || []).map(normSlot)].join('/');
+        function after(dropPid, incoming) {
+            const key = dropPid == null ? '' : String(dropPid);
+            if (!cache.has(key)) {
+                const rest = key ? pool.filter(row => String(row.pid) !== key) : pool;
+                cache.set(key, { rest, hold:rest.length === pool.length ? before : summarize(rest), forced:new Map() });
+            }
+            const {rest, hold, forced} = cache.get(key);
+            if (!incoming || incoming.available === false || !Number.isFinite(incoming.pts)) return hold;
+            const role = keys(incoming);
+            if (!forced.has(role)) {
+                const probe = { ...incoming, pts:Number.MAX_SAFE_INTEGER };
+                forced.set(role, summarize([...rest,probe],String(probe.pid)));
+            }
+            const start = forced.get(role);
+            if (!start.forced) return hold;
+            const total = start.total + incoming.pts;
+            const count = start.count + 1;
+            if (count < hold.count || count === hold.count && (start.unscored.length > hold.unscored.length
+                || (start.unscored.length === hold.unscored.length && total <= hold.total + 1e-8))) return hold;
+            return { count, total, pids:[...start.pids, String(incoming.pid)], unscored:start.unscored };
+        }
+        return { before, after };
+    }
+
     const StartSit = {
         FLEX_ALLOWED, BASE_POSITIONS, DEFAULT_VARIANCE, LEAGUE_AVG_IMPLIED,
         normSlot, slotEligibility, eligiblePlayer, BENCH_SLOTS, perGameLine, blendLines,
         applyMatchup, applyVegas, applyWeather, scaleLine, availability, matchupGrade,
         projectPlayerWeek, scoreProjection,
-        optimalLineupWeekly, lineupDelta,
+        optimalLineupWeekly, lineupDelta, lineupComparisons,
     };
 
     App.StartSit = App.StartSit || StartSit;
