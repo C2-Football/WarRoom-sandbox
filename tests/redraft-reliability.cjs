@@ -127,7 +127,7 @@ test('future injured roster cannot silently become an all-season healthy or all-
 });
 test('Trade Center production wrapper never falls back during loading or missing/zero ROS',()=>{
     const h=harness(),b=h.box,src=fs.readFileSync(path.join(APP,'js/trade-calc.js'),'utf8');
-    const snippet=src.slice(src.indexOf('        function getPlayerValue(pid)'),src.indexOf('        const getPickValue',src.indexOf('        function getPlayerValue(pid)')));
+    const snippet=src.slice(src.indexOf('        function getPlayerValue(pid)'),src.indexOf('        function formatReasonsForAssets',src.indexOf('        function getPlayerValue(pid)')));
     b.currentLeague=fixture().league;b.resolvedLeagueSkin={type:'redraft'};b.App.LI={playerScores:{starter:8000,bench:8000}};vm.runInContext(snippet,b);
     assert.equal(b.getPlayerValue('starter').value,null);
     const f=fixture();b.S.leagues=[f.league];b.App.PlayerValue.ensureRos({league:f.league,skin:{type:'redraft'},playersData:f.players,statsData:{starter:{gp:1,rush_yd:100},bench:{gp:1,rush_yd:0,rush_att:1}},noMarketFetch:true});

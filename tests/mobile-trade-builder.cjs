@@ -172,6 +172,15 @@ function assertBuilderOrder(rendered){
     assert.match(copy(summary),/B/);assert.match(copy(summary),/67\s*\/100/);assert(!/Helps your season|Costs projected wins|expected wins|Playoff chance/.test(copy(summary)),'Dynasty or disabled season model does not invent a projected season gain');ui.dispose();
     ui=analysisHarness();rendered=ui.render({...baseVerdict,hasTrade:false,seasonImpactController:{enabled:false}});assert(!byClass(rendered,'mc-trade-builder-summary'),'Empty builder does not show a fabricated verdict');assert(byClass(rendered,'mc-trade-builder-sides'),'Empty builder keeps both asset pickers');ui.dispose();
 
+    ui=analysisHarness();
+    rendered=ui.render({...baseVerdict,incomplete:true,warning:'Add assets to both sides.',totalB:0,
+        seasonImpactController:readyController(()=>{throw Error('No simulation for incomplete terms');})});
+    assert.match(copy(rendered),/Add assets to both sides/);
+    assert.equal(walk(rendered).filter(n=>n.props.className==='tc-partial-deal').length,1);
+    assert(!byClass(rendered,'mc-trade-impact'));
+    assert(!/67\s*\/100|Save trade idea|Value grade/.test(copy(rendered)));
+    ui.dispose();
+
     // The mobile dynasty analysis stays compact while preserving the complete
     // negotiation read and the user's own strategy warnings at both tiers.
     const factorNames=['Endowment effect','Panic premium','Status tax','Loss aversion','Rebuilding discount','Need fulfillment','Window alignment','Posture'];

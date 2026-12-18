@@ -411,7 +411,7 @@ test('Deal HQ reflects reviewed trade-center UX requirements', () => {
   sourceHas(tradeCalcSrc, '<p><b>You sent</b> {summarizeTradeAssets(sent)}</p>', 'head-to-head sent assets should have readable spacing');
   sourceHas(tradeCalcSrc, 'window.WrTradePipeline = { CAP, STATUSES, fromDeal, fromAlexCard, normalizeRow, normalizeAll, append };', 'saved deals must flow through the WrTradePipeline store');
   sourceHas(tradeCalcSrc, 'dealActionableAcceptanceFloor', 'Deal HQ should keep low-acceptance moonshots out of default package cards');
-  sourceHas(tradeCalcSrc, 'const gmFloor = dealActionableAcceptanceFloor(_gmTuning);', 'Trade Desk must derive the actionable floor from GM strategy tuning');
+  sourceHas(tradeCalcSrc, 'const actionFloor = dealActionableAcceptanceFloor(tuning);', 'Trade Desk must derive the actionable floor from GM strategy tuning');
   sourceHas(tradeCalcSrc, 'const finderActionFloor = dealActionableAcceptanceFloor(finderTuning);', 'Trade Finder must honor the same actionable acceptance floor');
   ok(!componentsSrc.includes('ACTIONABLE_ACCEPTANCE_FLOOR = 45'), 'Trade Finder must not use the old 45% default floor');
   ok(!/className="tc-dhq-eyebrow"/.test(tradeCalcSrc), 'generated package cards should not render the old package-type header');

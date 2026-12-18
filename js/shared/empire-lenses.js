@@ -25,6 +25,7 @@
         const capture = (league, accountKey, intel, liveLeague, now = Date.now()) => {
             const key = scope(league, accountKey), builtAt = Date.parse(intel?.builtAt);
             if (!key || scope(liveLeague, accountKey) !== key || String(intel?.sourceLeagueId || '') !== id(league) || intel._projectedYear != null
+                || intel.season!=null && String(intel.season)!==String(league.season)
                 || !fresh(builtAt, now) || !Object.keys(intel?.playerScores || {}).length) return null;
             const saved = entries.get(key);
             if (saved?.builtAt === builtAt) return saved.values;
@@ -193,24 +194,40 @@
             opts.valuesByPid = dynastyPrices || {};
         }
         if (mode === 'trades') {
-            if (skin?.type === 'redraft') {
-                const board = App.PlayerValue?.computePrices?.({ ...opts, leagueId: id(league), week: currentWeek, playersData: players, playerScores: {}, noMarketFetch: true });
-                opts.valuesByPid = board?.values || {};
-            } else if (['dynasty', 'keeper'].includes(skin?.type)) {
-                opts.valuesByPid = dynastyPrices || {};
+            const PV = App.PlayerValue;
+            const rostered = new Set(league.rosters.flatMap(item => item.players || []).map(String));
+            if (dynastyPrices && ['dynasty','keeper'].includes(skin?.type)) {
+                opts.valueScope={leagueId:id(league),season:league.season};
             }
+            if (['redraft','keeper'].includes(skin?.type)) {
+                const active=PV?.rosState?.();
+                const shared=active && String(active.leagueId)===id(league) && String(active.season)===String(league.season)
+                    && Number(active.week)===currentWeek && active.format===skin.type;
+                const context={...opts,leagueId:id(league),week:currentWeek,playersData:players,playerScores:dynastyPrices || {}};
+                const board=shared ? active : PV?.portfolioBoard ? await PV.portfolioBoard(context)
+                    : PV?.computePrices?.({...context,noMarketFetch:true});
+                if (!isCurrent()) return unavailable('Account context changed. Open Empire again.');
+                // Keeper prices require both this league's season board and
+                // its verified dynasty snapshot. Never substitute one for both.
+                const intel=dynastyPrices && {sourceLeagueId:id(league),season:league.season,playerScores:dynastyPrices};
+                const quote={league,skin,intel,board,week:currentWeek};
+                opts.valuesByPid={};
+                for (const pid of rostered) {
+                    const value=PV?.quote ? PV.quote(pid,quote)?.value : skin.type==='redraft' ? board?.values?.[pid] : null;
+                    if (Number.isFinite(value)) opts.valuesByPid[pid]=value;
+                }
+            } else if (skin?.type==='dynasty') opts.valuesByPid = dynastyPrices || {};
             opts.assessments = league.empireAssessments;
             if (activePrices) opts.ownerIntel = App.LI;
             opts.projectionsByPid = {};
             if (basis === 'projected' && opts.week <= 18 && App.WeeklyProj?.projectPlayer) {
                 const lines = await App.WeeklyProj.ensureWeekProjections?.(opts.week, { season: league.season }) || {};
                 if (!isCurrent()) return unavailable('Account context changed. Open Empire again.');
-                const rostered = new Set(league.rosters.flatMap(item => item.players || []));
                 for (const pid of rostered) {
                     // Match the owning league's next-week provider → season → history order.
                     const projection = App.WeeklyProj.projectPlayer(pid, { playersData: players, statsData, priorData,
-                        projectionsData, scoring: league.scoring_settings, providerProjections: lines, week: opts.week });
-                    if (projection?.available) opts.projectionsByPid[pid] = projection;
+                        leagueId:id(league),season:league.season,projectionsData,scoring:league.scoring_settings,providerProjections:lines,week:opts.week });
+                    if (projection) opts.projectionsByPid[pid] = projection;
                 }
             }
         }

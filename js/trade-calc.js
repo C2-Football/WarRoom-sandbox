@@ -335,7 +335,7 @@
         const DetailSection = compact ? 'section' : 'details';
         const content = <section ref={anchor} className={'tc-season-impact is-' + tone + (embedded ? ' is-embedded' : '') + (compact ? ' is-compact' : '')} aria-label="Season impact estimate">
             <header><h4>{headline}</h4><span>Model estimate</span></header>
-            {effectiveWeek && <p className="tc-season-timing">Starts Week {effectiveWeek} · this week's roster unchanged</p>}
+            {effectiveWeek && <p className="tc-season-timing">Starts Week {effectiveWeek}{effectiveWeek!==controller.currentWeek && " · this week's roster unchanged"}</p>}
             {ready ? <>
                 <div className="tc-season-metrics">
                     {metric(compact ? 'Power rank' : 'Projected power rank', data.powerRank?.before != null ? '#' + data.powerRank.before : '—', data.powerRank?.after != null ? '#' + data.powerRank.after : '—', 'of ' + (data.powerRank?.total || '—') + ' teams', metricTrend(data.powerRank?.before, data.powerRank?.after, true))}
@@ -372,6 +372,11 @@
 
     function TcBuilderSummary({ verdict, season }) {
         const pro = typeof window.wrIsPro === 'function' ? window.wrIsPro() : true;
+        if (verdict.incomplete) return <section className="tc-partial-deal" aria-label="Trade summary" aria-live="polite">
+            <span>Send <strong>{verdict.totalA?.toLocaleString() ?? '—'}</strong></span>
+            <span>Receive <strong>{verdict.totalB?.toLocaleString() ?? '—'}</strong></span>
+            <p>{verdict.warning}</p>
+        </section>;
         const delta = season?.delta;
         const wins = delta != null && Number.isFinite(Number(delta)) ? (delta > 0 ? '+' : '') + Number(delta).toFixed(1) + ' projected wins' : null;
         const playoffs = season?.data?.playoffs;
@@ -379,8 +384,8 @@
         return <section className={'mc-trade-builder-summary' + (season ? ' has-season' : '')} aria-label="Trade summary" aria-live="polite">
             <div className="mc-trade-summary-grade"><span>Value grade</span><div className="mc-trade-summary-value"><strong style={{ color: verdict.verdictColor }}>{verdict.grade?.grade || '--'}</strong><small><span className="mc-trade-sr-only">Value difference </span>{verdict.diffDisplay}</small></div></div>
             <div className="mc-trade-summary-acceptance" aria-label="Comparative negotiation score"><span>Negotiation score</span><div className="mc-trade-summary-value"><strong style={{ color: pro ? verdict.likelihoodColor : undefined }}>{pro ? (verdict.likelihood == null ? '—' : verdict.likelihood + '/100') : 'Pro'}</strong></div></div>
-            {season && <div className={'mc-trade-summary-season is-' + season.tone}><span>Season outlook</span><strong>{season.ready ? season.headline : season.message?.startsWith('Calculating') ? 'Calculating…' : 'Unavailable'}</strong><small>{season.ready ? wins || 'Impact incomplete' : 'See analysis below'}</small>{playoffDelta != null && <small>{playoffDelta > 0 ? '+' : ''}{playoffDelta} pp playoff chance</small>}</div>}
-            {season && <p>{season.data?.status === 'limited' ? 'Partial model estimate' : 'Model estimate'}{season.effectiveWeek ? ' · Starts Week ' + season.effectiveWeek : ''} · This week's roster unchanged</p>}
+            {season && <div className={'mc-trade-summary-season is-' + season.tone}><span>Season outlook</span><strong>{season.ready ? season.headline : season.message?.startsWith('Calculating') ? 'Calculating…' : 'Unavailable'}</strong><small>{season.ready ? wins || 'Impact incomplete' : null}</small>{playoffDelta != null && <small>{playoffDelta > 0 ? '+' : ''}{playoffDelta} pp playoff chance</small>}</div>}
+            {season && <p>{season.data?.status === 'limited' ? 'Partial model estimate' : 'Model estimate'}{season.effectiveWeek ? ' · Starts Week ' + season.effectiveWeek : ''}</p>}
         </section>;
     }
 
@@ -389,19 +394,19 @@
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '8px 14px 4px' }}>
                 {verdict.hasTrade && <TcBuilderSummary verdict={verdict} season={season} />}
                 {children}
-                {verdict.hasTrade ? <section className="mc-trade-impact" aria-label="Trade analysis">
+                {verdict.hasTrade && !verdict.incomplete ? <section className="mc-trade-impact" aria-label="Trade analysis">
                     <TcVerdictPanel {...verdict} FAAB_RATE={FAAB_RATE} secondOpinion={secondOpinion} mobileDetails seasonImpactContent={seasonImpactContent} />
                     <button type="button" className="tc-phone-open-builder" onClick={onSave}>Save trade idea</button>
                 </section> : null}
             </div>
         </section>;
         // One result drives both positions, keeping edits and late responses in sync.
-        return verdict.hasTrade && verdict.seasonImpactController?.enabled
+        return verdict.hasTrade && !verdict.incomplete && verdict.seasonImpactController?.enabled
             ? <TcSeasonImpact controller={verdict.seasonImpactController} deal={verdict.seasonImpactDeal} detailed embedded compact renderLayout={season => render(season, season.content)} />
             : render();
     }
 
-    function TcVerdictPanel({ verdictColor, diffDisplay, grade, totalA, totalB, rosterImpactLabel, starterValueDelta, pickCapitalDelta, pickQuantityDelta, faabDelta, FAAB_RATE, likelihoodColor, likelihood, netTaxTotal, manualBehaviorFit, otherOwnerId, theirPosture, otherDnaKey, otherDna, manualBehaviorProfile, psychTaxes, grudgeTax, gmFloor, gmModeLabel, gmViability, gmWarnings, seasonImpactController, seasonImpactDeal, secondOpinion, mobileDetails = false, seasonImpactContent }) {
+    function TcVerdictPanel({ incomplete, warning, whyYou, whyPartner, userSide, verdictColor, diffDisplay, grade, totalA, totalB, rosterImpactLabel, starterValueDelta, pickCapitalDelta, pickQuantityDelta, faabDelta, FAAB_RATE, likelihoodColor, likelihood, netTaxTotal, manualBehaviorFit, otherOwnerId, theirPosture, otherDnaKey, otherDna, manualBehaviorProfile, psychTaxes, grudgeTax, gmFloor, gmModeLabel, gmViability, gmWarnings, seasonImpactController, seasonImpactDeal, secondOpinion, mobileDetails = false, seasonImpactContent }) {
         const _pro = typeof window.wrIsPro === 'function' ? window.wrIsPro() : true;
         const seasonal = !!seasonImpactController?.enabled;
         const ownerFold = seasonal || mobileDetails;
@@ -416,14 +421,22 @@
         // collapsed-by-default 'Why? ▾' toggle (owner-approved wireframe) so the rail
         // Verdict card stays short enough to keep the DNA-mini card above the fold.
         const [whyOpen, setWhyOpen] = React.useState(false);
+        if (incomplete) return mobileDetails ? null : <section className="tc-partial-deal" aria-live="polite">
+            <span>Send <strong>{totalA?.toLocaleString() ?? '—'}</strong></span>
+            <span>Receive <strong>{totalB?.toLocaleString() ?? '—'}</strong></span>
+            <p>{warning}</p>
+        </section>;
         return (
             <div className={'tc-ta-verdict' + (mobileDetails ? ' mc-trade-analysis-card' : ' tc-ta-sticky-summary') + (seasonal ? ' tc-unified-analysis' : '')} id="wr-export-trade">
                 <div className="tc-section-hdr" style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}><span>{mobileDetails ? 'Trade analysis' : 'TRADE ANALYSIS'}</span><button onClick={() => window.wrExport?.capture(document.getElementById('wr-export-trade'), 'trade-analysis', mobileDetails ? { prependSelector: '.mc-trade-builder-summary', expandDetails: true } : undefined)} style={{ background:'none', border:'1px solid var(--acc-line1, rgba(212,175,55,0.25))', borderRadius:'var(--card-radius-xs, 5px)', padding:'2px 8px', color:'var(--gold)', fontSize:'var(--text-micro, 0.6875rem)', cursor:'pointer', fontFamily: 'var(--font-body)', minHeight:'44px', display:'inline-flex', alignItems:'center', justifyContent:'center' }}>Snapshot</button></div>
+                {whyYou && whyPartner && <dl className="tc-starter-shifts">
+                    <div><dt>{userSide===false ? 'Side A' : 'Your lineup'}</dt><dd>{whyYou}</dd></div>
+                    <div><dt>{userSide===false ? 'Side B' : 'Their lineup'}</dt><dd>{whyPartner}</dd></div>
+                </dl>}
                 {seasonal && (seasonImpactContent || <TcSeasonImpact controller={seasonImpactController} deal={seasonImpactDeal} detailed embedded compact={mobileDetails}>
                     {!mobileDetails && <div className="tc-season-deal-summary" aria-label="Deal value and negotiation context">
                         <div><span>Deal value</span><strong style={{ color: verdictColor }}>{grade?.grade || '--'} value grade · {diffDisplay}</strong><small>You send {totalA?.toLocaleString() ?? 'unknown'} / receive {totalB?.toLocaleString() ?? 'unknown'} season value</small>{faabDelta !== 0 && <small>FAAB {faabDelta > 0 ? '+' : ''}${faabDelta}</small>}</div>
                         <div><span>Negotiation context</span>{_pro ? <><strong style={{ color: likelihoodColor }}>{likelihood == null ? 'Unknown' : likelihood + '/100 score'}</strong><small>Hand-set price, fit and owner-context comparison. Not a probability or data-quality rating.</small></> : <><strong>Pro</strong><small>Negotiation context and negotiation reads.</small></>}</div>
-                        <p data-mobile-caption>Deal value measures the price. The season verdict measures the projected effect on your games.</p>
                     </div>}
                 </TcSeasonImpact>)}
                 {!seasonal && <>
@@ -441,18 +454,18 @@
                     <div>
                         <span>Roster Impact</span>
                         <strong>{rosterImpactLabel}</strong>
-                        <em>{starterValueDelta >= 0 ? '+' : ''}{Math.round(starterValueDelta).toLocaleString()} player DHQ</em>
+                        <em>{valueChange(starterValueDelta)} player value</em>
                     </div>
-                    <div>
-                        <span>Pick Capital</span>
+                    {(nonzero(pickCapitalDelta) || nonzero(pickQuantityDelta)) && <div>
+                        <span>Pick capital</span>
                         <strong>{pickCapitalDelta >= 0 ? '+' : ''}{Math.round(pickCapitalDelta).toLocaleString()}</strong>
                         <em>{pickQuantityDelta >= 0 ? '+' : ''}{pickQuantityDelta} picks</em>
-                    </div>
-                    <div>
+                    </div>}
+                    {nonzero(faabDelta) && <div>
                         <span>FAAB</span>
                         <strong>{faabDelta >= 0 ? '+' : ''}${faabDelta}</strong>
                         <em>{Math.round(faabDelta * FAAB_RATE).toLocaleString()} DHQ at {FAAB_RATE}/FAAB</em>
-                    </div>
+                    </div>}
                     {!mobileDetails && (_pro ? (
                         <div>
                             <span>Negotiation score</span>
@@ -463,14 +476,13 @@
                         <div>
                             <span>Negotiation score</span>
                             <strong style={{ color: 'var(--gold)' }}>{'🔒'} Pro</strong>
-                            <em>Uncalibrated comparison</em>
                         </div>
                     ))}
                 </div>}
                 </>}
                 <OwnerReadout {...ownerReadoutProps}>
                 {ownerFold && <summary>{mobileDetails ? 'Owner fit & negotiation' : 'Owner fit and negotiation details'}</summary>}
-                {_pro && otherOwnerId && (
+                {_pro && otherOwnerId && theirPosture && (
                     <div style={{ display:'flex', alignItems:'center', gap:'0.5rem', flexWrap:'wrap' }}>
                         <span style={{ fontSize:'0.72rem', color:'var(--silver)', opacity:0.65 }}>Their posture:</span>
                         <span className="tc-posture-badge" style={{ color:theirPosture.color, borderColor:theirPosture.color, background:`${theirPosture.color}18` }}>{theirPosture.label}</span>
@@ -541,7 +553,7 @@
                                 return <span style={{ fontSize:'0.68rem', fontWeight:700, textTransform:'uppercase', letterSpacing:'0.05em', padding:'2px 8px', borderRadius:'var(--card-radius-xs, 5px)', color:vColor, border:`1px solid ${vColor}`, background:vBg }}>{gmViability}</span>;
                             })()}
                             <span style={{ fontSize:'0.7rem', color:'var(--silver)', opacity:0.72 }}>
-                                {gmModeLabel ? `${gmModeLabel} lens` : 'GM lens'} · your bar to act {typeof gmFloor === 'number' ? `${gmFloor}%` : '—'}
+                                {gmModeLabel ? `${gmModeLabel} lens` : 'GM lens'} · Minimum {typeof gmFloor === 'number' ? `${gmFloor}/100` : '—'}
                                 {React.createElement(Tip, null, 'Set by your GM Strategy (mode + aggression). Playable = clears your bar comfortably; Negotiable = near your bar; Moonshot = below your bar — long-shot leverage only. This is YOUR threshold for acting, distinct from their odds to accept above.')}
                             </span>
                         </div>
@@ -590,6 +602,9 @@
                         {sideSummary('You Send', deal, 'give')}
                         {sideSummary('You Get', deal, 'receive')}
                     </div>
+                    {deal.impact && <div className="tc-lineup-gain">
+                        <span>{deal.impact.label}</span><span>You <b>{deal.impact.mine}</b></span><span>Partner <b>{deal.impact.theirs}</b></span>
+                    </div>}
                     {seasonImpactController?.enabled && <TcSeasonImpact controller={seasonImpactController} deal={deal} detailed={expanded} />}
                     {marketEvidencePanel}
                     <div className="tc-dhq-decision-strip">
@@ -602,7 +617,7 @@
                             <strong style={{ color:likelihoodColor2 }}>{deal.likelihood}/100</strong>
                         </div>
                         <div className="tc-dhq-decision">
-                            <span>{seasonImpactController?.enabled ? 'Season value Δ' : 'DHQ Delta'}</span>
+                            <span>{deal.valueUnit || 'Value'} Δ</span>
                             <strong style={{ color:deltaColor }}>{deal.userGain >= 0 ? '+' : ''}{Math.round(deal.userGain).toLocaleString()}</strong>
                         </div>
                     </div>
@@ -612,8 +627,8 @@
                     {expanded && <div className="tc-dhq-detail-drawer">
                         <div className="tc-dhq-stat-bar">
                             <div className="tc-dhq-stat">
-                                <span>Fit</span>
-                                <strong>{deal.fit}%</strong>
+                                <span>Lineup gains</span>
+                                <strong>{deal.mutual ? 'Both' : deal.weekly?.delta>0 ? 'You' : deal.partnerWeekly?.delta>0 ? 'Partner' : 'Neither'}</strong>
                             </div>
                             <div className="tc-dhq-stat">
                                 <span>Lane</span>
@@ -625,9 +640,8 @@
                             </div>
                         </div>
                         <div className="tc-dhq-readout">
-                            <div><b>Accept:</b><span>{deal.whyAccept}</span></div>
-                            <div><b>You:</b><span>{deal.whyYou}</span></div>
-                            <div><b>Swing:</b><span>{deal.swing}</span></div>
+                            <div><b>You</b><span>{deal.whyYou}</span></div>
+                            <div><b>Partner</b><span>{deal.whyPartner}</span></div>
                             {deal.formatReadout && <div><b>Format:</b><span>{deal.formatReadout}</span></div>}
                             {deal.behaviorReadout && <div><b>Behavior:</b><span>{deal.behaviorReadout}</span></div>}
                         </div>
@@ -940,7 +954,6 @@
             const value = PV?.getValue?.(pid, {skin:resolvedLeagueSkin}) ?? null;
             return {value, source:value == null ? 'unavailable' : resolvedLeagueSkin?.type === 'redraft' ? 'ros' : 'dhq'};
         }
-        const getPickValue = window.App.PlayerValue.getPickValue;
 
         function formatReasonsForAssets(players = []) {
             if (!leagueProfile || typeof window.App?.Intelligence?.buildPlayerFormatReasons !== 'function') return [];
@@ -1099,26 +1112,9 @@
 
         const calcComplementarity = window.App?.TradeEngine?.calcComplementarity || function(mine, theirs) { if (!mine || !theirs) return 0; let score = 0; for (const n of mine.needs) { const t = theirs.posAssessment[n.pos]; if (t?.status === 'surplus') score += n.urgency === 'deficit' ? 25 : 12; else if (t?.status === 'ok' && n.urgency === 'deficit') score += 6; } for (const n of theirs.needs) { const m = mine.posAssessment[n.pos]; if (m?.status === 'surplus') score += n.urgency === 'deficit' ? 25 : 12; else if (m?.status === 'ok' && n.urgency === 'deficit') score += 6; } if (mine.window !== theirs.window) score += 15; return Math.min(100, score); };
         const calcOwnerPosture = window.App?.TradeEngine?.calcOwnerPosture || function(assessment, dnaKey) { if (!assessment) return POSTURES.NEUTRAL; const { tier, panic } = assessment; if (panic >= 4) return POSTURES.DESPERATE; if (tier === 'REBUILDING' || dnaKey === 'ACCEPTOR') return POSTURES.SELLER; if (tier === 'ELITE' && panic <= 1) return POSTURES.LOCKED; if ((tier === 'CONTENDER' || tier === 'CROSSROADS') && panic >= 2) return POSTURES.BUYER; return POSTURES.NEUTRAL; };
-        const calcPsychTaxes = window.App?.TradeEngine?.calcPsychTaxes || function(myAssess, theirAssess, theirDnaKey, theirPosture) { const taxes = []; const ePct = { FLEECER:10, DOMINATOR:28, STALWART:20, ACCEPTOR:5, DESPERATE:15, NONE:12 }[theirDnaKey] || 12; taxes.push({ name:'Endowment Effect', impact:-Math.round(ePct/2), type:'TAX', desc:`~${ePct}% mental inflation on their own players.` }); if (theirAssess?.panic >= 3) taxes.push({ name:'Panic Premium', impact:8+(theirAssess.panic-2)*6, type:'BONUS', desc:`Panic ${theirAssess.panic}/5 — urgency overrides caution.` }); if (theirDnaKey === 'DOMINATOR') taxes.push({ name:'Status Tax', impact:-18, type:'TAX', desc:'Must visibly win the trade for ego/status.' }); if (['STALWART','DOMINATOR'].includes(theirDnaKey)) taxes.push({ name:'Loss Aversion', impact:-8, type:'TAX', desc:'Losing a familiar player hurts more than gaining a new one.' }); if (theirDnaKey === 'ACCEPTOR') taxes.push({ name:'Rebuilding Discount', impact:+10, type:'BONUS', desc:'They mentally discount current starters.' }); const myStrengths = myAssess?.strengths || []; const theirNeedPos = theirAssess?.needs?.slice(0,3).map(n=>n.pos) || []; if (theirNeedPos.some(p => myStrengths.includes(p))) taxes.push({ name:'Need Fulfillment', impact:+12, type:'BONUS', desc:'Your surplus fills their critical gap.' }); if (myAssess && theirAssess) { if (myAssess.window !== theirAssess.window) taxes.push({ name:'Window Alignment', impact:+8, type:'BONUS', desc:'Opposite windows = natural asset exchange.' }); else taxes.push({ name:'Window Friction', impact:-5, type:'TAX', desc:'Same window reduces natural motivation.' }); } if (theirPosture?.key === 'LOCKED') taxes.push({ name:'Locked Roster Tax', impact:-12, type:'TAX', desc:'High satisfaction + attachment.' }); else if (theirPosture?.key === 'SELLER') taxes.push({ name:'Seller Momentum', impact:+10, type:'BONUS', desc:'Actively shopping. Trade conversations welcomed.' }); return taxes; };
-        const calcAcceptanceLikelihood = window.App?.TradeEngine?.calcAcceptanceLikelihood || window.App?.calcAcceptanceLikelihood || function(myValue, theirValue, _dnaKey, psychTaxes, _myAssess, _theirAssess, opts) { const totalA = Number(myValue) || 0; const totalB = Number(theirValue) || 0; if (totalA <= 0 && totalB <= 0) return 50; const maxSide = Math.max(totalA, totalB, 1); const diff = totalA - totalB; const rawTax = (psychTaxes || []).reduce((sum, t) => sum + (Number(t.impact) || 0), 0); const complexityTax = Math.max(0, ((opts?.totalPieces) || 0) - 4) * 5; const taxValueAdjust = ((rawTax - complexityTax) / 200) * maxSide; const normalizedSurplus = (diff + taxValueAdjust) / maxSide; return Math.round(Math.max(5, Math.min(95, 50 + Math.round(normalizedSurplus * 200)))); };
-
-        const grudgeDecay = d => d < 30 ? 1.0 : d < 60 ? 0.6 : d < 90 ? 0.3 : 0.1;
         const GRUDGE_KEY = lid => `od_grudges_v1_${lid}`;
         function loadGrudges(lid) { try { return JSON.parse(localStorage.getItem(GRUDGE_KEY(lid)) || '[]'); } catch(e) { return []; } }
         function saveGrudges(lid, data) { localStorage.setItem(GRUDGE_KEY(lid), JSON.stringify(data)); }
-
-        const calcGrudgeTax = window.App?.TradeEngine?.calcGrudgeTax || function(myOwnerId, theirOwnerId, grudgesList, theirDnaKey) {
-            if (!myOwnerId || !theirOwnerId) return { total:0, entries:[] };
-            const relevant = grudgesList.filter(g => g.myOwnerId === myOwnerId && g.theirOwnerId === theirOwnerId);
-            const dnaMult = { FLEECER:0.7, DOMINATOR:1.6, STALWART:1.2, ACCEPTOR:0.8, DESPERATE:0.5, NONE:1.0 }[theirDnaKey] || 1.0;
-            const now = Date.now();
-            let total = 0;
-            for (const g of relevant) {
-                const ageDays = (now - new Date(g.date).getTime()) / 86400000;
-                total += (GRUDGE_TYPES[g.type]?.impact || 0) * grudgeDecay(ageDays) * dnaMult;
-            }
-            return { total:Math.round(total), entries:relevant.sort((a,b) => new Date(b.date)-new Date(a.date)) };
-        };
 
         function deriveDNAFromHistory(theirOwnerId, allGrudges) {
             const entries = allGrudges.filter(g => g.theirOwnerId === theirOwnerId);
@@ -1375,6 +1371,27 @@
             && (resolvedLeagueSkin?.phase === 'in_season' || (!resolvedLeagueSkin?.phase && currentLeague.status === 'in_season'));
         const seasonalActive = tcTab === 'desk' || tcTab === 'builder';
         const [seasonalProjectionTick, setSeasonalProjectionTick] = useState(0);
+        const currentScoringWeek=window.App?.WeeklyProj?.currentWeek?.() ?? window.S?.currentWeek;
+        const nextScoringWeek=Number(currentScoringWeek)+1;
+        useEffect(()=>{
+            if (seasonalEnabled || !seasonalActive || !currentScoringWeek || nextScoringWeek>18
+                || String(currentLeague.season)!==String(window.S?.nflState?.season)
+                || String(leagueId)!==String(window.S?.currentLeagueId)) return;
+            let live=true;
+            const refresh=event=>{
+                if (event?.detail?.leagueId && String(event.detail.leagueId)!==String(leagueId)) return;
+                if (event?.detail?.week && Number(event.detail.week)!==nextScoringWeek) return;
+                if (live) setSeasonalProjectionTick(n=>n+1);
+            };
+            const events=['wr:projections-loaded','wr:weekly-points-loaded','wr:data-synced','wr:player-tags-changed'];
+            events.forEach(key=>window.addEventListener(key,refresh));
+            // A future-week snapshot must never evict the current-week cache.
+            const load=()=>{ Promise.resolve(window.App?.WeeklyProj?.ensureWeekProjections?.(nextScoringWeek,{season:currentLeague.season}))
+                .catch(()=>{ /* Unavailable projections remain unavailable. */ }); };
+            load();
+            const timer=window.setInterval(load,60000);
+            return ()=>{ live=false;window.clearInterval(timer);events.forEach(key=>window.removeEventListener(key,refresh)); };
+        },[seasonalEnabled,seasonalActive,leagueId,currentLeague.season,currentScoringWeek,nextScoringWeek]);
         const [seasonalRefreshTick, setSeasonalRefreshTick] = useState(0);
         const [seasonalPrepared, setSeasonalPrepared] = useState({ key: null, status: 'loading' });
         const seasonalContextRef = useRef(null);
@@ -1388,7 +1405,7 @@
             weeklyScores: window.S?.weeklyScores || currentLeague.weeklyScores,
             nflContext: window.App?.WeeklyProj?._ctx?.byTeamWeek,
             nflSchedule: window.App?.SOS?.schedule, defenseRankings: window.App?.SOS?.defenseRankings,
-        }) : ownerScoutingScope) + ':' + seasonalRefreshTick;
+        }) : ownerScoutingScope) + ':' + seasonalRefreshTick + ':' + seasonalProjectionTick;
         useEffect(() => {
             if (!seasonalEnabled) return;
             const refresh = event => {
@@ -1445,6 +1462,8 @@
                 key: seasonalScope,
                 status: prepared.status,
                 reason: prepared.reason,
+                nextWeekForecast: prepared.context?.projectionsByWeek?.[(window.App?.WeeklyProj?.currentWeek?.() || 1)+1],
+                currentWeek: window.App?.WeeklyProj?.currentWeek?.(),
                 fromWeek: prepared.fromWeek || ((window.App?.WeeklyProj?.currentWeek?.() || 1) + 1),
                 playerName: pid => playersData[pid]?.full_name || playersData[pid]?.name || String(pid),
                 refresh: () => setSeasonalRefreshTick(tick => tick + 1),
@@ -1465,8 +1484,11 @@
                 },
             };
         }, [seasonalPrepared, seasonalScope, seasonalEnabled, seasonalActive, myRoster?.roster_id]);
+        const offerDataKey = JSON.stringify([leagueId,currentLeague.season,sleeperUserId,currentScoringWeek,seasonalRefreshTick,seasonalProjectionTick,marketEpoch,
+            window.App?.RosterTradeLens?.contextFor?.({league:currentLeague,roster:myRoster,rosters:currentLeague?.rosters})?.revision,
+            window.App?.LI?.builtAt,window.App?.LI?._projectedYear,window.App?.LI?.sourceLeagueId,window.App?.LI_LOADED]);
         activeTradeVerdictKeyRef.current = tcTradeVerdictKey({ leagueId, season: currentLeague.season, owners: tradeOwner,
-            tradeIds, tradePickIds, tradeFaab, marketKey: resolvedLeagueSkin?.type === 'redraft' ? JSON.stringify([window.App?.CbsMarket?.identity?.(currentLeague, window.App?.WeeklyProj?.currentWeek?.()), window.App?.PlayerValue?.rosState?.()?.marketFetchedAt]) : null, seasonKey: seasonalEnabled ? seasonalScope + ':' + seasonImpactController.status : '' });
+            tradeIds, tradePickIds, tradeFaab, marketKey: resolvedLeagueSkin?.type === 'redraft' ? JSON.stringify([window.App?.CbsMarket?.identity?.(currentLeague, window.App?.WeeklyProj?.currentWeek?.()), window.App?.PlayerValue?.rosState?.()?.marketFetchedAt]) : null, seasonKey: offerDataKey+(seasonalEnabled ? seasonalScope + ':' + seasonImpactController.status : '') });
         const savedOwnerDna = savedOwnerDnaState.scope === ownerScoutingScope ? savedOwnerDnaState.map : {};
         const ownerDraftDna = ownerDraftDnaState.scope === ownerScoutingScope ? ownerDraftDnaState.map : {};
         // Inference remains available to the trade engine without becoming a
@@ -1899,9 +1921,12 @@
             const cautionPenalty = (deal.caution || []).length * 3;
             const fairValueBonus = Math.max(0, 18 - Math.abs(userGainPct) * 55);
             return Math.round(
-                deal.likelihood * 1.4
-                + deal.fit * 0.42
-                + deal.confidenceScore * 0.46
+                deal.likelihood * .48
+                + (deal.mutual ? 36 : 0)
+                + 5 * Math.min(10,deal.weekly?.delta ?? 0)
+                + 3 * Math.min(8,deal.partnerWeekly?.delta ?? 0)
+                + (deal.receivePlayers?.some(p=>tuning.targetPositions?.has(p.pos)) ? 6 : 0)
+                + (deal.givePlayers?.some(p=>tuning.sellPositions?.has(p.pos)) ? 4 : 0)
                 + fairValueBonus
                 - lowAcceptancePenalty
                 - greedPenalty
@@ -1951,84 +1976,67 @@
             return { label: 'Window neutral', color: 'var(--silver)' };
         }
 
-        function explainRosterSwing(partner, givePlayers, receivePlayers) {
-            // Player-only read — pick assets carry no pos; keep them out of the position sets.
-            const receivePos = [...new Set((receivePlayers || []).filter(p => p && p.type !== 'pick').map(p => p.pos))];
-            const givePos = [...new Set((givePlayers || []).filter(p => p && p.type !== 'pick').map(p => p.pos))];
-            const myNeeds = (myAssessment?.needs || []).map(n => n.pos);
-            const theirNeeds = (partner?.needs || []).map(n => n.pos);
-            const fixesMine = receivePos.find(pos => myNeeds.includes(pos));
-            const fixesTheirs = givePos.find(pos => theirNeeds.includes(pos));
-            if (fixesMine && fixesTheirs) return `Mutual need fit: you add ${fixesMine}, they add ${fixesTheirs}.`;
-            if (fixesMine) return `Addresses your ${fixesMine} gap.`;
-            if (fixesTheirs) return `Fills their ${fixesTheirs} need.`;
-            if (receivePos.length || givePos.length) return `Asset swap centered on ${[...receivePos, ...givePos].slice(0, 2).join('/')}.`;
-            return 'Draft capital and FAAB shape the deal more than roster fit.';
-        }
-
         function buildDeal(partner, input) {
             if (!partner || !myAssessment) return null;
-            const dnaKey = ownerDna[partner.ownerId] || 'NONE';
-            const dna = DNA_TYPES[dnaKey] || DNA_TYPES.NONE;
-            const posture = calcOwnerPosture(partner, dnaKey);
-            const taxes = calcPsychTaxes(myAssessment, partner, dnaKey, posture);
-            const grudge = calcGrudgeTax(myAssessment.ownerId, partner.ownerId, grudges, dnaKey);
-            const acceptanceTaxes = grudge.total
-                ? [...taxes, { name:'Grudge Tax', impact:grudge.total, type: grudge.total > 0 ? 'BONUS' : 'TAX' }]
-                : taxes;
-            const givePlayers = input.givePlayers || [];
-            const receivePlayers = input.receivePlayers || [];
-            const givePicks = input.givePicks || [];
-            const receivePicks = input.receivePicks || [];
-            const giveFaab = input.giveFaab || 0;
-            const receiveFaab = input.receiveFaab || 0;
+            const partnerRoster=allRosters.find(r=>String(r.roster_id)===String(partner.rosterId));
+            const offer=input.exchange || window.App?.RosterTradeLens?.createReview?.({
+                league:currentLeague,rosters:allRosters,roster:myRoster,players:playersData,skin:resolvedLeagueSkin,
+                userId:sleeperUserId,statsData,priorData:window.S?.priorData,projectionsData:window.S?.projectionsData,
+                assessments,grudges,ownerIntel,useLiveProjections:true,
+                projectionsByPid:seasonImpactController?.nextWeekForecast,
+                savedOwnerDna:typeof savedOwnerDna==='undefined'?null:savedOwnerDna,
+                ownerScoutingScope:typeof ownerScoutingScope==='undefined'?null:ownerScoutingScope,
+            });
+            if (!offer || offer.reason || !partnerRoster) return null;
+            const givePlayers = input.givePlayers || [], receivePlayers = input.receivePlayers || [];
+            const givePicks = input.givePicks || [], receivePicks = input.receivePicks || [];
+            const giveFaab = input.giveFaab || 0, receiveFaab = input.receiveFaab || 0;
             if (giveFaab && (myAssessment.faabDisabled || giveFaab > (myAssessment.faabRemaining ?? 0)) ||
                 receiveFaab && (partner.faabDisabled || receiveFaab > (partner.faabRemaining ?? 0))) return null;
-            const give = sideBreakdown(givePlayers, givePicks, giveFaab);
-            const receive = sideBreakdown(receivePlayers, receivePicks, receiveFaab);
-            if (give.total <= 0 || receive.total <= 0) return null;
-            const pieceCount = givePlayers.length + receivePlayers.length + givePicks.length + receivePicks.length;
-            const baseLikelihood = calcAcceptanceLikelihood(give.total, receive.total, dnaKey, acceptanceTaxes, myAssessment, partner, { totalPieces: pieceCount });
-            const gradeRaw = window.App?.TradeEngine?.fairnessGrade
-                ? window.App.TradeEngine.fairnessGrade(give.total, receive.total)
-                : { grade: receive.total >= give.total ? 'B+' : 'C', label: receive.total >= give.total ? 'Win' : 'Overpay', color: receive.total >= give.total ? 'var(--good)' : 'var(--bad)' };
-            const userGain = receive.total - give.total;
-            const behaviorProfile = ownerBehaviorByRosterId?.[String(partner.rosterId)] || null;
-            const behaviorFit = behaviorProfile && typeof window.App?.Intelligence?.evaluateBehaviorTradeFit === 'function'
-                ? window.App.Intelligence.evaluateBehaviorTradeFit({
-                    behaviorProfile,
-                    givePlayers,
-                    givePicks,
-                    receivePlayers,
-                    receivePicks,
-                    userGain,
-                })
-                : null;
-            const likelihood = Math.round(Math.max(5, Math.min(95, baseLikelihood + (behaviorFit?.acceptanceDelta || 0))));
-            const fit = myAssessment ? calcComplementarity(myAssessment, partner) : 0;
-            const valueScore = Math.max(0, Math.min(100, 50 + (userGain / Math.max(give.total, receive.total, 1)) * 120));
-            const confidenceScore = Math.round(Math.max(0, Math.min(100, likelihood * 0.45 + fit * 0.25 + valueScore * 0.30 + (behaviorFit?.scoreDelta || 0))));
+            const give = sideBreakdown(givePlayers, givePicks, giveFaab), receive = sideBreakdown(receivePlayers, receivePicks, receiveFaab);
+            const terms={givePlayers,receivePlayers,givePicks,receivePicks,giveFaab,receiveFaab};
+            const decision=offer.compare({...terms,partnerRoster,giveValue:give.total,receiveValue:receive.total});
+            if (!decision.ok) return null;
+            const {weekly,partnerWeekly,interest,mutual}=decision;
+            const {dna:dnaKey,posture,grudge,credits:taxes,likelihood,behaviorFit,behaviorProfile}=interest;
+            if (likelihood==null) return null;
+            const redraft=resolvedLeagueSkin?.type==='redraft';
+            let rosterBenefit=null;
+            if (redraft) {
+                if (!seasonImpactController.enabled || seasonImpactController.status!=='ready' || !decision.close) return null;
+                const season=seasonImpactController.analyze({...terms,partnerRosterId:partner.rosterId},true);
+                if (!['ready','limited'].includes(season?.status) || !(season.delta>0) || season.partnerDelta==null || season.partnerDelta<0
+                    || season.partnerDelta===0 && give.total<=receive.total
+                    || !season.weeks?.length || season.weeks.some(w=>w.unfilledAfter>w.unfilledBefore || w.partnerUnfilledAfter>w.partnerUnfilledBefore)
+                    || weekly.delta<0 && partnerWeekly.delta<0) return null;
+                rosterBenefit=season;
+            } else if (!decision.recommended) return null;
+            const gradeRaw = window.App.TradeEngine.fairnessGrade(give.total,receive.total);
+            const userGain=receive.total-give.total;
+            const fit = mutual ? 100 : decision.partnerGoal ? 75 : 50;
+            const valueScore = Math.max(0,Math.min(100,50+userGain/Math.max(give.total,receive.total)*120));
+            const confidenceScore = null;
             const confidence = 'Uncalibrated comparison';
-            const windowImpact = dealWindowImpact(givePlayers, receivePlayers);
-            const swing = explainRosterSwing(partner, givePlayers, receivePlayers);
+            const windowImpact = dealWindowImpact(givePlayers,receivePlayers);
             const formatReadout = formatReadoutForDeal(givePlayers, receivePlayers);
             const behaviorReadout = behaviorFit?.framing || behaviorProfile?.observedFacts?.[0]?.detail || '';
-            const caution = [];
-            if (likelihood < 40) caution.push('Low comparative negotiation score');
-            if (posture.key === 'LOCKED') caution.push('Locked roster');
-            if (userGain < -Math.max(500, receive.total * 0.12)) caution.push('Meaningful overpay');
-            if (!swing.includes('need') && !swing.includes('gap')) caution.push('Weak roster-fit signal');
-            if (givePicks.length && receivePicks.length) caution.push('Pick timing matters');
-            if (behaviorProfile?.inferences?.includes('low-liquidity')) caution.push('Low-liquidity partner');
-            const whyAccept = input.whyAccept || (partner.needs?.length
-                ? `They need ${partner.needs.slice(0, 2).map(n => n.pos).join('/')} and this gives them usable assets.`
-                : `Their ${posture.label.toLowerCase()} posture keeps them open to a clean value offer.`);
-            const whyYou = resolvedLeagueSkin?.type === 'redraft'
-                ? `Season value changes by ${userGain >= 0 ? '+' : ''}${Math.round(userGain).toLocaleString()}. Check the season impact estimate for starting-lineup and matchup gains.`
-                : input.whyYou || (userGain >= 0
-                ? `You gain ${Math.abs(Math.round(userGain)).toLocaleString()} DHQ while improving deal fit.`
-                : `You pay ${Math.abs(Math.round(userGain)).toLocaleString()} DHQ for a roster or window upgrade.`);
-            const dealId = input.id || `deal_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+            const caution=[];
+            if (givePlayers.length>receivePlayers.length) caution.push('You lose active depth.');
+            const signed=n=>(n>0?'+':'')+n.toLocaleString(undefined,{maximumFractionDigits:2});
+            const impact=rosterBenefit ? {label:'ROS pts',mine:signed(rosterBenefit.delta),theirs:signed(rosterBenefit.partnerDelta)}
+                : {label:'W'+weekly.week+' pts',mine:signed(weekly.delta),theirs:signed(partnerWeekly.delta)};
+            const whyAccept=decision.whyPartner+(rosterBenefit ? ' · '+signed(rosterBenefit.partnerDelta)+' ROS pts'
+                : decision.theirFuture && decision.ageDifference<0 ? ' · '+Math.abs(decision.ageDifference)+' years younger' : '');
+            const whyYou=decision.whyYou+(rosterBenefit ? ' · '+signed(rosterBenefit.delta)+' ROS pts'
+                : decision.myFuture && decision.ageDifference>0 ? ' · '+decision.ageDifference+' years younger' : '');
+            // Scope a package to the actual owners and assets. The finder,
+            // saved deal and the recommendation evidence reference the same ID.
+            const termsKey = JSON.stringify([currentLeague.league_id || currentLeague.id,currentLeague.season,
+                myRoster.roster_id,partner.rosterId,givePlayers.map(p=>p.pid).sort(),receivePlayers.map(p=>p.pid).sort(),
+                givePicks.map(p=>p.id).sort(),receivePicks.map(p=>p.id).sort(),giveFaab,receiveFaab]);
+            let key = 0;
+            for (let i=0;i<termsKey.length;i++) key = (Math.imul(key,31)+termsKey.charCodeAt(i))|0;
+            const dealId = input.id || 'deal_'+(key>>>0).toString(36);
             const dealFormatReasons = formatReasonsForAssets(receivePlayers).concat(formatReasonsForAssets(givePlayers)).slice(0, 3);
             const userContext = teamContextByRosterId?.[String(myRosterId)] || null;
             const partnerContext = teamContextByRosterId?.[String(partner.rosterId)] || null;
@@ -2039,6 +2047,7 @@
                     partnerOwnerId: partner.ownerId,
                     partnerRosterId: partner.rosterId,
                     givePlayers, receivePlayers, givePicks, receivePicks, giveFaab, receiveFaab,
+                    weekly,partnerWeekly,rosterBenefit,mutual,
                     valueLabel: resolvedLeagueSkin?.vocabulary?.valueShortLabel,
                     userGain,
                     likelihood,
@@ -2067,6 +2076,7 @@
                 partnerRosterId: partner.rosterId,
                 partnerName: partner.ownerName,
                 partnerTeam: partner.teamName,
+                weekly,partnerWeekly,mutual,rosterBenefit,whyPartner:whyAccept,
                 dnaKey,
                 posture,
                 givePlayers,
@@ -2094,12 +2104,13 @@
                 behaviorFit,
                 userContext,
                 partnerContext,
-                swing,
+                impact,
+                valueUnit:resolvedLeagueSkin?.type==='redraft'?'Season value':resolvedLeagueSkin?.type==='keeper'?'Keeper value':'DHQ',
                 formatReadout,
                 behaviorReadout,
                 windowImpact,
                 caution,
-                rank: Math.round(likelihood * 1.2 + fit * 0.8 + valueScore + (confidenceScore / 2)),
+                rank: Math.round(likelihood + fit + valueScore),
                 createdAt: input.createdAt || new Date().toISOString(),
                 status: input.status || 'idea',
             };
@@ -2109,10 +2120,10 @@
             const give = sideBreakdown(givePlayers, givePicks, 0).total;
             const receive = sideBreakdown(receivePlayers, receivePicks, 0).total;
             const gap = receive - give;
-            const maxMyFaab = myAssessment?.faabDisabled ? 0 : Math.max(0, Math.min(myAssessment?.faabRemaining || 0, 300));
-            const maxTheirFaab = partner?.faabDisabled ? 0 : Math.max(0, Math.min(partner?.faabRemaining || 0, 300));
-            if (gap > 100 && gap <= 600 && maxMyFaab > 0) return { giveFaab: Math.min(maxMyFaab, Math.ceil(gap / FAAB_RATE)), receiveFaab: 0 };
-            if (gap < -100 && Math.abs(gap) <= 600 && maxTheirFaab > 0) return { giveFaab: 0, receiveFaab: Math.min(maxTheirFaab, Math.ceil(Math.abs(gap) / FAAB_RATE)) };
+            const units=Math.ceil(Math.abs(gap)/FAAB_RATE);
+            const owner=gap>0 ? myAssessment : partner;
+            const max=owner?.faabDisabled ? 0 : Math.min(owner?.faabRemaining || 0,Math.floor((owner?.waiverBudget || 0)*.15));
+            if (units>0 && units<=max) return {giveFaab:gap>0?units:0,receiveFaab:gap<0?units:0};
             return { giveFaab: 0, receiveFaab: 0 };
         }
 
@@ -2132,9 +2143,7 @@
                 deal.receiveFaab,
             ]);
             if (candidates.some(d => d._sig === sig)) return;
-            let hash = 0;
-            for (let i = 0; i < sig.length; i++) hash = ((hash << 5) - hash + sig.charCodeAt(i)) | 0;
-            candidates.push({ ...deal, id: `deal_${Math.abs(hash).toString(36)}`, _sig: sig });
+            candidates.push({ ...deal, _sig: sig });
         }
 
         // ── Finder-query resolution seam (Phase 4a) ──
@@ -2192,265 +2201,97 @@
         }
 
         function generateDealsForPartner(partner, mode, focusPid, opts = {}) {
-            const myRosterObj = allRosters.find(r => r.roster_id === myRosterId);
-            const theirRosterObj = allRosters.find(r => r.roster_id === partner?.rosterId);
-            if (!partner || !myRosterObj || !theirRosterObj) return [];
-
-            const alexSettings = window.WR?.AlexSettings?.get?.() || {};
-            const tuning = getDealHqTuning(alexSettings);
-            const aggression = tuning.aggression;
-            const lowRatio = 0.90 - aggression * 0.18;
-            const highRatio = 1.08 + aggression * 0.24;
-
-            const tp = alexSettings.tradePriority || {};
-            const priPos = Object.entries(tp.positions || {}).filter(([, v]) => v).map(([k]) => k);
-            const priPickYears = Object.entries(tp.picks || {}).filter(([, v]) => v).map(([k]) => k);
-            const priFaab = tp.faab !== false;
-
-            const myNeedPos = (myAssessment?.needs || []).map(n => n.pos);
-            const effectiveNeedPos = [...new Set([...myNeedPos, ...priPos, ...tuning.targetPositions])];
-            const mySurplusPos = myAssessment?.strengths || [];
-            const theirNeedPos = (partner.needs || []).map(n => n.pos);
-            const myPlayers = assetsForRoster(myRosterObj).filter(p => !isUntouchableAsset(p, tuning));
-            const theirPlayers = assetsForRoster(theirRosterObj);
-            const myChips = myPlayers.filter(p =>
-                tuning.sellPositions.has(p.pos)
-                || mySurplusPos.includes(p.pos)
-                || !myNeedPos.includes(p.pos)
-            );
-            const allTheirPicks = pickAssetsForOwner(partner.ownerId);
-            const allMyPicks = pickAssetsForOwner(myAssessment?.ownerId);
-            const theirPicks = priPickYears.length ? allTheirPicks.filter(pk => priPickYears.some(yr => pk.label?.includes(yr))) : allTheirPicks;
-            const myPicks = priPickYears.length ? allMyPicks.filter(pk => priPickYears.some(yr => pk.label?.includes(yr))) : allMyPicks;
-            const candidates = [];
-
-            const focusAsset = focusPid ? playerAsset(focusPid) : null;
-            const theirPlayerIds = new Set([...(theirRosterObj.players || []), ...(theirRosterObj.reserve || []), ...(theirRosterObj.ir || []), ...(theirRosterObj.taxi || [])].map(String));
-            const myPlayerIds = new Set([...(myRosterObj.players || []), ...(myRosterObj.reserve || []), ...(myRosterObj.ir || []), ...(myRosterObj.taxi || [])].map(String));
-            const targetPool = focusAsset && theirPlayerIds.has(String(focusPid))
-                ? [focusAsset]
-                : theirPlayers.filter(p => {
-                    if (mode === 'fillNeed') return effectiveNeedPos.length ? effectiveNeedPos.includes(p.pos) : true;
-                    if (mode === 'acquire') return priPos.length || tuning.targetPositions.size ? effectiveNeedPos.includes(p.pos) : true;
-                    return true;
-                }).slice(0, 12);
-            const shopPool = focusAsset && myPlayerIds.has(String(focusPid)) && !isUntouchableAsset(focusAsset, tuning)
-                ? [focusAsset]
-                : myPlayers.filter(p => {
-                    if (mode === 'sellSurplus' || mode === 'shop' || mode === 'picks') {
-                        return tuning.sellPositions.has(p.pos) || mySurplusPos.includes(p.pos) || theirNeedPos.includes(p.pos);
-                    }
-                    return true;
-                }).slice(0, 12);
-            const balanceFaab = (...args) => priFaab ? maybeBalanceFaab(...args) : { giveFaab: 0, receiveFaab: 0 };
-
-            function sideCombos(players, picks, targetValue, opts = {}) {
-                const playerPool = (players || []).filter(Boolean).slice(0, opts.playerLimit || 12);
-                const pickPool = (picks || []).filter(Boolean).slice(0, opts.pickLimit || 7);
-                const combos = [];
-                const seen = new Set();
-                const push = (comboPlayers = [], comboPicks = []) => {
-                    if (!comboPlayers.length && !comboPicks.length) return;
-                    const total = sideBreakdown(comboPlayers, comboPicks, 0).total;
-                    if (total <= 0) return;
-                    const sig = JSON.stringify([
-                        comboPlayers.map(p => p.id || p.pid).sort(),
-                        // Displayed identity, same as addCandidate — duplicate same-round
-                        // picks must not eat combo slots (owner ask 2026-07-12).
-                        comboPicks.map(p => `${p.label || p.id}|${p.value || 0}`).sort(),
-                    ]);
-                    if (seen.has(sig)) return;
-                    seen.add(sig);
-                    combos.push({ players: comboPlayers, picks: comboPicks, total, pieces: comboPlayers.length + comboPicks.length });
-                };
-                playerPool.forEach(p => push([p], []));
-                for (let i = 0; i < Math.min(playerPool.length, 10); i++) {
-                    for (let j = i + 1; j < Math.min(playerPool.length, 10); j++) {
-                        push([playerPool[i], playerPool[j]], []);
+            const myRosterObj=allRosters.find(r=>String(r.roster_id)===String(myRosterId));
+            const theirRosterObj=allRosters.find(r=>String(r.roster_id)===String(partner?.rosterId));
+            if (!partner || !myRosterObj || !theirRosterObj || myRosterObj===theirRosterObj ||
+                String(myRosterObj.owner_id)!==String(myAssessment?.ownerId) ||
+                String(theirRosterObj.owner_id)!==String(partner.ownerId)) return [];
+            const alexSettings=window.WR?.AlexSettings?.get?.() || {};
+            const tuning=getDealHqTuning(alexSettings), prefer=alexSettings.tradePriority || {};
+            const redraft=resolvedLeagueSkin?.type==='redraft';
+            if (redraft && (!seasonImpactController.enabled || seasonImpactController.status!=='ready')) return [];
+            const exchange=opts.exchange || window.App?.RosterTradeLens?.createReview?.({
+                league:currentLeague,rosters:allRosters,roster:myRoster,players:playersData,skin:resolvedLeagueSkin,
+                userId:sleeperUserId,statsData,priorData:window.S?.priorData,projectionsData:window.S?.projectionsData,
+                assessments,grudges,ownerIntel,useLiveProjections:true,
+                projectionsByPid:seasonImpactController?.nextWeekForecast,
+                savedOwnerDna:typeof savedOwnerDna==='undefined'?null:savedOwnerDna,
+                ownerScoutingScope:typeof ownerScoutingScope==='undefined'?null:ownerScoutingScope,
+            });
+            if (!exchange || exchange.reason || exchange.before?.status!=='ready') return [];
+            const book=exchange.book(theirRosterObj);
+            if (book.before.status!=='ready') return [];
+            const list=r=>assetsForRoster(r).filter(a=>exchange.book(r).activeIds.has(String(a.pid)) && !exchange.book(r).protectedIds.has(String(a.pid)));
+            const ours=list(myRosterObj), theirs=list(theirRosterObj);
+            const years=Object.keys(prefer.picks || {}).filter(k=>prefer.picks[k]);
+            const eligiblePicks=owner=>redraft ? [] : pickAssetsForOwner(owner)
+                .filter(p=>p.value>0 && (!years.length || years.includes(String(p.year)) || p.id===opts.focusPick?.id));
+            const ourPicks=eligiblePicks(myAssessment.ownerId), theirPicks=eligiblePicks(partner.ownerId);
+            const focused=opts.focusPick;
+            let shop=['shop','picks','sellSurplus'].includes(mode);
+            if (focused) {
+                if (!focused.pickAsset || focusPid) return [];
+                shop=String(focused.ownerId)===String(myAssessment.ownerId);
+                if (!shop && String(focused.ownerId)!==String(partner.ownerId)) return [];
+            }
+            const targetPositions=new Set([...(myAssessment.needs || []).map(n=>n.pos || n),...tuning.targetPositions]);
+            const surplus=new Set([...(myAssessment.strengths || []).map(p=>p.pos || p),...tuning.sellPositions]);
+            const anchorPlayers=shop ? ours : theirs, anchorPicks=shop ? ourPicks : theirPicks;
+            // A focus is binding even if the asset has since changed owner, lost
+            // its price, or become protected. Never switch to another target.
+            const anchors=focused ? anchorPicks.filter(p=>p.id===focused.pickAsset.id)
+                : focusPid ? anchorPlayers.filter(p=>String(p.pid)===String(focusPid))
+                : anchorPlayers.filter(p=>mode==='fillNeed' && targetPositions.size ? targetPositions.has(p.pos)
+                    : mode==='sellSurplus' && surplus.size ? surplus.has(p.pos) : true);
+            if (!anchors.length) return [];
+            const candidates=[], pool=[...(shop?theirs:ours),...(shop?theirPicks:ourPicks)];
+            const capacity=(currentLeague.roster_positions || []).filter(x=>!['IR','TAXI','RES','RESERVE'].includes(x)).length;
+            const ourCount=exchange.book(myRosterObj).activeIds.size, theirCount=book.activeIds.size;
+            const parcel=items=>({players:items.filter(x=>x.type!=='pick'),picks:items.filter(x=>x.type==='pick'),
+                total:items.reduce((s,x)=>s+x.value,0)});
+            const packages=[];
+            for (let i=0;i<pool.length;i++) {
+                packages.push(parcel([pool[i]]));
+                for (let j=i+1;j<pool.length;j++) packages.push(parcel([pool[i],pool[j]]));
+            }
+            for (const anchor of anchors) {
+                const single=parcel([anchor]);
+                for (const pkg of packages) {
+                    const give=shop?single:pkg, receive=shop?pkg:single;
+                    if (mode==='picks' && !focused && !receive.picks.length) continue;
+                    const change=receive.players.length-give.players.length;
+                    if (ourCount+change>capacity || theirCount-change>capacity) continue;
+                    const terms={exchange,mode,givePlayers:give.players,receivePlayers:receive.players,
+                        givePicks:give.picks,receivePicks:receive.picks,
+                        type:give.picks.length || receive.picks.length ? 'Draft capital' : change<0 ? 'Consolidation' : change>0 ? 'Depth' : 'Player swap'};
+                    // Compare the original offer first. FAAB can close a small
+                    // documented gap, never empty a wallet to force a match.
+                    if (give.total>=.85*receive.total && give.total<=receive.total*(1+tuning.maxOverpayPct)) {
+                        addCandidate(candidates,partner,terms);
+                    } else if (!redraft && prefer.faab!==false) {
+                        const cash=maybeBalanceFaab(partner,give.players,receive.players,give.picks,receive.picks);
+                        if (cash.giveFaab || cash.receiveFaab) addCandidate(candidates,partner,{...terms,...cash});
                     }
                 }
-                playerPool.slice(0, 9).forEach(p => pickPool.slice(0, 6).forEach(pk => push([p], [pk])));
-                if (opts.allowPickOnly) {
-                    pickPool.forEach(pk => push([], [pk]));
-                    for (let i = 0; i < Math.min(pickPool.length, 5); i++) {
-                        for (let j = i + 1; j < Math.min(pickPool.length, 5); j++) push([], [pickPool[i], pickPool[j]]);
-                    }
-                }
-                return combos.sort((a, b) => Math.abs(a.total - targetValue) - Math.abs(b.total - targetValue) || a.pieces - b.pieces || b.total - a.total);
             }
-
-            function addAcquireTarget(target, playerPool, pickPool, reasonPrefix = '') {
-                const packages = sideCombos(playerPool, pickPool, target.value, { allowPickOnly: true });
-                packages
-                    .filter(pkg => pkg.total >= target.value * lowRatio && pkg.total <= target.value * highRatio)
-                    .slice(0, 4)
-                    .forEach(pkg => {
-                        const faab = balanceFaab(partner, pkg.players, [target], pkg.picks, []);
-                        const givePos = [...new Set(pkg.players.map(p => p.pos))];
-                        addCandidate(candidates, partner, {
-                            mode,
-                            type: !pkg.players.length ? 'Pick package' : pkg.players.length > 1 ? 'Consolidation' : pkg.picks.length ? 'Player + pick' : (pkg.players[0]?.pos === target.pos ? 'Lateral upgrade' : 'Need fill'),
-                            givePlayers: pkg.players,
-                            givePicks: pkg.picks,
-                            receivePlayers: [target],
-                            ...faab,
-                            whyAccept: theirNeedPos.some(pos => givePos.includes(pos))
-                                ? `${reasonPrefix}They get ${givePos.filter(pos => theirNeedPos.includes(pos)).join('/')} help in a value-balanced package.`
-                                : `${reasonPrefix}The value band is close enough to start a real negotiation.`,
-                            whyYou: myNeedPos.includes(target.pos)
-                                ? `You address ${target.pos} while keeping the offer inside your GM Office risk band.`
-                                : `You consolidate assets into a preferred ${target.pos} target without making it a pure lowball.`,
-                        });
-                    });
-            }
-
-            // ── Pick-focus paths (Phase 4c) — a focused pick goes in the PICK slots.
-            // addAcquireTarget/addShopAsset hardcode receivePlayers/givePlayers, so a
-            // pickAsset (no pid/pos/age) must never route through them: it would vanish
-            // from builder totals, print "undefined" in copy, and invert the
-            // pick-collector/spender acceptance deltas in evaluateBehaviorTradeFit.
-            function addAcquirePickTarget(pick, playerPool, pickPool, reasonPrefix = '') {
-                const packages = sideCombos(playerPool, pickPool, pick.value, { allowPickOnly: true });
-                packages
-                    .filter(pkg => pkg.total >= pick.value * lowRatio && pkg.total <= pick.value * highRatio)
-                    .slice(0, 4)
-                    .forEach(pkg => {
-                        const faab = balanceFaab(partner, pkg.players, [], pkg.picks, [pick]);
-                        const givePos = [...new Set(pkg.players.map(p => p.pos))];
-                        const needHit = givePos.filter(pos => theirNeedPos.includes(pos));
-                        addCandidate(candidates, partner, {
-                            mode,
-                            type: !pkg.players.length ? 'Pick swap' : 'Buy draft capital',
-                            givePlayers: pkg.players,
-                            givePicks: pkg.picks,
-                            receivePicks: [pick],
-                            ...faab,
-                            whyAccept: needHit.length
-                                ? `${reasonPrefix}They turn the ${pick.label} into ${needHit.join('/')} help they can line up now.`
-                                : `${reasonPrefix}They cash a future pick for value they can use immediately.`,
-                            whyYou: pkg.players.length
-                                ? `You land the ${pick.label} without touching your core — the package stays inside your GM Office bands.`
-                                : `You reshape draft capital toward the ${pick.label} at a fair exchange rate.`,
-                        });
-                    });
-            }
-
-            function addShopPickAsset(pick, returnPlayers, returnPicks, reasonPrefix = '') {
-                const returns = sideCombos(returnPlayers, returnPicks, pick.value, { allowPickOnly: true });
-                const returnLow = 0.72 - aggression * 0.08;
-                const returnHigh = 1.04 + aggression * 0.18;
-                returns
-                    .filter(pkg => pkg.total >= pick.value * returnLow && pkg.total <= pick.value * returnHigh)
-                    .slice(0, 4)
-                    .forEach(pkg => {
-                        const faab = balanceFaab(partner, [], pkg.players, [pick], pkg.picks);
-                        addCandidate(candidates, partner, {
-                            mode,
-                            type: pkg.picks.length && !pkg.players.length ? 'Pick swap' : 'Sell draft capital',
-                            givePicks: [pick],
-                            receivePlayers: pkg.players,
-                            receivePicks: pkg.picks,
-                            ...faab,
-                            whyAccept: `${reasonPrefix}They bank the ${pick.label} — future capital at zero roster cost.`,
-                            whyYou: pkg.players.length
-                                ? `You convert the ${pick.label} into roster help you can start this week.`
-                                : `You trade the ${pick.label} for picks that fit your window better.`,
-                        });
-                    });
-            }
-
-            function addShopAsset(asset, returnPlayers, returnPicks, reasonPrefix = '') {
-                const returns = sideCombos(returnPlayers, returnPicks, asset.value, { allowPickOnly: true });
-                const returnLow = mode === 'picks' ? 0.50 : 0.72 - aggression * 0.08;
-                const returnHigh = 1.04 + aggression * 0.18;
-                returns
-                    .filter(pkg => pkg.total >= asset.value * returnLow && pkg.total <= asset.value * returnHigh)
-                    .filter(pkg => mode !== 'picks' || pkg.picks.length)
-                    .slice(0, 4)
-                    .forEach(pkg => {
-                        const partnerFit = theirNeedPos.includes(asset.pos);
-                        const faab = balanceFaab(partner, [asset], pkg.players, [], pkg.picks);
-                        addCandidate(candidates, partner, {
-                            mode,
-                            type: pkg.picks.length && !pkg.players.length ? 'Pick capital' : pkg.picks.length ? 'Rebalance package' : 'Value swap',
-                            givePlayers: [asset],
-                            receivePlayers: pkg.players,
-                            receivePicks: pkg.picks,
-                            ...faab,
-                            whyAccept: partnerFit
-                                ? `${reasonPrefix}They need ${asset.pos}, and this uses your surplus against their roster gap.`
-                                : `${reasonPrefix}They get the cleaner player while sending back a balanced return.`,
-                            whyYou: pkg.picks.length
-                                ? `You convert ${asset.pos} value into draft flexibility aligned with GM Office priorities.`
-                                : `You reset value into a roster fit without forcing a lopsided ask.`,
-                        });
-                    });
-            }
-
-            // Pick focus dominates the mode branches: the focused pick is the deal's
-            // anchor (my pick → shop it to this partner; their pick → bid on it).
-            const focusPick = opts.focusPick && opts.focusPick.pickAsset ? opts.focusPick : null;
-            if (focusPick) {
-                const pickIsMine = String(focusPick.ownerId ?? '') === String(myAssessment?.ownerId ?? '');
-                if (pickIsMine) {
-                    addShopPickAsset(focusPick.pickAsset, theirPlayers, theirPicks);
-                    if (candidates.length < 3) {
-                        addShopPickAsset(focusPick.pickAsset, theirPlayers, allTheirPicks, 'Fallback board: ');
-                    }
-                } else if (String(focusPick.ownerId ?? '') === String(partner.ownerId ?? '')) {
-                    const givePool = myChips.length ? myChips : myPlayers;
-                    addAcquirePickTarget(focusPick.pickAsset, givePool, myPicks);
-                    if (candidates.length < 3) {
-                        addAcquirePickTarget(focusPick.pickAsset, myPlayers, myPicks.length ? myPicks : allMyPicks, 'Fallback board: ');
-                    }
-                }
-                // Third-party pick vs a different pinned partner can't happen —
-                // finderEffectivePartnerId pins the pick's owner; guard stays silent.
-            } else if (mode === 'acquire' || mode === 'fillNeed') {
-                const givePool = myChips.length ? myChips : myPlayers;
-                targetPool.slice(0, 8).forEach(target => addAcquireTarget(target, givePool, myPicks));
-                if (candidates.length < 3) {
-                    theirPlayers.slice(0, 14).forEach(target => addAcquireTarget(target, myPlayers, myPicks.length ? myPicks : allMyPicks, 'Fallback board: '));
-                }
-            } else if (mode === 'shop' || mode === 'sellSurplus' || mode === 'picks') {
-                shopPool.slice(0, 8).forEach(asset => addShopAsset(asset, theirPlayers, theirPicks));
-                if (candidates.length < 3) {
-                    myPlayers.slice(0, 12).forEach(asset => addShopAsset(asset, theirPlayers, allTheirPicks, 'Fallback board: '));
+            if (!focused && mode!=='picks' && !candidates.some(d=>d.mutual && d.likelihood>=tuning.minAcceptance)) {
+                const anchorIds=new Set(anchors.map(p=>String(p.pid)));
+                const filter={ [shop?'give':'receive']:anchorIds, overpay:tuning.maxOverpayPct };
+                for (const pair of exchange.pairs(theirRosterObj,ours,theirs,filter)) {
+                    addCandidate(candidates,partner,{exchange,mode,givePlayers:pair.givePlayers,receivePlayers:pair.receivePlayers,type:'Two for two'});
                 }
             }
-
-            const ranked = candidates
-                .map(deal => {
-                    if (resolvedLeagueSkin?.type === 'redraft') {
-                        if (!seasonImpactController.enabled || seasonImpactController.status !== 'ready') return null;
-                        if ([...(deal.givePlayers || []), ...(deal.receivePlayers || [])].some(p => getPlayerValue(p.pid).value == null)) return null;
-                        const eligibility = window.App?.RecommendationEligibility?.check(currentLeague, myRoster, 'trade');
-                        if (!eligibility?.ok) return null;
-                        const impact = seasonImpactController.analyze(deal, true);
-                        if (impact.status !== 'ready' || !(impact.delta > 0) || impact.weeks.some(w => w.unfilledAfter > w.unfilledBefore)) return null;
-                        return { ...deal, rosterBenefit: impact, rank: impact.delta, recommendationScore: impact.delta,
-                            marketVersion: window.App?.PlayerValue?.rosState?.()?.marketBasis?.cbs?.version || 'none',
-                            confidence: 'Scenario', confidenceScore: null, viability: 'Projected lineup gain',
-                            caution: [...(deal.caution || []), ...impact.warnings, ...(impact.weeks.some(w => w.pointsDelta < 0) ? ['Some weeks lose projected points; review the weekly tradeoff.'] : [])] };
-                    }
-                    const rank = scoreDealRecommendation(deal, tuning);
-                    return { ...deal, rank, recommendationScore: rank, viability: dealViability(deal, tuning) };
-                })
-                .filter(Boolean)
-                .sort((a, b) => b.rank - a.rank || b.likelihood - a.likelihood || b.fit - a.fit)
-                .slice(0, 8);
-            // keepSig: the league-wide pool (Phase 4b) dedupes across modes/partners by
-            // _sig; the pooling layer strips it before deals leave the finder.
+            const ranked=candidates.map(deal=>{
+                const impact=deal.rosterBenefit;
+                const rank=impact ? impact.delta + .35*Math.min(impact.partnerDelta,impact.delta) : scoreDealRecommendation(deal,tuning);
+                return {...deal,rank,recommendationScore:rank,viability:impact?'Projected lineup gain':dealViability(deal,tuning),
+                    ...(impact ? {marketVersion:window.App?.PlayerValue?.rosState?.()?.marketBasis?.cbs?.version || 'none',
+                        caution:[...deal.caution,...impact.warnings,...(impact.weeks.some(w=>w.pointsDelta<0) ? ['Some weeks lose projected points.']:[])]} : {})};
+            }).sort((a,b)=>Number(b.likelihood>=tuning.minAcceptance)-Number(a.likelihood>=tuning.minAcceptance)
+                || b.rank-a.rank || b.likelihood-a.likelihood || a._sig.localeCompare(b._sig)).slice(0,8);
             return opts.keepSig ? ranked : ranked.map(({ _sig, ...deal }) => deal);
         }
 
-        // Merge-on-write (post-review lost-update fix): league-detail's Alex-chat Save
-        // appends to the SAME storage key via WrTradePipeline.append, so blind-writing
-        // this component's in-memory savedDeals array would clobber rows saved since
-        // our last read. Every mutation re-reads the store fresh (normalizeAll over
-        // the raw read), applies the caller's mutator against those fresh rows, writes
-        // the merged result, and syncs component state from what was actually written.
-        // localStorage is synchronous, so the read→mutate→write window is race-narrow.
         function persistSavedDeals(mutate) {
             const raw = WrStorage?.get
                 ? (WrStorage.get(savedDealsKey, []) || [])
@@ -3046,7 +2887,7 @@
         const finderEpochRef = useRef(0);
         const finderDataEpoch = useMemo(
             () => ++finderEpochRef.current,
-            [assessments, ownerDna, grudges, ownerBehaviorByRosterId, teamContextByRosterId, picksByOwner, draftInventory, leagueDraftRounds, marketEpoch]
+            [assessments, ownerDna, grudges, ownerBehaviorByRosterId, teamContextByRosterId, picksByOwner, draftInventory, leagueDraftRounds, marketEpoch, offerDataKey]
         );
         const partnerBoard = useMemo(() => computePartnerBoard(), [finderDataEpoch]);
         // Per-(partner, mode, focus) deal cache, invalidated wholesale on tuning/data
@@ -3055,9 +2896,19 @@
         function evalPartnerDeals(partner, mode, focusPid, focusPick) {
             const cache = finderDealsCacheRef.current;
             const version = `${finderDataEpoch}|${finderTuningHash}|${seasonImpactController.key}|${seasonImpactController.status}`;
-            if (cache.version !== version) { cache.version = version; cache.map.clear(); }
+            if (cache.version !== version) {
+                cache.version = version; cache.map.clear();
+                cache.exchange=window.App?.RosterTradeLens?.createReview?.({
+                league:currentLeague,rosters:allRosters,roster:myRoster,players:playersData,skin:resolvedLeagueSkin,
+                userId:sleeperUserId,statsData,priorData:window.S?.priorData,projectionsData:window.S?.projectionsData,
+                assessments,grudges,ownerIntel,useLiveProjections:true,
+                projectionsByPid:seasonImpactController?.nextWeekForecast,
+                savedOwnerDna:typeof savedOwnerDna==='undefined'?null:savedOwnerDna,
+                ownerScoutingScope:typeof ownerScoutingScope==='undefined'?null:ownerScoutingScope,
+            });
+            }
             const key = `${partner.ownerId}|${mode}|${focusPid ?? ''}|${focusPick?.id ?? ''}`;
-            if (!cache.map.has(key)) cache.map.set(key, generateDealsForPartner(partner, mode, focusPid, { keepSig: true, focusPick: focusPick || null }));
+            if (!cache.map.has(key)) cache.map.set(key, generateDealsForPartner(partner, mode, focusPid, { exchange:cache.exchange, keepSig: true, focusPick: focusPick || null }));
             return cache.map.get(key);
         }
 
@@ -3077,11 +2928,7 @@
             && rosterState.isUsable
             && !!myAssessment
             && assessments.length > 0;
-        // League-wide pooled scan whenever NO partner is pinned (owner focus /
-        // league-asset focus / facet chip all pin). Unfocused 'best' runs BOTH deal
-        // directions per partner and early-stops once the top-6 board partners are
-        // scanned AND 8+ actionable rows exist; other unpinned intents run their
-        // derived mode across the whole board (Shop/Get Help/Picks league-wide).
+        // The default search checks both sides of every partner match.
         const finderDualBest = finderQuery.intent === 'best' && !focusR;
         const finderFocusKey = finderQuery.focus ? `${finderQuery.focus.kind}:${finderQuery.focus.id}` : null;
         // Stable signature of the partner SET (sorted owner IDs). The scan loop
@@ -3092,26 +2939,23 @@
         // 0/15…"). The set signature only changes when the actual teams in the
         // board change; evalPartnerDeals still reads fresh data via its
         // epoch-versioned cache whenever the scan does run.
-        const finderBoardSig = partnerBoard.map(p => p.assessment.ownerId).sort().join(',');
+        const finderBoardSig = offerDataKey+'|'+partnerBoard.map(p => p.assessment.ownerId).sort().join(',');
         const finderMarketKey = resolvedLeagueSkin?.type === 'redraft' ? JSON.stringify([window.App?.CbsMarket?.identity?.(currentLeague, window.App?.WeeklyProj?.currentWeek?.()), window.App?.PlayerValue?.rosState?.()?.marketFetchedAt]) : null;
         const finderLoopKey = finderActive && effPartnerId == null && partnerBoard.length
             ? JSON.stringify([finderQuery.intent, effMode, finderFocusKey, finderTuningHash, finderBoardSig, finderMarketKey])
             : null;
-        // On-demand scan (owner ask): the league-wide scan runs ONLY after the
-        // user taps "Scan for moves". scanForKey holds the finderLoopKey the scan
-        // was requested for; changing any finder input (new finderLoopKey)
-        // disarms it and re-shows the button so nothing scans unprompted.
+        // Explicit inputs arm a scan. A late price or projection refresh
+        // replaces stale results without losing a deep link or asking again.
+        const scanRequestKey = finderLoopKey && JSON.stringify([leagueId,currentLeague.season,currentScoringWeek,sleeperUserId,
+            myRoster?.roster_id,finderQuery.intent,effMode,finderFocusKey,finderTuningHash]);
         const [scanForKey, setScanForKey] = useState(null);
-        const scanArmed = finderLoopKey != null && scanForKey === finderLoopKey;
-        // Fires the scan for a Trade Finder deep link — the flag is set once,
-        // the moment finderLoopKey resolves for the deep-linked focus we arm it
-        // and clear the flag so later organic finder edits fall back to on-demand.
+        const scanArmed = scanRequestKey != null && scanForKey === scanRequestKey;
         useEffect(() => {
-            if (autoScanRequestedRef.current && finderLoopKey != null) {
+            if (autoScanRequestedRef.current && scanRequestKey != null) {
                 autoScanRequestedRef.current = false;
-                setScanForKey(finderLoopKey);
-            }
-        }, [finderLoopKey]);
+                setScanForKey(scanRequestKey);
+            } else if (scanForKey && scanForKey!==scanRequestKey) setScanForKey(null);
+        }, [scanRequestKey,scanForKey]);
         const finderActionFloor = dealActionableAcceptanceFloor(finderTuning);
         const [finderPool, setFinderPool] = useState({ key: null, deals: [], scanned: 0, total: 0, done: false });
         useEffect(() => {
@@ -3127,7 +2971,6 @@
             let cancelled = false;
             const partners = partnerBoard;
             const modes = finderDualBest ? ['fillNeed', 'sellSurplus'] : [effMode];
-            const minPartners = finderDualBest ? Math.min(6, partners.length) : partners.length;
             const pooled = [];
             const seen = new Set();
             let idx = 0;
@@ -3156,8 +2999,7 @@
                     } catch (e) { try { window.wrLog && window.wrLog('trade.finderScan', e); } catch (_e) {} }
                 }
                 idx += 1;
-                const enough = idx >= minPartners && pooled.filter(d => d.likelihood >= finderActionFloor).length >= 8;
-                const done = idx >= partners.length || (finderDualBest && enough);
+                const done = idx >= partners.length;
                 setFinderPool({ key: finderLoopKey, deals: pooled.slice(), scanned: idx, total: partners.length, done });
                 if (!done) schedule(step);
             };
@@ -3174,7 +3016,8 @@
                 if (finderPool.key !== finderLoopKey) return [];
                 return finderPool.deals
                     .map(({ _sig, ...deal }) => deal)
-                    .sort((a, b) => (b.rank + (seasonalEnabled ? 0 : (b.partnerScore || 0) * 0.2)) - (a.rank + (seasonalEnabled ? 0 : (a.partnerScore || 0) * 0.2))
+                    .sort((a, b) => Number(b.likelihood>=finderActionFloor)-Number(a.likelihood>=finderActionFloor)
+                        || (b.rank + (seasonalEnabled ? 0 : (b.partnerScore || 0) * 0.2)) - (a.rank + (seasonalEnabled ? 0 : (a.partnerScore || 0) * 0.2))
                         || (FINDER_GRADE_RANK[b.grade] || 0) - (FINDER_GRADE_RANK[a.grade] || 0)
                         || b.likelihood - a.likelihood)
                     .slice(0, 24);
@@ -3182,7 +3025,7 @@
             if (!selectedPartner) return [];
             return evalPartnerDeals(selectedPartner, effMode, focusPlayerPid, focusPickR).map(({ _sig, ...deal }) => deal);
         }, [finderActive, finderPoolOn, finderPool, finderLoopKey, selectedPartner, effMode, focusPlayerPid, focusPickR?.id, finderDataEpoch, finderTuningHash, seasonImpactController.key, seasonImpactController.status]);
-        const finderActionable = finderDeals.filter(deal => seasonalEnabled ? deal.rosterBenefit?.delta > 0 : deal.likelihood >= finderActionFloor);
+        const finderActionable = finderDeals.filter(deal => deal.likelihood >= finderActionFloor && (!seasonalEnabled || deal.rosterBenefit?.delta > 0));
         const finderMoonshotCount = Math.max(0, finderDeals.length - finderActionable.length);
         const finderVisibleDeals = showAllDeals ? finderDeals : finderActionable.slice(0, finderPoolOn ? 8 : 6);
         // Alex rec feed — once per finder-result change (pooled scans publish on
@@ -3732,7 +3575,7 @@
 
                         {finderPoolOn && <div className="tc-finder-run">
                             <span>{partnerBoard.length} {partnerBoard.length === 1 ? 'partner' : 'partners'}</span>
-                            <button type="button" className="tc-center-primary" disabled={scanArmed} onClick={() => setScanForKey(finderLoopKey)}>{!scanArmed ? 'Find trade ideas' : finderPool.done ? 'Ideas up to date' : `Searching ${finderPool.scanned}/${finderPool.total}…`}</button>
+                            <button type="button" className="tc-center-primary" disabled={scanArmed} onClick={() => setScanForKey(scanRequestKey)}>{!scanArmed ? 'Find trade ideas' : finderPool.done ? 'Ideas up to date' : `Searching ${finderPool.scanned}/${finderPool.total}…`}</button>
                         </div>}
                         <details className="tc-finder-method"><summary>How these ideas are ranked <span>· {focusTuning.modeLabel}</span></summary>
                             <p>{seasonalEnabled ? 'Redraft ideas rank by projected legal-lineup benefit over the remaining fantasy season. Prices and negotiation context are separate; unknown values or unresolved availability pause recommendations.' : 'Using roster needs, package prices and manager-context comparisons.'} Negotiation scores are uncalibrated comparisons, never acceptance odds. {seasonalEnabled ? 'The default list requires positive projected roster benefit.' : 'The default list uses at least ' + actionFloor + '/100 negotiation score.'} {focusTuning.untouchable.size ? `${focusTuning.untouchable.size} protected player${focusTuning.untouchable.size === 1 ? ' is' : 's are'} excluded from offers.` : null}</p>
@@ -3980,7 +3823,7 @@
                                     <>
                                         <strong style={{ fontFamily: 'var(--font-title)', fontSize: '0.95rem', color: _verdict.verdictColor }}>{_verdict.verdictText} {_verdict.diffDisplay}</strong>
                                         <span style={{ fontSize: '0.74rem', color: 'var(--silver)' }}>Sending {(_verdict.totalA == null ? 'unknown' : _verdict.totalA.toLocaleString())} / receiving {(_verdict.totalB == null ? 'unknown' : _verdict.totalB.toLocaleString())}</span>
-                                        {_pro && <span style={{ marginLeft: 'auto', fontFamily: 'var(--font-mono)', fontSize: '0.82rem', fontWeight: 700, color: _verdict.likelihoodColor }}>{_verdict.likelihood}/100 negotiation</span>}
+                                        {_pro && _verdict.likelihood!=null && <span style={{ marginLeft: 'auto', fontFamily: 'var(--font-mono)', fontSize: '0.82rem', fontWeight: 700, color: _verdict.likelihoodColor }}>{_verdict.likelihood}/100 negotiation</span>}
                                     </>
                                 ) : null}
                                 <span style={{ marginLeft: _verdict.hasTrade && _pro ? '0' : 'auto', fontSize: '0.74rem', color: 'var(--gold)', fontWeight: 700 }}>{builderExpanded ? 'Collapse ▴' : (_verdict.hasTrade ? 'Edit ▾' : 'Open ▾')}</span>
@@ -4041,132 +3884,99 @@
         // the retired analyzer surface so the persistent builder strip can reuse it (and so the
         // verdict math lives in one place). Pure function of builder state; no behavior change.
         function computeManualVerdict() {
-            // Use the same ownership-aware value path as the pick list.
-            const pickVal = (pkId) => { const p = pkId.split('-'); const sl = (p[4] || '').charAt(0) === 's' ? Number(p[4].slice(1)) : null; return pickValueForParts(p[1], Number(p[2]), p[3], sl); };
-            const totalA = tradeIds.A.reduce((s, id) => s + (getPlayerValue(id).value || 0), 0)
-                + tradePickIds.A.reduce((s, pkId) => s + pickVal(pkId), 0)
-                + Math.round((tradeFaab.A || 0) * FAAB_RATE);
-            const totalB = tradeIds.B.reduce((s, id) => s + (getPlayerValue(id).value || 0), 0)
-                + tradePickIds.B.reduce((s, pkId) => s + pickVal(pkId), 0)
-                + Math.round((tradeFaab.B || 0) * FAAB_RATE);
-            const userGain = totalB - totalA;
-            const absDiff = Math.abs(userGain);
-            const hasTrade = tradeIds.A.length > 0 || tradeIds.B.length > 0 || tradePickIds.A.length > 0 || tradePickIds.B.length > 0 || tradeFaab.A > 0 || tradeFaab.B > 0;
-            const diff = totalA - totalB;
-
-            const otherOwnerId = tradeOwner.B;
-            const otherDnaKey = otherOwnerId ? (ownerDna[otherOwnerId] || 'NONE') : 'NONE';
-            const otherDna = DNA_TYPES[otherDnaKey] || DNA_TYPES.NONE;
-            const myOwnerId = tradeOwner.A || (myAssessment?.ownerId || null);
-            const theirAssessment = assessments.find(a => a.ownerId === otherOwnerId) || null;
-            const theirPosture = calcOwnerPosture(theirAssessment, otherDnaKey);
-            const psychTaxes = calcPsychTaxes(myAssessment, theirAssessment, otherDnaKey, theirPosture);
-            const grudgeTax = calcGrudgeTax(myOwnerId, otherOwnerId, grudges, otherDnaKey);
-            const netTaxTotal = psychTaxes.reduce((s,t) => s + (Number(t.impact) || 0), 0) + grudgeTax.total;
-            const acceptanceTaxes = grudgeTax.total !== 0
-                ? [...psychTaxes, { name:'Grudge Tax', impact:grudgeTax.total, type: grudgeTax.total > 0 ? 'BONUS' : 'TAX' }]
-                : psychTaxes;
-            // ── One evaluator (Phase 1): the headline derives from the SAME shared
-            // TradeEngine.fairnessGrade ratio bands the finder's deal cards use (buildDeal).
-            // The old fairMargin(4% of max side) WIN/LOSE/EVEN derivation is deleted —
-            // regression baseline: tmp/trade-regression/run-regression.js.
-            const grade = window.App?.TradeEngine?.fairnessGrade
-                ? window.App.TradeEngine.fairnessGrade(totalA, totalB)
-                : { grade: totalB >= totalA ? 'B+' : 'C', label: totalB >= totalA ? 'Win' : 'Overpay', color: totalB >= totalA ? 'var(--good)' : 'var(--bad)' };
-
-            // Use shared canonical acceptance calculation (same as Scout / Deal HQ buildDeal).
-            // Step 2 (one evaluator): pass totalPieces so the complexity tax (−5% acceptance per asset
-            // beyond 4) matches buildDeal — manual and generated deals now score by identical math.
-            const _calcLikelihood = window.App?.TradeEngine?.calcAcceptanceLikelihood;
-            const tradePieceCount = tradeIds.A.length + tradeIds.B.length + tradePickIds.A.length + tradePickIds.B.length;
-            let likelihood = 50;
-            if (hasTrade && (totalA > 0 || totalB > 0)) {
-                if (typeof _calcLikelihood === 'function') {
-                    likelihood = _calcLikelihood(totalA, totalB, otherDnaKey, acceptanceTaxes, myAssessment, theirAssessment, { totalPieces: tradePieceCount });
-                } else {
-                    const maxSide = Math.max(totalA, totalB, 1);
-                    const complexityTax = Math.max(0, tradePieceCount - 4) * 5;
-                    const taxValueAdjust = ((netTaxTotal - complexityTax) / 200) * maxSide;
-                    const normalizedSurplus = (diff + taxValueAdjust) / maxSide;
-                    likelihood = Math.round(Math.max(5, Math.min(95, 50 + Math.round(normalizedSurplus * 200))));
-                }
-            }
-            const manualBehaviorProfile = theirAssessment ? ownerBehaviorByRosterId?.[String(theirAssessment.rosterId)] : null;
-            const manualBehaviorFit = manualBehaviorProfile && typeof window.App?.Intelligence?.evaluateBehaviorTradeFit === 'function'
-                ? window.App.Intelligence.evaluateBehaviorTradeFit({
-                    behaviorProfile: manualBehaviorProfile,
-                    givePlayers: tradeIds.A.map(playerAsset).filter(Boolean),
-                    givePicks: tradePickIds.A.map(id => ({ id })),
-                    receivePlayers: tradeIds.B.map(playerAsset).filter(Boolean),
-                    receivePicks: tradePickIds.B.map(id => ({ id })),
-                    userGain,
-                })
-                : null;
-            if (manualBehaviorFit) likelihood = Math.round(Math.max(5, Math.min(95, likelihood + (manualBehaviorFit.acceptanceDelta || 0))));
-            const likelihoodColor = likelihood >= 70 ? 'var(--win-green)' : likelihood >= 45 ? 'var(--warn)' : 'var(--loss-red)';
-            // Letter grade + label + numeric diff are FREE (Scout parity) — no gate on these fields.
-            let verdictColor = grade.color || grade.col || 'var(--gold)';
-            let verdictText = `${grade.grade}${grade.label ? ' · ' + grade.label.toUpperCase() : ''}`;
-            const diffDisplay = userGain > 0 ? `+${absDiff.toLocaleString()}` : userGain < 0 ? `-${absDiff.toLocaleString()}` : '+/-0';
-            const sentPositions = [...new Set(tradeIds.A.map(pid => normPos(playersData[pid]?.position)).filter(Boolean))];
-            const receivedPositions = [...new Set(tradeIds.B.map(pid => normPos(playersData[pid]?.position)).filter(Boolean))];
-            const pickCapitalDelta = tradePickIds.B.reduce((s, pkId) => s + pickVal(pkId), 0) - tradePickIds.A.reduce((s, pkId) => s + pickVal(pkId), 0);
-            const pickQuantityDelta = tradePickIds.B.length - tradePickIds.A.length;
-            const faabDelta = (tradeFaab.B || 0) - (tradeFaab.A || 0);
-            const rosterImpactLabel = receivedPositions.length || sentPositions.length
-                ? `+${receivedPositions.join('/') || 'none'} / -${sentPositions.join('/') || 'none'}`
-                : 'No players selected';
-            const starterValueDelta = tradeIds.B.reduce((s, id) => s + (getPlayerValue(id).value || 0), 0) - tradeIds.A.reduce((s, id) => s + (getPlayerValue(id).value || 0), 0);
-            // ── GM Strategy lens (Lane 2 — YOUR bar to act). Derived ONLY from GM
-            // Strategy via getDealHqTuning; compares against `likelihood` above but
-            // never edits it, so the opponent's displayed acceptance % is unchanged.
-            const _gmTuning = getDealHqTuning(window.WR?.AlexSettings?.get?.() || {});
-            const gmFloor = dealActionableAcceptanceFloor(_gmTuning);
-            const gmModeLabel = _gmTuning.modeLabel;
-            const gmViability = hasTrade ? dealViability({ likelihood }, _gmTuning) : null;
-            const gmWarnings = [];
-            if (hasTrade) {
-                tradeIds.A
-                    .filter(pid => _gmTuning.untouchable?.has(String(pid)))
-                    .forEach(pid => gmWarnings.push({ type: 'untouchable', text: `Untouchable in deal: ${playersData[pid]?.full_name || playersData[pid]?.name || pid}` }));
-                sentPositions
-                    .filter(p => _gmTuning.targetPositions?.has(p))
-                    .forEach(p => gmWarnings.push({ type: 'target', text: `Shipping ${p} — a position you're targeting` }));
-                receivedPositions
-                    .filter(p => _gmTuning.sellPositions?.has(p))
-                    .forEach(p => gmWarnings.push({ type: 'sell', text: `Buying ${p} — your strategy says SELL` }));
-            }
-            const seasonImpactDeal = {
-                myRosterId: allRosters.find(roster => String(roster.owner_id) === String(tradeOwner.A))?.roster_id ?? myRosterId,
-                partnerRosterId: theirAssessment?.rosterId,
-                givePlayerIds: tradeIds.A,
-                receivePlayerIds: tradeIds.B,
+            const userSide=String(tradeOwner.A)===String(myAssessment?.ownerId);
+            const otherOwnerId=tradeOwner.B;
+            const readSide=side=>{
+                const owner=tradeOwner[side];
+                const roster=owner!=null && allRosters.find(r=>String(r.owner_id)===String(owner));
+                const assessment=roster && assessments.find(r=>String(r.rosterId)===String(roster.roster_id));
+                const players=tradeIds[side].map(playerAsset).filter(Boolean);
+                const ids=tradePickIds[side];
+                const inventory=ids.length && owner!=null ? pickAssetsForOwner(owner) : [];
+                const picks=ids.map(id=>inventory.find(p=>p.id===id)).filter(Boolean);
+                const faab=tradeFaab[side] ?? 0;
+                const policy=window.App?.FaabPolicy;
+                const balance=faab && roster && policy?.read?.(currentLeague,roster);
+                const invalidCash=faab!==0 && (!balance || balance.disabled || policy.amount(faab)==null || balance.remaining==null
+                    || faab>balance.remaining || assessment?.faabDisabled);
+                const badPicks=ids.length!==picks.length || new Set(ids).size!==ids.length || picks.some(p=>!(p.value>0));
+                const badPlayers=players.length!==tradeIds[side].length || players.some(p=>!(p.value>0));
+                const price=sideBreakdown(players,picks,faab);
+                const reason=invalidCash ? 'Check FAAB balances.' : badPicks ? 'Verify pick ownership and value.'
+                    : badPlayers ? 'Player value unavailable.' : null;
+                return {owner,roster,assessment,players,picks,faab,price,total:reason ? null : price.total,reason,
+                    present:tradeIds[side].length>0 || ids.length>0 || faab>0};
             };
-            if (seasonalEnabled && hasTrade) {
-                const impact = seasonImpactController.status === 'ready' ? seasonImpactController.analyze(seasonImpactDeal, true) : null;
-                verdictText = impact?.delta == null ? 'Roster benefit unavailable: ' + (impact?.reason || seasonImpactController.reason || 'season evidence is loading')
-                    : (impact.delta > 0 ? '+' : '') + impact.delta + ' projected lineup points over the remaining fantasy season';
-                verdictColor = impact?.delta > 0 ? 'var(--good)' : impact?.delta < 0 ? 'var(--bad)' : 'var(--silver)';
+            const a=readSide('A'), b=readSide('B');
+            const totalA=a.total, totalB=b.total, hasTrade=a.present || b.present;
+            const seasonImpactDeal={myRosterId:a.roster?.roster_id,partnerRosterId:b.roster?.roster_id,
+                givePlayerIds:tradeIds.A,receivePlayerIds:tradeIds.B};
+            let warning=a.reason || b.reason || (!a.present || !b.present ? 'Add assets to both sides.'
+                : !a.roster || !b.roster || a.roster===b.roster ? 'Choose two different teams.'
+                : a.faab && b.faab ? 'Enter the net FAAB transfer on one side.' : null);
+            let decision=null;
+            if (!warning) {
+                const review=window.App?.RosterTradeLens?.createReview?.({
+                    league:currentLeague,rosters:allRosters,roster:a.roster,players:playersData,skin:resolvedLeagueSkin,
+                    manual:true,statsData,priorData:window.S?.priorData,projectionsData:window.S?.projectionsData,
+                    assessments,grudges,ownerIntel,useLiveProjections:true,projectionsByPid:seasonImpactController?.nextWeekForecast,
+                    savedOwnerDna:typeof savedOwnerDna==='undefined'?null:savedOwnerDna,
+                    ownerScoutingScope:typeof ownerScoutingScope==='undefined'?null:ownerScoutingScope,
+                    ...(!userSide ? {gm:{},playerTags:{}} : {}),
+                });
+                decision=review?.compare({partnerRoster:b.roster,givePlayers:a.players,receivePlayers:b.players,
+                    givePicks:a.picks,receivePicks:b.picks,giveFaab:a.faab,receiveFaab:b.faab,giveValue:totalA,receiveValue:totalB});
+                if (!decision?.ok) warning=decision?.reason || 'Roster comparison unavailable.';
             }
-            const unverifiedTransfer = ['A','B'].some(side => {
-                const units = tradeFaab[side] ?? 0;
-                if (units === 0) return false;
-                const policy = window.App.FaabPolicy;
-                const balance = policy.read(currentLeague,allRosters.find(r=>r.owner_id===tradeOwner[side]));
-                return balance.disabled || policy.amount(units) == null || balance.remaining == null || units > balance.remaining;
-            });
-            const missingPickValues = [...tradePickIds.A, ...tradePickIds.B].some(id => pickVal(id) == null);
-            const missingSeasonValues = [...tradeIds.A, ...tradeIds.B].some(pid => getPlayerValue(pid).value == null);
-
-            return { totalA, totalB, hasTrade, grade, userGain, otherOwnerId, otherDnaKey, otherDna, theirPosture, psychTaxes, grudgeTax, netTaxTotal, likelihood, manualBehaviorProfile, manualBehaviorFit, likelihoodColor, verdictColor, verdictText, diffDisplay, rosterImpactLabel, starterValueDelta, pickCapitalDelta, pickQuantityDelta, faabDelta, gmFloor, gmModeLabel, gmViability, gmWarnings, seasonImpactController, seasonImpactDeal, ...(unverifiedTransfer ? { totalA:null,totalB:null,grade:{grade:'—',label:'FAAB unavailable'},userGain:null,diffDisplay:'unknown',likelihood:null,verdictText:'Check FAAB balances',verdictColor:'var(--silver)',faabDelta:null } : missingPickValues ? { totalA:null,totalB:null,pickCapitalDelta:null,grade:{grade:'—',label:'Pick value unavailable'},userGain:null,diffDisplay:'unknown',likelihood:null,verdictText:'Pick value unavailable',verdictColor:'var(--silver)' } : missingSeasonValues ? { totalA: null, totalB: null, grade: { grade: '—', label: 'Player value unavailable' }, userGain: null, diffDisplay: 'unknown', likelihood: null, verdictText: 'Missing player value', verdictColor: 'var(--silver)' } : {}) };
+            const incomplete=!!warning;
+            const interest=decision?.interest;
+            const otherDnaKey=interest?.dna || 'NONE', otherDna=DNA_TYPES[otherDnaKey] || DNA_TYPES.NONE;
+            const psychTaxes=interest?.credits || [], grudgeTax=interest?.grudge || {total:0,entries:[]};
+            const netTaxTotal=psychTaxes.reduce((n,t)=>n+t.impact,0)+grudgeTax.total;
+            const likelihood=interest?.likelihood ?? null;
+            const likelihoodColor=likelihood==null ? 'var(--silver)' : likelihood>=70 ? 'var(--win-green)' : likelihood>=45 ? 'var(--warn)' : 'var(--loss-red)';
+            const grade=(!incomplete && window.App.TradeEngine?.fairnessGrade?.(totalA,totalB)) || {grade:'—',label:'',color:'var(--silver)'};
+            const userGain=incomplete ? null : totalB-totalA;
+            const diffDisplay=incomplete ? '' : (userGain>0 ? '+' : '')+userGain.toLocaleString();
+            let verdictColor=grade.color || grade.col || 'var(--gold)';
+            let verdictText=warning || grade.grade+(grade.label ? ' · '+grade.label.toUpperCase() : '');
+            const positions=side=>[...new Set(side.players.map(p=>p.pos).filter(Boolean))];
+            const sentPositions=positions(a), receivedPositions=positions(b);
+            const rosterImpactLabel=[receivedPositions.length ? '+'+receivedPositions.join('/') : null,
+                sentPositions.length ? '−'+sentPositions.join('/') : null].filter(Boolean).join(' · ') || 'No players';
+            const tuning=userSide ? getDealHqTuning(window.WR?.AlexSettings?.get?.() || {}) : null;
+            const gmWarnings=[];
+            if (tuning && !incomplete) {
+                for (const pos of sentPositions) if (tuning.targetPositions?.has(pos))
+                    gmWarnings.push({type:'target',text:'Sending '+pos+' depth from a target position.'});
+                for (const pos of receivedPositions) if (tuning.sellPositions?.has(pos))
+                    gmWarnings.push({type:'sell',text:'Adding '+pos+' conflicts with your sell plan.'});
+            }
+            if (seasonalEnabled && !incomplete) {
+                const impact=seasonImpactController.status==='ready' ? seasonImpactController.analyze(seasonImpactDeal,true) : null;
+                verdictText=impact?.delta==null ? (impact?.reason || seasonImpactController.reason || 'Season impact pending')
+                    : (impact.delta>0?'+':'')+impact.delta+' ROS lineup pts';
+                verdictColor=impact?.delta>0?'var(--good)':impact?.delta<0?'var(--bad)':'var(--silver)';
+            }
+            return { totalA,totalB,hasTrade,incomplete,warning,grade,userGain,otherOwnerId,otherDnaKey,otherDna,
+                selectedAssessment:a.assessment || null,userSide,theirPosture:interest?.posture,
+                weekly:decision?.weekly,partnerWeekly:decision?.partnerWeekly,whyYou:decision?.whyYou,whyPartner:decision?.whyPartner,
+                psychTaxes,grudgeTax,netTaxTotal,likelihood,manualBehaviorProfile:interest?.behaviorProfile,
+                manualBehaviorFit:interest?.behaviorFit,likelihoodColor,verdictColor,verdictText,diffDisplay,rosterImpactLabel,
+                starterValueDelta:incomplete ? null : b.price.playerValue-a.price.playerValue,
+                pickCapitalDelta:incomplete ? null : b.price.pickValue-a.price.pickValue,
+                pickQuantityDelta:b.picks.length-a.picks.length,faabDelta:incomplete ? null : b.faab-a.faab,
+                gmFloor:tuning ? dealActionableAcceptanceFloor(tuning) : null,gmModeLabel:tuning?.modeLabel,
+                gmViability:tuning && likelihood!=null ? dealViability({likelihood},tuning) : null,
+                gmWarnings,seasonImpactController,seasonImpactDeal };
         }
 
-        // ── Alex second opinion on the builder deal ──────────────────────────
         // Sends the deterministic verdict plus both teams' assessments and the
         // full deal to the trade_verdict edge route (premium tier, uncached).
 
         function buildTradeVerdictContext(v) {
-            const needsToStrings = (needs) => (needs || []).map(n => n.urgency === 'deficit' ? `${n.pos}*` : n.pos);
+            const chosen = Object.hasOwn(v,'selectedAssessment') ? v.selectedAssessment : myAssessment;
+            const needsToStrings = (needs) => (needs || []).map(n => typeof n==='string' ? n : n.urgency === 'deficit' ? `${n.pos}*` : n.pos);
             const pickParts = (pkId) => { const p = pkId.split('-'); const sl = (p[4] || '').charAt(0) === 's' ? Number(p[4].slice(1)) : null; return { year: p[1], round: Number(p[2]), slot: sl, value: pickValueForParts(p[1], Number(p[2]), p[3], sl) }; };
             const dealSide = (side) => ({
                 players: tradeIds[side].map(playerAsset).filter(Boolean).map(a => ({ name: a.name, pos: a.pos, age: a.age, value: a.value })),
@@ -4174,9 +3984,9 @@
                 faab: tradeFaab[side] || 0,
                 faabEstimate: tradeFaab[side] ? window.App.FaabPolicy.transfer(tradeFaab[side],currentLeague.settings?.waiver_budget) : null,
             });
-            const theirAssessment = assessments.find(a => a.ownerId === v.otherOwnerId) || null;
-            const psychNotes = [...v.psychTaxes.slice(0, 3).map(t => `${t.name} ${t.impact > 0 ? '+' : ''}${t.impact}%`),
-                ...(v.grudgeTax.total !== 0 ? [`Grudge ${v.grudgeTax.total > 0 ? '+' : ''}${v.grudgeTax.total}%`] : [])].join(', ');
+            const theirAssessment = assessments.find(a => String(a.ownerId)===String(v.otherOwnerId)) || null;
+            const psychNotes = [...v.psychTaxes.slice(0, 3).map(t => `${t.name} ${t.impact > 0 ? '+' : ''}${t.impact} pts`),
+                ...(v.grudgeTax.total !== 0 ? [`Grudge ${v.grudgeTax.total > 0 ? '+' : ''}${v.grudgeTax.total} pts`] : [])].join(', ');
             return {
                 leagueName: currentLeague?.name || 'my league',
                 leagueId,
@@ -4190,13 +4000,13 @@
                 roster_positions: currentLeague?.roster_positions || [],
                 scoringSettings: currentLeague?.scoring_settings || {},
                 scoring_settings: currentLeague?.scoring_settings || {},
-                myTeam: myAssessment ? {
-                    record: `${myAssessment.wins}-${myAssessment.losses}`,
-                    tier: myAssessment.tier,
-                    window: myAssessment.tradeWindow || myAssessment.window || '',
-                    healthScore: myAssessment.healthScore,
-                    needs: needsToStrings(myAssessment.needs),
-                    strengths: (myAssessment.strengths || []).slice(0, 5),
+                myTeam: chosen ? {
+                    record: `${chosen.wins}-${chosen.losses}`,
+                    tier: chosen.tier,
+                    window: chosen.tradeWindow || chosen.window || '',
+                    healthScore: chosen.healthScore,
+                    needs: needsToStrings(chosen.needs),
+                    strengths: (chosen.strengths || []).slice(0, 5),
                 } : {},
                 partnerTeam: theirAssessment ? {
                     owner: theirAssessment.ownerName,
@@ -4209,7 +4019,10 @@
                 } : {},
                 iSend: dealSide('A'),
                 iReceive: dealSide('B'),
-                seasonImpact: tcSeasonVerdictEvidence(v.seasonImpactController, v.seasonImpactDeal),
+                sideA: v.userSide===false ? 'Another manager under review' : 'Selected team',
+                weekly: v.weekly?.status==='ready' ? {week:v.weekly.week,before:v.weekly.before,after:v.weekly.after,
+                    change:v.weekly.delta,starters:v.whyYou,partnerChange:v.partnerWeekly?.delta,partnerStarters:v.whyPartner} : null,
+                seasonImpact: v.incomplete ? null : tcSeasonVerdictEvidence(v.seasonImpactController, v.seasonImpactDeal),
                 marketPriceBasis: window.App?.PlayerValue?.marketEvidence?.([...tradeIds.A, ...tradeIds.B]) || null,
                 verdict: {
                     verdictText: v.verdictText,
@@ -4247,7 +4060,7 @@
 
         function renderAlexVerdict() {
             const v = computeManualVerdict();
-            if (!v.hasTrade) return null;
+            if (!v.hasTrade || v.incomplete) return null;
             // Free tier: nothing renders here (AI is fully Pro-gated — chat's old
             // free fallback is retired, not replaced, matching insight/waiver-take).
             if (!canAccess('trade-quick-check')) return null;
@@ -4856,7 +4669,9 @@
                             <b style={{ color: likeColor }}><span className="mc-trade-sr-only">Negotiation score </span>{deal.likelihood}/100</b>
                             <b style={{ color: deltaColor }}><span className="mc-trade-sr-only">Value change </span>{(deal.userGain >= 0 ? '+' : '') + Math.round(deal.userGain).toLocaleString()}<span className="mc-trade-sr-only"> DHQ</span></b>
                         </div>
-                        {deal.rosterBenefit && <p className="tc-season-method">Legal lineup points: {deal.rosterBenefit.before} → {deal.rosterBenefit.after} (+{deal.rosterBenefit.delta}). Regular season: {deal.rosterBenefit.regularSeasonDelta ?? 'unknown'}; playoffs: {deal.rosterBenefit.playoffDelta ?? 'unknown'}. Other roster: {deal.rosterBenefit.partnerDelta ?? 'unknown'}. No replacement adds assumed. {deal.rosterBenefit.weeks.some(w => w.pointsDelta < 0) ? 'Downside: some weeks lose points.' : 'No projected weekly loss in this scenario.'} Player/package price is separate. {Object.values(deal.rosterBenefit.freshness || {}).some(f => f.fetchedAt) ? 'Weekly inputs fetched ' + new Date(Math.min(...Object.values(deal.rosterBenefit.freshness).filter(f => f.fetchedAt).map(f => f.fetchedAt))).toLocaleTimeString() + '; missing weeks use season/history fallback.' : 'Season/history fallback; weekly fetch unavailable.'} Provider as-of time unavailable; calculated {new Date(deal.rosterBenefit.calculatedAt).toLocaleTimeString()}.</p>}
+                        {deal.impact && <div className="tc-lineup-gain">
+                            <span>{deal.impact.label}</span><span>You <b>{deal.impact.mine}</b></span><span>Partner <b>{deal.impact.theirs}</b></span>
+                        </div>}
                         <p className="mc-trade-send-line"><span>You send</span> {phPackageNames(deal.givePlayers, deal.givePicks, deal.giveFaab)}</p>
                         {seasonImpactController.enabled && <TcSeasonImpact controller={seasonImpactController} deal={deal} detailed={expanded} />}
                         <div className="mc-trade-idea-actions">
@@ -4867,15 +4682,14 @@
                         {expanded && (
                             <div id={detailId} className="mc-trade-idea-detail">
                                 {resolvedLeagueSkin?.type === 'redraft' && <TcCbsBasis league={currentLeague} playersData={playersData} giveIds={(deal.givePlayers || []).map(p=>p.pid)} receiveIds={(deal.receivePlayers || []).map(p=>p.pid)} impact={deal.rosterBenefit} />}
-                                <p><b>Your roster:</b> {deal.whyYou}</p>
-                                <p><b>Owner fit:</b> {deal.whyAccept}</p>
-                                <p><b>Value read:</b> {deal.swing}</p>
+                                <p><b>You</b> {deal.whyYou}</p>
+                                <p><b>Partner</b> {deal.whyPartner}</p>
                                 <div className="mc-trade-idea-values">
                                     {phDealSide('You receive', deal.receivePlayers, deal.receivePicks, deal.receiveFaab, deal.totals.receive.total)}
                                     {phDealSide('You send', deal.givePlayers, deal.givePicks, deal.giveFaab, deal.totals.give.total)}
                                 </div>
                                 {(deal.caution || []).length > 0 && <p className="mc-trade-caution">{deal.caution.slice(0, 3).join(' · ')}</p>}
-                                <small>Negotiation score is a hand-set comparison, not a calibrated probability.</small>
+                                <small>Negotiation scores compare offers. Acceptance odds are unknown.</small>
                             </div>
                         )}
                     </article>
@@ -4896,7 +4710,7 @@
             if (_verdict.hasTrade) {
                 heroEl = (
                     <HeroCard kicker={liveDealPartner ? 'Live deal · vs ' + liveDealPartner.ownerName : 'Live deal'}
-                        headline={_verdict.verdictText + ' · ' + _verdict.diffDisplay}
+                        headline={[_verdict.verdictText,_verdict.diffDisplay].filter(Boolean).join(' · ')}
                         facts={'gave ' + (_verdict.totalA == null ? 'unknown' : _verdict.totalA.toLocaleString()) + ' / received ' + (_verdict.totalB == null ? 'unknown' : _verdict.totalB.toLocaleString()) + (_pro ? ' · negotiation ' + (_verdict.likelihood == null ? '—' : _verdict.likelihood + '/100') : '')}
                         cta="BUILDER" onCta={() => setPhBuilderOpen(true)} />
                 );
@@ -5037,7 +4851,7 @@
             const actionBarEl = (
                 <ActionBar visible={active === 'desk' && _verdict.hasTrade}
                     label={_verdict.hasTrade ? 'LIVE DEAL' : 'TRADE BUILDER'}
-                    value={_verdict.hasTrade ? `${_verdict.grade?.grade || '--'} ${_verdict.diffDisplay}` : 'No live deal'}
+                    value={_verdict.incomplete ? 'Draft' : _verdict.hasTrade ? `${_verdict.grade?.grade || '--'} ${_verdict.diffDisplay}` : 'No live deal'}
                     tone={_verdict.hasTrade ? (_verdict.userGain > 0 ? 'good' : _verdict.userGain < 0 ? 'bad' : 'gold') : 'mute'}
                     actionLabel="BUILDER"
                     onAction={() => setPhBuilderOpen(true)}
@@ -5089,7 +4903,7 @@
                         {_pro && rosterState.isUsable && (
                             (finderPoolOn && !scanArmed)
                                 ? <div className="mc-trade-scan-action">
-                                    <button type="button" onClick={() => setScanForKey(finderLoopKey)} style={{ flex: 'none', minHeight: '40px', padding: '9px 16px', borderRadius: 'var(--card-radius-sm, 8px)', border: 'none', background: 'var(--gold)', color: 'var(--page-bg, #0A0A0F)', fontFamily: MONO, fontSize: MICRO, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', cursor: 'pointer' }}>{scanForKey != null ? 'Refresh trade ideas' : 'Find trade ideas'}</button>
+                                    <button type="button" onClick={() => setScanForKey(scanRequestKey)} style={{ flex: 'none', minHeight: '40px', padding: '9px 16px', borderRadius: 'var(--card-radius-sm, 8px)', border: 'none', background: 'var(--gold)', color: 'var(--page-bg, #0A0A0F)', fontFamily: MONO, fontSize: MICRO, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', cursor: 'pointer' }}>{scanForKey != null ? 'Refresh trade ideas' : 'Find trade ideas'}</button>
                                     <span>{scanForKey != null ? 'Settings changed' : `${partnerBoard.length} partners`}</span>
                                 </div>
                                 : finderDeals.length

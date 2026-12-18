@@ -206,7 +206,9 @@ const controller = data => ({ enabled: true, key: '2026-league-a', status: 'read
   for (const pro of [false, true]) {
     ui = harness({ root: 'TcVerdictPanel', pro });
     tree = ui.render({ ...verdictProps, seasonImpactController: { enabled: false } }); text = copy(tree);
-    assert.match(text, /Roster Impact/); assert.match(text, /Pick Capital/); assert.match(text, /FAAB/);
+    assert.match(text, /Roster Impact/); assert.doesNotMatch(text, /Pick capital|FAAB/i, 'A player-only exchange omits unused assets');
+    const mixed = ui.render({ ...verdictProps, pickCapitalDelta:100, pickQuantityDelta:1, faabDelta:-5, seasonImpactController: { enabled: false } });
+    assert.match(copy(mixed), /Pick capital/); assert.match(copy(mixed), /FAAB/);
     assert.equal(walk(tree).filter(node => node.props.className === 'tc-ta-impact-grid').length, 1);
     assert(!text.includes('Projected power rank')); assert(!text.includes('Helps your season'));
     assert.equal(/67\s*\/100/.test(text), pro, 'Legacy acceptance gating remains unchanged'); ui.dispose();

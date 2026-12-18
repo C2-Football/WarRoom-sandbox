@@ -69,7 +69,7 @@ test('seasonal concentration remains an actionable review without invented accep
  let postures = 0;
  const moves = context.buildEmpireMoves({ leagues, model: p, scores: { veteran: 100, rookie: 9000 }, myUserId: 'me', playersData: players, tradeEngine: { calcOwnerPosture() { postures++; return { key: 'DESPERATE' }; } } });
  assert.equal(moves.length, 2); assert.equal(postures, 0);
- for (const move of moves) { assert.equal(move.type, 'review'); assert.equal(move.accept, null); assert.equal(move.value, null); assert.match(move.why, /current-season roster fit/); }
+ for (const move of moves) { assert.equal(move.type, 'review'); assert.equal(move.accept, null); assert.equal(move.value, null); assert.match(move.why, /Held in 2 leagues/); assert.match(move.posture, /Keeper|Redraft/); }
 });
 
 test('explicit season loading requests matching current/prior years, failure recovers and late account callbacks cannot publish', async () => {

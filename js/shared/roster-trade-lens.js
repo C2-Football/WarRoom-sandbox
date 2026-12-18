@@ -4,7 +4,7 @@
 (function (root) {
     'use strict';
     const App = root.App = root.App || {};
-    const VERSION = 'roster-trade-lens-v1';
+    const VERSION = 'roster-trade-lens-v2';
     const BENCH = new Set(['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'RES', 'RESERVE']);
     const OUT = new Set(['OUT', 'IR', 'PUP', 'SUS', 'NA', 'DNP', 'BYE', 'COV', 'FA']);
     const str = x => String(x == null ? '' : x);
@@ -25,9 +25,10 @@
     }
     function contextFor(opts) {
         const league = opts.league || {}, rosters = opts.rosters || league.rosters || [];
-        const revision = hash(JSON.stringify(rosters.map(r => [str(r.roster_id), str(r.owner_id), ids(r).sort(),
+        const revision = hash(JSON.stringify([league.scoring_settings,league.roster_positions,league.settings,league.locked_players,
+            league.protected_players,league.status,rosters.map(r => [str(r.roster_id), str(r.owner_id), ids(r).sort(),
             (r.reserve || []).map(str).sort(), (r.ir || []).map(str).sort(), (r.taxi || []).map(str).sort(), (r.keepers || []).map(str).sort(),
-            (r.locked_players || []).map(str).sort(), (r.protected_players || []).map(str).sort()]).sort((a, b) => a[0].localeCompare(b[0]))));
+            (r.locked_players || []).map(str).sort(), (r.protected_players || []).map(str).sort()]).sort((a, b) => a[0].localeCompare(b[0]))]));
         return { accountKey: str(opts.accountKey || opts.userId), platform: str(opts.platform || league._platform ||
             (league._mfl ? 'mfl' : league._espn ? 'espn' : league._yahoo ? 'yahoo' : 'sleeper')),
         leagueId: str(league.league_id || league.id), season: str(league.season), myRosterId: str(opts.roster?.roster_id), basis: basisOf(opts), averageWindow: windowOf(opts), revision };
@@ -51,7 +52,7 @@
     }
     function protectedFor(roster, opts, strategy) {
         const own = str(roster.roster_id) === str(opts.roster?.roster_id);
-        const protectedIds = set([...(roster.keepers || []), ...(roster.locked_players || []), ...(roster.protected_players || []),
+        const protectedIds = set([...(opts.league?.locked_players || []), ...(opts.league?.protected_players || []), ...(roster.keepers || []), ...(roster.locked_players || []), ...(roster.protected_players || []),
             ...(roster.reserve || []), ...(roster.ir || []), ...(roster.taxi || []), ...(opts.protectedByRosterId?.[str(roster.roster_id)] || []),
             ...(own ? [...(strategy?.untouchable || []), ...(opts.protectedPids || [])] : [])]);
         const tags = opts.playerTags || (str(root.S?.currentLeagueId) === str(opts.league?.league_id || opts.league?.id) ? root._playerTags : {}) || {};
@@ -65,7 +66,7 @@
             || caps.hasTrades === false || caps.supportsTrades === false || caps.canTrade === false || opts.canTrade === false) return ['disabled', 'Trading is disabled for this league.'];
         if (num(settings.trade_deadline) > 0 && currentWeek != null && currentWeek > Number(settings.trade_deadline)) return ['disabled', 'The league trade deadline has passed.'];
         if (['complete', 'pre_draft', 'drafting'].includes(skin.phase || skin.state?.phase)) return ['disabled', 'Trade comparisons resume when this league is in season.'];
-        if (typeof root.wrIsPro === 'function' && !root.wrIsPro()) return ['disabled', 'Roster trade recommendations are included with Pro.'];
+        if (!opts.manual && typeof root.wrIsPro === 'function' && !root.wrIsPro()) return ['disabled', 'Roster trade recommendations are included with Pro.'];
         const user = str(opts.userId), roster = opts.roster || {};
         if (user && roster.owner_id != null && user !== str(roster.owner_id) && !(roster.co_owners || []).map(str).includes(user)
             && !(league._mflFranchiseId != null && str(league._mflFranchiseId) === str(roster.roster_id))) return ['disabled', 'Open My Roster to compare your own trade moves.'];
@@ -88,12 +89,17 @@
         if (!normalized.some(slot => !BENCH.has(slot))) return { reason: 'The league has no verified starting slots.' };
         return { capacity: normalized.filter(slot => !['IR', 'TAXI', 'RES', 'RESERVE'].includes(slot)).length };
     }
+    function projectionRow(pid,projections,players) {
+        const p=projections?.[pid], info=players[pid];
+        return {pid:str(pid),pos:position(info),position:info?.position,fantasy_positions:info?.fantasy_positions,
+            available:p?.available===true,pts:num(p?.points?.median)};
+    }
     function projectLineup(roster, projections, players, league) {
         const missing = [], pool = active(roster).map(pid => {
-            const p = projections?.[pid], pos = position(players[pid]), points = num(p?.points?.median);
-            const knownOut = OUT.has(str(p?.injuryStatus).toUpperCase());
-            if (!players[pid] || !App.StartSit.BASE_POSITIONS.has(pos) || !p || !knownOut && (points == null || !p.statLine?.median)) missing.push(pid);
-            return { pid, pos, position: players[pid]?.position, fantasy_positions: players[pid]?.fantasy_positions, available: p?.available === true, pts: points };
+            const p=projections?.[pid], row=projectionRow(pid,projections,players);
+            const knownOut=OUT.has(str(p?.injuryStatus).toUpperCase());
+            if (!players[pid] || !App.StartSit.BASE_POSITIONS.has(row.pos) || !p || !knownOut && (row.pts==null || !p.statLine?.median)) missing.push(pid);
+            return row;
         });
         if (missing.length) return { ...unavailable('Some active players have no usable league-scored projection.'), missingPlayerIds: missing };
         const optimal = App.StartSit.optimalLineupWeekly(pool, league.roster_positions);
@@ -145,7 +151,268 @@
         const ready = type === 'redraft' ? str(ros?.leagueId) === lid && num(ros?.week) === week && (ros?.season == null || str(ros.season) === str(opts.league.season)) && str(root.S?.currentLeagueId) === lid
             : App.LI_LOADED && str(App.LI?.sourceLeagueId) === lid;
         if (!ready) return {};
-        return Object.fromEntries(Object.keys(players).map(pid => [pid, PV.getValue(pid, { skin: opts.skin || opts.leagueSkin || { type } })]));
+        return Object.fromEntries(Object.keys(players).map(pid => [pid, PV.getValue(pid, { league:opts.league,week,skin: opts.skin || opts.leagueSkin || { type } })]));
+    }
+    // All recommendation surfaces compare the same two post-trade rosters.
+    // The manual calculator can inspect a rejected package without recommending it.
+    function integrity(opts, skin, currentWeek) {
+        const league=opts.league || {}, rosters=opts.rosters || league.rosters || [], roster=opts.roster;
+        const rulesError=rules(league).reason;
+        if (rulesError) return rulesError;
+        const id=str(league.league_id || league.id), season=str(league.season);
+        const check=App.RecommendationEligibility?.check({...league,rosters},roster,'trade');
+        if (check && !check.ok) return check.reason;
+        const block=restriction(opts,skin,currentWeek);
+        if (block) return block[1];
+        if (!['redraft','keeper','dynasty'].includes(skin.type)) return 'Trade recommendations are unavailable for this format.';
+        if (!id || !season || !roster || !rosters.length || !Number.isInteger(currentWeek) || currentWeek < 1 || currentWeek >= 18)
+            return 'Current league, season and a full future scoring week are required.';
+        if (league.status === 'complete' || root.S?.nflState?.season && str(root.S.nflState.season)!==season)
+            return 'Trade forecasts are unavailable for this season.';
+        if (league.total_rosters != null && num(league.total_rosters)!==rosters.length) return 'Some league rosters are still loading.';
+        if (!league.scoring_settings || !Object.keys(league.scoring_settings).length || Object.values(league.scoring_settings).some(v=>num(v)==null))
+            return 'Complete scoring settings are required.';
+        if (skin.type !== 'redraft') {
+            const intel = opts.ownerIntel?.sourceLeagueId ? opts.ownerIntel : App.LI;
+            if (intel && (intel._projectedYear || intel.sourceLeagueId && str(intel.sourceLeagueId)!==id
+                || intel.season && str(intel.season)!==season || intel === App.LI && App.LI_LOADED === false)
+                && !(opts.valuesByPid && opts.valueScope?.leagueId === id && str(opts.valueScope.season)===season && !opts.valueScope.projectedYear))
+                return 'Refresh current league prices before comparing offers.';
+        }
+        const seen=new Set(), teams=new Set();
+        for (const r of rosters) {
+            if (!r || r.roster_id == null || teams.has(str(r.roster_id)) || !Array.isArray(r.players)) return 'Complete team rosters are required.';
+            teams.add(str(r.roster_id));
+            const seats=ids(r);
+            if (new Set(seats).size !== seats.length) return 'Duplicate player on a team.';
+            for (const pid of new Set([...seats,...(r.reserve || []),...(r.ir || []),...(r.taxi || [])].map(str))) {
+                if (!pid || seen.has(pid)) return 'Unique player ownership is required.';
+                seen.add(pid);
+            }
+        }
+        return null;
+    }
+    function forecast(opts,week) {
+        const players=opts.players || opts.playersData || {}, league=opts.league || {};
+        if (basisOf(opts)!=='projected') return App.RosterLensBasis?.adapt?.({...opts,players}) || {};
+        const all = opts.projectionsByPid || {};
+        const pool = {};
+        const ctx={playersData:players, statsData:opts.statsData || {}, priorData:opts.priorData || opts.priorStatsData || {},
+            leagueId:league.league_id || league.id, season:league.season, week, scoring:league.scoring_settings || {},
+            providerProjections:opts.providerProjections, projectionsData:opts.projectionsData};
+        for (const r of opts.rosters || league.rosters || []) for (const pid of active(r)) {
+            if (Object.hasOwn(pool,pid)) continue;
+            let raw=all[pid];
+            if (!opts.projectionsByPid && opts.useLiveProjections) {
+                try { raw=App.WeeklyProj?.projectPlayer?.(pid,ctx); } catch (_) { raw=null; }
+            }
+            if (raw && (raw.week != null && num(raw.week)!==week || raw.season && str(raw.season)!==str(league.season)
+                || raw.scoringSupport?.supported === false)) continue;
+            pool[pid]=App.RosterForecastScenario?.adapt?.(raw) || raw;
+        }
+        return pool;
+    }
+    function atRisk(players, league, roster, removed, added) {
+        const before=active(roster), after=before.filter(pid=>!removed.includes(pid)).concat(added);
+        const roles=pid => [players[pid]?.position,...(players[pid]?.fantasy_positions || [])].map(App.StartSit.normSlot);
+        const qb=pid=>roles(pid).includes('QB');
+        const specialist=pid=>['K','DEF'].includes(position(players[pid]));
+        if (added.length && added.every(specialist) && removed.some(pid=>qb(pid) || !specialist(pid)))
+            return 'A specialist would cost a non-specialist player.';
+        const slots=league.roster_positions.map(App.StartSit.normSlot).filter(s=>!BENCH.has(s));
+        const qbSeats=slots.filter(s=>App.StartSit.slotEligibility(s)?.includes('QB')).length;
+        if (qbSeats && after.filter(qb).length < Math.min(qbSeats+1,before.filter(qb).length))
+            return 'The package would cut into required quarterback depth.';
+        // A convenient bye or injury this week cannot excuse a permanent hole.
+        const coverage=pool=>App.StartSit.optimalLineupWeekly(pool.map(pid=>({pid,pos:position(players[pid]),position:players[pid]?.position,
+            fantasy_positions:players[pid]?.fantasy_positions,available:true,pts:0})),slots).starters.length;
+        if (coverage(after)<coverage(before)) return 'The package would leave an additional unfilled starting position.';
+        return null;
+    }
+    const signed = n => (n>0?'+':'')+n.toLocaleString(undefined,{maximumFractionDigits:2});
+    function lineupReason(impact,players,basis) {
+        if (impact.status!=='ready') return impact.reason;
+        const was=new Set(impact.beforeStarters.map(p=>str(p.pid)));
+        const now=new Set(impact.afterStarters.map(p=>str(p.pid)));
+        const list=ids=>ids.map(pid=>name(players[pid])).join(', ');
+        const inNames=list([...now].filter(id=>!was.has(id))), outNames=list([...was].filter(id=>!now.has(id)));
+        const unit=basis==='projected' ? 'W'+impact.week : basis==='average'?'Avg':'Mixed';
+        const shift=inNames && outNames ? inNames+' for '+outNames : inNames ? inNames+' starts' : outNames ? outNames+' leaves' : '';
+        return unit+' '+signed(impact.delta)+' pts'+(shift ? ' · '+shift : '');
+    }
+    function scoutFor(opts,partner,assessment) {
+        const league=opts.league, id=str(league.league_id || league.id);
+        const owner=(league.users || []).find(u=>str(u.user_id)===str(partner.owner_id));
+        const name=owner?.display_name || partner.metadata?.team_name || 'Team '+partner.roster_id;
+        const scoped=x=>x && str(x.sourceLeagueId)===id && (!x.season || str(x.season)===str(league.season)) && !x._projectedYear;
+        const intel=scoped(opts.ownerIntel) ? opts.ownerIntel : App.LI_LOADED && scoped(App.LI) ? App.LI : {};
+        const savedDna=opts.ownerScoutingScope===id+':'+league.season ? opts.savedOwnerDna?.[str(partner.owner_id)] : null;
+        const scouting=App.OwnerScouting?.read?.({roster:partner,assessment:assessment || {},league,intel,ownerName:name,savedDna});
+        return {name,scouting};
+    }
+    // Interest is a comparative score. Only the exact package, verified
+    // starter changes and the partner's history can move it. Saved thresholds
+    // and the user's chosen team strategy affect filtering, never this score.
+    function termScore({opts,partner,assessment,mine,scouting,give,receive,weekly,other,terms,ages}) {
+        const engine=App.TradeEngine, tradeCount=num(scouting?.tradeCount) || 0;
+        const dna=(tradeCount>=3 || scouting?.source==='saved') && scouting?.key || 'NONE';
+        const posture=engine?.calcOwnerPosture?.(assessment,dna) || {key:'UNKNOWN',label:'Unknown'};
+        const credits=[], add=(name,impact,desc)=>credits.push({name,impact,type:impact>0?'BONUS':'TAX',desc});
+        const needs=new Set((assessment?.needs || []).map(n=>n?.pos || n));
+        const starters=new Set((other?.afterStarters || []).map(p=>str(p.pid)));
+        const fit=terms.givePlayers.find(p=>starters.has(str(p.pid)) && needs.has(p.pos));
+        if (other?.delta > .1) {
+            add('Starter gain',6+Math.min(12,Math.round(3*other.delta)),signed(other.delta)+' lineup points for the partner.');
+            if (fit) add('Need fulfillment',4,fit.name+' starts at a position of need.');
+            if (weekly.delta > .1) add('Both lineups improve',4,'Both teams gain starter points.');
+        } else if (other?.delta < -.1) add('Starter cost',-Math.min(18,Math.round(-2*other.delta)),signed(other.delta)+' points for the partner.');
+        if (opts.skin?.type!=='redraft' && str(assessment?.tier).toUpperCase()==='REBUILDING' && (ages<=-3 || terms.givePicks.length>terms.receivePicks.length)) {
+            add('Rebuild fit',10,ages<=-3?'Younger player return.':'Additional draft capital.');
+        }
+        const grudge=engine?.calcGrudgeTax?.(opts.roster.owner_id,partner.owner_id,
+            opts.grudges || (str(root.S?.currentLeagueId)===str(opts.league.league_id || opts.league.id) ? root._tcGrudges || [] : []),dna) || {total:0,entries:[]};
+        const taxes=[...credits];
+        if (grudge.total) taxes.push({name:'Recent negotiations',impact:grudge.total});
+        const pieces=terms.givePlayers.length+terms.receivePlayers.length+terms.givePicks.length+terms.receivePicks.length;
+        const base=num(engine?.calcAcceptanceLikelihood?.(give,receive,dna,taxes,mine,assessment,{totalPieces:pieces}));
+        const behaviorProfile=tradeCount>=3 ? scouting?.behavior || null : null;
+        const behaviorFit=behaviorProfile && App.Intelligence?.evaluateBehaviorTradeFit?.({behaviorProfile,...terms,userGain:receive-give});
+        const adjustment=Math.max(-8,Math.min(8,num(behaviorFit?.acceptanceDelta) || 0));
+        const likelihood=base==null ? null : Math.round(Math.max(5,Math.min(95,base+adjustment)));
+        return {likelihood,dna,posture,credits,grudge,behaviorFit,behaviorProfile,adjustment,need:fit?.pos || null};
+    }
+    function createReview(options) {
+        const roster=options.roster, league=options.league, rosters=options.rosters || league.rosters || [];
+        const players=options.players || options.playersData || {}, skin=skinFor(options), type=skin.type;
+        const currentWeek=num(options.currentWeek) ?? num(App.WeeklyProj?.currentWeek?.()) ?? num(root.S?.currentWeek);
+        const week=num(options.week) ?? currentWeek+1;
+        const opts={...options,league,rosters,roster,players,skin,currentWeek,week};
+        const basis=basisOf(opts), strategy=strategyFor(opts,type), capacity=rules(league).capacity;
+        const restrictionReason=integrity(opts,skin,currentWeek) || (!Number.isInteger(week) || week<=currentWeek || week>18 ? 'No full scoring week remains for a trade.' : null);
+        const reject=reason=>({ok:false,reason,recommended:false});
+        if (restrictionReason) return {reason:restrictionReason,compare:()=>reject(restrictionReason)};
+        const projections=options.forecasts || forecast(opts,week);
+        const includeScouting=typeof root.wrIsPro!=='function' || root.wrIsPro();
+        const books=new Map();
+        function book(r) {
+            if (books.has(r)) return books.get(r);
+            const owner=assessmentFor(r,opts);
+            const info={before:projectLineup(r,projections,players,league),protectedIds:protectedFor(r,opts,strategy),
+                assessment:owner,activeIds:new Set(active(r)),...(r===roster || !includeScouting ? {} : scoutFor(opts,r,owner))};
+            books.set(r,info);
+            return info;
+        }
+        const mine=book(roster);
+        const projectionRows = new Map();
+        function rowFor(id) {
+            const pid=str(id);
+            if (!projectionRows.has(pid)) projectionRows.set(pid,projectionRow(pid,projections,players));
+            return projectionRows.get(pid);
+        }
+        // A full roster can make a consolidation impossible. Examine balanced
+        // two-player exchanges only when they improve both starting lineups.
+        // First prove each pair can help even with no release. A replacement
+        // cannot beat that bound on a full lineup, including FLEX and IDP.
+        function pairs(partner, ourAssets, theirAssets, filter={}) {
+            if (!App.StartSit.swapTotals || !partner || !rosters.includes(partner)) return [];
+            const other=book(partner);
+            if (![mine,other].every(b=>b.before.status==='ready')) return [];
+            for (const b of [mine,other]) {
+                b.swap ??= App.StartSit.swapTotals([...b.activeIds].map(rowFor),league.roster_positions);
+            }
+            const options=(assets,from,to,focus)=>{
+                const list=assets.filter(x=>from.activeIds.has(str(x.pid)) && !from.protectedIds.has(str(x.pid))
+                    && x.value>0 && rowFor(x.pid).available && !['K','DEF'].includes(position(players[x.pid])));
+                const groups=[];
+                for (let i=0;i<list.length;i++) for (let j=i+1;j<list.length;j++) {
+                    const a=list[i], b=list[j];
+                    if (focus && !focus.has(str(a.pid)) && !focus.has(str(b.pid))) continue;
+                    const terms=[a,b], rows=[rowFor(a.pid),rowFor(b.pid)];
+                    const upper=to.swap([],rows);
+                    if (!to.before.unfilled && round(upper.total-to.before.points)<=.1) continue;
+                    groups.push({terms,rows,ids:[str(a.pid),str(b.pid)],total:a.value+b.value});
+                }
+                return groups.sort((a,b)=>a.total-b.total);
+            };
+            const give=options(ourAssets,mine,other,filter.give);
+            if (!give.length) return [];
+            const get=options(theirAssets,other,mine,filter.receive);
+            const max=1+Math.min(.25, strategy.maxOverpayPct,filter.overpay ?? .25);
+            const packages=[];
+            let first=0;
+            for (const a of give) {
+                while (first<get.length && a.total>get[first].total*max) first++;
+                for (let j=first;j<get.length;j++) {
+                    const b=get[j];
+                    if (a.total<.85*b.total) break;
+                    const result=mine.swap(a.ids,b.rows);
+                    const delta=round(result.total-mine.before.points);
+                    if (delta<=.1 || result.count<mine.before.starters.length) continue;
+                    const theirs=other.swap(b.ids,a.rows);
+                    const partnerDelta=round(theirs.total-other.before.points);
+                    if (partnerDelta<=.1 || theirs.count<other.before.starters.length) continue;
+                    const score=delta+.6*Math.min(delta,partnerDelta)-5*Math.abs(1-a.total/b.total);
+                    packages.push({givePlayers:a.terms,receivePlayers:b.terms,score,delta,partnerDelta});
+                }
+            }
+            // Sort on measured returns. The caller can now check protections,
+            // mutual value and season impact without any pre-valuation cap.
+            return packages.sort((a,b)=>b.score-a.score);
+        }
+        function compare(input) {
+            const partner=input.partnerRoster;
+            if (!partner?.owner_id || !rosters.includes(partner) || str(partner.roster_id)===str(roster.roster_id)
+                || str(partner.owner_id)===str(roster.owner_id)) return reject('Choose two different teams.');
+            const theirs=book(partner);
+            const {givePlayers=[],receivePlayers=[],givePicks=[],receivePicks=[],giveFaab=0,receiveFaab=0}=input;
+            const give=num(input.giveValue), receive=num(input.receiveValue);
+            if (!(give>0 && receive>0)) return reject('Add priced assets to both sides.');
+            const send=givePlayers.map(a=>str(a.pid)), get=receivePlayers.map(a=>str(a.pid));
+            const ids=send.concat(get);
+            if (new Set(ids).size!==ids.length || send.some(id=>!mine.activeIds.has(id)) || get.some(id=>!theirs.activeIds.has(id)))
+                return reject('Check player ownership, IR and taxi assignments.');
+            if (send.some(id=>mine.protectedIds.has(id)) || get.some(id=>theirs.protectedIds.has(id)))
+                return reject('This package includes a protected or locked player.');
+            if ([...givePlayers,...receivePlayers,...givePicks,...receivePicks].some(a=>num(a?.value)==null || a.value<=0))
+                return reject('A current price is missing.');
+            if (mine.activeIds.size-send.length+get.length>capacity || theirs.activeIds.size-get.length+send.length>capacity)
+                return reject('A team would exceed its active roster limit.');
+            const close=give>=receive*.85 && give<=receive*(1+Math.min(.25,strategy.maxOverpayPct));
+            if (!close && !opts.manual) return reject('Outside the allowed price range.');
+            if (mine.before.status!=='ready' || theirs.before.status!=='ready') return reject('Both rosters need verified projections.');
+            const weekly=weeklyComparison(mine.before,projectLineup(move(roster,send,get),projections,players,league),week);
+            const partnerWeekly=weeklyComparison(theirs.before,projectLineup(move(partner,get,send),projections,players,league),week);
+            weekly.basis=basis;partnerWeekly.basis=basis;
+            if ([weekly,partnerWeekly].some(w=>w.status!=='ready')) return reject('The post-trade lineups are incomplete.');
+            if ([weekly,partnerWeekly].some(w=>w.openSlotsAfter>w.openSlotsBefore))
+                return {...reject('The trade would leave an additional starting slot empty.'),weekly,partnerWeekly};
+            const danger=atRisk(players,league,roster,send,get) || atRisk(players,league,partner,get,send);
+            if (danger) return {...reject(danger),weekly,partnerWeekly};
+            const mean=rows=>rows.length && rows.every(a=>num(a.age)>0) ? rows.reduce((n,a)=>n+Number(a.age),0)/rows.length : null;
+            const agesA=mean(givePlayers), agesB=mean(receivePlayers);
+            const ageDifference=agesA!=null && agesB!=null ? round(agesA-agesB) : null;
+            const terms={givePlayers,receivePlayers,givePicks,receivePicks,giveFaab,receiveFaab};
+            const interest=includeScouting && termScore({opts,partner,assessment:theirs.assessment,mine:mine.assessment,scouting:theirs.scouting,
+                give,receive,weekly,other:partnerWeekly,terms,ages:ageDifference});
+            const direction=directionFor(theirs.assessment,type,partnerWeekly);
+            const oursNow=weekly.delta>.1, theirsNow=partnerWeekly.delta>.1;
+            const draftDiff=givePicks.length-receivePicks.length;
+            const myFuture=type!=='redraft' && (ageDifference>=3 || draftDiff<0) && receive>=give*.98;
+            const theirFuture=type!=='redraft' && (ageDifference<=-3 || draftDiff>0) &&
+                (direction.label==='Rebuilding profile' && give>=receive*.90 || give>=receive*1.03);
+            const isPicks=givePicks.length+receivePicks.length>0;
+            const ownGoal=strategy.mode==='rebuild' ? myFuture : oursNow || (isPicks && weekly.delta>=0 && receive>=give && draftDiff<0);
+            const partnerGoal=theirsNow || theirFuture || (partnerWeekly.delta>=0 && give>=receive*1.02);
+            const verified=type==='redraft' && input.season?.delta>0 && input.season?.partnerDelta>=0 && input.season?.partnerDelta!=null;
+            const recommended=includeScouting && close && !(weekly.delta<0 && partnerWeekly.delta<0) &&
+                (verified || (ownGoal && (partnerGoal || basis!=='projected')));
+            const measured={weekly,partnerWeekly,interest,ageDifference,agesA,agesB,direction,partnerName:theirs.name,scouting:theirs.scouting,
+                myFuture,theirFuture,mutual:oursNow && theirsNow,close,partnerGoal,ownGoal};
+            return {...measured,ok:true,recommended,reason:recommended ? null : !close ? 'Outside the allowed price range.'
+                : !ownGoal ? 'No verified gain for your strategy.' : 'No verified return for the other team.',
+                whyYou:lineupReason(weekly,players,basis),whyPartner:lineupReason(partnerWeekly,players,basis)};
+        }
+        return {compare,pairs,book,projections,strategy,before:mine.before};
     }
     function rank(candidates, opts) {
         const mode = opts?.mode || 'compete';
@@ -153,7 +420,7 @@
             const score = c => (mode === 'rebuild' ? (c.futureFit?.ageDifference || 0) * 2 : (c.weekly.delta || 0) * 10)
                 + Math.min(5, c.price.delta / Math.max(1, c.price.give) * 10) + (c.partnerWeekly?.delta > 0 ? 2 : 0)
                 + (c.targetPriority ? 3 : 0) + (c.sellPriority ? 2 : 0) + (c.timelineFit?.matched ? 8 : 0) - (c.outgoing.length - 1);
-            return score(b) - score(a) || a.id.localeCompare(b.id);
+            return (mode==='rebuild' ? 0 : Number(b.mutual)-Number(a.mutual)) || score(b) - score(a) || a.id.localeCompare(b.id);
         });
     }
     function build(opts) {
@@ -186,7 +453,9 @@
         const ownership = {};
         rosters.forEach(r => ids(r).forEach(pid => { ownership[pid] = (ownership[pid] || 0) + 1; }));
         if (rosters.some(r => !Array.isArray(r.players)) || new Set(rosters.map(r => str(r.roster_id))).size !== rosters.length || Object.values(ownership).some(count => count !== 1)) return no('unavailable', 'Complete league rosters with unique player ownership are required.');
-        const projections = basis === 'projected' ? opts.projectionsByPid || {} : App.RosterLensBasis.adapt({ ...opts, players }), before = projectLineup(roster, projections, players, league);
+        const exchange=createReview({...opts,roster,rosters,league,players,skin,week,currentWeek});
+        if (exchange.reason) return no('unavailable',exchange.reason);
+        const {projections,before}=exchange;
         if (before.status !== 'ready') return { ...no('unavailable', basis === 'projected' ? before.reason : 'Some active players lack verified current-season averages or required projections for this comparison.'), before };
         const values = valueMapFor({ ...opts, skin }, type, players);
         const asset = pid => ({ pid, id: pid, name: name(players[pid]), pos: position(players[pid]), team: players[pid]?.team || null,
@@ -194,41 +463,32 @@
             comparisonBasis: projections[pid]?.comparisonBasis || 'projected', averageGames: projections[pid]?.averageGames ?? null,
             averageSeason: projections[pid]?.averageSeason ?? null, averageWindow: projections[pid]?.averageWindow ?? null, averageSource: projections[pid]?.averageSource ?? null });
         const ownProtected = protectedFor(roster, opts, strategy);
-        const owned = ids(roster).map(asset).filter(a => a.value > 0 && !ownProtected.has(a.pid))
-            .sort((a, b) => Number(sellPriority(b, strategy)) - Number(sellPriority(a, strategy)) || b.value - a.value).slice(0, 14);
+        const owned = active(roster).map(asset).filter(a => a.value > 0 && !ownProtected.has(a.pid))
+            .sort((a, b) => Number(sellPriority(b, strategy)) - Number(sellPriority(a, strategy)) || b.value - a.value);
         if (!owned.length) return { ...no('unavailable', 'No tradable, priced players are available outside your protected core.'), before };
         const suggestions = [];
         let pricedTargets = 0;
-        rosters.filter(r => str(r.roster_id) !== context.myRosterId && r.owner_id != null).slice(0, 31).forEach(partnerRoster => {
+        rosters.filter(r => str(r.roster_id) !== context.myRosterId && r.owner_id != null).forEach(partnerRoster => {
             const protectedIds = protectedFor(partnerRoster, opts, strategy);
-            const targets = ids(partnerRoster).map(asset).filter(a => a.value > 0 && !protectedIds.has(a.pid))
-                .sort((a, b) => Number(strategy.targetPositions.has(b.pos)) - Number(strategy.targetPositions.has(a.pos)) || b.value - a.value).slice(0, 12);
+            const targets = active(partnerRoster).map(asset).filter(a => a.value > 0 && !protectedIds.has(a.pid))
+                .sort((a, b) => Number(strategy.targetPositions.has(b.pos)) - Number(strategy.targetPositions.has(a.pos)) || b.value - a.value);
             pricedTargets += targets.length;
-            const partnerBefore = projectLineup(partnerRoster, projections, players, league), assessment = assessmentFor(partnerRoster, opts);
-            const owner = (league.users || []).find(u => str(u.user_id) === str(partnerRoster.owner_id));
-            const partnerName = owner?.display_name || partnerRoster.metadata?.team_name || 'Team ' + partnerRoster.roster_id;
-            const scopedIntel = str(opts.ownerIntel?.sourceLeagueId) === context.leagueId ? opts.ownerIntel
-                : App.LI_LOADED && str(App.LI?.sourceLeagueId) === context.leagueId ? App.LI : {};
-            const savedDna = opts.ownerScoutingScope === context.leagueId + ':' + context.season ? opts.savedOwnerDna?.[str(partnerRoster.owner_id)] : null;
-            const scouting = App.OwnerScouting?.read?.({ roster: partnerRoster, assessment: assessment || {}, league, intel: scopedIntel, ownerName: partnerName, savedDna });
+            const {name:partnerName,scouting,before:partnerBefore}=exchange.book(partnerRoster);
+            if (partnerBefore.status!=='ready') return;
             const packages = owned.map(a => [a]);
-            for (let a = 0; a < Math.min(8, owned.length); a++) for (let b = a + 1; b < Math.min(8, owned.length); b++) packages.push([owned[a], owned[b]]);
-            targets.forEach(target => packages.forEach(outgoing => {
-                const give = outgoing.reduce((sum, a) => sum + a.value, 0), receive = target.value;
+            if (active(partnerRoster).length < si.capacity) {
+                for (let a=0; a<owned.length; a++) for (let b=a+1; b<owned.length; b++) packages.push([owned[a],owned[b]]);
+            }
+            const consider = (outgoing,incoming) => {
+                const total = list=>list.reduce((sum,p)=>sum+p.value,0);
+                const give=total(outgoing), receive=total(incoming), receiveIds=incoming.map(a=>a.pid);
                 // No manufactured bargain: price must stay near parity in both directions.
                 if (give < receive * 0.85 || give > receive * (1 + Math.min(0.25, strategy.maxOverpayPct))) return;
-                const giveIds = outgoing.map(a => a.pid), changed = move(roster, giveIds, [target.pid]), changedPartner = move(partnerRoster, [target.pid], giveIds);
-                if (active(changed).length > si.capacity || active(changedPartner).length > si.capacity) return;
-                const after = projectLineup(changed, projections, players, league), weekly = weeklyComparison(before, after, week);
-                weekly.basis = basis; weekly.basisLabel = basisLabel; weekly.averageWindow = windowOf(opts);
-                if (weekly.status !== 'ready' || weekly.openSlotsAfter > weekly.openSlotsBefore) return;
-                const ages = outgoing.map(a => a.age), avgAge = ages.every(a => a != null) ? ages.reduce((sum, a) => sum + a, 0) / ages.length : null;
-                const ageDifference = avgAge == null || target.age == null ? null : round(avgAge - target.age);
-                if (strategy.mode === 'rebuild' ? ageDifference == null || ageDifference < 3 : weekly.delta <= 0.1) return;
-                const partnerWeekly = weeklyComparison(partnerBefore, projectLineup(changedPartner, projections, players, league), week);
-                partnerWeekly.basis = basis;
-                if (partnerWeekly.status === 'ready' && partnerWeekly.openSlotsAfter > partnerWeekly.openSlotsBefore) return;
-                const direction = directionFor(assessment, type, partnerWeekly);
+                const giveIds=outgoing.map(a => a.pid);
+                const decision=exchange.compare({partnerRoster,givePlayers:outgoing,receivePlayers:incoming,giveValue:give,receiveValue:receive});
+                if (!decision.recommended) return;
+                const {weekly,partnerWeekly,direction,ageDifference,agesA:avgAge}=decision;
+                weekly.basisLabel=basisLabel; weekly.averageWindow=windowOf(opts);
                 const timelineFit = { matched: type !== 'redraft' && (strategy.mode === 'rebuild' ? direction.label === 'Competing profile' && ageDifference >= 3
                     : direction.label === 'Rebuilding profile' && ageDifference != null && ageDifference < 0 && weekly.delta > 0), source: 'inferred',
                 reason: strategy.mode === 'rebuild' ? 'Their competing roster profile may value present production while you receive a younger asset.'
@@ -238,36 +498,31 @@
                     : type === 'redraft' ? 'Improves your next full-week lineup under this league’s scoring.' : 'Adds immediate starting-lineup help while showing the dynasty value you give up.';
                 const caution = [];
                 if (weekly.delta < 0) caution.push(basis === 'projected' ? 'You give up projected production now.' : 'This comparison lowers your lineup benchmark.');
-                if (outgoing.length > 1) caution.push('Consolidating two players reduces your depth.');
-                if (give > receive) caution.push('You send more ' + (type === 'redraft' ? 'season value' : 'DHQ value') + ' than you receive.');
-                if (type !== 'redraft' && target.age != null && target.age > (num(App.ageCurveWindows?.[target.pos]?.peak?.[1]) ?? 99)) caution.push('The incoming player is beyond the position’s typical peak-age range.');
-                if (partnerWeekly.status !== 'ready') caution.push('The other team’s lineup impact is incomplete.');
-                const engine = App.TradeEngine, mine = assessmentFor(roster, opts);
-                let acceptance = null;
-                if (typeof engine?.calcAcceptanceLikelihood === 'function') {
-                    const dna = scouting?.key || 'NONE';
-                    const posture = engine.calcOwnerPosture?.(assessment, dna);
-                    const taxes = engine.calcPsychTaxes?.(mine, assessment, dna, posture) || [];
-                    const grudge = engine.calcGrudgeTax?.(roster.owner_id, partnerRoster.owner_id, opts.grudges || root._tcGrudges || [], dna);
-                    if (grudge?.total) taxes.push({ name: 'Grudge Tax', impact: grudge.total });
-                    const likelihood = num(engine.calcAcceptanceLikelihood(give, receive, dna, taxes, mine, assessment, { totalPieces: outgoing.length + 1 }));
-                    if (likelihood != null) acceptance = { likelihood: Math.round(Math.max(5, Math.min(95, likelihood))), source: 'Trade Engine estimate' };
-                }
+                if (outgoing.length > incoming.length) caution.push('Consolidating two players reduces your depth.');
+                if (give > receive) caution.push('You send more ' + (type === 'redraft' ? 'season value' : type==='keeper' ? 'keeper value' : 'DHQ value') + ' than you receive.');
+                for (const target of incoming) if (type !== 'redraft' && target.age != null && target.age > (num(App.ageCurveWindows?.[target.pos]?.peak?.[1]) ?? 99)) caution.push('The incoming player is beyond the position’s typical peak-age range.');
+                if (partnerWeekly.delta<0) caution.push('Other lineup '+signed(partnerWeekly.delta)+' points.');
+                const likelihood=decision.interest.likelihood;
+                const acceptance=likelihood==null ? null : {likelihood,source:'Partner interest',components:decision.interest.credits};
                 // A saved floor filters recommendations; it never changes the opponent estimate.
                 if (acceptance && acceptance.likelihood < strategy.acceptanceFloor) return;
                 if (!acceptance && strategy.source === 'saved' && (num(opts.gm?.acceptanceFloor) != null || num(opts.gm?.strategy?.acceptanceFloor) != null)) return;
-                const id = [context.myRosterId, str(partnerRoster.roster_id), giveIds.slice().sort().join(','), target.pid].join(':');
-                const c = { id, kind: 'trade', anchorPlayerId: outgoing[0].pid, incoming: [target], outgoing, partner: { rosterId: partnerRoster.roster_id, ownerId: partnerRoster.owner_id,
+                const id = [context.myRosterId, str(partnerRoster.roster_id), giveIds.slice().sort().join(','), receiveIds.slice().sort().join(',')].join(':');
+                const c = { id, kind: 'trade', mutual:decision.mutual,whyYou:decision.whyYou,whyPartner:decision.whyPartner, anchorPlayerId: outgoing[0].pid, incoming, outgoing, partner: { rosterId: partnerRoster.roster_id, ownerId: partnerRoster.owner_id,
                     name: partnerName, direction, scouting: scouting || null }, basis, basisLabel, averageWindow: windowOf(opts), weekly, partnerWeekly,
                 season: unavailable(basis !== 'projected' ? 'Current-season averages are historical benchmarks, not rest-of-season forecasts. Choose Projected for a season comparison.' : type === 'redraft' ? 'Remaining-season evidence has not been loaded.' : 'Multi-year outcomes are not simulated.'),
-                price: { give, receive, delta: receive - give, unit: type === 'redraft' ? 'season value' : 'DHQ' }, futureFit: { ageDifference, outgoingAverageAge: avgAge, incomingAge: target.age,
+                price: { give, receive, delta: receive - give, unit: type === 'redraft' ? 'season value' : type==='keeper' ? 'keeper value' : 'DHQ' }, futureFit: { ageDifference, outgoingAverageAge: avgAge, incomingAge: decision.agesB,
                     label: ageDifference == null ? 'Age comparison unavailable' : ageDifference > 0 ? 'Younger roster asset' : ageDifference < 0 ? 'Older roster asset' : 'Similar age', source: 'roster ages; development is not forecast' },
-                ...(acceptance ? { acceptance } : {}), reason, timelineFit, cautions: caution.concat(basis !== 'projected' ? ['Historical averages do not predict next week or the remaining season.'] : []), targetPriority: strategy.targetPositions.has(target.pos), sellPriority: outgoing.some(a => sellPriority(a, strategy)) };
-                c.builderContext = { kind: 'roster-lens-package', source: 'roster-trade-lens', ...context, currentWeek, week, partnerRosterId: str(partnerRoster.roster_id), givePlayerIds: giveIds, receivePlayerIds: [target.pid] };
+                ...(acceptance ? { acceptance } : {}), reason, timelineFit, cautions: caution.concat(basis !== 'projected' ? ['Historical averages do not predict next week or the remaining season.'] : []), targetPriority: incoming.some(target=>strategy.targetPositions.has(target.pos)), sellPriority: outgoing.some(a => sellPriority(a, strategy)) };
+                c.builderContext = { kind: 'roster-lens-package', source: 'roster-trade-lens', ...context, currentWeek, week, partnerRosterId: str(partnerRoster.roster_id), givePlayerIds: giveIds, receivePlayerIds: receiveIds };
                 suggestions.push(c);
-            }));
+            };
+            for (const target of targets) for (const outgoing of packages) consider(outgoing,[target]);
+            if (!suggestions.some(c=>c.mutual && str(c.partner.rosterId)===str(partnerRoster.roster_id))) {
+                for (const pair of exchange.pairs(partnerRoster,owned,targets)) consider(pair.givePlayers,pair.receivePlayers);
+            }
         });
-        const seenTargets = new Set(), ranked = rank(suggestions, strategy).filter(c => { const pid = c.incoming[0].pid; if (seenTargets.has(pid)) return false; seenTargets.add(pid); return true; }).slice(0, Math.max(1, Math.min(8, num(opts.limit) || 5)));
+        const seenTargets = new Set(), ranked = rank(suggestions, strategy).filter(c => { const pid = c.incoming.map(row=>str(row.pid)).sort().join(','); if (seenTargets.has(pid)) return false; seenTargets.add(pid); return true; }).slice(0, Math.max(1, Math.min(8, num(opts.limit) || 5)));
         return { ...base, status: ranked.length ? 'ready' : pricedTargets ? 'empty' : 'unavailable', reason: ranked.length ? null : pricedTargets ? 'No verified package meets your ' + strategy.acceptanceFloor + '/100 negotiation minimum, protected core and GM plan.' : 'Other teams’ player prices are unavailable for this league.',
             before, candidates: ranked, readiness: { pricing: true, weekly: true, season: false } };
     }
@@ -286,9 +541,9 @@
             const provider = await App.WeeklyProj.ensureWeekProjections?.(week, { season: league.season }) || {};
             args.projectionsByPid = {};
             [...new Set(rosters.flatMap(ids))].forEach(pid => { args.projectionsByPid[pid] = App.WeeklyProj.projectPlayer(pid, { playersData: players, statsData: opts.statsData || {},
-                priorData: opts.priorData || opts.priorStatsData || {}, scoring: league.scoring_settings, week, providerProjections: provider || {}, projectionsData: opts.projectionsData || {} }); });
+                priorData: opts.priorData || opts.priorStatsData || {}, scoring: league.scoring_settings, week, leagueId:league.league_id || league.id, season:league.season, providerProjections: provider || {}, projectionsData: opts.projectionsData || {} }); });
         }
-        if (skin.type === 'redraft' && str(root.S?.currentLeagueId) === str(league.league_id || league.id)) {
+        if (['keeper','redraft'].includes(skin.type) && str(root.S?.currentLeagueId) === str(league.league_id || league.id)) {
             try { App.PlayerValue?.ensureRos?.({ league, leagueId: league.league_id || league.id, skin, playersData: players, statsData: opts.statsData || {}, priorData: opts.priorData || opts.priorStatsData || {}, projectionsData: opts.projectionsData || {} }); } catch (_) { /* unavailable values stay unavailable */ }
         }
         if (args.projectionsByPid && basisOf(args) === 'projected') {
@@ -356,6 +611,8 @@
         if (num(target.currentWeek) !== currentWeek || num(target.week) == null || Number(target.week) <= currentWeek) return bad('The NFL week changed. Refresh this trade preview before opening its package.');
         const blocked = restriction(opts, skin, currentWeek);
         if (blocked) return bad(blocked[1]);
+        const invalid=integrity(opts,skin,currentWeek);
+        if (invalid) return bad(invalid);
         const mine = rosters.find(r => str(r.roster_id) === current.myRosterId), other = rosters.find(r => str(r.roster_id) === str(target.partnerRosterId));
         if (!mine || !other || mine === other || !other.owner_id) return bad('This trade partner is no longer available.');
         const give = target.givePlayerIds, receive = target.receivePlayerIds;
@@ -369,6 +626,9 @@
         if (si.reason || active(move(mine, give.map(str), receive.map(str))).length > si.capacity || active(move(other, receive.map(str), give.map(str))).length > si.capacity) return bad('This package requires a roster-capacity adjustment first.');
         if (opts.players || opts.playersData) {
             const players = opts.players || opts.playersData;
+            if ([...give,...receive].some(pid=>!players[pid])) return bad('Player eligibility is incomplete. Refresh the trade lens before opening this package.');
+            const depth=atRisk(players,league,mine,give.map(str),receive.map(str)) || atRisk(players,league,other,receive.map(str),give.map(str));
+            if (depth) return bad(depth);
             const coverage = r => {
                 const pool = active(r).map(pid => ({ pid, pos: position(players[pid]), position: players[pid]?.position, fantasy_positions: players[pid]?.fantasy_positions, pts: 0, available: true }));
                 if (pool.some(p => !players[p.pid] || !App.StartSit.BASE_POSITIONS.has(p.pos))) return null;
@@ -380,7 +640,7 @@
         }
         return { ok: true, myOwnerId: mine.owner_id, partnerOwnerId: other.owner_id, givePlayerIds: give.map(str), receivePlayerIds: receive.map(str) };
     }
-    const api = { VERSION, load, loadSeason, build, rank, contextFor, scopeFor, validateBuilderContext,
+    const api = { VERSION, load, loadSeason, build, rank, contextFor, scopeFor, validateBuilderContext, createReview, protectedFor,
         toBuilderContext: candidate => candidate?.builderContext ? JSON.parse(JSON.stringify(candidate.builderContext)) : null };
     App.RosterTradeLens = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

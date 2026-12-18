@@ -77,7 +77,8 @@ test('one normalized influence budget caps arbitrary weights; missing source wei
 function production(f){
  class Clock extends Date{static now(){return now;}}
  const b={App:{RedraftMarket:M},S:{currentLeagueId:'L',leagues:[f.league],nflState:{season:'2026',week:8}},Date:Clock,console,Map,Set,Promise,setTimeout,clearTimeout,fetch:async()=>({ok:false})};b.window=b;b.globalThis=b;vm.createContext(b);
- const shared=process.env.SHARED_SOURCE||path.resolve('../dhq-shared');for(const file of ['sleeper-api.js','startsit-engine.js','weekly-proj.js','player-value.js','trade-engine.js'])vm.runInContext(fs.readFileSync(path.join(shared,file),'utf8'),b);
+ for(const file of ['reconai-shared/sleeper-api.js','js/shared/startsit-engine.js','js/shared/weekly-proj.js','js/utils/player-value.js','reconai-shared/trade-engine.js','js/shared/roster-trade-lens.js'])
+    vm.runInContext(fs.readFileSync(path.resolve(file),'utf8'),b,{filename:file});
  b.App.LeagueSkin={getCurrent:()=>({type:'redraft'})};b.App.normPos=p=>p;
  return b;
 }
@@ -88,8 +89,27 @@ test('validated revisions change real PlayerValue and Trade Finder package/negot
  Babel.packages.traverse.default(Babel.packages.parser.parse(source,{plugins:['jsx']}),{FunctionDeclaration(p){if(names.includes(p.node.id?.name))vm.runInContext(source.slice(p.node.start,p.node.end),b);}});
  Object.assign(b,{resolvedLeagueSkin:{type:'redraft'},playersData:f.players,normPos:p=>p,FAAB_RATE:2,ownerDna:{},DNA_TYPES:{NONE:{}},grudges:[],myRosterId:1,ownerBehaviorByRosterId:{},teamContextByRosterId:{},leagueProfile:null,finderQuery:{intent:'help'},formatReasonsForAssets:()=>[],formatReadoutForDeal:()=>'',explainRosterSwing:()=> 'need covered',myAssessment:{ownerId:'me',rosterId:1,needs:[],posAssessment:{},window:'win'}});
  const partner={ownerId:'them',rosterId:2,needs:[],posAssessment:{},window:'win'};
- const deal=()=>b.buildDeal(partner,{givePlayers:[b.playerAsset('RB15')],receivePlayers:[b.playerAsset('WR15')]});const before=deal();
+ // Give the real Finder two legal teams. Both have a surplus starter at
+ // the other team's weak position. Hold forecasts fixed while prices move.
+ const allRosters=Array.from({length:12},(_,i)=>({roster_id:i+1,owner_id:i===0?'me':i===1?'them':'other'+i,
+    players:['QB'+i,'RB'+i,'WR'+i,'TE'+i,i<2?'TE'+(12+i):'WR'+(20+i)]}));
+ allRosters[0].players.push('RB12','RB15');
+ allRosters[1].players.push('WR15');
+ f.league.rosters=allRosters;
+ const nextWeekForecast=Object.fromEntries(allRosters.flatMap(r=>r.players).map(pid=>[pid,{available:true,
+    week:9,statLine:{median:{}},points:{median:({WR0:6,RB1:6,WR15:9,RB12:9,RB15:9})[pid] ?? 20}}]));
+ Object.assign(b,{currentLeague:f.league,allRosters,myRoster:allRosters[0],sleeperUserId:'me',statsData:f.stats,ownerIntel:{},
+    assessments:[b.myAssessment,partner],seasonImpactController:{enabled:true,status:'ready',nextWeekForecast,
+      analyze:()=>({status:'ready',weeks:[{week:9,pointsDelta:3}],delta:3,partnerDelta:3,warnings:[]})}});
+ const deal=(pid='RB12')=>b.buildDeal(partner,{givePlayers:[b.playerAsset(pid)],receivePlayers:[b.playerAsset('WR15')]});
+ const before=deal();
+ assert(before && deal('RB15'),'Both opening prices are within the allowed range.');
+ assert.equal(before.weekly.delta,3);
+ assert.equal(before.partnerWeekly.delta,3);
  f.chart.rows.find(r=>r.position==='WR'&&r.name.endsWith(' 15')).values.PPR=100;const second=await snap(f),afterBoard=b.App.PlayerValue.ensureRos({...ctx,cbsInput:M.input(second,f.league,8,now)}),after=deal();
+ assert.equal(deal('RB15'),null,'The revised price pushes this particular offer outside the acceptable range.');
+ assert.equal(after.weekly.delta,before.weekly.delta);
+ assert.equal(after.partnerWeekly.delta,before.partnerWeekly.delta);
  assert.notEqual(a.values.WR15,afterBoard.values.WR15);assert.deepEqual(a.points,afterBoard.points);assert.notEqual(before.totals.receive.total,after.totals.receive.total);assert.notEqual(before.userGain,after.userGain);assert.notEqual(before.likelihood,after.likelihood);assert.equal(after.receivePlayers[0].value,afterBoard.values.WR15);
  const off=b.App.PlayerValue.ensureRos({...ctx,cbsInput:M.input(second,f.league,8,now),marketWeights:{budget:0,cbs:.15,fantasyCalc:.1}});assert.equal(off.marketApplied,false);assert.equal(off.marketBasis.cbsApplied,false);
  const keeper=b.App.PlayerValue.computePrices({...ctx,skin:{type:'keeper'},cbsSnapshot:second});assert.equal(keeper.marketBasis,null);

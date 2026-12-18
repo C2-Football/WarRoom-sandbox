@@ -107,8 +107,30 @@ test('format, deadline and future-week gates reject unsupported or locked tradin
     assert.equal(noAccount.api.build(noAccount.opts).status, 'unavailable');
 });
 
+// Redraft cannot use a younger return as compensation for losing a starter.
+// Give the partner genuine WR depth and a weaker second RB. Brian is spare
+// for us and improves their RB slot. Adams helps our WR and costs them none.
+function mutualRedraft(o) {
+    o.skin.type='redraft';
+    o.league.settings.type=0;
+    for (const [id,points] of [['wr2',19],['wr3',18]]) {
+        o.rosters[1].players.push(id);
+        o.players[id]={...o.players.adams,full_name:id};
+        o.projectionsByPid[id]={...o.projectionsByPid.adams,pid:id,points:{median:points}};
+        o.valuesByPid[id]=5000;
+    }
+}
+test('a redraft lineup loss needs an evidenced return for the other team',()=>{
+    const f=fixture(o=>{o.skin.type='redraft';o.league.settings.type=0;});
+    assert.equal(f.api.build(f.opts).candidates.length,0);
+    mutualRedraft(f.opts);
+    const offers=f.api.build(f.opts).candidates;
+    const mutual=offers.find(c=>c.incoming[0].pid==='adams');
+    assert.equal(mutual.weekly.delta,7.7);
+    assert.equal(mutual.partnerWeekly.delta,1.4);
+});
 test('redraft ignores rebuild goals, uses season prices and current-season partner evidence', () => {
-    const f = fixture(o => { o.skin.type = 'redraft'; o.exploreMode = 'rebuild'; });
+    const f = fixture(o => { mutualRedraft(o); o.exploreMode = 'rebuild'; });
     const result = f.api.build(f.opts);
     assert.equal(result.strategy.mode, 'win_now');
     assert(result.candidates.length);
@@ -147,7 +169,7 @@ test('weekly load never prepares season evidence; explicit season compares only 
     f.sandbox.App.TradeSeasonImpact = { prepare: async () => { called++; }, analyze: () => { called++; } };
     await f.api.load(f.opts);
     assert.equal(called, 0);
-    f.opts.skin.type = 'redraft';
+    mutualRedraft(f.opts);
     const context = { status: 'ready', league: f.opts.league, fromWeek: 7 };
     f.opts.seasonContext = context;
     f.sandbox.App.TradeSeasonImpact.analyze = opts => {
@@ -175,7 +197,7 @@ test('weekly load never prepares season evidence; explicit season compares only 
 });
 
 test('lazy season refuses evidence changed during asynchronous preparation', async () => {
-    const f = fixture(o => o.skin.type = 'redraft');
+    const f = fixture(mutualRedraft);
     const result = await f.api.load({ ...f.opts, horizon: 'week' }), candidateId = result.candidates[0].id;
     let release, called = false;
     f.sandbox.App.TradeSeasonImpact = { prepare: () => new Promise(resolve => { release = resolve; }), analyze: () => { called = true; } };
@@ -249,7 +271,7 @@ test('canonical eager App assessor works without a trade-tab bridge and refuses 
 });
 
 test('redraft prices reject a stale ROS week or season before suggesting an offer', () => {
-    const f = fixture(o => { o.skin.type = 'redraft'; delete o.valuesByPid; });
+    const f = fixture(o => { mutualRedraft(o); delete o.valuesByPid; });
     const values = { henry: 2000, brian: 1000, tucker: 1000, wandale: 1600, adams: 1100, benson: 2000, depth: 1500 };
     let state = { leagueId: 'one', week: 5, season: '2026' };
     f.sandbox.App.PlayerValue = { rosState: () => state, getValue: pid => values[pid] };

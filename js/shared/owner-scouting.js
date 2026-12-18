@@ -166,6 +166,7 @@
             ...inputs, rosterId, ownerId, ownerName, assessment, ownerProfile, baselines,
             dnaKey: key, dnaLabel: metadata.label, manualDna: validSaved,
         });
+        if (tradeCount >= 3 && behavior) result.behavior = behavior;
         const knownGrade = number(ownerProfile.avgValueDiff) !== null;
         const facts = (behavior?.observedFacts || []).filter(fact => fact && typeof fact.detail === 'string'
             && (fact.code !== 'trade_value' || knownGrade));

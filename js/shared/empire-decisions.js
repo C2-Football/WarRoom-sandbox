@@ -76,8 +76,8 @@
             title: String(move.title), type: move.type || '',
             leagueId: String(move.leagueId || ''), leagueName: String(move.leagueName || 'League'),
             ownerName: String(move.ownerName || ''), pid: String(move.pid || ''),
-            why: String(move.why || ''), accept: Number(move.accept) || 0,
-            estimatedDelta: Math.round(Number(move.value) || 0), actualDelta: null,
+            why: String(move.why || ''), accept: Number.isFinite(move.accept) ? move.accept : null,
+            estimatedDelta: Number.isFinite(move.value) ? Math.round(move.value) : null, actualDelta: null,
             status: 'WATCHING', note: '', reviewAt: '', createdAt: now, updatedAt: now,
         };
         rows.push(rec); write(rows); return rec;

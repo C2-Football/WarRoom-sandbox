@@ -1416,182 +1416,88 @@ function buildEmpireRolodex(leagues, myUserId, calcPosture) {
     return owners;
 }
 
-// buildEmpireMoves — the moat. Cross-league trade lanes ranked by value × acceptance.
-// For each league: sell my post-window/over-exposed assets to a buyer who needs that
-// position; buy my top need from a seller — scored with the real trade-psychology engine.
-// Pure: injectable tradeEngine (defaults to window.App.TradeEngine) for testability.
-function buildEmpireMoves(input) {
-    input = input || {};
-    const leagues = input.leagues || [];
-    const model = input.model || { assets: [], provinces: [] };
-    const scores = input.scores || {};
-    const playersData = input.playersData || {};
-    const myUserId = input.myUserId;
-    const normPos = input.normPos || (p => p);
-    const TE = input.tradeEngine || (typeof window !== 'undefined' ? window.App?.TradeEngine : null) || {};
-    const calcPosture = TE.calcOwnerPosture || (() => ({ key: 'NEUTRAL', label: 'Neutral' }));
-    const calcTaxes = TE.calcPsychTaxes || (() => []);
-    const calcAccept = TE.calcAcceptanceLikelihood || (() => 50);
-    const calcGrudge = TE.calcGrudgeTax || (() => ({ total: 0 }));
-    const grudges = input.grudges || [];
-    const sameId = (a, b) => a != null && b != null && String(a) === String(b);
-    const needList = a => (a.needs || []).map(n => (typeof n === 'string' ? n : n.pos)).filter(Boolean);
-
-    const moves = [];
-    const totalLeagues = model.provinces.length || leagues.length || 1;
-    const exposureCut = Math.max(2, Math.ceil(totalLeagues * 0.6));
-
-    leagues.forEach(league => {
-        const normalizedType = empireLeagueFormat(league);
-        if (normalizedType === 'chopped' || Number(league?.settings?.disable_trades || 0) === 1) return;
-        // Dynasty buy/sell premiums and age pruning cannot become seasonal advice.
-        // Exposure itself remains actionable without predicting a buyer or price.
-        if (normalizedType !== 'dynasty') {
-            (model.assets || []).filter(asset => String(asset.leagueId) === String(league.id || league.league_id) && asset.value != null && asset.exposureCount >= exposureCut).slice(0, 2).forEach(asset => moves.push({
-                type: 'review', title: 'Review exposure to ' + asset.name, leagueId: asset.leagueId, leagueName: asset.leagueName,
-                why: 'Held in ' + asset.exposureCount + ' leagues. Compare this league’s current-season roster fit before considering a trade.' + (normalizedType === 'keeper' ? ' Keeper costs and eligibility are still required.' : ''),
-                posture: 'Seasonal exposure review', value: null, accept: null, pid: asset.pid, score: asset.exposureCount,
-            }));
-            return;
+// Exposure and positional needs identify players to review. Only a complete
+// two-roster comparison in the Trade Desk can price a proposed exchange.
+function buildEmpireMoves(input = {}) {
+    const { leagues=[], model={}, myUserId }=input;
+    const app=typeof window==='undefined' ? {} : window.App || {};
+    const week=Number(input.week || app.WeeklyProj?.currentWeek?.() || (typeof window!=='undefined' && window.S?.nflState?.week));
+    const exposureCut=Math.max(2,Math.ceil((model.provinces?.length || leagues.length)*.6));
+    const moves=[];
+    for (const league of leagues) {
+        const leagueId=String(league.league_id || league.id || '');
+        const format=empireLeagueFormat(league), rules=league.settings || {};
+        const province=model.provinces?.find(p=>String(p.id)===leagueId);
+        const roster=league.rosters?.find(r=>myUserId!=null && (String(r.owner_id)===String(myUserId)
+            || r.co_owners?.some(owner=>String(owner)===String(myUserId))));
+        if (!leagueId || !roster?.players?.length || league._portfolioStale || ['complete','pre_draft','drafting'].includes(league.status)
+            || !['dynasty','redraft','keeper'].includes(format) || !canOpenEmpireTradeDesk({...province,league})
+            || rules.trades_enabled===false || Number(rules.disable_trades)===1
+            || Number(rules.trade_deadline)>0 && week>Number(rules.trade_deadline)
+            || roster.locked || roster.settings?.locked || league.total_rosters!=null && Number(league.total_rosters)!==league.rosters.length) continue;
+        const gm=typeof window!=='undefined' && window.WR?.GmMode?.effects?.(leagueId);
+        const excludes=r=>new Set([...(r.reserve || []),...(r.ir || []),...(r.taxi || []),...(r.keepers || []),
+            ...(r.locked_players || []),...(r.protected_players || []),...(league.protected_players || []),...(league.locked_players || [])].map(String));
+        const excluded=excludes(roster), own=new Set(roster.players.map(String));
+        for (const pid of gm?.untouchable || []) excluded.add(String(pid));
+        const assessments=league.empireAssessments || [];
+        const needs=(who,pos)=>who?.needs?.some(n=>(n?.pos || n)===pos);
+        const leagueName=league.name || 'League';
+        const assets=(model.assets || []).filter(asset=>String(asset.leagueId)===leagueId && own.has(String(asset.pid))
+            && !excluded.has(String(asset.pid)) && asset.value>0 && asset.name
+            && (typeof window==='undefined' || !['protected','untouchable','keeper','locked'].includes(window._playerTags?.[asset.pid]))
+            && (asset.exposureCount>=exposureCut || format==='dynasty' && asset.agePhase==='post'));
+        for (const asset of assets.sort((a,b)=>b.exposureCount-a.exposureCount || b.value-a.value).slice(0,2)) {
+            const rivals=assessments.filter(a=>needs(a,asset.pos) && a.ownerId && String(a.ownerId)!==String(roster.owner_id)
+                && league.rosters.some(r=>String(r.owner_id)===String(a.ownerId) && !r.locked && !r.settings?.locked));
+            const rival=rivals.length===1 ? rivals[0] : null;
+            const need=rival?.ownerName ? rival.ownerName+' needs '+asset.pos : rivals.length ? rivals.length+' teams need '+asset.pos : null;
+            const flags=[asset.exposureCount>=exposureCut ? 'Held in '+asset.exposureCount+' leagues' : null,
+                format==='dynasty' && asset.agePhase==='post' ? 'Past position peak' : null,need].filter(Boolean);
+            moves.push({type:'review',title:asset.name,leagueId,leagueName,ownerName:rival?.ownerName,seedOwnerId:rival?.ownerId,
+                posture:format==='dynasty' ? 'Dynasty' : format==='keeper' ? 'Keeper' : 'Redraft',
+                why:flags.join(' · '),value:null,accept:null,pid:asset.pid,exposureCount:asset.exposureCount,score:asset.exposureCount*5+rivals.length});
         }
-        const assessments = league.empireAssessments || [];
-        if (!assessments.length) return;
-        const leagueId = league.id || league.league_id || '';
-        const leagueName = league.name || 'League';
-        const dnaMap = league.empireDna || {};
-        const myA = assessments.find(a => sameId(a.ownerId, myUserId));
-        if (!myA) return;
-        const opponents = assessments.filter(a => !sameId(a.ownerId, myUserId));
-        const postureOf = a => calcPosture(a, dnaMap[a.ownerId] || null) || { key: 'NEUTRAL', label: 'Neutral' };
-
-        // SELL lanes — my post-window or over-exposed assets → a buyer who needs that position.
-        (model.assets || [])
-            .filter(as => as.leagueId === leagueId && as.dhq > 0 && (as.agePhase === 'post' || as.exposureCount >= exposureCut))
-            .sort((a, b) => b.dhq - a.dhq)
-            .slice(0, 2)
-            .forEach(asset => {
-                const buyers = opponents
-                    .map(a => ({ a, posture: postureOf(a) }))
-                    .filter(x => (x.posture.key === 'BUYER' || x.posture.key === 'DESPERATE') && needList(x.a).includes(asset.pos))
-                    .sort((x, y) => (y.posture.key === 'DESPERATE' ? 1 : 0) - (x.posture.key === 'DESPERATE' ? 1 : 0) || (y.a.panic || 0) - (x.a.panic || 0));
-                if (!buyers.length) return;
-                const { a: buyer, posture } = buyers[0];
-                const dnaKey = dnaMap[buyer.ownerId] || null;
-                // Model the real deal, not a 1-for-1 swap: the buyer's eagerness sets how much they
-                // overpay for the asset they need. Acceptance falls as the premium rises, but their
-                // posture / psych tax (panic premium for DESPERATE) offsets it.
-                const eagerness = posture.key === 'DESPERATE' ? 1.12 : 1.04;
-                const give = asset.dhq;                              // the asset I send out
-                const receive = Math.round(asset.dhq * eagerness);   // their (over)payment back
-                const sellTaxes = calcTaxes(myA, buyer, dnaKey, posture);
-                const sellGrudge = calcGrudge(myA.ownerId, buyer.ownerId, grudges, dnaKey);
-                const accept = calcAccept(give, receive, dnaKey, sellGrudge.total ? sellTaxes.concat([{ label: 'Grudge', impact: sellGrudge.total }]) : sellTaxes, myA, buyer);
-                // Portfolio Δ = premium extracted + value preserved by shedding a decaying/redundant asset.
-                const delta = Math.round((receive - give) + asset.dhq * (asset.agePhase === 'post' ? 0.18 : 0.10));
-                moves.push({
-                    type: 'sell',
-                    title: 'Sell ' + asset.name + ' to ' + (buyer.ownerName || 'a rival'),
-                    leagueId, leagueName, ownerName: buyer.ownerName || 'rival',
-                    posture: posture.key === 'DESPERATE' ? 'Starter need' : posture.label || posture.key,
-                    why: (asset.agePhase === 'post' ? 'Post-window asset' : 'Trim ' + asset.exposureCount + '× exposure')
-                        + ' — ' + (buyer.ownerName || 'they') + ' has a projected ' + asset.pos + ' need.',
-                    value: delta, accept, pid: asset.pid,
-                    score: Math.round(delta * (accept / 100)),
-                });
-            });
-
-        // BUY lane — fill my top need in a league I should push, from a seller's roster.
-        const myNeed = needList(myA)[0];
-        const pushing = ['CONTENDER', 'ELITE', 'CROSSROADS'].includes(myA.tier);
-        if (myNeed && pushing) {
-            let best = null;
-            opponents
-                .map(a => ({ a, posture: postureOf(a) }))
-                .filter(x => x.posture.key === 'SELLER' || x.posture.key === 'DESPERATE')
-                .forEach(({ a, posture }) => {
-                    const roster = (league.rosters || []).find(r => sameId(r.owner_id, a.ownerId));
-                    (roster?.players || []).forEach(pid => {
-                        const p = playersData[pid];
-                        if (!p) return;
-                        const pos = normPos(p.position) || p.position;
-                        if (pos !== myNeed) return;
-                        const dhq = input.leagueIntel?.[String(league.league_id || league.id)]?.playerScores?.[pid] ?? null;
-                        if (dhq <= 0) return;
-                        if (!best || dhq > best.dhq) {
-                            best = { pid, name: p.full_name || [p.first_name, p.last_name].filter(Boolean).join(' '), dhq, owner: a, posture };
-                        }
-                    });
-                });
-            if (best) {
-                const dnaKey = dnaMap[best.owner.ownerId] || null;
-                // Buy below market: a seller/rebuilder takes a discount on a current player.
-                // Acceptance reflects the discount, offset by their seller/rebuild posture tax.
-                const discount = best.posture.key === 'DESPERATE' ? 0.85 : 0.92;
-                const give = Math.round(best.dhq * discount);   // what I pay (picks / surplus)
-                const receive = best.dhq;                       // the player I acquire
-                const buyTaxes = calcTaxes(myA, best.owner, dnaKey, best.posture);
-                const buyGrudge = calcGrudge(myA.ownerId, best.owner.ownerId, grudges, dnaKey);
-                const accept = calcAccept(give, receive, dnaKey, buyGrudge.total ? buyTaxes.concat([{ label: 'Grudge', impact: buyGrudge.total }]) : buyTaxes, myA, best.owner);
-                const delta = Math.round(best.dhq - give);      // discount captured filling a need
-                moves.push({
-                    type: 'buy',
-                    title: 'Acquire ' + best.name + ' from ' + (best.owner.ownerName || 'a seller'),
-                    leagueId, leagueName, ownerName: best.owner.ownerName || 'seller',
-                    posture: best.posture.key === 'DESPERATE' ? 'Starter need' : best.posture.label || best.posture.key,
-                    why: 'Fills your projected ' + myNeed + ' need. Availability unconfirmed.',
-                    value: delta, accept, pid: best.pid,
-                    score: Math.round(delta * (accept / 100)),
-                });
+        // Preserve focused acquisition research. This is an observed roster
+        // fit, without an inferred discount, rival intent or acceptance score.
+        const mine=assessments.find(a=>String(a.ownerId)===String(roster.owner_id));
+        const intel=input.leagueIntel?.[leagueId];
+        if (format!=='dynasty' || !mine?.needs?.length || !intel || String(intel.sourceLeagueId)!==leagueId || intel._projectedYear
+            || intel.season!=null && String(intel.season)!==String(league.season)) continue;
+        const need=mine.needs[0]?.pos || mine.needs[0];
+        const targets=[];
+        for (const other of league.rosters) {
+            if (!other.owner_id || other===roster || other.locked || other.settings?.locked) continue;
+            const team=assessments.find(a=>String(a.ownerId)===String(other.owner_id));
+            if (!team?.strengths?.some(s=>(s?.pos || s)===need)) continue;
+            const removed=excludes(other);
+            for (const pid of other.players || []) {
+                const player=input.playersData?.[pid], value=intel.playerScores?.[pid];
+                if (own.has(String(pid)) || removed.has(String(pid)) || !player?.full_name || !(value>0) || !Number.isFinite(value)
+                    || player.active===false || (input.normPos?.(player.position) || player.position)!==need) continue;
+                targets.push({pid,name:player.full_name,value,team});
             }
         }
-    });
-
-    moves.sort((a, b) => b.score - a.score);
-    return moves.slice(0, 8);
+        const target=targets.sort((a,b)=>b.value-a.value)[0];
+        if (target) moves.push({type:'review',title:target.name,leagueId,leagueName,ownerName:target.team.ownerName,
+            posture:'Dynasty',seedOwnerId:target.team.ownerId,why:'Your '+need+' need · '+(target.team.ownerName || 'Partner')+' depth',
+            value:null,accept:null,pid:target.pid,score:5});
+    }
+    return moves.sort((a,b)=>b.score-a.score || a.title.localeCompare(b.title)).slice(0,8);
 }
 
-// buildEmpireConsolidation — sequence ranked moves into one cross-league campaign:
-// liquidate aging/over-exposed assets, recycle the value into need-filling buys, net effect.
-function buildEmpireConsolidation(moves, model) {
-    const sells = (moves || []).filter(m => m.type === 'sell');
-    const buys = (moves || []).filter(m => m.type === 'buy');
-    if (!sells.length && !buys.length) return null;
-    const assetByPid = {};
-    (model?.assets || []).forEach(a => { assetByPid[a.pid] = a; });
-    const sellValue = sells.reduce((s, m) => s + (m.value || 0), 0);
-    const buyValue = buys.reduce((s, m) => s + (m.value || 0), 0);
-    const postWindowMoved = sells.filter(m => assetByPid[m.pid]?.agePhase === 'post').length;
-    const exposureTrimmed = sells.filter(m => (assetByPid[m.pid]?.exposureCount || 1) > 1).length;
-    const pushLeagues = Array.from(new Set(buys.map(m => m.leagueName)));
-
-    const steps = [];
-    const tidy = s => s.replace(/\.{2,}/g, '.');
-    if (sells.length) {
-        steps.push({
-            phase: 'SELL', tone: 'var(--k-5dade2, #5dade2)',
-            title: 'Liquidate ' + sells.length + ' aging / over-exposed asset' + (sells.length === 1 ? '' : 's'),
-            detail: tidy(sells.map(m => m.title.replace(/^Sell /, '')).join('; ') + '.'),
-        });
+// A change in one league cannot fund a trade in a different league.
+function buildEmpireConsolidation(moves) {
+    const groups=new Map();
+    for (const move of moves || []) {
+        if (!(move.exposureCount>1)) continue;
+        const row=groups.get(move.pid) || {name:move.title,count:move.exposureCount,leagues:new Set()};
+        row.leagues.add(move.leagueName);
+        groups.set(move.pid,row);
     }
-    if (buys.length) {
-        steps.push({
-            phase: 'BUY', tone: 'var(--k-2ecc71, #2ecc71)',
-            title: 'Recycle into ' + buys.length + ' need-filling buy' + (buys.length === 1 ? '' : 's'),
-            detail: tidy(buys.map(m => m.title.replace(/^Acquire /, '')).join('; ')
-                + (pushLeagues.length ? ' — pushing ' + pushLeagues.join(', ') + '.' : '.')),
-        });
-    }
-    const net = [];
-    if (exposureTrimmed) net.push('cuts ' + exposureTrimmed + ' over-exposure');
-    if (postWindowMoved) net.push('clears ' + postWindowMoved + ' post-window asset' + (postWindowMoved === 1 ? '' : 's'));
-    if (pushLeagues.length) net.push('upgrades ' + pushLeagues.length + ' contending ' + (pushLeagues.length === 1 ? 'league' : 'leagues'));
-    steps.push({
-        phase: 'NET', tone: 'var(--k-d4af37, #d4af37)',
-        title: 'Net effect across the empire',
-        detail: (net.length ? net.join(', ') : 'rebalances the portfolio')
-            + '. Reallocates ' + empireCompact(sellValue) + ' from sells into ' + empireCompact(buyValue) + ' of targeted value.',
-    });
-    return { steps, sells: sells.length, buys: buys.length };
+    return [...groups.values()].filter(row=>row.leagues.size>1).map(row=>({
+        title:row.name,detail:[...row.leagues].join(' · '),count:row.count
+    }));
 }
 
 // buildEmpireActionQueue — cross-league priority queue.
@@ -2295,8 +2201,10 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
     const actionQueue = useMemo(() => buildEmpireActionQueue(model, rolodex), [model, rolodex]);
     const briefText = useMemo(() => buildEmpireBrief(model, userName), [model, userName]);
     const empireGrudges = useMemo(() => buildEmpireGrudges(enabledLeagues), [enabledLeagues]);
-    const moves = useMemo(() => buildEmpireMoves({ leagues: enabledLeagues, model, leagueIntel, playersData, myUserId: sleeperUserId, normPos, tradeEngine: window.App?.TradeEngine, grudges: empireGrudges }), [enabledLeagues, model, scoreKey, empireGrudges]);
-    const consolidation = useMemo(() => buildEmpireConsolidation(moves, model), [moves, model]);
+    const moves = useMemo(() => buildEmpireMoves({leagues:enabledLeagues,model,leagueIntel,playersData,
+        myUserId:sleeperUserId,normPos,week:markData?.week}),
+        [enabledLeagues,model,leagueIntel,playersData,sleeperUserId,normPos,markData?.week]);
+    const consolidation = useMemo(() => buildEmpireConsolidation(moves),[moves]);
     const decisions = useMemo(() => decisionApi?.list?.() || [], [decisionTick]);
     const decisionSummary = useMemo(() => decisionApi?.summary?.(decisions) || { total: 0, active: 0, closed: 0, won: 0, lost: 0, realizedDelta: 0 }, [decisions]);
     const decisionForMove = useCallback((move) => decisionApi?.byMove?.(move) || null, [decisionTick]);
@@ -2810,8 +2718,6 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
     };
 
     const renderMovesDetail = () => {
-        const sells = moves.filter(m => m.type === 'sell');
-        const buys = moves.filter(m => m.type === 'buy');
         const decisionTone = status => status === 'WON' ? 'var(--good)' : status === 'LOST' ? 'var(--bad)' : status === 'PROPOSED' ? 'var(--purple)' : status === 'PASSED' ? 'var(--silver)' : 'var(--gold)';
         return (
             <div className={rootClassName} data-testid="empire-root">
@@ -2825,7 +2731,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                 </div>
                 <main className="empire-detail empire-actions-view">
                     <div className="empire-page-heading"><h1 className="sports-portfolio-sr">{actionView === 'journal' ? 'Decision journal' : actionView === 'opportunities' ? 'Trade opportunities' : 'Priority queue'}</h1>
-                        <p>{actionView === 'journal' ? decisionSummary.total + ' tracked decisions' : actionView === 'opportunities' ? moves.length + ' ranked moves' : actionQueue.length + ' portfolio priorities'}</p></div>
+                        <p>{actionView === 'journal' ? decisionSummary.total + ' tracked decisions' : actionView === 'opportunities' ? moves.length + ' trade leads' : actionQueue.length + ' portfolio priorities'}</p></div>
                     {actionView === 'priority' && <section className="empire-panel" data-testid="empire-full-priority-queue">
                         <div className="empire-stack">
                             {actionQueue.length ? actionQueue.map((action, i) => {
@@ -2846,34 +2752,32 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                         <div className="empire-metric"><span>Closed Record</span><strong>{decisionSummary.won}-{decisionSummary.lost}</strong></div>
                         <div className="empire-metric"><span>Realized Δ</span><strong style={{ color: decisionSummary.realizedDelta >= 0 ? 'var(--good)' : 'var(--bad)' }}>{decisionSummary.realizedDelta > 0 ? '+' : ''}{empireCompact(decisionSummary.realizedDelta)} DHQ</strong></div>
                     </div>
-                    {actionView === 'opportunities' && consolidation ? (
-                        <section className="empire-panel" style={{ marginBottom: 12 }}>
-                            <div className="empire-panel-head"><strong>Consolidation Plan</strong><em>{consolidation.sells} sell → {consolidation.buys} buy</em></div>
-                            <div className="empire-stack">
-                                {consolidation.steps.map((s, i) => (
-                                    <div key={i} className="empire-move-card" style={{ '--tone': s.tone }}>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
-                                            <strong style={{ color: 'var(--white, var(--k-ffffff, #ffffff))', fontSize: 'var(--text-body, 1rem)' }}>{s.title}</strong>
-                                            <b style={{ color: s.tone, fontFamily: "var(--font-mono)", fontSize: 'var(--text-micro)', fontWeight: 800, letterSpacing: '0.1em' }}>{s.phase}</b>
-                                        </div>
-                                        <span style={{ display: 'block', color: 'var(--ov-9, rgb(151,151,153))', fontSize: 'var(--text-label, 0.75rem)', lineHeight: 1.45, marginTop: 5 }}>{s.detail}</span>
-                                    </div>
-                                ))}
-                            </div>
-                        </section>
-                    ) : null}
+                    {actionView === 'opportunities' && consolidation.length>0 && <details className="empire-panel">
+                        <summary className="empire-panel-head"><strong>Shared exposure</strong><em>{consolidation.length}</em></summary>
+                        {consolidation.map(row=><div key={row.title} className="empire-move-card">
+                            <div className="empire-move-head"><strong>{row.title}</strong><b>{row.count} leagues</b></div>
+                            <p>{row.detail}</p>
+                        </div>)}
+                    </details>}
                     <div className="empire-slice-grid" data-action-view={actionView}>
                         <section className="empire-workspace" style={{ marginTop: 0 }}>
-                            <div className="empire-workspace-head"><strong>Ranked Moves</strong><span>{sells.length} sell · {buys.length} buy</span></div>
+                            <div className="empire-workspace-head"><strong>Players to review</strong>
+                                {lensView && onLensView && <button type="button" className="empire-action" onClick={()=>{
+                                    onLensView({mode:'trades',basis:'projected',scroll:0,returnFocus:null});
+                                    openWorkspace('lenses');
+                                }}>Compare offers</button>}
+                            </div>
                             <div className="empire-stack" style={{ padding: 12 }}>
                                 {moves.length ? moves.map((m, i) => {
                                     const d = decisionForMove(m);
-                                    const tone = m.type === 'sell' ? 'var(--k-5dade2, #5dade2)' : 'var(--k-2ecc71, #2ecc71)';
                                     return (
-                                        <div key={i} className="empire-move-card" data-testid="empire-move-card" style={{ '--tone': tone }}>
-                                            <div className="empire-move-head"><strong>{m.title}</strong><b>{m.accept == null ? 'Review' : m.accept + '% modeled accept'}</b></div>
+                                        <div key={m.leagueId+':'+m.pid} className="empire-move-card" data-testid="empire-move-card">
+                                            <div className="empire-move-head"><strong>{m.title}</strong>
+                                                <button type="button" className="empire-ghost" onClick={()=>showDetail({type:'tradeDesk',
+                                                    leagueId:m.leagueId,seedPid:m.pid,seedOwnerId:m.seedOwnerId,fromOpportunities:true})}>Trade Desk</button>
+                                            </div>
+                                            <div className="empire-move-meta">{m.leagueName} · {m.posture}</div>
                                             <p>{m.why}</p>
-                                            <div className="empire-move-meta">{m.leagueName} · {m.posture}{m.value != null ? ' · +' + empireCompact(m.value) + ' estimated dynasty DHQ' : ' · no trade price assumed'}</div>
                                             {d ? (
                                                 <React.Fragment>
                                                     <div className="empire-decision-controls">
@@ -2896,7 +2800,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                                         </div>
                                     );
                                 }) : (
-                                    <div className="empire-empty"><strong>No clear moves yet</strong>Dynasty moves require dynasty assessments. Seasonal exposure reviews require current-season values and concentration; you can also open a league in Trade Desk.</div>
+                                    <div className="empire-empty"><strong>No trade leads</strong></div>
                                 )}
                             </div>
                         </section>
@@ -3344,7 +3248,7 @@ const renderTradeDeskDetail = (d) => {
             <div className="empire-header">
                     {renderWorkspaceNav()}
                 <div className="empire-topbar">
-                    <button className="empire-back" type="button" aria-label="Back to Empire" onClick={() => setDetail({ type: 'tradeDesk' })}>{"<"}</button>
+                    <button className="empire-back" type="button" aria-label="Back to Empire" onClick={() => setDetail(d.fromOpportunities ? {type:'moves'} : {type:'tradeDesk'})}>{"<"}</button>
                     <div className="empire-title"><strong>Trade Desk</strong><span>{province?.name || 'League'}</span></div>
                     <div className="empire-user">{userName}</div>
                 </div>

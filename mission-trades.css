@@ -427,3 +427,38 @@
  .mc-owner-profile { padding:9px!important; }
  .mc-owner-sections button { font-size:10px!important; }
 }
+
+/* The package totals stay visible while a manager completes an offer. */
+.tc-partial-deal {
+ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 14px;
+ min-width:0; padding:12px 0; font:500 14px/1.35 var(--font-body);
+ color:var(--cx-muted,var(--silver)); border-block:1px solid var(--cx-line,rgba(155,171,190,.22));
+}
+.tc-partial-deal>span,.tc-starter-shifts>div { min-width:0; overflow-wrap:anywhere; }
+.tc-partial-deal>span+span { text-align:end; }
+.tc-partial-deal strong { display:block; color:var(--cx-ink,var(--white)); font-size:19px; font-variant-numeric:tabular-nums; }
+.tc-partial-deal>p { grid-column:1/-1; margin:0; font:500 14px/1.4 var(--font-body); color:var(--cx-ink,var(--white)); }
+.tc-ta-verdict .tc-starter-shifts { display:grid; gap:10px; margin:0; padding:6px 0 12px; }
+.tc-starter-shifts>div { display:grid; grid-template-columns:minmax(5.8em,auto) 1fr; gap:4px 12px; align-items:baseline; }
+.tc-starter-shifts dt { font:500 13px/1.4 var(--font-body); color:var(--cx-muted,var(--silver)); }
+.tc-starter-shifts dd { margin:0; font:600 14px/1.45 var(--font-body); color:var(--cx-ink,var(--white)); font-variant-numeric:tabular-nums; }
+.tc-ta-verdict .tc-ta-impact-grid { grid-template-columns:repeat(auto-fit,minmax(min(124px,100%),1fr)); }
+@media(max-width:370px) {
+ .tc-starter-shifts>div { grid-template-columns:minmax(0,1fr); }
+}
+
+.tc-lineup-gain {
+ display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between;
+ color:var(--cx-muted,var(--silver)); font:500 14px/1.4 var(--font-body); gap:4px 12px;
+ font-variant-numeric:tabular-nums;
+}
+.tc-lineup-gain b { color:var(--cx-ink,var(--white)); font-weight:700; }
+.tc-dhq-deal-card .tc-dhq-decision { background:none; border:0; padding:5px 2px; }
+.tc-dhq-deal-card .tc-dhq-decision span,.tc-dhq-deal-card .tc-dhq-stat span {
+ font:500 13px/1.4 var(--font-body); color:var(--cx-muted,var(--silver)); text-transform:none; opacity:1; letter-spacing:0;
+}
+.tc-dhq-deal-card .tc-dhq-readout { display:grid; gap:6px; }
+.tc-dhq-deal-card .tc-dhq-readout>div { display:grid; grid-template-columns:5.5em minmax(0,1fr); gap:5px; }
+.tc-dhq-deal-card .tc-dhq-readout b,.tc-dhq-deal-card .tc-dhq-readout span {
+ font:500 14px/1.4 var(--font-body); text-transform:none; letter-spacing:0; overflow-wrap:anywhere;
+}

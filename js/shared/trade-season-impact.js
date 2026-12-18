@@ -264,9 +264,15 @@
         const ids = rosters.map(r => str(r.roster_id)), tradeWeeks = [];
         for (let w = ctx.fromWeek; w <= ctx.lastReg; w++) tradeWeeks.push(w);
         const before = {}, after = {};
-        for (let w = ctx.currentWeek; w <= ctx.lastReg; w++) {
+        // A points preview depends on the two participants and, for the
+        // matchup readout, our verified opponent. The full odds simulation
+        // still projects every roster and any pending current games.
+        const points = opts.pointsOnly === true;
+        for (let w = points ? ctx.fromWeek : ctx.currentWeek; w <= ctx.lastReg; w++) {
             before[w] = {}; after[w] = {};
-            rosters.forEach(r => {
+            const opponentId = points ? verifiedOpponent(ctx,w,myId) : null;
+            const teams = points ? rosters.filter(r=>[myId,partnerId,opponentId].includes(str(r.roster_id))) : rosters;
+            teams.forEach(r => {
                 const id = str(r.roster_id); before[w][id] = lineup(r, w, ctx);
                 after[w][id] = w < ctx.fromWeek ? before[w][id]
                     : id === myId ? lineup(changedMine, w, ctx) : id === partnerId ? lineup(changedPartner, w, ctx) : before[w][id];
