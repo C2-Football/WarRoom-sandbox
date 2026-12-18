@@ -230,7 +230,7 @@
                     h('button', { type: 'button', className: 'tl-btn tl-auction-award', disabled: !enabled || !canClose, onClick: () => { if (canClose) onAction({ type: 'auction-close' }); } }, 'Finish bidding & award player'),
                     !canClose && clock.status === 'running' && h('p', { className: 'tl-hint', role: 'status' }, 'AI managers are considering their bids.'))),
             h('details', { className: 'tl-auction-budgets' }, h('summary', null, 'Team budgets'),
-                h('div', { className: 'tl-auction-budget-list' }, league.teams.map(team => {
+                h('div', { className: 'tl-auction-budget-list', tabIndex: 0, role: 'region', 'aria-label': 'Auction balances and open spots' }, league.teams.map(team => {
                     const remaining = team.draftBudgetRemaining ?? league.settings.draftAuctionBudget ?? 200;
                     const slots = Math.max(0, Engine.rosterCapacity(league.settings) - team.roster.length);
                     const tell = window.App.TimeLeagueAI?.auctionTell?.(league, team);

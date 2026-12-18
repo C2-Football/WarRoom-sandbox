@@ -252,7 +252,7 @@
 }
 
 /* Auction values stay beside the bid. Nominations and live bids share the same clock. */
-.tl-root.tl-play .tl-auction-room { gap:6px 12px; margin-bottom:8px; }
+.tl-root.tl-play .tl-auction-room { align-items:start; gap:6px 12px; margin-bottom:8px; }
 .tl-root.tl-play .tl-auction-room :is(.tl-auction-stage,.tl-auction-budgets) { background:var(--black); border-color:var(--charcoal); color:var(--text); }
 .tl-root.tl-play .tl-auction-stage { padding:12px; }
 .tl-root.tl-play .tl-auction-stage:empty { display:none; }
@@ -268,7 +268,12 @@
 .tl-root.tl-play .tl-auction-room .tl-auction-bid-input { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:end; gap:8px; }
 .tl-root.tl-play .tl-auction-room .tl-auction-bid-input label { font-size:14px; color:var(--text-secondary); }
 .tl-root.tl-play .tl-auction-budgets > summary { padding:0; font-size:15px; }
-.tl-root.tl-play .tl-auction-budget-list { padding:0 0 10px; gap:6px; }
+.tl-root.tl-play .tl-auction-budget-list { padding:0 0 10px; gap:6px; overflow:auto; max-height:clamp(190px,48dvh,460px); }
+.tl-root.tl-play .tl-auction-budget-list:focus-visible { outline:2px solid var(--mint); outline-offset:2px; }
+@media(min-width:761px) {
+  .tl-root.tl-play .tl-auction-budget-list { max-height:clamp(200px,29dvh,306px); }
+  .tl-root.tl-play .tl-auction-room { grid-template-columns:minmax(0,1fr) minmax(264px,.51fr); }
+}
 .tl-root.tl-play .tl-auction-budget-row { font-size:14px; padding:8px; color:var(--text-secondary); background:#ffffff05; }
 .tl-root.tl-play .tl-auction-budget-row strong { font-size:14px; white-space:normal; }
 .tl-root.tl-play .tl-auction-budget-row small { font-size:13px; color:var(--text-muted); }
