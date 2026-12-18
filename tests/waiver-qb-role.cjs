@@ -33,3 +33,10 @@ const missingRoster = c.buildFreeAgencyActionBoard({ currentLeague: {...league, 
 assert(!missingRoster.priorityAdds.some(p => p.pid === 'mendoza'), 'a backup does not cover an empty QB starting slot');
 assert.equal(c.matchWaiverRecommendations([{name:'Fernando Mendoza',reason:'Add him'}, {name:'Available Starter',reason:'Upgrade'}, {name:'Available Starter',reason:'Duplicate'}], [{name:'Available Starter'}]).length, 1);
 console.log('PASS backup/unknown QB exclusion, available-pool retention, promotion, dynasty stashes, empty slots, and AI candidate validation');
+
+const stream={pid:'k',name:'Available kicker',pos:'K',fit:{dropPid:'oldK',dropName:'Existing kicker',label:'K for K'}};
+const forged={name:stream.name,reason:'Drop the quarterback',dropPid:'q'};
+assert.equal(c.matchWaiverRecommendations([forged],[stream]).length,0);
+assert.equal(c.matchWaiverRecommendations([{...forged,dropPid:'oldK'}],[stream])[0].reason,stream.fit.label,'Unstructured text cannot replace the selected kicker drop');
+assert.equal(c.matchWaiverRecommendations([{name:stream.name,reason:'Drop a QB'}],[stream,{...stream,pid:'another'}]).length,0,'Ambiguous names are never silently reassigned');
+assert.equal(c.matchWaiverRecommendations([{name:stream.name,pid:'other',reason:'Upgrade'}],[stream]).length,0);

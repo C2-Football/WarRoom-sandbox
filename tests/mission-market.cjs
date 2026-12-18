@@ -75,6 +75,13 @@ ctx.streamHorizon = 'season'; tree = ctx.renderMissionWaiverBoard(); assert.matc
 ctx.actionBoardPlayers = [{...target, fit:{...target.fit, weeklyGain:0, benchGain:120}}];
 tree = ctx.renderMissionWaiverBoard(); assert.match(text(tree), /120.*bench dynasty value/s); assert(!/120.*ROS lineup points/s.test(text(tree)), 'Dynasty value never masquerades as scoring gain');
 ctx.streamCandidates = [{ fa: target, rosGain: 14.5, delta:-1.2, dropPid:'drop', dropName:'Bench Player' }]; tree = ctx.renderMissionWaiverBoard(); assert.match(text(tree), /14.5.*ROS lineup points/s); assert.match(text(tree), /This week -1.2/);
+ctx.waiverSnapshot.candidates=[{pid:'old-target', possibleDrop:{pid:'old-qb'}}];
+tree=ctx.renderMissionWaiverBoard();
+find(tree,'Why this move?').props.onClick();
+assert(!lastEvent.detail.prompt.includes('old-qb') && !lastEvent.detail.prompt.includes('old-target'));
+assert.match(lastEvent.detail.prompt,/"horizon":"season"/);
+assert.match(lastEvent.detail.prompt,/"rosGain":14\.5/);
+assert.match(lastEvent.detail.prompt,/"weeklyGain":-1\.2/);
 ctx.isPro = false; assert.equal(ctx.renderMissionWaiverBoard(), 'Pro required');
 // Coverage summarizes usable owned players; legal FLEX matching, rather than
 // a comparison with dedicated slot counts, determines which rooms need help.

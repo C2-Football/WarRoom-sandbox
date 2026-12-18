@@ -98,7 +98,7 @@
         const improveGap = (gap, e, pid) => {
             e?.stopPropagation?.();
             if (!gap) return goTo('fa', e);
-            const dropPid = (myRoster?.players || []).find(id => window._playerTags?.[id] === 'cut');
+            const dropPid = window.App?.WaiverDropPolicy?.taggedReplacement(playersData?.[pid]?.position || gap.pos, myRoster, currentLeague, playersData);
             const context = {
                 pid: pid || undefined,
                 position: gap.pos,

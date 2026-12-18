@@ -58,7 +58,7 @@
     },
     "player-value.js": {
       "source": "3854e4722040a071ce62fde5a5d816410fdfd1a8e457a2829cbe4f9fda1501e0",
-      "result": "36927df1a41088c940993d8f7c45ddefe2fc99ff5acd6a5e3957b33596e66150"
+      "result": "acde7ccc8b2d3e4860b9b23a8430bb5534edee8ba3eb45060cb36accdc1b9769"
     },
     "intelligence-context.js": {
       "source": "b7a1e89d71d02baf60797073ab0bc488377542a67f232f5f164f211772975f47",
@@ -90,9 +90,9 @@
   },
   "localResults": {
     "startsit-engine.js": "b4547e2aa5facb4cbbe338e89a5d68724bf49c728ecef4fec0bedf6692efc2ce",
-    "weekly-proj.js": "8840e77598928273b4844ec0f055209a4ad58328f07742113356265caab76ad7",
+    "weekly-proj.js": "993c298e2af8d8d22651c7e9c78212e8765952ebf72a3a86deced390bc3969d3",
     "roster-trade-lens.js": "ced6b0b7e884067a1a52cb5b2d58fcd0981e8122c24796840463e9a31d9e0c68",
-    "waiver-roster-read.js": "3d095d996d8d5cd11fc7301fe0f4b4feeb14a092ef4a8aad5ed23069815478d9",
+    "waiver-roster-read.js": "9235e1364f15f8cdc4b193f8bc22c9ff951e5f9d2cc00f1890fe7050ad2c9b11",
     "roster-lens-basis.js": "3478d3c44c695b702ec6d101f6033545ba1e36ace27cca22badf83b6bfda0704"
   }
 }

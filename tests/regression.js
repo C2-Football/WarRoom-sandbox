@@ -845,7 +845,9 @@ test('Intel Brief waiver card uses the Free Agency Action HQ source', () => {
   sourceHas(freeAgencySrc, 'ROOKIE_DHQ_SOURCES.has(source)', 'shared FA board must filter DHQ-valued rookies while rookie waivers are locked');
   sourceHas(freeAgencySrc, 'rookiesLockedForWaivers(currentLeague, briefDraftInfo)', 'shared FA board must use league draft lock state');
   sourceHas(flashBriefSrc, 'window.App.getFreeAgencyBriefTarget({', 'Intel Brief must use shared FA target');
-  sourceHas(flashBriefSrc, 'if (hasActionTargetHelper) return null;', 'Intel Brief must not fall back to stale waiver logic while shared helper is available');
+  const briefWaiver = flashBriefSrc.slice(flashBriefSrc.indexOf('const waiverTarget = useMemo'), flashBriefSrc.indexOf('// Lineup gap'));
+  sourceHas(briefWaiver, 'dropPid: actionTarget.fit?.dropPid', 'Intel Brief must keep the verified drop');
+  ok(!briefWaiver.includes('Object.entries(playersData'), 'Intel Brief must never improvise an unverified replacement');
   sourceHas(dashboardSrc, 'statsData,', 'dashboard must pass current stats into Intel Brief');
   sourceHas(dashboardSrc, 'timeRecomputeTs,', 'dashboard must pass recompute timestamp into Intel Brief');
   sourceHas(leagueDetailSrc, 'statsData={statsData}', 'league detail must pass stats into dashboard');

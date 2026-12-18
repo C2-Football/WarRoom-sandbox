@@ -33,4 +33,7 @@ assert.equal(off.injuryStatus, 'BYE');
 assert.equal(off.available, false, 'player with missing bye field still unavailable');
 const on = WP.projectPlayer('rb', { ...opts, week: 11 });
 assert.equal(on.available, true, 'available again after bye');
+const otherSeason={...opts,season:2027,playersData:{rb:{team:'PHI', position:'RB',bye_week:10,bye_season:2026}}};
+assert.notEqual(WP.projectPlayer('rb',otherSeason).injuryStatus,'BYE','Detached projections must not use the current season bye');
+assert.equal(WP.projectPlayer('rb',{...otherSeason,playersData:{rb:{team:'PHI',position:'RB',bye_week:10,bye_season:2027}}}).injuryStatus,'BYE');
 console.log('PASS NFL byes: all teams, aliases, season isolation, shared byes, unknowns, weekly availability');

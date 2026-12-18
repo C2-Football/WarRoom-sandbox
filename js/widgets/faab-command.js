@@ -12,19 +12,16 @@
         // same paused state Roster Pulse / Market Radar show pre-draft.
         const rosterState = window.App?.getRosterDataState?.({ roster: myRoster, currentLeague, rosters: currentLeague?.rosters }) || { isUsable: true };
 
-        // Top unrostered target — same relevance floor as Market Radar's
-        // waiverTargets (js/widgets/market-radar.js) so the two surfaces agree
-        // on what counts as a real add, minus the optional GM Strategy filters
-        // (this tile is a single auto-picked headline, not a browsable list).
+        const gm = window.WR?.GmMode?.useGmEffects?.(currentLeague);
         const [preview, setPreview] = React.useState(null);
         React.useEffect(() => {
             let active = true; setPreview(null);
             Promise.resolve(window.App?.RosterWaiverLens?.load?.({ league: currentLeague, roster: myRoster,
-                rosters: currentLeague?.rosters, players: playersData, userId: window.S?.user?.user_id,
+                rosters: currentLeague?.rosters, players: playersData, userId: window.S?.user?.user_id, gm,
                 statsData: window.S?.statsData, priorData: window.S?.priorData, projectionsData: window.S?.projectionsData }))
                 .then(result => { if (active) setPreview(result || null); }).catch(() => { if (active) setPreview(null); });
             return () => { active = false; };
-        }, [currentLeague, myRoster, playersData]);
+        }, [currentLeague, myRoster, playersData, gm]);
         const candidate = preview?.candidates?.find(c => c.weekly?.delta > 0 && !c.cautions?.some(t => /injury/i.test(t)));
         const target = candidate ? { pid: candidate.pid, name: candidate.incoming[0].name, pos: candidate.incoming[0].position, dhq: window.App?.PlayerValue?.getValue?.(candidate.pid) ?? null } : null;
 

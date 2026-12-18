@@ -62,6 +62,7 @@ assert(!find(tree, node => node.type?.name === 'HistoryView'), 'Decision review 
 tree = render(root.AlexInsightsTab, { ...props, workspaceView: 'settings' }, false);
 assert(find(tree, node => node.type?.name === 'SettingsView'), 'Changing workspace ignores previous review selection');
 
+load('js/shared/waiver-roster-read.js');
 load('js/widgets/gap-plan.js');
 const assessment = { rosterId: 1, tier: 'CONTENDER', posAssessment: { TE: { status: 'deficit', minQuality: 2, nflStarters: 1, ideal: 3, actual: 1 } } };
 root.assessTeamFromGlobal = () => assessment;
@@ -142,7 +143,7 @@ context.useState = React.useState;
 context.useMemo = React.useMemo;
 context.useEffect = React.useEffect;
 root.App.LeagueSkin = { build: () => ({ type: 'dynasty' }) };
-root.App.getFreeAgencyBriefTarget = () => ({ pid: 'freeTE', name: 'Available TE', pos: 'TE', dhq: 4200, why: 'Adds starter-quality TE depth.' });
+root.App.getFreeAgencyBriefTarget = () => ({ pid: 'freeTE', name: 'Available TE', pos: 'TE', dhq: 4200, fit: { dropPid:'cutPlayer' }, why: 'Adds starter-quality TE depth.' });
 root.assessTeamFromGlobal = () => ({ ...assessment, tier: 'REBUILDING', healthScore: 31, needs: ['TE'] });
 root.App.WeeklyProj = { optimalForRoster: () => ({ week: 2, delta: { delta: 8, isOptimal: false, startInstead: [{ pid: 'freeTE', pos: 'TE', slot: 'TE' }] } }) };
 load('js/tabs/flash-brief.js');
@@ -159,6 +160,7 @@ find(tree, node => node.type === 'button' && text(node).includes('Available TE')
 assert.equal(acquisition.pid, 'freeTE');
 assert.equal(acquisition.position, 'TE');
 assert.equal(acquisition.source, 'home-briefing');
+assert.equal(acquisition.dropPid, 'cutPlayer', 'The briefing preserves the actual fit, including the proposed drop');
 
 const tradingLeague = { ...league, rosters: [props.myRoster, { roster_id: 2, owner_id: 'rival', players: ['rivalTE'] }] };
 root.assessTeamFromGlobal = rid => Number(rid) === 1 ? { ...assessment, needs: ['TE'], strengths: ['WR'] } : { rosterId: 2, ownerName: 'Complementary Rival', needs: ['WR'], strengths: ['TE'] };

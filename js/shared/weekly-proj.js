@@ -302,13 +302,14 @@
         return !t ? false : !NO_NFL_TEAM.has(t);
     }
 
-    function isByeOrOut(player, ctx, pid, week) {
+    function isByeOrOut(player, ctx, pid, week, season = providerSeason()) {
         const sleeperStatus = (player && player.injury_status) || '';
         const ctxStatus = ctx && ctx.injury && ctx.injury[pid];
         // Checked before bye/injury so the reason surfaces as "FA" rather than
         // an empty status the UI would render as playable.
         if (!hasNflTeam(player)) return 'FA';
-        const byeWeek = App.NFLByes ? App.NFLByes.weekForPlayer(player, providerSeason()) : Number(player && player.bye_week);
+        const byeWeek = App.NFLByes?.weekForPlayer ? App.NFLByes.weekForPlayer(player, season)
+            : season && Number(player?.bye_season) === Number(season) ? Number(player.bye_week) : null;
         if (byeWeek === Number(week)) return 'BYE';
         if (player?.active === false || ['INACTIVE','RETIRED'].includes(String(player?.status || '').toUpperCase())) return 'DNP';
         return ctxStatus || sleeperStatus || '';
@@ -342,7 +343,7 @@
         const team = player && player.team;
         const ctx = teamWeekCtx(team, week);
         const oppTeam = opponentTeam(team, week, ctx);
-        const injuryStatus = isByeOrOut(player, ctx, pid, week);
+        const injuryStatus = isByeOrOut(player, ctx, pid, week, opts?.season ?? opts?.league?.season);
 
         // Blend any live-context DvP with the SOS-derived defense-vs-position
         // multiplier (real DvP layer). Neutral 1.0 when SOS isn't ready — and
@@ -396,7 +397,7 @@
         const team = player && player.team;
         const ctx = teamWeekCtx(team, week);
         const oppTeam = opponentTeam(team, week, ctx);
-        const injuryStatus = isByeOrOut(player, ctx, pid, week);
+        const injuryStatus = isByeOrOut(player, ctx, pid, week, opts?.season ?? opts?.league?.season);
         const avail = ss.availability(injuryStatus);
 
         const ctxDvp = ctx && Number.isFinite(ctx.dvpMult) ? ctx.dvpMult : 1;

@@ -188,7 +188,19 @@
          // startable player at that position (so a 22-PPG QB whose replacement scores 18 has
          // a small edge, while a 16-PPG RB whose replacement scores 8 has a large one).
          const byPos = {};
-@@ -726,36 +782,71 @@
+@@ -654,7 +710,10 @@
+             // than leaking the player's full DYNASTY DHQ score (the value-vs-"0 pts" contradiction).
+             if (perWk == null || !pos) continue;
+             const player = playersData[pid];
+-            const bye = player ? Number(player.bye_week) : 0;
++            const byes = window.App?.NFLByes;
++            const season = Number(league.season || ctx.season || S.season || S.nflState?.season);
++            const bye = byes?.weekForPlayer ? byes.weekForPlayer(player, season || undefined)
++                : season && Number(player?.bye_season) === season ? Number(player.bye_week) : null;
+             // The bye only costs you if it lands inside the weeks you expect to
+             // PLAY — which under a survival horizon is shorter than the season.
+             const byeInWindow = bye >= projWeek && bye <= Math.min(seasonEnd, projWeek + remainingWeeks - 1);
+@@ -726,36 +785,71 @@
          return result;
      }
 
@@ -286,7 +298,7 @@
              && (!league || leagueKey(league) === _ros.configurationKey) && (!league || window.App?.LeagueSkin?.getCurrent?.()?.type !== 'redraft' || !window.App?.CbsMarket || _ros.marketIdentity === window.App.CbsMarket.identity(league, week)) && (!S.nflState?.season || String(S.nflState.season) === _ros.season) ? _ros : null;
      }
      function marketEvidence(pids) {
-@@ -786,7 +877,7 @@
+@@ -786,7 +880,7 @@
      // so Object.keys/enumeration still see every player id, but value lookups
      // (map[pid]) route through getValue (ROS for redraft, DHQ otherwise).
      function valueMap(opts) {
@@ -295,7 +307,7 @@
          if (typeof getValue !== 'function') return raw;
          const keys = { ...raw, ...(_isRedraft(opts?.skin) && _ros?.leagueId === _currentLeagueId() ? _ros.values : {}) };
          return new Proxy(keys, { get: (t, k) => (typeof k === 'string' && k in t) ? getValue(k, opts) : t[k] });
-@@ -818,7 +909,7 @@
+@@ -818,7 +912,7 @@
          ensureRosFromState,
          isRedraftActive,
          getValue,

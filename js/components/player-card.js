@@ -606,7 +606,10 @@
         function goPrimaryAction() {
             if (cardAction.kind === 'trade') { goTradeFinder(); return; }
             const incoming = typeof actionContext === 'object' ? actionContext : {};
-            const next = { ...incoming, pid: cardAction.dropPid ? null : pid, position: nPos, dropPid: cardAction.dropPid || incoming.dropPid,
+            const changed = incoming.pid != null && String(incoming.pid) !== String(pid);
+            const conflict = incoming.dropPid && window.App?.WaiverDropPolicy?.replacementConflict(nPos, S.players?.[incoming.dropPid]);
+            const prior = changed || conflict || (incoming.leagueId && String(incoming.leagueId) !== String(S.currentLeagueId)) ? {} : incoming;
+            const next = { ...prior, pid: cardAction.dropPid ? null : pid, position: nPos, dropPid: cardAction.dropPid || prior.dropPid,
                 leagueId: S.currentLeagueId, source: typeof actionContext === 'string' ? actionContext : incoming.source || 'player-card' };
             if (cardAction.kind === 'draft') window.WR?.openDraftPlayer?.(next);
             else if (cardAction.kind === 'waiver') window.WR?.openAcquisition?.(next);

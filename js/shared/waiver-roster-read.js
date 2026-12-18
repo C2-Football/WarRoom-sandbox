@@ -42,10 +42,60 @@
         }
         return { ok: true, owners, copies };
     }
+    // Kickers and team defenses are streamed within their own position.
+    // A numerical lineup gain is insufficient to recommend cutting another
+    // position. This applies only to suggestions, never to an owner's edits.
+    function positionOf(player) {
+        const value = String(player?.position || player?.pos || (typeof player === 'string' ? player : '')).trim().toUpperCase();
+        const slot = root.App?.StartSit?.normSlot?.(value) || ({ PK:'K', 'D/ST':'DEF', DST:'DEF' }[value] || value);
+        return root.App?.normPos?.(slot) || root.App?.RosterLensBasis?.position?.(slot)
+            || ({ DE:'DL', DT:'DL', NT:'DL', IDL:'DL', EDGE:'DL', CB:'DB', S:'DB', SS:'DB', FS:'DB', OLB:'LB', ILB:'LB', MLB:'LB' }[slot] || slot);
+    }
+    function replacementConflict(add, drop) {
+        const role = positionOf(add);
+        if (role !== 'K' && role !== 'DEF') return false;
+        return positionOf(drop) !== role || (Array.isArray(drop?.fantasy_positions) && drop.fantasy_positions.some(pos => positionOf(pos) === 'QB'));
+    }
+    function taggedReplacement(position, roster, league, players) {
+        if (!position || !Array.isArray(roster?.players) || !league?.roster_positions?.length) return null;
+        const reserve = new Set([...(roster.reserve || []), ...(roster.ir || []), ...(roster.taxi || [])].map(String));
+        const active = [...new Set(roster.players.map(String))].filter(id => !reserve.has(id));
+        const capacity = league.roster_positions.filter(slot => !['IR','TAXI','RES','RESERVE'].includes(slot)).length;
+        if (active.length !== capacity) return null;
+        const excluded = new Set([...(roster.starters || []), ...(league.locked_players || []), ...(roster.locked_players || []),
+            ...(roster.keepers || []), ...(root.WR?.GmMode?.effects?.(league.league_id || league.id)?.untouchable || [])].map(String));
+        const eligible = active.filter(pid => {
+            const player = players?.[pid];
+            return root._playerTags?.[pid] === 'cut' && !excluded.has(pid) && player?.position && !player.injury_status
+                && !replacementConflict(position, player) && (positionOf(player) !== 'QB' || positionOf(position) === 'QB');
+        });
+        return eligible.find(pid => positionOf(players[pid]) === positionOf(position)) || eligible[0] || null;
+    }
+    // A new recommendation can reuse an existing bid without converting a
+    // past manual exception into advice. The saved record is never rewritten.
+    function dropRestriction(pid, roster, league) {
+        if (!pid) return '';
+        const contains = list => [...(list || [])].some(id => String(id) === String(pid));
+        if (root._playerTags?.[pid] === 'untouchable' || contains(root.WR?.GmMode?.effects?.(league?.league_id || league?.id)?.untouchable)) return 'Drop marked Untouchable';
+        if (contains(roster?.locked_players) || contains(league?.locked_players) || contains(roster?.keepers)) return 'Drop locked or protected';
+        if (contains(roster?.reserve) || contains(roster?.taxi) || contains(roster?.ir)) return 'Reserve release cannot open an active spot';
+        return '';
+    }
+    function planFor(request, saved, players, roster, league) {
+        const add = players?.[request.pid]?.position || request.position || saved?.position;
+        const conflict = plan => !!plan?.dropPid && (replacementConflict(add, players?.[plan.dropPid])
+            || dropRestriction(plan.dropPid,roster,league));
+        if (request.dropSource === 'edited' || request.dropSource === 'saved') return request;
+        if (saved && !conflict(saved)) return { ...request, ...saved, leagueId:request.leagueId, dropSource:'saved' };
+        const current = conflict(request) ? { ...request, dropPid:null, reason:'' } : request;
+        return saved ? { ...current, bid:saved.bid, reviewSavedDrop:true } : current;
+    }
+    const WaiverDropPolicy = Object.freeze({ positionOf, replacementConflict, taggedReplacement, planFor, dropRestriction });
+
     // Roster occupancy and waiver fit must use owned players and league slots,
     // not NFL depth-chart starter counts or generic dynasty quality targets.
     function buildFaRosterRead(roster, league, players, valueOf, options = {}) {
-        const norm = pos => root.App?.normPos?.(pos) || root.App?.RosterLensBasis?.position?.(pos) || ({ DST: 'DEF', 'D/ST': 'DEF', DE: 'DL', DT: 'DL', NT: 'DL', IDL: 'DL', EDGE: 'DL', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB', OLB: 'LB', ILB: 'LB', MLB: 'LB' }[pos] || pos);
+        const norm = positionOf;
         const SS = root.App?.StartSit;
         const type = root.App?.LeagueSkin?.build?.({league})?.type || ({0:'redraft',1:'keeper',2:'dynasty',3:'chopped'})[league?.settings?.type] || 'unknown';
         const dynasty = type === 'dynasty';
@@ -53,13 +103,14 @@
         const slots = positions.map(x => SS?.normSlot?.(x)).filter(x => x && !SS.BENCH_SLOTS.has(x));
         const capacity = positions.filter(x => !['IR','TAXI','RES','RESERVE'].includes(x)).length;
         const reserve = new Set([...(roster?.reserve || []), ...(roster?.ir || []), ...(roster?.taxi || [])].map(String));
-        const protectedIds = new Set([...(league?.locked_players || []),...(options.protectedPids || []), ...(roster?.locked_players || []), ...(roster?.keepers || [])].map(String));
+        const protections = root.WR?.GmMode?.effects?.(league?.league_id || league?.id)?.untouchable;
+        const protectedIds = new Set([...(protections || []), ...(league?.locked_players || []),...(options.protectedPids || []), ...(options.lockedPids || []), ...(roster?.locked_players || []), ...(roster?.keepers || [])].map(String));
         const week = options.week ?? root.App?.WeeklyProj?.currentWeek?.() ?? root.S?.nflState?.week ?? null;
         const finite = n => n !== null && n !== undefined && Number.isFinite(Number(n)) ? Number(n) : null;
         function entry(pid, pos, value) {
             const p = players?.[pid] || {};
             const injury = String(p.injury_status || '').toUpperCase();
-            const bye = root.App?.NFLByes?.weekForPlayer?.(p, Number(league?.season));
+            const bye = root.App?.NFLByes?.weekForPlayer?.(p, Number(league?.season) || undefined);
             const unavailable = reserve.has(String(pid)) ? 'Reserve / taxi'
                 : !p.team || ['FA','FA*'].includes(p.team) ? 'No NFL team'
                 : ['OUT','IR','PUP','SUS','SUSPENDED','DOUBTFUL','NA','COV'].includes(injury) ? injury
@@ -99,6 +150,9 @@
         const positionFloors = Object.entries(dedicated).map(([pos, count]) => [pos, Math.min(count, futureOwned.filter(p => p.pos === pos).length)]);
         const qbSlots = slots.filter(slot => eligible(slot).includes('QB')).length;
         const qbFloor = qbSlots ? Math.min(qbSlots + 1, futureOwned.filter(p => p.pos === 'QB').length) : 0;
+        // An NFL backup can be the fantasy owner's only depth. Preserve both
+        // playable coverage and the active roster's actual QB depth.
+        const qbDepth = qbSlots ? Math.min(qbSlots + 1, active.filter(p => p.pos === 'QB').length) : 0;
         const weeklyLocked = owned.some(p => ['live','locked','final'].includes(root.App?.WeeklyProj?.gameStatusFor?.(players?.[p.pid]?.team, week)));
         const partialWeekly = options.allowPartialWeekly && usable.some(p => p.projection == null);
         const beforeWeekly = lineup(usable, 'projection', partialWeekly);
@@ -120,15 +174,17 @@
             if ((weeklyLocked || candidateLocked) && options.horizon !== 'season') return { ...base, label: 'Current-week games have started or finished. A remaining-week lineup with verified locks is required; no full-week gain is assumed.' };
             if (!candidate.pid) return { ...base, short: 'Unknown', label: 'Select a player to compare a legal add/drop' };
             if ((eligibilityRead.owners?.[add.pid] || 0) >= (eligibilityRead.copies || 1) || owned.some(p => p.pid === add.pid)) return { ...base, label: 'Player is already owned in this league' };
-            if ((options.lockedPids || league.locked_players || []).map(String).includes(add.pid)) return { ...base, label: 'Acquisition is locked for this player.' };
+            if ([...(options.lockedPids || []), ...(league.locked_players || [])].map(String).includes(add.pid)) return { ...base, label: 'Acquisition is locked for this player.' };
             if (!add.available && options.horizon !== 'season') return { ...base, label: add.unavailable + ': no immediate lineup help' };
             if (active.length > capacity) return { ...base, label: 'Resolve the existing roster overage before planning an add' };
             const drops = active.length < capacity ? [null] : active.filter(p => !protectedIds.has(p.pid)
+                && !replacementConflict(add, p)
                 && root._playerTags?.[p.pid] !== 'untouchable' && !p.injury
                 && p.dhq != null && add.dhq != null && p.dhq <= add.dhq);
             let best = null, bestRank = null;
             for (const drop of drops) {
                 const after = active.filter(p => p.pid !== drop?.pid).concat(add);
+                if (drop?.pos === 'QB' && add.pos !== 'QB' && after.filter(p => p.pos === 'QB').length < qbDepth) continue;
                 const playable = after.filter(p => p.available);
                 const canCompare = !candidateLocked && (beforeWeekly.complete || beforeWeekly.partial)
                     && (!add.available || add.projection != null);
@@ -168,17 +224,27 @@
                 if (better) { best = next; bestRank = rank; }
             }
             if (!best) return { ...base, label: drops.length ? base.label : 'No safe drop identified; review roster space or protected players' };
-            const weekly = best.weeklyGain > 0;
-            const gain = options.horizon === 'season' ? best.rosGain : weekly ? best.weeklyGain : best.seasonGain > 0 ? best.seasonGain : best.benchGain;
-            const benchOnly = dynasty && !weekly && !(best.seasonGain > 0);
+            const ros = options.horizon === 'season' || (options.horizon === 'both' && !(best.weeklyGain > 0));
+            const weekly = !ros && best.weeklyGain > 0;
+            const gain = ros ? best.rosGain : weekly ? best.weeklyGain : best.seasonGain > 0 ? best.seasonGain : best.benchGain;
+            const benchOnly = !ros && dynasty && !weekly && !(best.seasonGain > 0);
             const fills = rows.find(r => r.pos === norm(pos))?.fillsStarter;
-            return { ...base, ...best, gain, metric: weekly ? 'projected points this week' : dynasty ? 'dynasty value' : 'ROS starter value', score: benchOnly ? 1 : fills ? 4 : 3, short: benchOnly ? 'Dynasty stash' : fills ? 'Coverage' : 'Starter upgrade', need: fills ? {pos, urgency:'deficit'} : null, color: 'var(--good)',
-                label: (best.conditional ? 'Conditional: ' : '') + '+' + gain + ' ' + (weekly ? 'projected lineup points this week' : benchOnly ? 'dynasty bench value; no starting-lineup gain' : dynasty ? 'dynasty value in your starting lineup' : 'ROS value in your starting lineup') + (best.dropName ? ' · possible drop: ' + best.dropName : ' · open roster spot') + (best.weeklyGain == null ? ' · Weekly downside unknown; recommendation paused.' : ' · Weekly lineup change: ' + (best.weeklyGain > 0 ? '+' : '') + best.weeklyGain) + (best.availabilityNote ? ' · ' + best.availabilityNote : '') + (!options.locksVerified ? ' · Verify acquisition and drop locks on your league platform.' : '') };
+            const metric = ros ? 'projected ROS lineup points' : weekly ? 'projected lineup points this week'
+                : benchOnly ? 'dynasty bench value' : dynasty ? 'dynasty starter value' : type === 'keeper' ? 'keeper starter value' : 'ROS starter value';
+            const notes = ['+' + gain + ' ' + metric, best.dropName ? 'Possible drop: ' + best.dropName : 'Open roster spot'];
+            if (!weekly) notes.push(best.weeklyGain == null ? 'Weekly impact unknown'
+                : 'This week ' + (best.weeklyGain > 0 ? '+' : '') + best.weeklyGain);
+            if (best.availabilityNote) notes.push(best.availabilityNote);
+            if (!options.locksVerified) notes.push('Check player locks before submitting');
+            return { ...base, ...best, gain, metric, score: benchOnly ? 1 : fills ? 4 : 3,
+                short: benchOnly ? 'Dynasty stash' : fills ? 'Coverage' : 'Starter upgrade', need: fills ? {pos, urgency:'deficit'} : null,
+                color: 'var(--good)', label: notes.join(' · ') };
         }
         return { known, reason: eligibilityRead.reason || null, owned, rows, coverage, total: slots.length, fit, week, beforeWeekly, beforeSeason, beforeRos };
     }
     root.App = root.App || {};
     root.App.buildFaRosterRead = buildFaRosterRead;
+    root.App.WaiverDropPolicy = WaiverDropPolicy;
     root.App.RecommendationEligibility = { check: eligibility };
     // A healthy-production scenario is evidence, but never an availability probability.
     // Keep the canonical forecast intact; acquisition previews label this assumption.

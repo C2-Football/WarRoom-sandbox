@@ -24,17 +24,17 @@
         const isChopped = window.App?.Chopped?.isChopped?.(currentLeague) || leagueSkin?.type === 'chopped';
 
         const seasonal = leagueSkin?.type === 'redraft';
+        const gm = window.WR.GmMode.useGmEffects(currentLeague);
         const [legalPreview, setLegalPreview] = React.useState({ waivers: null, trades: null });
         React.useEffect(() => {
             let active = true; setLegalPreview({ waivers: null, trades: null });
             const options = { league: currentLeague, roster: myRoster, rosters: currentLeague?.rosters, players: playersData,
                 userId: sleeperUserId, accountKey: 'sleeper:' + sleeperUserId, statsData: window.S?.statsData, priorData: window.S?.priorData, projectionsData: window.S?.projectionsData, skin: leagueSkin };
-            Promise.all([window.App?.RosterWaiverLens?.load?.(options), seasonal ? window.App?.RosterTradeLens?.load?.(options) : null])
+            Promise.all([window.App?.RosterWaiverLens?.load?.({ ...options, gm }), seasonal ? window.App?.RosterTradeLens?.load?.(options) : null])
                 .then(([waivers, trades]) => { if (active) setLegalPreview({ waivers, trades }); }).catch(() => {});
             return () => { active = false; };
-        }, [currentLeague, myRoster, playersData, sleeperUserId, seasonal]);
+        }, [currentLeague, myRoster, playersData, sleeperUserId, seasonal, gm]);
         // ── GM Strategy (single source of truth) ──
-        const gm = window.WR.GmMode.useGmEffects(currentLeague);
         const gmTargets = isChopped ? new Set() : (gm.targetPositions || new Set()); // positions to pursue
         const gmFa = isChopped ? null : (gm.faFilters || null);   // FA-tab waiver filters
         const posture = gm.marketPosture || 'hold';               // buy_low|sell_high|hold|exploit

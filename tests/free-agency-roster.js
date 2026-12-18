@@ -50,6 +50,10 @@ values.starterUpgrade=6000;projection.starterUpgrade=25;
 let options={horizon:'week',rosProject:pid=>ros[pid]};
 fit=read(one,full,options).fit('QB',6000,{pid:'starterUpgrade'});
 assert.equal(fit.weeklyGain,3);assert.equal(fit.rosGain,10);assert.equal(fit.dropPid,'q1');
+const seasonRead=read(one,full,{...options,horizon:'season'}).fit('QB',6000,{pid:'starterUpgrade'});
+assert.match(seasonRead.label,/\+10 projected ROS lineup points/);
+assert.match(seasonRead.label,/This week \+3/);
+assert(!seasonRead.label.includes('+10 projected lineup points this week'));
 ros.starterUpgrade=180;
 fit=read(one,full,options).fit('QB',6000,{pid:'starterUpgrade'});
 assert.equal(fit.rosGain,-20,'week choice exposes ROS loss');
@@ -100,5 +104,62 @@ delete players.mainQ.bye;delete players.mainW.bye;
 fit=read({players:['mainQ','reserveQ','thirdQ','fourthQ','defender']},
  {...defenseLeague,roster_positions:['QB','DEF','BN','BN','BN']},{horizon:'week',protectedPids:['defender']})
  .fit('DEF',1000,{pid:'newDefender'});
-assert.equal(fit.dropPid,'fourthQ','Genuine QB surplus remains an option when it improves the lineup and preserves depth');
+assert.equal(fit.dropPid,null,'Even a fourth quarterback is not a suggested defense cut');
+assert.equal(fit.score,0);
+fit=read({players:['mainQ','reserveQ','thirdQ','fourthQ','mainW']},
+ {settings:{type:0},roster_positions:['QB','WR','BN','BN','BN']},{horizon:'week',protectedPids:['mainW']})
+ .fit('WR',1000,{pid:'reserveW'});
+assert.equal(fit.score,0,'Lower-scoring depth alone is not an upgrade');
+projection.reserveW=25;
+fit=read({players:['mainQ','reserveQ','thirdQ','fourthQ','mainW']},
+ {settings:{type:0},roster_positions:['QB','WR','BN','BN','BN']},{horizon:'week',protectedPids:['mainW']})
+ .fit('WR',1000,{pid:'reserveW'});
+assert.equal(fit.dropPid,'fourthQ','Genuine surplus remains available for a skill-position upgrade');
+players.reserveQ.depth_chart_order=2;
+fit=read({players:['mainQ','reserveQ','mainW']},
+ {settings:{type:0},roster_positions:['QB','WR','BN']},{horizon:'week',protectedPids:['mainW']})
+ .fit('WR',1000,{pid:'reserveW'});
+assert.equal(fit.score,0,'An NFL backup still counts as the only quarterback reserve');
+players.reserveQ.depth_chart_order=1;
 console.log('PASS position-aware drops: QB reserves, superflex demand, future bye coverage, equivalent defender swaps and genuine surplus');
+
+// A streamer competes for one specialist slot, regardless of the numerical
+// price of a bye week, a backup QB, or a fourth QB in a deep dynasty room.
+let specialistCases=0;
+for (const [role,alias] of [['K','K'],['K','PK'],['DEF','DEF'],['DEF','DST'],['DEF','D/ST']]) {
+ const active={players:['mainQ','reserveQ','thirdQ','spec'],starters:['mainQ','spec']};
+ Object.assign(players,{spec:{team:'SEA',position:role},replacement:{team:'MIN',position:alias}});
+ Object.assign(projection,{spec:3,replacement:9});
+ values.spec=750;
+ for(const type of [0,1,2,3]) for(const horizon of [undefined,'week','season','both']){
+  const opts={horizon,rosProject:pid=>projection[pid]*4};
+  const settings={settings:{type},roster_positions:['QB',alias,'BN','BN']};
+  const pick=(roster=active,extra={})=>read(roster,settings,{...opts,...extra}).fit(alias,1000,{pid:'replacement'});
+  for (const mode of ['backup','protected','bye','locked','injured','untouchable','missing']){
+   players.reserveQ.depth_chart_order=mode==='backup'?2:1;
+   players.spec.bye=mode==='bye'?3:null;
+   players.spec.injury_status=mode==='injured'?'Out':null;
+   values.spec=['backup','bye'].includes(mode)?1100:mode==='missing'?null:750;
+   window.WR={GmMode:{effects:()=>({untouchable:new Set(mode==='untouchable'?['spec']:[])})}};
+   const result=pick(active,{protectedPids:mode==='protected'?['spec']:[],lockedPids:mode==='locked'?['spec']:[]});
+   assert.equal(result.score,0,[role,alias,type,horizon,mode].join('/'));
+   assert.equal(result.dropPid,null);assert(!result.dropName);
+   specialistCases++;
+  }
+  values.spec=750;
+  assert.equal(pick().dropPid,'spec');
+  const spot=pick({...active,players:active.players.slice(0,-1)});
+  assert.equal(spot.dropPid,null);assert(spot.score>0,'A real opening can fund an add');
+  specialistCases+=2;
+ }
+ const policy=window.App.WaiverDropPolicy;
+ assert(policy.replacementConflict(alias,players.reserveQ));
+ assert(!policy.replacementConflict(alias,role));
+ window._playerTags={reserveQ:'cut',spec:'cut'};
+ const team={...active,starters:['mainQ']}, lg={roster_positions:['QB',role,'BN','BN']};
+ assert.equal(policy.taggedReplacement(alias,team,lg,players),'spec','Only a matching tagged specialist can prefill');
+ assert.equal(policy.taggedReplacement(alias,active,lg,players),null,'Tagged starters are not automatic drops');
+ assert.equal(policy.taggedReplacement(alias,team,{roster_positions:[...lg.roster_positions,'BN']},players),null);
+ window._playerTags={};
+}
+console.log('PASS specialist policy: '+specialistCases+' add/drop decisions, open spots, provider aliases and tagged handoffs');

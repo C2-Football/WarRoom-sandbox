@@ -357,7 +357,7 @@ function MyLineupTab({
         && games.every(g => statusOfGame(g) === 'upcoming')
         && ((myRoster && myRoster.players) || []).filter(pid => result?.projections?.[pid]?.available !== false).every(pid => gameState(pid) === 'upcoming');
     const isByePlayer = pid => result?.projections?.[pid]?.injuryStatus === 'BYE'
-        || Number(window.App?.NFLByes?.weekForPlayer?.(playersData?.[pid], currentLeague?.season) || playersData?.[pid]?.bye_week) === planningWeek;
+        || window.App?.NFLByes?.weekForPlayer?.(playersData?.[pid], currentLeague?.season) === Number(planningWeek);
     const canChangePlayer = pid => !pid || (isFutureWeek
         ? !['live', 'final', 'locked'].includes(gameState(pid))
         : gamesFresh && (gameState(pid) === 'upcoming' || isByePlayer(pid)));
@@ -1588,7 +1588,7 @@ function MyLineupTab({
                                 <span style={{ color: bw.unfilled ? RED : AMBER, fontWeight: 800 }}>{bw.unfilled ? '⚠' : bw.count}</span>
                                 <div className="gd-season-coverage-actions" style={{ flexBasis: '100%', display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
                                     {(bw.positions?.length ? [...new Set(bw.positions)] : [null]).map(position => <button key={position || 'cover'} type="button" onClick={() => {
-                                        const dropPid = (myRoster?.players || []).find(pid => window._playerTags?.[pid] === 'cut');
+                                        const dropPid = window.App?.WaiverDropPolicy?.taggedReplacement(position, myRoster, currentLeague, playersData);
                                         const context = {
                                             position: position || undefined,
                                             week: bw.week,

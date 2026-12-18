@@ -116,7 +116,7 @@ function IntelligenceBriefWidget({
 
 	    // free-agency.js is a deferred module group (see js/module-loader.js); it owns
 	    // getFreeAgencyBriefTarget. Kick off the load and recompute once it lands so the
-	    // brief upgrades from the rough waiver heuristic to the real action target.
+	    // brief picks up the same measured plans as the waiver board.
 	    const [faModuleTick, setFaModuleTick] = useState(0);
 	    useEffect(() => {
 	        if (typeof window.App?.getFreeAgencyBriefTarget === 'function') return;
@@ -143,6 +143,7 @@ function IntelligenceBriefWidget({
 	        if (actionTarget) {
 	            return {
 	                pid: actionTarget.pid,
+	                dropPid: actionTarget.fit?.dropPid || null,
 	                name: actionTarget.name || actionTarget.p?.full_name || '',
 	                dhq: actionTarget.dhq || 0,
 	                pos: actionTarget.pos || '',
@@ -151,42 +152,8 @@ function IntelligenceBriefWidget({
 	                faab: actionTarget.faab,
 	            };
 	        }
-	        if (hasActionTargetHelper) return null;
-	        if (!needs.length) return null;
-	        const normPos = window.App?.normPos || (p => p);
-        const rostered = new Set();
-        (currentLeague?.rosters || []).forEach(r => (r.players || []).concat(r.taxi || [], r.reserve || []).forEach(pid => rostered.add(String(pid))));
-        // GM Strategy FA filters — keep this rough fallback consistent with the FA tab.
-        const faF = gm.faFilters || null;
-        const faMinDhq = Number(faF?.minDhq) || 0;
-        const faMaxAge = Number(faF?.maxAge) || 0;
-        const faExclude = new Set((Array.isArray(faF?.excludePositions) ? faF.excludePositions : [])
-            .map(x => String(normPos(x) || x).toUpperCase()).filter(Boolean));
-        const passesGmFa = (pid, p, pos) => {
-            if (faMinDhq && (scores[pid] || 0) < faMinDhq) return false;
-            if (faExclude.has(String(pos).toUpperCase())) return false;
-            if (faMaxAge && Number(p.age) && Number(p.age) > faMaxAge) return false;
-            return true;
-        };
-        const needPos = typeof needs[0] === 'string' ? needs[0] : needs[0]?.pos;
-        if (!needPos) return null;
-        const candidates = Object.entries(playersData || {})
-            .filter(([pid, p]) => !rostered.has(pid) && normPos(p.position) === needPos && p.team && p.active !== false && (scores[pid] || 0) >= 1500 && passesGmFa(pid, p, needPos))
-            .map(([pid, p]) => ({ pid, name: p.full_name || '', dhq: scores[pid] || 0, pos: needPos, team: p.team }))
-            .sort((a, b) => b.dhq - a.dhq);
-        if (!candidates.length && needs.length > 1) {
-            for (let i = 1; i < Math.min(needs.length, 4); i++) {
-                const altPos = typeof needs[i] === 'string' ? needs[i] : needs[i]?.pos;
-                if (!altPos) continue;
-                const alt = Object.entries(playersData || {})
-                    .filter(([pid, p]) => !rostered.has(pid) && normPos(p.position) === altPos && p.team && p.active !== false && (scores[pid] || 0) >= 1500 && passesGmFa(pid, p, altPos))
-                    .map(([pid, p]) => ({ pid, name: p.full_name || '', dhq: scores[pid] || 0, pos: altPos, team: p.team }))
-                    .sort((a, b) => b.dhq - a.dhq);
-                if (alt.length) return alt[0];
-            }
-        }
-        return candidates[0] || null;
-	    }, [readOnly, rosterState.isUsable, needs, playersData, statsData, prevStatsData, myRoster, currentLeague, briefDraftInfo, scores, timeRecomputeTs, faModuleTick, gm.faFilters]);
+	        return null;
+	    }, [readOnly, rosterState.isUsable, playersData, statsData, prevStatsData, myRoster, currentLeague, briefDraftInfo, scores, timeRecomputeTs, faModuleTick, gm.faFilters]);
 
     // Lineup gap — the weekly start/sit read, promoted INTO the brief (owner
     // ask 2026-07-12): the dashboard's standalone phone "lineup alert" hero is
@@ -469,7 +436,7 @@ function IntelligenceBriefWidget({
         actions.push({
             icon: '🎯', tab: 'fa', priority: 80,
 
-	            acquisition: { pid: waiverTarget.pid, position: waiverTarget.pos, reason: waiverTarget.why || ('Improve your ' + waiverTarget.pos + ' coverage.'), source: 'home-briefing', leagueId: currentLeague?.league_id || currentLeague?.id },
+	            acquisition: { pid: waiverTarget.pid, dropPid: waiverTarget.dropPid, position: waiverTarget.pos, reason: waiverTarget.why || ('Improve your ' + waiverTarget.pos + ' coverage.'), source: 'home-briefing', leagueId: currentLeague?.league_id || currentLeague?.id },
 	            title: p.waiver(waiverTarget.name, waiverTarget.pos, waiverTarget.dhq),
 	            detail: [
 	                React.createElement('span', { key: 'n', style: { color: 'var(--gold)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: '2px' }, onClick: e => { e.stopPropagation(); if (typeof window.openPlayerModal === 'function' && waiverTarget.pid) window.openPlayerModal(waiverTarget.pid); } }, waiverTarget.name),

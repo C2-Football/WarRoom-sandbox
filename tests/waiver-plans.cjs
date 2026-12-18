@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),babel=require('@babel/standalone');
 const values=new Map();let user='alice',blocked=false,notebookWrites=0,event;
 const window={App:{OD:{getCurrentUserId:()=>user}},S:{platform:'sleeper'},WR:{PlayerNotebook:{update:()=>{notebookWrites++;},contextFor:x=>x}},localStorage:{getItem:key=>values.get(key)||null,setItem:(key,value)=>{if(blocked)throw Error('quota');values.set(key,value);}},CustomEvent:class{constructor(type,init){this.type=type;this.detail=init.detail;}},dispatchEvent:e=>event=e};
-const ctx=vm.createContext({window,console});vm.runInContext(fs.readFileSync('js/shared/faab-policy.js','utf8'),ctx);
+const ctx=vm.createContext({window,console});vm.runInContext(fs.readFileSync('js/shared/waiver-roster-read.js','utf8'),ctx);vm.runInContext(fs.readFileSync('js/shared/faab-policy.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/shared/waiver-plans.js','utf8'),ctx);
 const store=window.WR.WaiverPlans,league={league_id:'league-a',season:2026,settings:{waiver_budget:100}},leagueB={...league,league_id:'league-b'};
 let saved=store.save(league,{pid:'add-a',dropPid:'drop-a',bid:14,position:'WR'});
@@ -31,7 +31,7 @@ ctx.claimPlans=store.list(league);tree=ctx.renderMissionClaims();const row=walk(
 // The real acquisition event effect hydrates saved bid/drop, even when the incoming
 // recommendation suggests a different drop. It does not erase edits on tab changes.
 store.save(league,{pid:'add-a',dropPid:'drop-b',bid:17});
-let receive;Object.assign(ctx,{useEffect:fn=>fn(),claimScope:store.scope(league),initialView:null,setFaSearch(){},setRookieOnly(){},setRookieTeamFilter(){},setRookieCollegeFilter(){},setRookieSlotFilter(){}});
+let receive;Object.assign(ctx,{onViewChange(){},useEffect:fn=>fn(),claimScope:store.scope(league),initialView:null,setFaSearch(){},setRookieOnly(){},setRookieTeamFilter(){},setRookieCollegeFilter(){},setRookieSlotFilter(){}});
 window.acquisitionContext={pid:'add-a',dropPid:'drop-a',leagueId:'league-a'};window.WR.acquisitionContext=window.acquisitionContext;window.addEventListener=(name,fn)=>{if(name==='wr:acquisition-context')receive=fn;};window.removeEventListener=()=>{};
 let hook;babel.packages.traverse.default(ast,{CallExpression(p){if(p.node.callee.name==='useEffect'&&source.slice(p.node.start,p.node.end).includes("window.addEventListener('wr:acquisition-context'"))hook=source.slice(p.node.start,p.node.end)}});vm.runInContext(hook,ctx);assert.equal(ctx.plannedBid,'17');assert.equal(ctx.acquisitionContext.dropPid,'drop-b');assert(receive);
 // Phone planning keeps its budget and primary save above optional bid history.
@@ -98,4 +98,39 @@ tree=ctx.renderSavedTargets();const playerNotes=walk(tree).filter(n=>n.type===No
 assert.equal(playerNotes.length,2);assert(playerNotes.every(n=>n.props.compact),'Phone watchlists use the compact, initially closed notebook without a second disclosure');
 assert(!walk(tree).some(n=>n.type==='details'&&n.props.className==='mc-claim-player-notes'));
 ctx._faPhone=false;tree=ctx.renderSavedTargets();assert(!walk(tree).some(n=>n.type==='details'&&n.props.className==='mc-claim-player-notes'));assert.equal(walk(tree).filter(n=>n.type===NotebookEditor).length,2,'Desktop watchlists keep the existing inline notebook editors');
+// A stored or stale QB-for-kicker pair cannot masquerade as new advice.
+window._playerTags={};ctx._faPhone=false;ctx.isPro=false;ctx.hasFAAB=true;
+Object.assign(ctx.playersData,{'add-a':{full_name:'Strong kicker',position:'PK'},'drop-b':{full_name:'QB reserve',position:'QB'},'drop-a':{full_name:'Old kicker',position:'K'}});
+store.save(league,{pid:'add-a',dropPid:'drop-b',position:'K',bid:11,reason:'Obsolete advice'});
+const snapshot=JSON.stringify(store.list(league));
+receive({detail:{pid:'add-a',dropPid:'drop-a',position:'K',leagueId:'league-a'}});
+assert.equal(ctx.plannedBid,'11');assert.equal(ctx.acquisitionContext.dropPid,'drop-a');
+assert.equal(ctx.acquisitionContext.reviewSavedDrop,true);
+assert(!text(ctx.renderAcquisitionPlan()).includes('Obsolete advice'));
+receive({detail:{pid:'add-a',dropPid:'drop-b',position:'K',leagueId:'league-a',reason:'Old suggestion'}});
+assert.equal(ctx.acquisitionContext.dropPid,null);assert.equal(ctx.acquisitionContext.reason,'');
+assert.equal(JSON.stringify(store.list(league)),snapshot);
+const select=walk(ctx.renderAcquisitionPlan()).find(n=>n.type==='select');
+select.props.onChange({target:{value:'drop-b'}});
+assert.equal(ctx.acquisitionContext.dropPid,'drop-b','The manager can deliberately make an alternate plan');
+assert.match(text(ctx.renderAcquisitionPlan()),/Manual choice.*QB for K/);
+ctx.claimPlans=store.list(league);ctx.acquisitionContext=null;
+const flagged=walk(ctx.renderMissionClaims()).find(n=>n.props.className==='mc-claim-row'&&text(n).includes('Strong kicker'));
+assert.match(text(flagged),/Review cross-position drop/);
+button(flagged,'Edit plan').props.onClick();
+assert.equal(ctx.acquisitionContext.dropPid,'drop-b','Explicit edits preserve the saved choice');
+assert.match(text(ctx.renderAcquisitionPlan()),/Manual choice/);
+assert.equal(JSON.stringify(store.list(league)),snapshot);
+for (const lock of ['locked_players','keepers','taxi','reserve']) {
+    ctx.myRoster[lock]=['drop-b'];
+    const flaggedTree=ctx.renderAcquisitionPlan();
+    assert(/locked|Reserve/.test(text(flaggedTree)),lock);
+    button(flaggedTree,'Update claim plan').props.onClick();
+    assert.equal(JSON.stringify(store.list(league)),snapshot);
+    delete ctx.myRoster[lock];
+}
+window.WR.GmMode={effects:()=>({untouchable:new Set(['drop-b'])})};
+assert.match(text(ctx.renderAcquisitionPlan()),/Untouchable/);
+button(ctx.renderAcquisitionPlan(),'Update claim plan').props.onClick();
+assert.equal(JSON.stringify(store.list(league)),snapshot);
 console.log('PASS local waiver plans: account/league/season isolation, reload, edit without duplicate notes, zero/unset bids, priority order, remove, failed-storage retention and acquisition hydration');

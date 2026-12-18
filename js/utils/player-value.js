@@ -710,7 +710,10 @@ window.App.PlayerValue = (function () {
             // than leaking the player's full DYNASTY DHQ score (the value-vs-"0 pts" contradiction).
             if (perWk == null || !pos) continue;
             const player = playersData[pid];
-            const bye = player ? Number(player.bye_week) : 0;
+            const byes = window.App?.NFLByes;
+            const season = Number(league.season || ctx.season || S.season || S.nflState?.season);
+            const bye = byes?.weekForPlayer ? byes.weekForPlayer(player, season || undefined)
+                : season && Number(player?.bye_season) === season ? Number(player.bye_week) : null;
             // The bye only costs you if it lands inside the weeks you expect to
             // PLAY — which under a survival horizon is shorter than the season.
             const byeInWindow = bye >= projWeek && bye <= Math.min(seasonEnd, projWeek + remainingWeeks - 1);

@@ -10,7 +10,7 @@
     const basisOf = args => App.RosterLensBasis?.normalize?.(args.basis) || (['average','idp-average'].includes(args.basis) ? args.basis:'projected');
     const ids = roster => [...new Set([...(roster?.players || []), ...(roster?.reserve || []), ...(roster?.ir || []), ...(roster?.taxi || [])].filter(x => x != null && String(x) !== '0').map(String))];
     const windowOf = args => App.RosterLensBasis?.normalizeWindow?.(args.averageWindow) || 'season';
-    const norm = pos => App.normPos?.(pos) || App.RosterLensBasis?.position?.(pos) || ({ DST:'DEF', 'D/ST':'DEF', DE:'DL', DT:'DL', NT:'DL', IDL:'DL', EDGE:'DL', CB:'DB', S:'DB', SS:'DB', FS:'DB', OLB:'LB', ILB:'LB', MLB:'LB' }[pos] || pos);
+    const norm = pos => App.WaiverDropPolicy?.positionOf?.(pos) || App.normPos?.(pos) || App.RosterLensBasis?.position?.(pos) || ({ DST:'DEF', 'D/ST':'DEF', DE:'DL', DT:'DL', NT:'DL', IDL:'DL', EDGE:'DL', CB:'DB', S:'DB', SS:'DB', FS:'DB', OLB:'LB', ILB:'LB', MLB:'LB' }[pos] || pos);
     const typeOf = args => args.skin?.type || App.LeagueSkin?.build?.({league:args.league})?.type
         || ({0:'redraft',1:'keeper',2:'dynasty',3:'chopped'})[args.league?.settings?.type] || 'unknown';
     function normalizeReleasedRosters(league, rosters) {
@@ -123,7 +123,7 @@
         if (!(week >= 1 && week <= 18)) return result(args,'unavailable','The current NFL week is unavailable.');
         const players=args.players || {}, owned=new Set(ids(args.roster));
         if (!Object.keys(players).length || [...owned].some(pid => !players[pid]?.position)) return result(args,'unavailable','Player and roster data are still loading.');
-        const type=typeOf(args), gm=args.gm || {}, effects=gm.effects || gm;
+        const type=typeOf(args), gm=args.gm || root.WR?.GmMode?.effects?.(idOf(args.league)) || {}, effects=gm.effects || gm;
         const ros=type === 'chopped' ? () => null : verifiedRos(args,week);
         const project=pid => projectionNumber(args.projectionsByPid?.[pid]);
         const protectedPids=[...(effects.untouchable || []),...(gm.untouchables || []),...(args.protectedPids || [])].map(String);
@@ -138,7 +138,7 @@
         if (!read.known) return result(args,'unavailable','The legal starting lineup could not be verified.');
         const copies=Math.max(1,number(args.league.settings?.player_copies) || 1), counts={};
         args.rosters.forEach(r => ids(r).forEach(pid => { counts[pid]=(counts[pid] || 0)+1; }));
-        const candidates=[], seen=new Set(), filters=gm.faFilters || {};
+        const candidates=[], seen=new Set(), filters=effects.faFilters || gm.faFilters || {};
         const excluded=new Set((filters.excludePositions || []).map(norm));
         const partial=read.beforeWeekly.partial;
         const beforeWeek=read.beforeWeekly.complete || partial ? number(read.beforeWeekly.total) : null;
@@ -207,10 +207,12 @@
         if (blocked) return result(args,...blocked);
         const common = App.RecommendationEligibility?.check({ ...args.league, rosters: args.rosters }, args.roster);
         if (common && !common.ok) return result(args, 'unavailable', common.reason);
-        const seasonal=['redraft','keeper','chopped','best_ball'].includes(typeOf(args));
-        const leagueScores=App.LI_LOADED === true && String(App.LI?.sourceLeagueId || '') === idOf(args.league)
-            ? App.LI?.playerScores : null;
-        if (!args.valuesByPid && !seasonal && !leagueScores) return result(args,'unavailable','Current-league player values are still loading.');
+        const format=typeOf(args);
+        const seasonal=['redraft','keeper','chopped','best_ball'].includes(format);
+        const intel=App.LI_LOADED === true && String(App.LI?.sourceLeagueId || '') === idOf(args.league)
+            && !App.LI?._projectedYear && (!App.LI?.season || String(App.LI.season) === String(args.league.season)) ? App.LI : null;
+        const leagueScores=intel?.playerScores;
+        if (!args.valuesByPid && (!seasonal || format === 'keeper') && !leagueScores) return result(args,'unavailable','Current-league player values are still loading.');
         const initialScope=scope(args), initialAccount=account({});
         const state=root.S || {}, current=idOf(args.league) === String(state.currentLeagueId || '');
         const sameSeason=String(args.league.season) === String(state.season || state.nflState?.season || '');
@@ -241,6 +243,10 @@
             });
         }
         const PV=App.PlayerValue;
+        if (!args.rosState && current && sameSeason && seasonal) {
+            const cached=PV?.rosState?.();
+            if (cached && (!cached.format || cached.format === format) && rosMatches({ ...args, rosState:cached },args.week)) args.rosState=cached;
+        }
         if (!args.rosState) {
             try {
                 args.rosState=PV?.computePrices?.({league:args.league,leagueId:idOf(args.league),week:args.week,playersData:args.players,statsData:args.statsData,priorData:args.priorData,projectionsData:args.projectionsData,playerScores:args.valuesByPid || leagueScores || {},noMarketFetch:true});
@@ -249,8 +255,12 @@
         }
         if (!args.valuesByPid) {
             args.valuesByPid={};
+            const board=rosMatches(args,args.week) ? args.rosState : null;
+            const quoteContext={ league:args.league, skin:{ type:format }, week:args.week, board, intel };
             Object.keys(args.players).forEach(pid => {
-                const raw=seasonal ? (rosMatches(args,args.week) ? args.rosState?.values?.[pid]:null) : leagueScores?.[pid];
+                const raw=PV?.quote ? PV.quote(pid,quoteContext).value
+                    : format === 'keeper' ? PV?.keeperBlend?.(leagueScores?.[pid], board?.values?.[pid])
+                    : seasonal ? board?.values?.[pid] : leagueScores?.[pid];
                 if (number(raw) != null) args.valuesByPid[pid]=number(raw);
             });
         }
