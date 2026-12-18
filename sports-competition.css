@@ -395,7 +395,7 @@
     .wr-standard-league .gd-standard-workspace .gd-review-bar { margin:0 0 4px; }
     .wr-standard-league :is(.gd-standard-workspace,.gd-league-matchup) .gd-standard-views button { padding-inline:10px; }
     .wr-standard-league :is(.gd-standard-workspace .gd-matchup-review,.gd-league-matchup .gd-league-game) { padding:6px 10px; }
-    .wr-standard-league :is(.gd-matchup-review,.gd-league-game) .gd-matchup-teams { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+    .wr-standard-league :is(.gd-matchup-review,.gd-league-game) .gd-matchup-teams { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:14px; }
     .wr-standard-league :is(.gd-matchup-review,.gd-league-game) .gd-matchup-teams .league-sports-team {
         padding:4px 0; gap:7px; border-block:0; align-items:start;
     }
