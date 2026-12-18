@@ -177,26 +177,26 @@
     };
 
     function waiverPreview(state, card, logIndex, eraFactors, week = state.currentWeek, throughWeek = Infinity) {
+        const S = App.TimeLeagueSeason, H = App.TimeLeagueHiddenYears;
+        const through = Math.max(0, Math.min(throughWeek, week - 1, state.currentWeek - 1));
+        const remainingWeeks = Math.max(0, seasonEndWeek(state) - through);
         if (state.settings.hiddenYears && state.yearsRevealed !== true) {
             const entry = { identity: card.identity, position: card.position, editionId: `mystery:${card.identity}` };
-            const read = App.TimeLeagueHiddenYears?.read(state, entry, cardsFor(state, new Map([[card.identity, card]])), logIndex, throughWeek, eraFactors);
-            const remainingWeeks = Math.max(0, seasonEndWeek(state) - week + 1);
-            return { drawnSeason: null, editionId: entry.editionId, hiddenDecade: read?.decade || null, startWeek: week, endWeek: seasonEndWeek(state), totalPoints: null,
-                remainingPoints: read?.estimatedAverage == null ? null : round2(read.estimatedAverage * remainingWeeks), remainingWeeks, estimated: true, hiddenYear: true };
+            const read = H?.read(state, entry, new Map([[card.identity, card]]), logIndex, through, eraFactors);
+            const available = H && week === state.currentWeek && through === week - 1
+                ? S.currentAvailability(state, H.clueEntry(state, entry, card, through), logIndex, eraFactors) : null;
+            const remainingPoints = H?.playable(state, entry, read, logIndex, eraFactors, remainingWeeks, available) ?? null;
+            return { drawnSeason: null, editionId: entry.editionId, hiddenDecade: read?.decade || null, startWeek: through + 1, endWeek: seasonEndWeek(state),
+                totalPoints: null, currentAvailable: available, remainingPoints, remainingWeeks, estimated: true, hiddenYear: true };
         }
         const drawnSeason = waiverSeason(state, card, week);
         if (drawnSeason === null) return null;
         const endWeek = seasonEndWeek(state);
         const preview = { drawnSeason, startWeek: week, endWeek, totalPoints: null, remainingPoints: null, remainingGames: null };
         if (state.settings.gameDeckVersion === 1) {
-            if (state.publicSnapshotVersion === 1) return state.playerReports?.[editionKey({ identity: card.identity, drawnSeason })]?.waiver || { ...preview, remainingWeeks: Math.max(0, endWeek - week + 1), estimated: true };
-            if (!logIndex || (state.settings.eraAdjusted && !eraFactors?.size)) return { ...preview, estimated: true };
-            const pool = sourceGames({ identity: card.identity, drawnSeason }, logIndex);
-            const factor = eraFactorFor(state.settings.eraAdjusted ? factorsFor(state, eraFactors) : null, drawnSeason, card.position);
-            const total = pool.reduce((sum, log) => sum + Math.round(scoreStatLine(log.stats, state.settings.scoring) * factor * 100), 0) / 100;
-            const scheduled = Math.max(14, endWeek, pool.length, ...pool.map(log => Number(log.scheduledGames) || 0));
-            const remainingWeeks = Math.max(0, endWeek - week + 1);
-            return { ...preview, totalPoints: total, remainingPoints: round2(total / scheduled * remainingWeeks), remainingWeeks, estimated: true };
+            const entry = { identity: card.identity, drawnSeason, position: card.position };
+            const forecast = S.editionForecast(state, entry, logIndex, eraFactors, through);
+            return { ...preview, ...forecast, startWeek: through + 1, estimated: true };
         }
         logIndex = App.TimeLeagueSeason.dataIndexFor(state, logIndex);
         eraFactors = factorsFor(state, eraFactors);

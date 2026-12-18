@@ -133,7 +133,9 @@
                 const rating = App.TimeLeagueSeason.weeklyStarOutlook(entry, state.currentWeek, App.TimeLeagueEngine.seasonEndWeek(state), logIndex,
                     state.settings.scoring, state.settings.eraAdjusted ? factors : null, state);
                 const current = rating?.schedule?.find(row => row.week === state.currentWeek);
-                return [entry.editionId, { week: state.currentWeek, remaining, average, estimatedRemaining: average == null ? null : average * remaining,
+                const intel = H.read(state, entry, cards, logIndex, state.currentWeek - 1, factors);
+                const estimatedRemaining = H.playable(state, entry, intel, logIndex, factors, remaining, current?.available);
+                return [entry.editionId, { week: state.currentWeek, remaining, average, estimatedRemaining,
                     currentAvailable: current?.available ?? null, currentStars: rating?.stars ?? null, maxRemainingStars: null, completed }];
             }));
         }

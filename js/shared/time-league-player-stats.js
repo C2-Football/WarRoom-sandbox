@@ -67,11 +67,7 @@
         cards = App.TimeLeagueEngine.cardsFor(league, cards);
         // Solo wire rows deliberately omit their private year. Resolve it only
         // inside the authorized current-clue calculation, never archive research.
-        let signalEntry = entry;
-        if (hidden && league.publicSnapshotVersion !== 1 && league.seasonsRevealed && league.phase !== 'draft'
-            && !Number.isInteger(entry.drawnSeason) && cards?.has(entry.identity)) {
-            signalEntry = { ...entry, drawnSeason: App.TimeLeagueEngine.waiverSeason(league, cards.get(entry.identity)) };
-        }
+        const signalEntry = H?.clueEntry(league, entry, cards?.get(entry.identity), throughWeek) || entry;
         const result = { ...signals(league, signalEntry, logIndex, eraFactors, throughWeek), identifiedYear: null, candidateCount: null,
             remainingPoints: null, remainingBasis: null, remainingEstimated: true, remainingGames: null,
             playableRemaining: null, playableRemainingEstimated: true, remainingWeeks: 0,
@@ -88,12 +84,13 @@
         const end = App.TimeLeagueEngine.seasonEndWeek(league);
         const remainingWeeks = Math.max(0, end - visibleThrough);
         result.remainingWeeks = remainingWeeks;
-        const candidateScored = intel?.candidates.length && intel.candidates.every(row => row.basis === 'league scoring');
-        const estimatedAverage = intel ? intel.average ?? (candidateScored ? intel.estimatedAverage : null) : result.average;
-        if (Number.isFinite(estimatedAverage)) {
-            result.remainingPoints = round(estimatedAverage * remainingWeeks);
-            result.playableRemaining = result.remainingPoints;
-            result.remainingBasis = intel?.average == null && intel ? 'candidate archive estimate' : 'completed-game estimate';
+        if (S.usesGameDeck(league)) {
+            const forecast = hidden
+                ? H?.playable(league, entry, intel, logIndex, selectedFactors, remainingWeeks, result.currentAvailable)
+                : S.editionForecast(league, entry, logIndex, selectedFactors, visibleThrough).remainingPoints;
+            result.playableRemaining = forecast ?? null;
+            result.remainingPoints = result.playableRemaining;
+            if (Number.isFinite(forecast)) result.remainingBasis = 'candidate archive estimate';
         }
         const season = cards?.get(entry.identity)?.seasons?.find(row => row.season === year);
         const indexed = S.dataIndexFor(league, logIndex);
@@ -130,12 +127,11 @@
         result.archivePoints = round(total); result.archiveGames = source.length;
         result.remainingPoints = round(remaining); result.remainingGames = remainingGames;
         result.remainingBasis = 'unused archive'; result.remainingEstimated = false;
-        // Includes publicly documented no-record slots. The expectation is an
-        // average of the unused public pool, never a peek at future assignments.
-        const scheduled = S.usesGameDeck(league) ? Math.max(14, end, source.length, ...source.map(log => Number(log.scheduledGames) || 0)) : Math.max(end, source.length);
-        const unusedSlots = Math.max(remainingGames, scheduled - visibleThrough);
-        result.playableRemaining = remainingWeeks && unusedSlots ? round(remaining * Math.min(1, remainingWeeks / unusedSlots)) : 0;
-        result.playableRemainingEstimated = remainingWeeks > 0 && remainingWeeks < unusedSlots;
+        // The unused historical total and what can still be played in this
+        // league are different quantities. Legacy weeks have no shuffled deck.
+        if (!S.usesGameDeck(league)) result.playableRemaining = remainingWeeks ? result.remainingPoints : 0;
+        result.playableRemainingEstimated = S.usesGameDeck(league) && remainingWeeks > 0 &&
+            S.deckSize(source, end) - observed.length > remainingWeeks;
         return result;
     }
     function players(league, cards, logIndex, eraFactors, throughWeek = Infinity, period = 'ytd') {

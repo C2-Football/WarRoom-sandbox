@@ -3,6 +3,30 @@ const assert = require('node:assert/strict');
 global.window = globalThis; window.App = {};
 for (const name of ['roster', 'rules', 'draft-room', 'era-rules', 'season', 'helmet', 'engine', 'hidden-years', 'player-stats', 'public-state']) require('../js/shared/time-league-' + name + '.js');
 const { TimeLeagueEngine: E, TimeLeagueSeason: S, TimeLeaguePlayerStats: P, TimeLeaguePublicState: Public } = App;
+// Check conditional estimates independently by dealing every possible public
+// order. Recorded zeroes, negative performances and blank slots are distinct.
+function orders(deck) {
+    if (!deck.length) return [[]];
+    return deck.flatMap((value, i) => orders(deck.filter((_, j) => j !== i)).map(tail => [value, ...tail]));
+}
+for (const deck of [[null], [0], [-4, null], [8, 0, null, -4], [4, 4, null, null, -1], [2, 7, -2, 4, 0, null]]) {
+    const all = orders(deck);
+    const points = deck.reduce((sum, value) => sum + (value || 0), 0);
+    const games = deck.filter(value => value != null).length;
+    for (const available of [null, false, true]) {
+        const matches = all.filter(row => available === null || (row[0] !== null) === available);
+        for (let weeks = 1; weeks <= deck.length; weeks++) {
+            const forecast = S.poolForecast(points, games, deck.length, weeks, available);
+            if (!matches.length) { assert.equal(forecast, null); continue; }
+            const mean = matches.reduce((sum, row) => sum + row.slice(0, weeks).reduce((s, n) => s + (n || 0), 0), 0) / matches.length;
+            assert(Math.abs(forecast.points - mean) < 1e-10);
+            assert.equal(forecast.likelihood, matches.length / all.length);
+        }
+    }
+}
+assert.equal(S.poolForecast(5, 4, 3, 1, true), null);
+assert.equal(S.poolForecast(NaN, 1, 3, 1, false), null);
+assert.equal(S.poolForecast(6, 1, 2, 3, null), null);
 const identity = 'scout:QB', line = overrides => ({ ...S.emptyStatLine(), ...overrides });
 const logs = S.buildGameLogIndex([[-4, 0, 8], [-2, 0, 4]].flatMap((scores, year) => scores.map((points, i) => ({
     identity, season: 2000 + year, week: i + 1, historicalWeek: i + 1, gameDate: `${2000 + year}-09-0${i + 1}`,
@@ -30,7 +54,8 @@ assert.equal(identified.archivePoints, 4); assert.equal(identified.archiveGames,
 assert.equal(identified.remainingPoints, 8, 'A consumed negative game increases the unused pool; it is never clamped');
 assert.equal(identified.remainingEstimated, false); assert.equal(identified.remainingBasis, 'unused archive');
 assert.equal(identified.remainingGames, 2); assert.equal(identified.remainingWeeks, 2);
-assert.equal(identified.playableRemaining, 1.23, 'Playable expectation includes unused documented no-record slots, without consulting their assignment');
+assert.equal(identified.playableRemaining, 4.33, 'A current game averages 4, then the unobserved slot averages the other 4 across 12 possible slots');
+assert.equal(E.waiverPreview(state, card, logs, null).remainingPoints, 4.33);
 assert.equal(identified.playableRemainingEstimated, true);
 assert.deepEqual(identified.archive.map(row => row.observed), [true, false, false]);
 assert.deepEqual(identified.archive.map(row => row.points), [-4, 0, 8], 'Archive includes scored zero and negative appearances');
@@ -41,11 +66,13 @@ assert(!Object.hasOwn(identified, 'drawnSeason')); assert(!Object.hasOwn(identif
 const replay = scout(state, entry, logs, null, 0);
 assert.equal(replay.currentStars, null); assert.equal(replay.currentAvailable, null);
 assert.equal(replay.identifiedYear, null); assert.equal(replay.archive.length, 0);
-assert.equal(replay.remainingBasis, 'candidate archive estimate'); assert.equal(replay.remainingPoints, 3);
+assert.equal(replay.remainingBasis, 'candidate archive estimate'); assert.equal(replay.remainingPoints, .64);
+assert.equal(E.waiverPreview(state, card, logs, null, 2, 0).remainingPoints, replay.playableRemaining,
+    'An unfinished replay does not use the next availability bit or a completed-but-unseen game');
 assert.equal(replay.remainingEstimated, true, 'Ambiguous years stay explicitly estimated');
 assert.equal(replay.games, 0); assert.equal(replay.average, null);
-assert.equal(scout(state, entry, null).remainingPoints, -8, 'Without an archive, completed production can only supply a labelled estimate');
-assert.equal(scout(state, entry, null).remainingBasis, 'completed-game estimate');
+assert.equal(scout(state, entry, null).remainingPoints, null, 'An incomplete pool must not multiply a single negative result by weeks left');
+assert.equal(scout(state, entry, null).average, -4, 'The actual completed average remains available while the archive loads');
 const noEvidence = { ...state, currentWeek: 1, finalizedWeeks: [] };
 assert.equal(scout(noEvidence, entry, null).remainingPoints, null, 'Reference-scored metadata is never passed off as a league-scored estimate');
 assert.equal(scout({ ...state, settings: { ...state.settings, eraAdjusted: true } }).archive.length, 0, 'Adjusted archive values require factors');
@@ -66,6 +93,14 @@ const online = scout(publicState, publicEntry);
 assert.deepEqual(online, identified, 'Solo and online scouting use the same current public clue and public archive evidence');
 assert.equal(P.signals(publicState, publicEntry, null).currentStars, identified.currentStars, 'Current public clues work before archive loading');
 const report = publicState.playerReports[entry.editionId];
+assert.equal(report.estimatedRemaining, identified.playableRemaining, 'The private projection publishes the same estimate');
+assert.equal(E.waiverPreview(releasedPublic, card, logs).remainingPoints, identified.playableRemaining);
+const unavailable = { ...publicState, playerReports: { [entry.editionId]: { ...report, currentAvailable: false, currentStars: null } } };
+assert.equal(scout(unavailable, publicEntry).playableRemaining, .67, 'A current no-record slot consumes zero points before the remaining draw');
+assert.equal(E.waiverPreview(unavailable, card, logs).remainingPoints, .67);
+const lastDay = { ...unavailable, settings: { ...unavailable.settings, regularSeasonWeeks: 2 } };
+assert.equal(scout(lastDay, publicEntry).playableRemaining, 0, 'No recorded game in the last week leaves zero points to play');
+assert.equal(E.waiverPreview(lastDay, card, logs).remainingPoints, 0);
 assert.deepEqual(Object.keys(report).sort(), ['average', 'completed', 'currentAvailable', 'currentStars', 'estimatedRemaining', 'maxRemainingStars', 'remaining', 'week']);
 assert.equal(report.maxRemainingStars, null);
 for (const key of ['sourceWeek', 'sourceGameId', 'drawnSeason', 'stars']) assert(!report.completed.some(row => Object.hasOwn(row, key)));

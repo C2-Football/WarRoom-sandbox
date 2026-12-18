@@ -342,6 +342,29 @@
 
     // The private deck is stable for an edition across ownership changes. A
     // source game is used at most once; the calendar never truncates its pool.
+    function deckSize(games, weeks) {
+        // scheduledGames comes from a verified regular-season schedule. A
+        // missing record carries no asserted injury, bye, or inactive reason.
+        const scheduled = Math.max(0, ...games.map(log => Number(log.scheduledGames) || 0));
+        return Math.max(14, weeks, games.length, Math.min(25, scheduled));
+    }
+
+    // The public pool has a fixed size and is sampled without replacement.
+    // A current availability clue conditions only this draw. Later draws
+    // average the rest of the pool, including its blank slots. Keep fractions
+    // until combining candidate years so rounding cannot bias the result.
+    function poolForecast(points, games, slots, weeks, available) {
+        if (![slots, games, weeks].every(value => Number.isInteger(value) && value >= 0) ||
+            !Number.isFinite(points) || games > slots || weeks > slots) return null;
+        if (!weeks) return { points: 0, likelihood: 1 };
+        if (typeof available !== 'boolean') return { points: points * weeks / slots, likelihood: 1 };
+        const matching = available ? games : slots - games;
+        if (!matching) return null;
+        const current = available ? points / games : 0;
+        const later = weeks > 1 ? (points - current) * (weeks - 1) / (slots - 1) : 0;
+        return { points: current + later, likelihood: matching / slots };
+    }
+
     function gameDeck(league, entry, index, weeks = 14) {
         if (!usesGameDeck(league) || !index || league.publicSnapshotVersion === 1) return null;
         const seed = league.privateGameSeed || league.seed;
@@ -364,10 +387,7 @@
         }
         if (league.privateDraws) throw new Error('The private game deck could not be prepared. Reload the league.');
         const games = sourceGames(entry, index);
-        // scheduledGames is emitted only from a verified team REG schedule.
-        // A missing record carries no asserted injury, bye, or inactive reason.
-        const scheduled = Math.max(0, ...games.map(log => Number(log.scheduledGames) || 0));
-        const size = Math.max(14, weeks, games.length, Math.min(25, scheduled));
+        const size = deckSize(games, weeks);
         const deck = [...games, ...Array.from({ length: size - games.length }, () => null)];
         const random = App.TimeLeagueRoster.createSeededRandom(`vault-games-v1:${seed}:${league.leagueId}:${editionKey(entry)}`);
         for (let i = deck.length - 1; i > 0; i--) {
@@ -406,6 +426,35 @@
         return log ? Math.round(scoreStatLine(log.stats, scoring) * eraFactorFor(factorsFor(league, factors), entry.drawnSeason, entry.position) * 100) / 100 : 0;
     }
 
+    // A known edition can use completed public source references. Only the
+    // current availability bit is consulted for the playable weeks ahead.
+    function editionForecast(league, entry, index, eraFactors, throughWeek = Infinity) {
+        const end = App.TimeLeagueEngine.seasonEndWeek(league);
+        const through = Math.max(0, Math.min(throughWeek, league.currentWeek - 1));
+        const remainingWeeks = Math.max(0, end - through);
+        const unavailable = { totalPoints: null, remainingPoints: remainingWeeks ? null : 0, remainingWeeks, currentAvailable: null };
+        if (!index?.size || !Number.isInteger(entry.drawnSeason) || (league.settings.eraAdjusted && !eraFactors?.size)) return unavailable;
+        const source = sourceGames(entry, index);
+        if (!source.length) return unavailable;
+        const factor = league.settings.eraAdjusted ? eraFactorFor(eraFactors, entry.drawnSeason, entry.position) : 1;
+        const score = stats => Math.round(scoreStatLine(stats, league.settings.scoring, REFERENCE_EXTENDED_SCORING) * factor * 100);
+        const total = source.reduce((sum, row) => sum + score(row.stats), 0);
+        let unused = total, games = source.length, slots = deckSize(source, end);
+        for (const row of league.finalizedWeeks || []) {
+            if (row.week > through) continue;
+            const saved = completedProduction(league, entry, row.week);
+            const log = saved && Object.hasOwn(saved, 'stats') ? saved : resolveGameLog(league, entry, row.week, index, end);
+            if (!saved && log == null && league.publicSnapshotVersion === 1) continue;
+            if (Number.isInteger(saved?.sourceWeek) && !log?.stats) return unavailable;
+            slots--;
+            if (log?.stats) { games--; unused -= score(log.stats); }
+        }
+        const available = through === league.currentWeek - 1 ? currentAvailability(league, entry, index, eraFactors) : null;
+        const forecast = poolForecast(unused, games, slots, remainingWeeks, available);
+        return { totalPoints: total / 100, remainingWeeks, currentAvailable: available,
+            remainingPoints: forecast ? Math.round(forecast.points) / 100 : null };
+    }
+
     // Only the current report is actionable. Later dates are deliberately
     // indistinguishable, even when a historical archive has missing records.
     function rosterOutlook(entry, currentWeek, weeks, index, scoring, factors, league) {
@@ -413,7 +462,9 @@
             const observed = App.TimeLeagueHiddenYears?.observationRows(league, entry) || [];
             const played = observed.filter(row => row.available), remaining = Math.max(0, weeks - currentWeek + 1);
             const average = played.length ? played.reduce((sum, row) => sum + row.points, 0) / played.length : null;
-            return { remaining, average, estimatedRemaining: average == null ? null : average * remaining, signal: 'Based on completed games',
+            const report = league.playerReports?.[App.TimeLeagueHiddenYears?.editionKey(entry)];
+            const estimatedRemaining = report?.week === currentWeek ? report.estimatedRemaining ?? null : null;
+            return { remaining, average, estimatedRemaining, signal: 'Based on completed games',
                 schedule: Array.from({ length: weeks }, (_, i) => { const found = observed.find(row => row.week === i + 1); return { week: i + 1, played: Boolean(found), available: found?.available ?? null, points: found?.points ?? null }; }) };
         }
         if (usesGameDeck(league) && league.publicSnapshotVersion === 1) {
@@ -442,7 +493,9 @@
         const mean = rows => rows.reduce((sum, row) => sum + row.points, 0) / rows.length;
         const change = prior.length >= 2 ? mean(recent) - mean(prior) : null;
         const current = schedule.find(row => row.week === currentWeek);
-        return { schedule, remaining, average, estimatedRemaining: average === null ? null : average * remaining,
+        const estimatedRemaining = usesGameDeck(league) ? editionForecast(league, entry, index, factors).remainingPoints
+            : average === null ? null : average * remaining;
+        return { schedule, remaining, average, estimatedRemaining,
             signal: !current ? 'Season complete' : current.available === null ? 'Awaiting next week' : !current.available ? 'No recorded game' : change === null ? 'Building form' : change > 3 ? 'Trending up' : change < -3 ? 'Cooling off' : 'Steady form' };
     }
 
@@ -510,7 +563,7 @@
     const api = {
         isStarterSlot, emptyStatLine, EXTENDED_STAT_IDS, REFERENCE_EXTENDED_SCORING, scoreExtendedStats,
         gameLogKey, parseGameLogCsv, buildGameLogIndex, scoreStatLine, scoringBreakdown, eraFactorFor,
-        buildRoundRobinSchedule, rosterOutlook, weeklyStarOutlook, currentAvailability, usesGameDeck, dataIndexFor, factorsFor, sourceGames, gameDeck, resolveGameLog, completedProduction, editionKey, gamePoints,
+        buildRoundRobinSchedule, rosterOutlook, weeklyStarOutlook, currentAvailability, usesGameDeck, dataIndexFor, factorsFor, sourceGames, deckSize, poolForecast, editionForecast, gameDeck, resolveGameLog, completedProduction, editionKey, gamePoints,
     };
     App.TimeLeagueSeason = api;
     /* global module */
