@@ -146,6 +146,8 @@
         const nominator = league.teams.find(team => team.teamId === nominatorSeat?.teamId);
         const highTeam = league.teams.find(team => team.teamId === nomination?.highTeamId);
         const card = nomination && cards?.get(nomination.identity);
+        const landing = highTeam && Engine.auctionLandingSlot?.(league, highTeam, nomination?.position);
+        const destination = landing === 'BN' ? 'Bench' : landing === 'SUPER_FLEX' ? 'Super flex' : landing;
         const maximum = viewer ? Engine.auctionMaxBid(league, viewer.teamId) : 0;
         const minimum = nomination ? nomination.highBid + 1 : 1;
         // A new high bid can update the suggested minimum, never a price the
@@ -206,7 +208,10 @@
                     } }, humanTeams.map(team => h('option', { key: team.teamId, value: team.teamId }, team.name)))),
                 nomination && h('div', { className: 'tl-auction-lot' },
                         h('div', null, h('span', { className: 'tl-pill' }, nomination.position), h('h2', { ref: lotHeading, tabIndex: -1 }, nomination.name)),
-                        h('div', { className: 'tl-auction-high-bid' }, h('span', null, 'HIGH BID'), h('strong', { className: 'tabular' }, `$${nomination.highBid}`), h('span', null, highTeam?.name || 'No bidder'))),
+                        h('div', { className: 'tl-auction-high-bid', role: 'status', 'aria-atomic': true },
+                            h('span', null, 'High bid'), h('strong', { className: 'tabular' }, `$${nomination.highBid}`),
+                            h('span', null, highTeam?.name || 'No bidder'),
+                            destination && h('small', { className: 'tl-auction-role' }, `→ ${destination}`))),
                 isNominating && h('form', { className: 'tl-auction-nominate', onSubmit: event => { event.preventDefault(); if (enabled && selected && validBid) onAction({ type: 'auction-nominate', teamId: viewer.teamId, identity: selected.identity, amount }); } },
                     h('div', { className:'tl-auction-buying-power' }, h('span', null, 'Max bid'), h('strong', { className: 'tabular' }, '$' + maximum), h('small', null, '$1 reserved per open spot')),
                     h('label', null, h('input', { className: 'tl-input', type: 'search', 'aria-label':'Find a player to nominate', placeholder: 'Search players…', value: query, onChange: event => { setQuery(event.target.value); setTarget(''); } })),
@@ -228,9 +233,14 @@
                 h('div', { className: 'tl-auction-budget-list' }, league.teams.map(team => {
                     const remaining = team.draftBudgetRemaining ?? league.settings.draftAuctionBudget ?? 200;
                     const slots = Math.max(0, Engine.rosterCapacity(league.settings) - team.roster.length);
-                    return h('div', { key: team.teamId, className: `tl-auction-budget-row${team.teamId === ownerId ? ' is-you' : ''}` },
-                        h('div', null, h('strong', null, team.name, team.teamId === ownerId ? ' · YOU' : ''), h('small', null, `${slots} ${slots === 1 ? 'spot' : 'spots'} open`),
-                            team.manager === 'ai' && Engine.AI_PERSONAS[team.aiPersona]?.tell && h('small', { className: 'tl-bid-tell' }, Engine.AI_PERSONAS[team.aiPersona].tell)),
+                    const tell = window.App.TimeLeagueAI?.auctionTell?.(league, team);
+                    return h('div', { key: team.teamId, className: `tl-auction-budget-row${team.teamId === ownerId ? ' is-you' : ''}${team === highTeam ? ' is-leading' : ''}` },
+                        window.TimeLeagueHelmetIcon && h('span', { 'aria-hidden': true, className: 'tl-auction-helmet' },
+                            h(window.TimeLeagueHelmetIcon, { helmet: team.helmet, letter: window.App.TimeLeagueHelmet.monogramFor(team.name), size: 32 })),
+                        h('div', null,
+                            h('strong', null, team.name, team.teamId === ownerId ? ' · You' : ''),
+                            h('small', null, slots ? `${slots} ${slots === 1 ? 'spot' : 'spots'} open · $${Engine.auctionMaxBid(league, team.teamId)} max bid` : 'Roster full'),
+                            tell && slots > 0 && h('small', { className: 'tl-bid-tell' }, tell)),
                         h('span', { className: 'tabular' }, `$${remaining}`));
                 }))));
     }

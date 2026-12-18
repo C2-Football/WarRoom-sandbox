@@ -227,6 +227,162 @@
         return best?.card ?? null;
     }
 
+    // Budget one dollar for every empty seat first. The remaining cash is
+    // divided between the current lot and the rest of this specific roster.
+    // Bench weights are relative to one starter. Premiums apply to the edge
+    // over the alternatives rather than to a player's name or a private draw.
+    const AUCTION_STYLE = {
+        warlord:    { depth: .31, premium: 1.66, tell: 'Spends early on difference-makers.' },
+        archivist:  { depth: .61, premium: 1.14, tell: 'Pays for a long track record.' },
+        gambler:    { depth: .37, premium: 1.40, tell: 'Bids on the best possible year.' },
+        steward:    { depth: .85, premium:  .92, tell: 'Saves room for a deep bench.' },
+        broker:     { depth: .51, premium: 1.10, tell: 'Nominates players other teams need.' },
+        scout:      { depth: .49, premium: 1.16, tell: 'Bets on rising seasons.' },
+        tactician:  { depth: .46, premium: 1.56, tell: 'Pays up before a position runs dry.' },
+        grinder:    { depth: .66, premium: 1.03, tell: 'Bids on the safest floor.' },
+        showman:    { depth: .25, premium: 1.90, tell: 'Makes big jumps for marquee names.' },
+        contrarian: { depth: .68, premium:  .95, tell: 'Looks elsewhere during a position run.' },
+        alchemist:  { depth: .48, premium: 1.26, tell: 'Pays extra for FLEX options.' },
+        sentinel:   { depth: .56, premium: 1.06, tell: 'Holds cash for uncovered positions.' },
+    };
+    const bidStyle = team => AUCTION_STYLE[team.aiPersona] || AUCTION_STYLE.steward;
+    const auctionTell = (state, team) => team?.manager === 'ai'
+        ? modern(state) ? bidStyle(team).tell : personaFor(team).tell : null;
+
+    function publicAuctionValue(state, card) {
+        const years = hidden(state) && App.TimeLeagueHiddenYears ? App.TimeLeagueHiddenYears.eligibleSeasons(state, card)
+            : App.TimeLeagueEraRules.filterSeasonsForEra(card.seasons, state.settings.eraRules, card.position);
+        // Short historical seasons have empty draws. A two-game cameo
+        // should never cost what a full season at that pace would cost.
+        const end = App.TimeLeagueEngine.seasonEndWeek(state);
+        let sum = 0, high = 0, low = Infinity, first, last;
+        for (const row of years) {
+            const rate = (Number.isFinite(row.points) ? row.points : 0) / Math.max(row.games || 0, App.TimeLeagueSeason.deckSize([row], end));
+            sum += rate;
+            high = Math.max(high, rate);
+            low = Math.min(low, rate);
+            if (!first || row.season < first.season) first = { season: row.season, rate };
+            if (!last || row.season > last.season) last = { season: row.season, rate };
+        }
+        return { card, mean: Math.max(0, sum / Math.max(1, years.length)), high, low: years.length ? low : 0,
+            trend: years.length > 1 ? last.rate - first.rate : 0, count: years.length };
+    }
+
+    function unfilled(state, team) {
+        const open = App.TimeLeagueRoster.expandRosterSlots(state.settings.rosterSlots);
+        for (const entry of team.roster) {
+            const index = open.indexOf(entry.slot);
+            if (index >= 0) open.splice(index, 1);
+        }
+        return open;
+    }
+
+    // Each price change reuses the visible board until an award. Roster fit,
+    // remaining cash and whether another bid is legal are checked every time.
+    const auctionMarkets = new WeakMap();
+    function auctionMarket(state, cards) {
+        const prior = auctionMarkets.get(cards);
+        if (prior && prior.picks === state.draftPicks && prior.settings === state.settings && prior.candidates === state.hiddenYearCandidates
+            && prior.teams === state.teams && prior.cardCount === cards.size) return prior;
+        const board = eraEligibleCards(state, cards).map(card => publicAuctionValue(state, card))
+            .sort((a, b) => b.mean - a.mean || a.card.identity.localeCompare(b.card.identity));
+        const byId = new Map(board.map(row => [row.card.identity, row]));
+        const runs = state.draftPicks.slice(-Math.max(2, state.teams.length - 1));
+        const openings = new Map(state.teams.map(team => [team.teamId, unfilled(state, team)]));
+        const demand = new Map(), pools = new Map();
+        for (const open of openings.values()) for (const slot of open) {
+            if (slot === 'BN') continue;
+            const eligible = SLOT_ELIGIBILITY[slot];
+            for (const position of eligible) demand.set(position, (demand.get(position) || 0) + 1 / eligible.length);
+        }
+        for (const slot of STARTER_SLOTS) {
+            if (!state.settings.rosterSlots[slot] && !demand.has(slot)) continue;
+            const eligible = SLOT_ELIGIBILITY[slot];
+            if (!eligible) continue;
+            const rows = board.filter(row => eligible.includes(row.card.position));
+            const needed = Math.max(1, Math.ceil(eligible.reduce((sum, pos) => sum + (demand.get(pos) || 0), 0)));
+            const replacement = rows[Math.min(needed, rows.length - 1)]?.mean ?? 0;
+            pools.set(slot, { best: rows[0], next: rows[1], replacement, needed, supply: rows.length,
+                run: runs.filter(pick => pick.position === slot).length });
+        }
+        const market = { byId, pools, openings, picks: state.draftPicks, settings: state.settings, candidates: state.hiddenYearCandidates,
+            teams: state.teams, cardCount: cards.size };
+        auctionMarkets.set(cards, market);
+        return market;
+    }
+
+    function auctionFit(state, team, card, market) {
+        const open = market.openings.get(team.teamId);
+        const slot = App.TimeLeagueEngine.auctionLandingSlot(state, team, card.position);
+        const starter = slot !== 'BN' ? slot : null;
+        return { open, starter, pool: market.pools.get(starter || card.position), supply: market.pools.get(card.position) };
+    }
+
+    function auctionLimit(state, team, card, market, ceiling) {
+        const player = market.byId.get(card.identity);
+        if (!player || ceiling <= 1) return Math.min(ceiling, 1);
+        const { open, starter, pool, supply } = auctionFit(state, team, card, market);
+        const role = team.aiPersona, persona = personaFor(team), style = bidStyle(team);
+        const alternative = (pool?.best === player ? pool.next : pool?.best)?.mean ?? 0;
+        const replacement = pool?.replacement ?? alternative;
+        const unit = Math.max(2, replacement, alternative * .65);
+        const tier = clamp((player.mean - replacement) / unit, -.85, 1.15);
+        const lead = clamp((player.mean - alternative) / unit, -1, .85);
+        const difficulty = difficultyFor(state);
+        // A rookie makes larger evaluation errors and pays a smaller
+        // premium for true scarcity. No difficulty receives a cash handicap.
+        const premium = style.premium * difficulty.bidMult;
+        const uncertainty = (noiseFor(state, team, 'lot', card.identity) - .5) * .24 * difficulty.noiseMult ** 2;
+        let value = 1 + premium * (tier * .93 + lead * .82) + uncertainty;
+        if (role === 'archivist') value += clamp((player.count - 3) * .04, -.14, .21);
+        if (role === 'gambler') value += clamp((player.high - player.mean) / unit, 0, .65);
+        if (role === 'grinder') value -= clamp((player.mean - player.low) / unit, 0, .45);
+        if (role === 'scout') value += clamp(player.trend / unit * .45, -.25, .38);
+        if (role === 'tactician' && starter && supply) value += clamp(supply.needed / supply.supply + supply.run * .05, 0, .45);
+        if (role === 'contrarian') value += supply?.run ? -Math.min(.38, supply.run * .15) : .08;
+        if (role === 'alchemist' && starter && SLOT_ELIGIBILITY.FLEX.includes(card.position) && open.includes('FLEX')) value += .24;
+        const owned = team.roster.filter(entry => entry.position === card.position).length;
+        if (role === 'sentinel') value += !owned && starter ? .22 : -.2;
+        // A final dollar can finish any legal slot. Reserve extra for every
+        // starter still missing and spend less on a second backup at one spot.
+        const weight = slot => slot === 'BN' ? style.depth : ['K', 'DEF'].includes(slot) ? .54 : 1;
+        const slot = starter || 'BN';
+        const future = open.reduce((sum, other) => sum + weight(other), 0) - weight(slot);
+        const fit = starter ? 1 : owned > 1 ? .42 : owned ? .73 : 1;
+        // A shrinking room has fewer rivals to force a second bid. Spend
+        // more of a surplus on the last starters before the field disperses.
+        const progress = team.roster.length / Math.max(1, team.roster.length + open.length);
+        const starting = open.filter(s => s !== 'BN').length;
+        const closeout = starting <= 1 && open.length > 1 ? .6 : 0;
+        const pace = (.88 + persona.aggression / 300) * (1 + Math.max(0, progress - .16) * 1.12 + closeout);
+        const demand = weight(slot) * fit * pace * (persona.positionBias[card.position] || 1) * clamp(value, .12, 3.5);
+        const fallback = future < .01 ? Math.max(0, -lead) * .2 : 0;
+        return Math.min(ceiling, 1 + Math.round((ceiling - 1) * demand / (demand + Math.max(0, future) + fallback)));
+    }
+
+    function auctionNominee(state, team, cards) {
+        const E = App.TimeLeagueEngine;
+        // A broker can put a coveted reserve up while several rivals still
+        // have a starting vacancy. The $1 nomination is a real, legal risk.
+        if (modern(state) && team.aiPersona === 'broker' && team.roster.length && E.auctionMaxBid(state, team.teamId) > 1) {
+            const market = auctionMarket(state, cards);
+            const open = market.openings.get(team.teamId);
+            if (open.includes('BN') && open.some(slot => slot !== 'BN')) {
+                const checked = new Set();
+                const averageSlot = state.settings.draftAuctionBudget / Math.max(1, rosterCapacity(state.settings));
+                for (const { card } of market.byId.values()) {
+                    if (checked.has(card.position)) continue;
+                    checked.add(card.position);
+                    if (E.auctionLandingSlot(state, team, card.position) !== 'BN' || !E.auctionCanBid(state, team.teamId, card)) continue;
+                    const rivals = state.teams.filter(other => other !== team && E.auctionMaxBid(state, other.teamId) > averageSlot
+                        && E.auctionCanBid(state, other.teamId, card) && E.auctionLandingSlot(state, other, card.position) !== 'BN');
+                    if (rivals.length >= 2) return card;
+                }
+            }
+        }
+        return aiDraftChoice(state, cards);
+    }
+
     /** Auction rivals price only the visible, era-eligible board, never the mystery draw. */
     function aiAuctionStep(state, cards, stamp) {
         cards = App.TimeLeagueEngine.cardsFor(state, cards);
@@ -236,24 +392,25 @@
         if (!n) {
             const seat = currentDraftSeat(state), team = state.teams.find(t => t.teamId === seat?.teamId);
             if (team?.manager !== 'ai') return state;
-            const card = team.queue.map(id => cards.get(id)).find(c => E.auctionCanBid(state, team.teamId, c)) || aiDraftChoice(state, cards);
+            const card = team.queue.map(id => cards.get(id)).find(c => E.auctionCanBid(state, team.teamId, c)) || auctionNominee(state, team, cards);
             return card ? E.nominateAuctionPlayer(state, team.teamId, card, 1, stamp) : state;
         }
         const card = cards.get(n.identity);
         if (!card) return state;
-        const board = eraEligibleCards(state, cards);
+        const market = modern(state) ? auctionMarket(state, cards) : null;
+        // Preserve the original bid ceilings and one-dollar raises in legacy saves.
         const visibleValue = player => {
-            const seasons = hidden(state) && App.TimeLeagueHiddenYears ? App.TimeLeagueHiddenYears.eligibleSeasons(state, player)
-                : App.TimeLeagueEraRules.filterSeasonsForEra(player.seasons, state.settings.eraRules, player.position);
+            const seasons = App.TimeLeagueEraRules.filterSeasonsForEra(player.seasons, state.settings.eraRules, player.position);
             return seasons.length ? seasons.reduce((sum, season) => sum + season.points, 0) / seasons.length : 0;
         };
-        const peak = Math.max(1, ...board.map(visibleValue));
-        const value = visibleValue(card);
+        const peak = market ? null : Math.max(1, ...eraEligibleCards(state, cards).map(visibleValue));
+        const value = market ? null : visibleValue(card);
         const contenders = state.teams.filter(t => t.manager === 'ai' && t.teamId !== n.highTeamId && E.auctionCanBid(state, t.teamId, card));
         const random = createSeededRandom(`${state.seed}:auction:${n.identity}:${n.highBid}`);
         const ranked = contenders.map(team => {
             const persona = personaFor(team);
             const max = E.auctionMaxBid(state, team.teamId);
+            if (market) return { team, limit: auctionLimit(state, team, card, market, max), order: random(), persona };
             const average = (state.settings.draftAuctionBudget || 200) / Math.max(1, rosterCapacity(state.settings));
             const preference = draftValue(state, card, persona) / Math.max(1, value);
             const factor = 0.55 + (value / peak) * preference * 2.25 + persona.aggression / 200;
@@ -806,7 +963,7 @@
     }
 
     const api = {
-        AI_PERSONAS, AI_DIFFICULTY_LABELS, entryValueFromCard, aiDraftChoice, aiAuctionStep, aiPrepareWeek, aiSubmitWaiverClaims,
+        AI_PERSONAS, AI_DIFFICULTY_LABELS, entryValueFromCard, aiDraftChoice, aiAuctionStep, auctionTell, aiPrepareWeek, aiSubmitWaiverClaims,
         aiRespondToTrades, aiGenerateTrades, strategyFor, adaptivePersona, previewTrade, counterOffer,
     };
     App.TimeLeagueAI = api;

@@ -328,12 +328,17 @@
         const spots = rosterCapacity(state.settings) - team.roster.length;
         return spots > 0 ? Math.max(0, (team.draftBudgetRemaining ?? state.settings.draftAuctionBudget ?? 200) - (spots - 1)) : 0;
     }
+    function auctionLandingSlot(state, team, position) {
+        if (!team || !position) return null;
+        return findOpenRosterSlot(position, team.roster.map(entry => entry.slot), state.settings.rosterSlots,
+            state.settings.maxQuarterbacks, team.roster.map(entry => entry.position))?.slot ?? null;
+    }
     function auctionCanBid(state, teamId, card) {
         card = cardFor(state, card);
         const team = state.teams.find(item => item.teamId === teamId);
         return Boolean(team && card && auctionMaxBid(state, teamId) > 0 && !draftedIdentities(state).has(card.identity)
             && positionIsStartable(state.settings, card.position) && eraEligibleCard(card, state.settings.eraRules)
-            && findOpenRosterSlot(card.position, team.roster.map(entry => entry.slot), state.settings.rosterSlots, state.settings.maxQuarterbacks, team.roster.map(entry => entry.position)));
+            && auctionLandingSlot(state, team, card.position));
     }
     const draftOpen = state => state.phase === 'draft' && (!state.draftClock || state.draftClock.status === 'running');
     const beforeDeadline = (state, stamp) => !state.draftClock?.deadlineAt || Date.parse(stamp) < Date.parse(state.draftClock.deadlineAt);
@@ -351,7 +356,7 @@
         // With no card index, roster legality still uses the nominated position;
         // its era eligibility was validated when the nomination was opened.
         const team = state.teams.find(item => item.teamId === teamId);
-        const legal = team && n && findOpenRosterSlot(n.position, team.roster.map(e => e.slot), state.settings.rosterSlots, state.settings.maxQuarterbacks, team.roster.map(e => e.position));
+        const legal = auctionLandingSlot(state, team, n?.position);
         if (state.settings.draftFormat !== 'auction' || !draftOpen(state) || !validStamp(stamp) || !beforeDeadline(state, stamp)
             || !n || n.highTeamId === teamId || !legal || !Number.isInteger(amount) || amount <= n.highBid || amount > auctionMaxBid(state, teamId)
             || (cards && !auctionCanBid(state, teamId, card))) return state;
@@ -1657,7 +1662,7 @@
         validDraftTeamOrder, draftTeamOrder, canConfigureDraftOrder, configureDraftOrder, cardsFor, assignedHiddenYear, rosterMilestones, waiverAwardCount,
         AI_PERSONAS, AI_PERSONA_IDS, rosterCapacity, defaultAiSeat, createTimeLeague, currentDraftSeat, draftedIdentities, eraEligibleCards,
         DRAFT_PICK_SECONDS, DRAFT_AI_SECONDS, draftSettings, startDraft, pauseDraft, resumeDraft, configureDraft, expireDraftClock,
-        auctionMaxBid, auctionCanBid, auctionCanClose, nominateAuctionPlayer, bidAuctionPlayer, closeAuction,
+        auctionMaxBid, auctionLandingSlot, auctionCanBid, auctionCanClose, nominateAuctionPlayer, bidAuctionPlayer, closeAuction,
         positionIsStartable, applyDraftPick, setEntrySlot, autoFillLineup, lineupProblems, weekParticipation, lineupReadiness,
         finalizeCurrentWeek, visibleSeason, computeStandings, freeAgents, waiverClaimProblem, submitWaiverClaim, cancelWaiverClaim, publicActivityEvent, activityForDisplay,
         playoffCount, seasonEndWeek, playoffPairs, startPlayoffs, processWaivers, waiverDropProblem, waiverLandingSlot, waiverSeason, waiverPreview, rosterFeasibility, planningRecovery, reopenPlanning, tradeProblem, proposeTrade, respondToTrade, deferTrade, normalizeTimeLeague, normalizePublicTimeLeague,

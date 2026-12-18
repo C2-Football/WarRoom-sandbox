@@ -313,3 +313,16 @@
     position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden;
   }
 }
+
+.tl-root.tl-play .tl-auction-high-bid { min-width:86px; max-width:48%; text-align:right; overflow-wrap:anywhere; }
+.tl-root.tl-play .tl-auction-high-bid > span:first-child { text-transform:uppercase; font-size:12px; }
+.tl-root.tl-play .tl-auction-high-bid > span:not(:first-child) { color:var(--text); font-size:14px; font-weight:650; }
+.tl-root.tl-play .tl-auction-role { color:var(--mint); font-size:14px; font-weight:650; }
+.tl-root.tl-play .tl-auction-budget-row > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+.tl-root.tl-play .tl-auction-budget-row > span.tabular { align-self:start; font-size:17px; }
+.tl-root.tl-play .tl-auction-budget-row.is-leading { box-shadow:inset 3px 0 var(--mint); background:#83eccc0e; }
+.tl-root.tl-play .tl-auction-budget-row .tl-bid-tell { color:#e0eae5; font-size:14px; white-space:normal; margin-top:3px; }
+.tl-root.tl-play .tl-auction-budget-row .tl-auction-helmet { flex:0 0 32px; }
+@media(max-width:355px) {
+  .tl-root.tl-play .tl-auction-budget-row .tl-auction-helmet { display:none; }
+}
