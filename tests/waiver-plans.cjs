@@ -76,6 +76,21 @@ assert.equal(ctx.acquisitionContext.dropPid,'drop-b');
     }
     ctx.plannedBid='17';
 }
+// Automatic advice is valid only for the quoted pair and its exact lineup evidence.
+{
+    const policy=window.App.WaiverDropPolicy, positions=ctx.playersData;
+    const values={'drop-b':70,'add-a':600};
+    window.App.PlayerValue={quote:pid=>({value:values[pid]})};
+    const request={pid:'add-a',dropPid:'drop-b',source:'mission-waiver-board',reason:'+3 points'};
+    const check=()=>policy.draftCurrent(request,positions,ctx.myRoster,league);
+    assert.equal(check(),true);
+    values['add-a']=1;assert.equal(check(),false);values['add-a']=600;
+    values['drop-b']=800;assert.equal(check(),false);values['drop-b']=70;
+    league.scoring_settings={rec:0};assert.equal(check(),false);delete league.scoring_settings;
+    window.S.statsData={'add-a':{rec:3}};assert.equal(check(),false);delete window.S.statsData;
+    values.unrelated=20;assert.equal(check(),true);
+    delete window.App.PlayerValue;
+}
 // Phone planning keeps its budget and primary save above optional bid history.
 Object.assign(ctx,{_faPhone:true,isPro:true,FaabCommandCard:()=>null});
 tree=ctx.renderAcquisitionPlan();

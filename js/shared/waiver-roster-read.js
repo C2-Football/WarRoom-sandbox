@@ -93,7 +93,19 @@
                 return [String(key || ''),player?.position,player?.team,player?.active,player?.status,player?.injury_status,
                     (player?.fantasy_positions || []).map(String).sort()];
             };
-            const stamp=JSON.stringify([root.WR?.WaiverPlans?.scope?.(league),s.user?.user_id,s.myUserId,s.myRosterId,
+            const explicit=['edited','saved'].includes(request.dropSource);
+            const measured=!explicit && (request.reason || request.week || request.source==='mission-waiver-board');
+            let proof=null;
+            if (measured && pid) {
+                const app=root.App,week=app.WeeklyProj?.currentWeek?.() || s.nflState?.display_week || s.nflState?.week || s.currentWeek || request.week;
+                if (request.week && Number(week)!==Number(request.week)) return false;
+                const skin=app.LeagueSkin?.build?.({league}) || {type:({0:'redraft',1:'keeper',2:'dynasty',3:'chopped'})[league.settings?.type]};
+                const price=id=>app.PlayerValue?.quote
+                    ? app.PlayerValue.quote(id,{league,skin,week})?.value : skin.type==='dynasty' ? app.LI?.playerScores?.[id] : null;
+                proof=[targetState(pid,players,week,league),waiverState(league,roster,players,week),
+                    [String(pid),...activeRoster(roster).sort()].map(id=>[id,price(id)])];
+            }
+            const stamp=JSON.stringify([proof,root.WR?.WaiverPlans?.scope?.(league),s.user?.user_id,s.myUserId,s.myRosterId,
                 s.currentLeagueId,s.currentWeek,s.nflState?.season,s.nflState?.week,s.nflState?.display_week,
                 id,league.season,league.status,league.roster_positions,league.settings?.player_copies,
                 roster.roster_id,roster.owner_id,...rosterLists.map(field=>listKey(roster,field)),playerKey(pid),playerKey(drop)]);
@@ -105,7 +117,6 @@
             if (owners.length>=Math.max(1,Number(league.settings?.player_copies)||1)
                 || [roster.players,roster.reserve,roster.ir,roster.taxi,league.locked_players,league.protected_players].some(list=>matches(list,pid))
                 || roster.locked || roster.settings?.locked || drop && (!matches(roster.players,drop) || !players[drop]?.position)) return false;
-            const explicit=['edited','saved'].includes(request.dropSource);
             if (!explicit && drop && (replacementConflict(players[pid],players[drop]) || dropRestriction(drop,roster,league))) return false;
             if (league.rosters?.length && league.roster_positions?.length && !explicit && drop) {
                 const capacity=league.roster_positions.filter(slot=>!['IR','TAXI','RES','RESERVE'].includes(slot)).length;
