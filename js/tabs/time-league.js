@@ -1825,6 +1825,15 @@
             : gamecastStatus?.leagueId === league.leagueId ? gamecastStatus : null;
         const watching = playback && !playback.done;
         const showingReplay = activeTab === 'gameday' && playback?.replay;
+        const playbackInHeader = showingReplay || (watching && !playback.replay);
+        const currentWeekLabel = Math.min(league.weekStage === 'postgame' ? league.currentWeek - 1 : league.currentWeek, Engine.seasonEndWeek(league));
+        const phaseStatus = playbackInHeader
+            ? `${playback.box ? 'BOX' : playback.replay ? 'REPLAY' : playback.playing ? 'PLAYING' : 'PAUSED'} · WEEK ${playback.week}`
+            : league.phase === 'draft' ? 'DRAFT' : league.phase === 'complete' ? 'COMPLETE'
+                : `${league.weekStage === 'postgame' ? 'FINAL · ' : ''}WEEK ${currentWeekLabel}`;
+        const compactStatus = playbackInHeader
+            ? `${playback.box ? 'BOX ' : playback.replay ? 'REPLAY ' : ''}Wk ${playback.week}`
+            : league.phase === 'complete' ? 'FINAL' : phaseStatus;
         const Mail = window.TimeLeagueMail;
         const mailKey = Mail?.readKey(league.leagueId, responseTeam);
         // Replaying a finished week must not roll the live season's stats or
@@ -1892,7 +1901,10 @@
                         h('strong', { role: 'heading', 'aria-level': 1 }, activeTab === 'draft' && league.phase !== 'draft' ? 'Draft recap' : TAB_LABELS[activeTab])),
                     league.phase !== 'draft' && h(LeagueEraSummary, { league }),
                     h('div', { className: 'tl-league-context' },
-                        !(activeTab === 'draft' && league.phase === 'draft') && h('span', { className: `tl-pill ${phaseTone}` }, showingReplay || (watching && !playback.replay) ? `${playback.box ? 'BOX' : playback.replay ? 'REPLAY' : playback.playing ? 'PLAYING' : 'PAUSED'} · WEEK ${playback.week}` : league.phase === 'draft' ? 'DRAFT' : league.phase === 'complete' ? 'COMPLETE' : `${league.weekStage === 'postgame' ? 'FINAL · ' : ''}WEEK ${Math.min(league.weekStage === 'postgame' ? league.currentWeek - 1 : league.currentWeek, Engine.seasonEndWeek(league))}`),
+                        !(activeTab === 'draft' && league.phase === 'draft') && h('span', { className: `tl-pill ${phaseTone}` },
+                            compactStatus === phaseStatus ? phaseStatus : h(React.Fragment, null,
+                                h('span', { className: 'tl-phase-full' }, phaseStatus),
+                                h('span', { className: 'tl-phase-short', 'aria-hidden': true }, compactStatus))),
                         onlineMeta && h('button', { type: 'button', className: 'tl-btn tl-invite-trigger', onClick: openFriends, 'aria-controls': 'vault-friends-room', 'aria-expanded': showFriends || !onlineMeta.draftStarted }, onlineMeta.role === 'commissioner' ? 'Invite' : 'Managers'),
                         activeTab !== 'messages' && unreadMail.length > 0 && h('button', { type: 'button', className: 'tl-mail-trigger', onClick: () => openMail(unreadMail[0].fromTeamId), 'aria-label': `${unreadMail.length} unread messages. Open message from ${unreadMail[0].name}`, title: 'Unread messages' }, h('span', { 'aria-hidden': true }, tabIcon('messages')), h('em', { className: 'tl-mail-badge' }, unreadMail.length)),
                         h('details', { key: `${league.leagueId}:${activeTab}`, className: 'tl-league-menu', name: 'vault-quick-menu' },

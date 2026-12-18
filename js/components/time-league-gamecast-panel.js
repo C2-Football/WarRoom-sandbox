@@ -13,9 +13,102 @@
     /** Playback durations are wall-clock seconds, excluding pauses. */
     const CAST_DURATIONS = [300, 180, 60];
 
+    // A single position code per opted-in game, separate from league saves
+    // and chat. Keep the choice for the current tab if storage is unavailable.
+    const localDuels = new Map();
+    const duelKey = (league, duel) => `tl-duel-v1:${league.leagueId}:${duel.week}:${duel.teamId}:${duel.rivalId}`;
+    function readDuel(league, duel) {
+        const key = duelKey(league, duel);
+        let value = localDuels.get(key);
+        if (value === undefined) {
+            try { value = window.localStorage.getItem(key); } catch { return null; }
+        }
+        return duel.slots.includes(value) ? value : null;
+    }
+    function rememberDuel(league, duel, slot) {
+        const key = duelKey(league, duel);
+        try {
+            if (slot) window.localStorage.setItem(key, slot);
+            else window.localStorage.removeItem(key);
+            localDuels.delete(key);
+        } catch { localDuels.set(key, slot); }
+    }
+
+    const duelCalls = {
+        warlord: ['WR', 'Pick a duel. No excuses.'],
+        archivist: ['QB', 'Which duel do the numbers favor?'],
+        gambler: ['FLEX', 'One duel. Feeling lucky?'],
+        steward: ['RB', 'A friendly duel?'],
+        broker: ['WR', 'One duel, your terms.'],
+        scout: ['TE', 'See a mismatch? Duel me.'],
+        tactician: ['QB', 'Choose your duel.'],
+        grinder: ['RB', 'Settle it slot for slot?'],
+        showman: ['WR', 'Pick our main event.'],
+        contrarian: ['TE', 'Think I’m wrong? Duel me.'],
+        alchemist: ['FLEX', 'Let’s try a duel.'],
+        sentinel: ['DEF', 'Test my starters?'],
+    };
+    const slotLabel = slot => slot.replaceAll('_', ' ');
+    const slotCount = (duel, slot) => `${duel.counts[slot]} ${slotLabel(slot)} slot${duel.counts[slot] === 1 ? '' : 's'}`;
+    function rivalOffer(league, duel) {
+        const eligible = Gamecast.duelOptions(league, duel);
+        if (eligible.length < 2) return null;
+        const [favorite, call] = Object.hasOwn(duelCalls, duel.persona) ? duelCalls[duel.persona] : duelCalls.steward;
+        let first = eligible.includes(favorite) ? favorite : eligible[0];
+        let prompt = call;
+        // Only recall an actual duel with this opponent, never a later week,
+        // a skipped offer, an incomplete game or a meeting with another team.
+        for (let i = league.finalizedWeeks.length - 1; i >= 0; i--) {
+            const week = league.finalizedWeeks[i];
+            if (week.week >= duel.week) continue;
+            const previous = Gamecast.duelMatchup(league, duel.teamId, week.week);
+            if (previous?.rivalId !== duel.rivalId) continue;
+            const slot = readDuel(league, previous);
+            if (!eligible.includes(slot)) continue;
+            const result = Gamecast.duelScore(previous, week, slot, [], true);
+            if (!result || result.status === 'void') continue;
+            const outcome = result.status === 'draw' ? 'We tied.' :
+                `${result.status === 'won' ? 'You' : 'I'} won by ${formatPoints(Math.abs(result.mine - result.theirs))}.`;
+            first = slot;
+            prompt = `${slotLabel(slot)} rematch? ${outcome}`;
+            break;
+        }
+        const others = eligible.filter(slot => slot !== first);
+        return { prompt, options: [first, others[(duel.week - 1) % others.length]] };
+    }
+
+    function DuelOffer({ duel, offer, selected, onPick }) {
+        return h('div', { className: 'tl-duel-offer', role: 'group',
+            'aria-label': `Optional duel with ${duel.rivalName}. Compare points in matching starter slots. League scoring is unchanged.` },
+            h('p', null, h('strong', null, duel.rivalName), ' · ', h('q', null, offer.prompt)),
+            offer.options.map(slot => h('button', { type: 'button', key: slot, 'data-duel-slot': slot, 'aria-pressed': selected === slot,
+                onClick: () => onPick(selected === slot ? null : slot) },
+            selected === slot && h('span', { 'aria-hidden': true }, '✓'), slotCount(duel, slot))));
+    }
+
+    function DuelScore({ duel, slot, week, landed, final }) {
+        const result = Gamecast.duelScore(duel, week, slot, landed, final);
+        if (!result) return null;
+        const label = { won: 'You won', lost: `${duel.rivalName} won`, draw: 'Draw', void: 'No contest', live: '' }[result.status];
+        const scored = result.status !== 'void';
+        const tally = scored ? `${duel.teamName} ${formatPoints(result.mine)}, ${duel.rivalName} ${formatPoints(result.theirs)}`
+            : 'Missing starter or game record';
+        return h('div', { className: 'tl-duel-score', 'data-status': result.status, role: 'group',
+            'aria-label': `${slotCount(duel, slot)} duel. ${tally}. ${label}` },
+            h('span', null, `${slotLabel(slot)} duel`, label && ` · ${label}`),
+            scored && h('strong', null, h('span', null, formatPoints(result.mine)), ' – ', h('span', null, formatPoints(result.theirs))));
+    }
+
+    function WrTimeLeagueDuelFinal({ league, week, teamId }) {
+        if (!week || week !== league.finalizedWeeks.at(-1) || (league.phase !== 'complete' && league.weekStage !== 'postgame')) return null;
+        const duel = Gamecast.duelMatchup(league, teamId, week.week);
+        const slot = duel && readDuel(league, duel);
+        return slot ? h(DuelScore, { duel, slot, week, final: true }) : null;
+    }
+
     // Use the lineup that played this week, including during archived replays.
     // Saved results are deliberately hidden until their scoring moments arrive.
-    function LiveLineups({ league, row, singleTeamId, teams, rosterSlots, weekData, landed, final, currentPlay, identifiedYears }) {
+    function LiveLineups({ league, row, singleTeamId, teams, rosterSlots, weekData, landed, final, currentPlay, identifiedYears, duelSlot }) {
         const ids = row ? row.mineIsHome ? [row.home, row.away] : [row.away, row.home] : singleTeamId ? [singleTeamId] : [];
         if (!ids.length) return null;
         const unpaired = ids.length === 1;
@@ -76,7 +169,7 @@
             h('div', { className: 'tl-live-lineups-head' }, h('strong', null, sides[0].team?.name || ids[0]), h('span', { 'aria-hidden': true }, unpaired ? '' : '·'), !unpaired && h('strong', null, sides[1].team?.name || ids[1])),
             rows.map(item => h('div', { key: `${item.slot}:${item.index}`, className: 'tl-live-lineup-row' },
                 player(item.entries[0], 'left'),
-                h('span', { className: 'tl-live-lineup-slot', title: item.slot.replaceAll('_', ' ') }, item.slot === 'SUPER_FLEX' ? 'SFLEX' : item.slot),
+                h('span', { className: 'tl-live-lineup-slot', 'data-duel': item.slot === duelSlot || undefined, title: item.slot.replaceAll('_', ' ') }, item.slot === 'SUPER_FLEX' ? 'SFLEX' : item.slot),
                 !unpaired && player(item.entries[1], 'right'))));
     }
 
@@ -308,6 +401,11 @@
         useEffect(() => { if (!active) setPlaying(false); }, [active]);
         useEffect(() => {
             const advanced = previousStage.current === 'postgame' && league.weekStage !== 'postgame';
+            if (!onlineMeta && previousStage.current === 'ready' && ['lineup', 'claims'].includes(league.weekStage)
+                && previousWeek.current === league.currentWeek) {
+                const reopened = Gamecast.duelMatchup(league, myTeamId, league.currentWeek);
+                if (reopened && readDuel(league, reopened)) rememberDuel(league, reopened, null);
+            }
             previousStage.current = league.weekStage;
             if (advanced || previousWeek.current !== league.currentWeek) {
                 previousWeek.current = league.currentWeek;
@@ -483,6 +581,16 @@
             (target.closest?.('.tl-root') || target).scrollIntoView?.({ block: 'start', behavior: 'auto' });
             target.focus?.({ preventScroll: true });
         }, [active, selectedMatchup, playback, boxWeek]);
+        const canDuel = active && !onlineMeta && !pendingWeek && (Boolean(displayedWeek) ||
+            (league.weekStage === 'ready' && league.currentWeek === weekLabel));
+        const duel = useMemo(() => canDuel ? Gamecast.duelMatchup(league, myTeamId, weekLabel) : null,
+            [canDuel, league, myTeamId, weekLabel]);
+        const offer = useMemo(() => duel && !displayedWeek ? rivalOffer(league, duel) : null, [league, duel, displayedWeek]);
+        const [duelRevision, refreshDuel] = useState(0);
+        const duelSlot = useMemo(() => {
+            const slot = duel && readDuel(league, duel);
+            return displayedWeek || offer?.options.includes(slot) ? slot : null;
+        }, [league, duel, offer, displayedWeek, duelRevision]);
         // Effects start playback after the first render. Keep the saved final
         // out of that intervening frame, including its accessible box scores.
         if (pendingWeek) return h('section', { className: 'tl-card', role: 'status' }, h('h2', null, `Opening Week ${pendingWeek} gamecast`));
@@ -559,8 +667,15 @@
                         `${final ? 'Final lineup points' : 'Lineup points so far'}: ${formatPoints(playback ? liveTotals.get(myTeamId) ?? 0 : savedFinal.results.find(result => result.teamId === myTeamId)?.total)}`),
                     h('p', null, 'Your lineup counts toward points for and all-play. No head-to-head win, loss or tie.'), spotlight)
                     : h('p', { role: 'status' }, 'Matchup unavailable.');
+        const ownDuel = Boolean(duel && viewRow && !viewingOther);
+        const sideGame = ownDuel && (displayedWeek
+            ? duelSlot && h(DuelScore, { duel, slot: duelSlot, week: displayedWeek, landed, final })
+            : offer && h(DuelOffer, { duel, offer, selected: duelSlot, onPick: slot => {
+                rememberDuel(league, duel, slot);
+                refreshDuel(value => value + 1);
+            } }));
         const lineups = !overview && h(LiveLineups, { league, row: viewRow, singleTeamId: !viewRow && bye ? myTeamId : null, teams: league.teams, rosterSlots: league.settings.rosterSlots,
-            weekData: displayedWeek, landed, final, currentPlay, identifiedYears });
+            weekData: displayedWeek, landed, final, currentPlay, identifiedYears, duelSlot: ownDuel ? duelSlot : null });
         const controls = playback && h('section', { className: 'tl-gameday-controls', 'aria-label': 'Game playback controls' },
             !done ? h(React.Fragment, null,
                 h('span', { className: 'tl-cast-progress', role: 'progressbar', 'aria-label': 'Game playback', 'aria-valuenow': Math.round(clock / GAMECAST_END * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 },
@@ -628,7 +743,7 @@
                 h(BoxScores, { league, week: boxWeekData, teamName, identifiedYears, myTeamId: boxTeamId || myTeamId })));
         return h('div', { className: `tl-gameday-panel${playback ? ' is-playback' : ''}`, 'data-participation': viewRow ? 'matchup' : participation.kind },
             h('div', { className: 'tl-gameday-primary', ref: primaryRef, tabIndex: -1, role: 'region', 'aria-label': `Week ${weekLabel} matchup` },
-                h('div', { className: 'tl-gameday-score-rail' }, returnToOwn, hero, controls, command,
+                h('div', { className: 'tl-gameday-score-rail' }, returnToOwn, hero, controls, command, sideGame,
                     matchupDetails({ row: viewRow, final, clock, playback, teams: league.teams, landed, eraAdjusted: league.settings.eraAdjusted })),
                 lineups),
             final && !archiveWeek && mailNotice,
@@ -639,4 +754,5 @@
 
     window.WrTimeLeagueGamecastPanel = WrTimeLeagueGamecastPanel;
     window.WrTimeLeagueScoringReceipt = ScoringReceipt;
+    window.WrTimeLeagueDuelFinal = WrTimeLeagueDuelFinal;
 })();

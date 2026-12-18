@@ -106,7 +106,7 @@
                         h('td', { className: 'num tabular' }, formatPoints(row.pointsFor)), h('td', { className: 'num tabular' }, formatPoints(row.pointsAgainst)));
                 }))))),
             selected && h('section', { className: 'tl-command-intel tl-card', tabIndex: -1, ref: detailsRef, 'aria-label': `${selected.name} team details` },
-                !profileOnly && h('div', { className: 'tl-card-title' }, h('span', null, `${selected.name} · Team details`), h('button', { className: 'tl-btn icon', 'aria-label': 'Close team details', onClick: () => { setSelectedId(''); onCloseProfile?.(); selectedTrigger.current?.focus?.(); } }, '×')),
+                !profileOnly && h('div', { className: 'tl-card-title' }, h('span', null, selected.name), h('button', { className: 'tl-btn icon', 'aria-label': 'Close team details', onClick: () => { setSelectedId(''); onCloseProfile?.(); selectedTrigger.current?.focus?.(); } }, '×')),
                 h('div', { className: 'tl-command-metrics' },
                     metric('Regular season', formatRecord(selectedRow)),
                     metric('Points against', formatPoints(selectedRow.pointsAgainst)),

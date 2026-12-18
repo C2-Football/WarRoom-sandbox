@@ -116,10 +116,7 @@
 
     function LeagueShelf({ index, onlineIndex, onOpen, onDelete, onOpenOnline }) {
         if (!index.length && !onlineIndex.length) return null;
-        return h('section', { className: 'tl-season-shelf' },
-            h('div', { className: 'tl-section-heading' },
-                h('h2', null, 'Saved leagues'),
-                h('small', null, `${index.length + onlineIndex.length} saved ${index.length + onlineIndex.length === 1 ? 'league' : 'leagues'}`)),
+        return h('section', { className: 'tl-season-shelf', 'aria-label': 'Saved leagues' },
             h('div', { className: 'tl-season-list' },
                 index.map((entry) => h(LeagueCard, { key: entry.leagueId, entry, onOpen: () => onOpen(entry.leagueId), onDelete })),
                 onlineIndex.map((entry) => h(LeagueCard, { key: entry.rowId, entry, online: true, onOpen: () => onOpenOnline(entry.rowId) }))));
@@ -206,6 +203,49 @@
         const [customExtended, setCustomExtended] = useState(null);
         const [qbLimit, setQbLimit] = useState(window.TimeLeagueUtils.MAX_QUARTERBACKS);
         const [hiddenYears, setHiddenYears] = useState(true);
+        // Keep incomplete edits out of the rules engine. In particular, "2" and "27"
+        // are valid steps toward a $275 budget, even though neither is a legal budget.
+        const [edits, setEdits] = useState({});
+        const discardEdits = prefix => setEdits(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => prefix.endsWith('-') ? !key.startsWith(prefix) : key !== prefix)));
+        const invalidFields = [];
+        const numberField = (key, value, commit, { min, max, label, page = 4 } = {}) => {
+            const id = `vault-rule-${key}`;
+            const integer = min !== undefined;
+            const edit = edits[key];
+            const valid = raw => raw.trim() !== '' && Number.isFinite(Number(raw)) &&
+                (!integer || (Number.isInteger(Number(raw)) && Number(raw) >= min && Number(raw) <= max));
+            const invalid = Boolean(edit);
+            if (invalid) invalidFields.push({ key, id, page });
+            const message = invalid && edit.touched;
+            return h(React.Fragment, null,
+                h('input', { id, className: 'tl-input', type: 'number', step: integer ? 1 : 'any', min, max,
+                    inputMode: integer ? 'numeric' : undefined, value: edit?.raw ?? value, required: true,
+                    'aria-label': label, 'aria-invalid': message || undefined, 'aria-describedby': message ? `${id}-error` : undefined,
+                    onChange: event => {
+                        const raw = String(event.target.value);
+                        if (valid(raw)) {
+                            if (edit) discardEdits(key);
+                            commit(Number(raw));
+                        } else setEdits(previous => ({ ...previous, [key]: { raw, touched: false } }));
+                    },
+                    onBlur: () => {
+                        if (invalid) setEdits(previous => ({ ...previous, [key]: { ...edit, touched: true } }));
+                    } }),
+                message && h('small', { id: `${id}-error`, className: 'tl-rule-error', role: 'alert' },
+                    integer ? `Enter a whole number from ${min} to ${max}.` : 'Enter a number.'));
+        };
+        const needsCorrection = before => {
+            const field = invalidFields.find(item => item.page < before);
+            if (!field) return false;
+            setStep(field.page);
+            setEdits(previous => ({ ...previous, [field.key]: { ...previous[field.key], touched: true } }));
+            const input = window.document?.getElementById(field.id);
+            for (let parent = input?.parentElement; parent; parent = parent.parentElement) {
+                if (parent.tagName === 'DETAILS') parent.open = true;
+            }
+            window.requestAnimationFrame?.(() => input?.focus());
+            return true;
+        };
         const origin = playMode === 'friends' ? 'online' : 'local';
         const rosterOption = ROSTER_PRESET_OPTIONS.find((option) => option.id === rosterPreset) ?? ROSTER_PRESET_OPTIONS[1];
         const scoringOption = SCORING_PRESET_OPTIONS.find((option) => option.id === scoringPreset) ?? SCORING_PRESET_OPTIONS[0];
@@ -272,7 +312,7 @@
         const toggleDecade = (id) => setEraDecades((previous) => (previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]));
 
         const startLeague = async () => {
-            if (step !== 4 || createInFlight.current) return;
+            if (step !== 4 || createInFlight.current || needsCorrection(5)) return;
             createInFlight.current = true;
             setCreating(true);
             setCreateError(null);
@@ -318,7 +358,7 @@
             heading.current?.focus({ preventScroll: true });
         }, [step, active]);
         const goToStep = next => {
-            if (creating) return;
+            if (creating || (next > step && needsCorrection(next))) return;
             setStep(next);
             setFurthestStep(previous => Math.max(previous, next));
         };
@@ -387,8 +427,7 @@
                             h('select', { className: 'tl-select', 'aria-label': 'AI draft pace', value: draftAiSeconds, onChange: event => setDraftAiSeconds(Number(event.target.value)) },
                                 AI_PACES.map(([seconds, label]) => h('option', { key: seconds, value: seconds }, `${label} · ${seconds}s`)))),
                         draftFormat === 'auction' && h('label', { className: 'tl-field' }, h('span', { className: 'tl-label' }, 'Auction budget per team'),
-                            h('input', { className: 'tl-input', 'aria-label': 'Auction budget per team', type: 'number', min: 50, max: 1000, step: 1, value: draftAuctionBudget,
-                                onChange: event => setDraftAuctionBudget(Math.max(50, Math.min(1000, Math.round(Number(event.target.value) || 200)))) }))),
+                            numberField('auction', draftAuctionBudget, setDraftAuctionBudget, { label: 'Auction budget per team', min: 50, max: 1000, page: 2 }))),
                     (draftFormat === 'auction' || draftPickSeconds > 0) && h('p', { className: 'tl-hint' }, draftFormat === 'auction'
                         ? 'Reserve $1 per open spot.' + (draftPickSeconds ? ' Each bid resets the clock.' : '')
                         : 'At timeout, auto-pick uses your queue first, then the board.'))),
@@ -412,15 +451,15 @@
                 h('dl', { className: 'tl-setup-receipt' },
                     [['League', name.trim() || (playMode === 'friends' ? 'Sunday Time Machine' : 'My Vault Season')],
                      ['Your team', seats[0].name || 'My Team'], ['Managers', `${seats.length} teams · ${playMode === 'friends' ? 'Friends league' : 'Solo'}`],
-                     ['Era', selectedEra.label], ['Draft', `${DRAFT_FORMATS.find(format => format.id === draftFormat).label} · ${seats.length * capacity} picks`],
+                     ['Era', selectedEra.label], ['Draft', `${DRAFT_FORMATS.find(format => format.id === draftFormat).label} · ${seats.length * capacity} picks${draftFormat === 'auction' ? ` · $${draftAuctionBudget} per team` : ''}`],
                      ['Roster & scoring', `${customSlots ? 'Custom roster' : rosterOption.label} · ${Object.keys(customStats).length || customExtended || bonuses.some(bonus => bonus.points) ? 'Custom scoring' : scoringOption.label}`]].map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value)))),
                 h('label', { className: 'tl-playoff-setting' }, h('span', { className: 'tl-label' }, 'SEASON FINISH'),
                     h('select', { className: 'tl-select', value: settings.playoffTeams, onChange: event => setPlayoffTeams(Number(event.target.value)) },
                         h('option', { value: 0 }, 'Standings champion'), h('option', { value: 2 }, 'Top 2 · Championship final'), h('option', { value: 4, disabled: seats.length < 4 }, 'Top 4 · 12 games + playoffs'), h('option', { value: 8, disabled: seats.length < 8 }, 'Top 8 · 11 games + playoffs')),
-                    h('p', { className: 'tl-hint' }, `${settings.regularSeasonWeeks} regular-season games · 14 weeks total. Higher seed wins a playoff tie. Missing game logs score zero.`)),
-                playMode === 'friends' && h('label', { className: 'tl-field' }, h('span', { className: 'tl-label' }, 'WEEKLY ADVANCEMENT'), h('select', { className: 'tl-select', value: advancementMode, onChange: event => setAdvancementMode(event.target.value) }, h('option', { value: 'commissioner' }, 'Commissioner advances'), h('option', { value: 'majority' }, 'Majority vote'), h('option', { value: 'timed' }, 'Timed gates')), advancementMode === 'timed' && h('input', { className: 'tl-input', type: 'number', min: 1, max: 168, value: gateHours, onChange: event => setGateHours(Math.max(1, Math.min(168, Number(event.target.value) || 24))), 'aria-label': 'Hours per gate' }), h('p', { className: 'tl-hint' }, 'Four stops each week: claims, final roster decisions, game day, and final results. The commissioner can override any gate.', advancementMode === 'timed' && ' Deadlines are checked while a manager has the room open and resume on return.')),
+                    h('p', { className: 'tl-hint' }, `${settings.regularSeasonWeeks} regular-season games · 14 weeks total.${settings.playoffTeams ? ' Higher seed wins a playoff tie.' : ''} Missing game logs score zero.`)),
+                playMode === 'friends' && h('label', { className: 'tl-field' }, h('span', { className: 'tl-label' }, 'WEEKLY ADVANCEMENT'), h('select', { className: 'tl-select', value: advancementMode, onChange: event => setAdvancementMode(event.target.value) }, h('option', { value: 'commissioner' }, 'Commissioner advances'), h('option', { value: 'majority' }, 'Majority vote'), h('option', { value: 'timed' }, 'Timed gates')), advancementMode === 'timed' && numberField('gate', gateHours, setGateHours, { label: 'Hours per gate', min: 1, max: 168 }), h('p', { className: 'tl-hint' }, 'Four stops each week: claims, final roster decisions, game day, and final results. The commissioner can override any gate.', advancementMode === 'timed' && ' Deadlines are checked while a manager has the room open and resume on return.')),
             h('details', { className: 'tl-advanced' },
-                h('summary', null, h('span', null, 'League rules'), h('small', null, 'Managers, scoring, rosters, waivers and trades')),
+                h('summary', null, 'League rules'),
                 h('div', { className: 'tl-advanced-body' },
                     h('div', { className: 'tl-field' },
                         h('span', { className: 'tl-label' }, `Managers · ${humanSeats} human · ${seats.length - humanSeats} AI`),
@@ -445,26 +484,28 @@
                         h(PersonalityGuide)),
                     h('div', { className: 'tl-rules-grid' },
                         h('label', { className: 'tl-field' }, h('span', { className: 'tl-label' }, 'Roster size'),
-                            h('select', { className: 'tl-select', value: rosterPreset, onChange: (event) => { setRosterPreset(event.target.value); setCustomSlots(null); } }, ROSTER_PRESET_OPTIONS.map((option) => h('option', { key: option.id, value: option.id }, option.label))),
+                            h('select', { className: 'tl-select', value: rosterPreset, onChange: (event) => { setRosterPreset(event.target.value); setCustomSlots(null); discardEdits('roster-'); } }, ROSTER_PRESET_OPTIONS.map((option) => h('option', { key: option.id, value: option.id }, option.label))),
                             h('small', null, rosterOption.detail)),
                         h('label', { className: 'tl-field' }, h('span', { className: 'tl-label' }, 'Scoring'),
-                            h('select', { className: 'tl-select', value: scoringPreset, onChange: (event) => { setScoringPreset(event.target.value); setCustomStats({}); setCustomExtended(null); } }, SCORING_PRESET_OPTIONS.map((option) => h('option', { key: option.id, value: option.id }, option.label))),
+                            h('select', { className: 'tl-select', value: scoringPreset, onChange: (event) => { setScoringPreset(event.target.value); setCustomStats({}); setCustomExtended(null); discardEdits('points-'); } }, SCORING_PRESET_OPTIONS.map((option) => h('option', { key: option.id, value: option.id }, option.label))),
                             h('small', null, scoringOption.detail))),
                     h('details', { className: 'tl-custom-rules' }, h('summary', null, `Customize roster · ${capacity} slots`),
                         h('div', { className: 'tl-custom-grid' }, window.App.TimeLeagueRoster.ROSTER_SLOT_IDS.filter(slot => !['DL', 'LB', 'DB', 'IDP_FLEX', 'IR', 'TAXI', 'REC_FLEX'].includes(slot)).map(slot => h('label', { key: slot }, h('span', null, slot),
-                            h('input', { className: 'tl-input', type: 'number', min: 0, max: 12, step: 1, value: settings.rosterSlots[slot] || 0, onChange: event => setCustomSlots({ ...settings.rosterSlots, [slot]: Math.max(0, Math.min(12, Math.floor(Number(event.target.value) || 0))) }) })))),
-                        h('label', null, 'Maximum quarterbacks on a roster', h('input', { className: 'tl-input', type: 'number', min: Math.max(0, settings.rosterSlots.QB || 0), max: 12, value: settings.maxQuarterbacks, onChange: event => setQbLimit(Math.max(0, Math.min(12, Number(event.target.value) || 0))) })),
+                            numberField('roster-' + slot, settings.rosterSlots[slot] || 0, count => setCustomSlots({ ...settings.rosterSlots, [slot]: count }), { min: 0, max: 12 })))),
+                        h('label', null, 'Maximum quarterbacks on a roster', numberField('roster-maxQB', settings.maxQuarterbacks, setQbLimit, { min: Math.max(0, settings.rosterSlots.QB || 0), max: 12 })),
                         h('p', { className: 'tl-hint' }, 'Kickers and team defenses start in 2000.')),
                     h('details', { className: 'tl-custom-rules' }, h('summary', null, 'Customize scoring · points per stat'),
                         h('div', { className: 'tl-custom-grid' }, [
                             ['passYd','Passing yard',scoringOption.scoring.passingYd], ['passTd','Passing TD',scoringOption.scoring.passTd], ['passInt','Interception thrown',scoringOption.scoring.turnover],
                             ['rushYd','Rushing yard',scoringOption.scoring.rushRecYd], ['rushTd','Rushing TD',6], ['rec','Reception',scoringOption.scoring.reception],
                             ['recYd','Receiving yard',scoringOption.scoring.rushRecYd], ['recTd','Receiving TD',6], ['fumblesLost','Fumble lost',scoringOption.scoring.turnover], ['twoPointConversions','Two-point conversion',2]
-                        ].map(([key,label,fallback]) => h('label', { key }, h('span', null, label), h('input', { className: 'tl-input', type: 'number', step: 'any', value: customStats[key] ?? fallback, onChange: event => { const value = Number(event.target.value); if (Number.isFinite(value)) setCustomStats({ ...customStats, [key]: value }); } })))),
-                        h('details', null, h('summary', null, 'Kicking & team defense'),
+                        ].map(([key,label,fallback]) => h('label', { key }, h('span', null, label), numberField('points-' + key, customStats[key] ?? fallback, value => setCustomStats({ ...customStats, [key]: value }))))),
+                        h('details', { className: 'tl-custom-rules' }, h('summary', null, 'Yardage bonuses'),
+                            h('p', { className: 'tl-hint' }, 'Bonuses stack across thresholds.'), h('div', { className: 'tl-custom-grid' }, bonuses.map((bonus, index) => h('label', { key: index }, h('span', null, `${bonus.threshold} ${bonus.stat === 'passYd' ? 'passing' : bonus.stat === 'rushYd' ? 'rushing' : 'receiving'} yards`), numberField('bonus-' + index, bonus.points, points => setBonuses(bonuses.map((b, i) => i === index ? { ...b, points } : b))))))),
+                        h('details', { className: 'tl-custom-rules' }, h('summary', null, 'Kicking & team defense'),
                             h('p', { className: 'tl-hint' }, 'Team defense scores sacks, takeaways, touchdowns and safeties. Points-allowed tiers are not available. Only stats present in historical game logs can score. Total field goals and distance bands overlap: use one method to avoid double-counting.'),
-                            h('p', { className: 'tl-hint' }, 'Yardage bonuses stack when multiple thresholds are reached.'), h('div', { className: 'tl-custom-grid' }, bonuses.map((bonus, index) => h('label', { key: index }, h('span', null, `${bonus.threshold} ${bonus.stat === 'passYd' ? 'passing' : bonus.stat === 'rushYd' ? 'rushing' : 'receiving'} yards bonus`), h('input', { className: 'tl-input', type: 'number', step: 'any', value: bonus.points, onChange: event => { const points = Number(event.target.value); if (Number.isFinite(points)) setBonuses(bonuses.map((b,i) => i === index ? { ...b, points } : b)); } })))), h('div', { className: 'tl-custom-grid' }, window.App.TimeLeagueSeason.EXTENDED_STAT_IDS.filter(key => !key.startsWith('idp_')).map(key => h('label', { key }, h('span', null, ({ fgm: 'Field goal made (total)', fgmiss: 'Field goal missed (total)', xpm: 'Extra point made', xpmiss: 'Extra point missed', sack: 'Defense sack', int: 'Defense interception', ff: 'Defense forced fumble', fr: 'Defense fumble recovery', def_td: 'Defense touchdown', def_st_td: 'Special teams touchdown', safe: 'Defense safety' }[key] || key.replace('fgmiss_', 'Field goal missed ').replace('fgm_', 'Field goal made ').replace('idp_', 'IDP ').replace('tkl_solo','solo tackle').replace('tkl_ast','assisted tackle').replace('tkl_loss','tackle for loss').replace('pass_def','pass defended').replace(/_/g, ' ').replace('50p','50+ yards'))), h('input', { className: 'tl-input', type: 'number', step: 'any', value: (customExtended || window.App.TimeLeagueSeason.REFERENCE_EXTENDED_SCORING)[key] ?? 0, onChange: event => { const value = Number(event.target.value); if (Number.isFinite(value)) setCustomExtended({ ...(customExtended || window.App.TimeLeagueSeason.REFERENCE_EXTENDED_SCORING), [key]: value }); } }))))),
-                        h('p', { className: 'tl-hint' }, 'Positive values award points; negative values deduct points. Preset selection resets custom scoring. Custom rules apply to game results; archive card totals remain reference values.')),
+                            h('div', { className: 'tl-custom-grid' }, window.App.TimeLeagueSeason.EXTENDED_STAT_IDS.filter(key => !key.startsWith('idp_')).map(key => h('label', { key }, h('span', null, ({ fgm: 'Field goal made (total)', fgmiss: 'Field goal missed (total)', xpm: 'Extra point made', xpmiss: 'Extra point missed', sack: 'Defense sack', int: 'Defense interception', ff: 'Defense forced fumble', fr: 'Defense fumble recovery', def_td: 'Defense touchdown', def_st_td: 'Special teams touchdown', safe: 'Defense safety' }[key] || key.replace('fgmiss_', 'Field goal missed ').replace('fgm_', 'Field goal made ').replace('idp_', 'IDP ').replace('tkl_solo','solo tackle').replace('tkl_ast','assisted tackle').replace('tkl_loss','tackle for loss').replace('pass_def','pass defended').replace(/_/g, ' ').replace('50p','50+ yards'))), numberField('points-extended-' + key, (customExtended || window.App.TimeLeagueSeason.REFERENCE_EXTENDED_SCORING)[key] ?? 0, value => setCustomExtended({ ...(customExtended || window.App.TimeLeagueSeason.REFERENCE_EXTENDED_SCORING), [key]: value })))))),
+                        h('p', { className: 'tl-hint' }, 'Changing presets resets stat weights. Archive cards keep reference scoring.')),
                     h('div', { className: 'tl-toggle-grid' },
                         h('label', { className: 'tl-toggle' }, h('input', { type: 'checkbox', checked: eraAdjusted, onChange: (event) => setEraAdjusted(event.target.checked) }),
                             h('span', null, h('b', null, 'Era-adjusted scoring'), h('small', null, 'Normalize production across decades.'))),
@@ -475,7 +516,7 @@
                     waiversEnabled && h('div', { className: 'tl-waiver-options' },
                         h('button', { type: 'button', className: waiverMode === 'priority' ? 'selected' : '', onClick: () => setWaiverMode('priority') }, 'PRIORITY'),
                         h('button', { type: 'button', className: waiverMode === 'faab' ? 'selected' : '', onClick: () => setWaiverMode('faab') }, 'FAAB'),
-                        waiverMode === 'faab' && h('label', null, 'BUDGET $', h('input', { className: 'tl-input', type: 'number', min: 0, max: 1000, value: faabBudget, onChange: (event) => setFaabBudget(Math.max(0, Math.min(1000, Math.round(Number(event.target.value)) || 0))) }))))))),
+                        waiverMode === 'faab' && h('label', null, 'BUDGET $', numberField('faab', faabBudget, setFaabBudget, { min: 0, max: 1000 }))))))),
 
             createError && h('div', { role: 'alert', className: 'tl-feedrow caution tl-create-error' }, h('time', null, 'TRY AGAIN'), h('p', null, createError)),
             h('div', { className: 'tl-launch-bar', hidden: step !== 4 },
@@ -645,9 +686,9 @@
             ['settings', 'Settings', null, 'M4 7h4m4 0h8M4 17h9m4 0h3M8 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0'],
         ];
         return h('div', { ref: entry, className: 'tl-vault-lobby tl-entry', 'data-entry-view': view },
-            view === 'menu' && h('section', { className: 'tl-entry-menu', 'aria-label': 'Vault main menu' },
+            view === 'menu' && h('section', { ref: title, tabIndex: -1, className: 'tl-entry-menu', 'aria-label': 'Vault main menu' },
                 h(OpeningPlay, { index, onOpen, onCreate, guestResume, onlineIndex, onOpenOnline }),
-                h('nav', { ref: title, tabIndex: -1, className: 'tl-entry-options', 'aria-label': 'Choose how to play' }, options.map(([id, label, detail, icon]) =>
+                h('nav', { className: 'tl-entry-options', 'aria-label': 'Choose how to play' }, options.map(([id, label, detail, icon]) =>
                     h('button', { key: id, type: 'button', className: 'tl-entry-option' + (id === 'new' ? ' primary' : ''), onClick: id === 'new' ? openNew : () => setView(id) },
                         h('svg', { viewBox: '0 0 24 24', width: 23, height: 23, fill: 'none', stroke: 'currentColor', strokeWidth: 1.7,
                             strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d: icon })),
@@ -664,7 +705,7 @@
                 !savedCount && !guestResume && h('div', { className: 'tl-card tl-entry-empty' },
                     h('p', null, onlineIndexState === 'idle' ? 'Checking your friends leagues…' : 'No saved seasons in this browser yet.'),
                     h('button', { type: 'button', className: 'tl-btn primary', onClick: openNew }, 'Start new')),
-                onlineIndexState === 'signed-out' && h('p', { className: 'tl-hint' }, 'Solo seasons stay in this browser. ', h('a', { href: 'login.html?vault=1' }, 'Sign in'), ' to see your friends leagues.')),
+                onlineIndexState === 'signed-out' && h('a', { className: 'tl-resume-signin', href: 'login.html?vault=1' }, 'Sign in for friends leagues')),
             view === 'join' && h('section', { className: 'tl-entry-page', 'aria-label': 'Join a Vault league' },
                 h('p', { className: 'tl-hint' }, 'Guest passes are tied to the original seat.'),
                 h(JoinLeague, { onJoinInvite }, joinPanel)),

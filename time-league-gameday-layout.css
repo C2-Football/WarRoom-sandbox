@@ -145,6 +145,46 @@
 .tl-root.tl-play .tl-gameday-panel .tl-cast-options > summary::-webkit-details-marker,
 .tl-root.tl-play .tl-gameday-panel .tl-sc-leader summary::-webkit-details-marker { display:none; }
 
+/* The optional duel stays below the game and never moves playback controls. */
+.tl-root.tl-play .tl-gameday-panel .tl-duel-offer {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; padding:4px 0 6px;
+}
+.tl-root.tl-play .tl-gameday-panel .tl-duel-offer p {
+  margin:0; grid-column:1/-1; color:var(--cast-ink); font:550 15px/1.32 var(--cast-font);
+  overflow-wrap:anywhere; text-wrap:pretty;
+}
+.tl-root.tl-play .tl-gameday-panel .tl-duel-offer p strong { color:var(--cast-gold); font-weight:700; }
+.tl-root.tl-play .tl-gameday-panel .tl-duel-offer button {
+  display:flex; align-items:center; justify-content:center; gap:6px; padding:6px;
+  min-height:44px; min-width:0; background:#19332c; color:var(--cast-ink);
+  border:1px solid #456259; border-radius:11px; font:650 15px/1.25 var(--cast-font);
+  letter-spacing:0; text-transform:none; overflow-wrap:anywhere;
+}
+.tl-root.tl-play .tl-gameday-panel .tl-duel-offer button[aria-pressed="true"] {
+  color:var(--cast-mint); border-color:var(--cast-mint); background:#194237;
+}
+@media (hover:hover) {
+  .tl-root.tl-play .tl-gameday-panel .tl-duel-offer button:hover { border-color:var(--cast-mint); }
+}
+.tl-root.tl-play .tl-duel-score {
+  display:flex; align-items:baseline; justify-content:space-between; gap:4px 8px; flex-wrap:wrap;
+  background:linear-gradient(90deg,#81f5cb13,#f6d38a0c); padding:8px 10px; border-radius:9px;
+  font:650 15px/1.25 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color:#f4f8f3; font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+}
+.tl-root.tl-play .tl-duel-score strong { font-size:17px; letter-spacing:-.02em; white-space:nowrap; color:#bdccc4; }
+.tl-root.tl-play .tl-duel-score strong > span:first-child { color:#81f5cb; }
+.tl-root.tl-play .tl-duel-score strong > span:last-child { color:#f6d38a; }
+.tl-root.tl-play .tl-gameday-panel .tl-live-lineups .tl-live-lineup-row .tl-live-lineup-slot[data-duel] {
+  color:var(--cast-gold); background:#f6d38a17; box-shadow:inset 0 0 0 1px #f6d38a55;
+}
+@media (max-height:510px) {
+  .tl-root.tl-play .tl-gameday-panel .tl-duel-offer { padding-block:0; gap:5px; }
+  .tl-root.tl-play .tl-gameday-panel .tl-duel-offer p { font-size:14px; }
+  .tl-root.tl-play .tl-duel-score { padding:4px 8px; font-size:14px; }
+  .tl-root.tl-play .tl-duel-score strong { font-size:16px; }
+}
+
 /* A compact row by default, full stats available without leaving the score. */
 .tl-root.tl-play .tl-gameday-panel .tl-live-lineups {
   min-width:0; background:#10241f; border:1px solid var(--cast-line); border-radius:14px; margin:0; overflow:hidden;

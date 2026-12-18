@@ -222,6 +222,6 @@
 @container (max-width:355px) {
   .tl-root.tl-play .tl-home-show .tl-command-center .tl-standings-team .tl-helmet { display:none; }
   .tl-root.tl-play .tl-home-show .tl-command-center :is(.tl-standings-mobile-head,.tl-standings-mobile-row) {
-    grid-template-columns:16px minmax(0,1fr) 52px 62px; gap:4px;
+    grid-template-columns:16px minmax(0,1fr) 52px 68px; gap:5px;
   }
 }

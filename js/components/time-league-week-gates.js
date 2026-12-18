@@ -172,7 +172,7 @@
                             recoveryByTeam.has(team.teamId) && h('p', null, 'Roster changes are needed; moving the current players cannot fill every required slot.'),
                             (!onlineMeta || team.teamId === own) && h('button', { type: 'button', className: 'tl-btn', disabled: busy, onClick: () => repairLineup(team.teamId) }, recoveryByTeam.has(team.teamId) ? `Review ${team.name} roster` : `${stage.id === 'ready' ? 'Review' : 'Fix'} ${team.name} lineup`))),
                         h('p', null, hasUnfillable ? !recovery.available ? recovery.reason : host ? 'Use Reopen planning to review the recovery window. Settled history stays final.' : 'Ask the commissioner to reopen planning for these roster needs.' : stage.id === 'ready' ? host ? 'Reopen lineups so managers can make these changes.' : 'The commissioner must reopen lineups before managers can make changes.' : 'Each manager can repair their own team. A majority vote does not skip lineup validation.'))),
-                h('div', { className: 'tl-week-action-status', role: 'status' },
+                h('div', { className: complete && !authRequired && !saveError && !live ? 'tl-complete-announcement' : 'tl-week-action-status', role: 'status' },
                     !complete && !live && h('small', { 'aria-label': `Step ${STAGES.indexOf(baseStage) + 1} of 4` }, `${STAGES.indexOf(baseStage) + 1} of 4`),
                     h('strong', null, title), status && h('span', null, status)),
                 h('div', { className: 'tl-week-action-buttons' }, secondary, primary),

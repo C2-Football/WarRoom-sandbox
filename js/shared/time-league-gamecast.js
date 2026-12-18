@@ -206,6 +206,64 @@
             finals: Object.fromEntries(input.results.map(result => [result.teamId, toCents(result.total) / 100])) };
     }
 
+    // A duel is a local viewing choice, never a league action. Match the
+    // published pair, including the saved rather than reconstructed bracket.
+    const duelSlots = App.TimeLeagueRoster.ROSTER_SLOT_IDS.filter(slot => !['BN', 'IR', 'TAXI'].includes(slot));
+    function duelMatchup(league, teamId, week) {
+        if (!league.leagueId || league.publicSnapshotVersion || !Number.isInteger(week) || week < 1
+            || !App.TimeLeagueEngine || league.teams.filter(team => team.manager === 'human').length !== 1) return null;
+        const human = league.teams.find(team => team.teamId === teamId && team.manager === 'human');
+        if (!human) return null;
+        const pair = App.TimeLeagueEngine.weekParticipation(league, teamId, week).pair;
+        const rival = pair && league.teams.find(team => team.manager === 'ai' && pair.includes(team.teamId));
+        if (!rival) return null;
+        return { week, teamId, rivalId: rival.teamId, teamName: human.name, rivalName: rival.name,
+            persona: App.TimeLeagueStrategy?.profileFor(rival)?.id || rival.aiPersona || 'steward',
+            slots: duelSlots.filter(slot => Number.isInteger(league.settings.rosterSlots?.[slot]) && league.settings.rosterSlots[slot] > 0),
+            counts: league.settings.rosterSlots };
+    }
+
+    // CPU lineups can still change at kickoff. Offer shared *slots*, never
+    // promise a particular player, infer availability or prepare a CPU lineup.
+    function duelOptions(league, duel) {
+        if (!duel || league.phase !== 'season' || league.weekStage !== 'ready' || duel.week !== league.currentWeek
+            || league.finalizedWeeks.some(row => row.week === duel.week)) return [];
+        const clubs = [duel.teamId, duel.rivalId].map(id => league.teams.find(team => team.teamId === id));
+        return duel.slots.filter(slot => clubs.every(team => team?.roster?.filter(entry => entry.slot === slot).length === duel.counts[slot]));
+    }
+
+    // During playback the only scoring input is the sequence already shown.
+    // Even a replay starts at zero. The final uses the saved, era-adjusted
+    // starter points, including negative points and legitimate recorded zeroes.
+    function duelScore(duel, week, slot, landed, final) {
+        if (!duel || week?.week !== duel.week || !duel.slots.includes(slot)
+            || !week.matchups?.some(row => [row.home, row.away].includes(duel.teamId) && [row.home, row.away].includes(duel.rivalId))) return null;
+        const cents = [];
+        for (const teamId of [duel.teamId, duel.rivalId]) {
+            const starters = week.results?.find(result => result.teamId === teamId)?.starters?.filter(entry => entry.slot === slot) || [];
+            const ids = new Set(starters.map(entry => entry.entryId));
+            if (starters.length !== duel.counts[slot] || ids.size !== starters.length || starters.some(entry => !entry.entryId)) return { status: 'void' };
+            let value = 0;
+            if (final) {
+                for (const entry of starters) {
+                    if (!Number.isFinite(entry.points) || entry.availability === 'no-record' || entry.stats === null) return { status: 'void' };
+                    value += toCents(entry.points);
+                }
+            } else {
+                for (const event of landed || []) {
+                    if (event.teamId !== teamId || !ids.has(event.entryId)) continue;
+                    if (event.kind === 'availability' && event.status === 'no-record') return { status: 'void' };
+                    if (!Number.isFinite(event.points)) return { status: 'void' };
+                    value += toCents(event.points);
+                }
+            }
+            cents.push(value);
+        }
+        const [mine, theirs] = cents;
+        return { mine: mine / 100, theirs: theirs / 100,
+            status: !final ? 'live' : mine === theirs ? 'draw' : mine > theirs ? 'won' : 'lost' };
+    }
+
     function weekHeadlines(results, matchups, teamName) {
         const fmt = (value) => String(toCents(value) / 100);
         const headlines = [];
@@ -253,7 +311,7 @@
         return headlines.slice(0, 5);
     }
 
-    const api = { GAMECAST_END, QUARTER_LENGTH, quarterAt, nextQuarterEnd, clockLabel, addStats, describeStats, statLabel, buildGamecast, weekHeadlines };
+    const api = { GAMECAST_END, QUARTER_LENGTH, quarterAt, nextQuarterEnd, clockLabel, addStats, describeStats, statLabel, buildGamecast, weekHeadlines, duelMatchup, duelOptions, duelScore };
     App.TimeLeagueGamecast = api;
     /* global module */
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -164,6 +164,31 @@ const test = async (name, fn) => { await fn(); passed++; console.log('ok ' + nam
         button(tree, '← Menu').props.onClick(); tree = draw(); button(tree, 'Join league').props.onClick(); tree = draw(); assert(field(tree, 'Existing guest controls'));
         assert.deepEqual(opens, []); assert.deepEqual(deletes, []); assert.equal(before[0].currentWeek, 3);
     });
+    await test('partial budgets stay editable and cannot authorize a different amount', async () => {
+        const created = []; const draw = mount({ onCreate: input => created.push(input) });
+        let tree = start(draw);
+        for (let i = 0; i < 2; i++) { button(tree, 'Next →').props.onClick(); tree = draw(); }
+        button(tree, 'Auction').props.onClick(); tree = draw();
+        const budget = () => field(tree, 'Auction budget per team');
+        for (const raw of ['', '49', '50.5', '1001', '2', '27']) {
+            change(budget(), raw); tree = draw();
+            assert.equal(String(budget().props.value), raw);
+            button(tree, 'Next →').props.onClick(); tree = draw(); activeStep(tree, 2);
+            assert.equal(budget().props['aria-invalid'], true);
+        }
+        change(budget(), '275'); tree = draw();
+        assert.equal(budget().props.value, 275);
+        for (let i = 0; i < 2; i++) { button(tree, 'Next →').props.onClick(); tree = draw(); }
+        activeStep(tree, 4);
+        button(tree, 'Step 3: Draft').props.onClick(); tree = draw();
+        change(budget(), '1'); tree = draw();
+        button(tree, 'Step 5: Review').props.onClick(); tree = draw(); activeStep(tree, 2);
+        change(budget(), '275'); tree = draw();
+        button(tree, 'Step 5: Review').props.onClick(); tree = draw(); activeStep(tree, 4);
+        assert.equal(created.length, 0);
+        await button(tree, 'START SOLO DRAFT').props.onClick();
+        assert.equal(created[0].settings.draftAuctionBudget, 275);
+    });
     await test('wizard exposes one step, protects creation before Review and retains complete choices through Back', async () => {
         const created = []; const draw = mount({ onCreate: input => created.push(input) });
         let tree = start(draw); activeStep(tree, 0); assert(button(tree, 'Step 5: Review').props.disabled);
