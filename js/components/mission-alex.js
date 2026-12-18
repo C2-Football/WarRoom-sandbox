@@ -165,10 +165,18 @@
         const scoreBoard = live?.useScores?.({ league: props.currentLeague, week: live.currentWeek?.(props.currentLeague),
             enabled: !!(state.open && props.myRoster && !spectator && live.supported?.(props.currentLeague)) });
         propsRef.current = { ...props, scoreBoard };
-        const dialogRef = React.useRef(null);
+        const dialogRef = React.useRef(null), trigger = React.useRef(null);
+        const dismiss = () => {
+            // Native close restores focus before React removes the modal.
+            if (dialogRef.current?.open) dialogRef.current.close();
+            const previous = trigger.current;
+            chat.close();
+            if (previous?.isConnected && previous !== root.document?.body) previous.focus?.({ preventScroll: true });
+        };
         React.useEffect(() => {
             const open = event => {
                 const current = propsRef.current;
+                if (!chat.state.open) trigger.current = root.document?.activeElement;
                 const spectator = root.App?.Chopped?.spectator?.(current.currentLeague, current.myRoster);
                 chat.open(spectator ? { title: 'Chopped' } : event.detail || {});
             };
@@ -186,7 +194,7 @@
             suggestions && h('iframe', suggestions));
         const body = spectator ? h('div', { className: 'mc-alex' },
             h('h3', null, spectator.label),
-            h('button', { type:'button', onClick:() => { chat.close(); props.setActiveTab?.('central'); } }, spectator.action))
+            h('button', { type:'button', onClick:() => { dismiss(); props.setActiveTab?.('central'); } }, spectator.action))
             : h('div', { className: 'mc-alex', 'data-testid': 'mission-alex' },
             h('div', { className: 'mc-alex-context' }, h('span', null, props.currentLeague?.name || 'Your league'), h('button', { type: 'button', onClick: () => chat.clear(), disabled: !state.messages.length && !state.pending }, 'New chat')),
             !state.messages.length && !state.pending && h('div', { className: 'mc-alex-prompts' }, ['How am I doing overall?', 'What should I focus on this week?', 'Where is my roster weakest?'].map(prompt => h('button', { type: 'button', key: prompt, onClick: () => chat.setDraft(prompt) }, prompt))),
@@ -210,9 +218,14 @@
                 ? 'Ratings stay on this device for this league. Chat history lasts for this visit.'
                 : 'Ratings and chat history last for this visit.'),
                 h('button', { type: 'button', disabled: !state.feedback.length, onClick: () => chat.forget() }, 'Clear response preferences')));
-        const desktop = h('dialog', { className: 'mc-alex-dialog', ref: node => { dialogRef.current = node; if (node && !node.open) node.showModal?.(); }, 'aria-label': state.title, onCancel: event => { event.preventDefault(); chat.close(); }, onClick: event => { if (event.target === event.currentTarget) chat.close(); } },
-            h('header', null, h('h2', null, state.title), h('button', { type: 'button', 'aria-label': 'Close Alex', onClick: () => chat.close() }, '×')), body);
-        return root.WR?.Sheet ? h(root.WR.Sheet, { open: true, title: state.title, onClose: () => chat.close(), height: '92dvh', desktop }, body) : desktop;
+        const desktop = h('dialog', { className: 'mc-alex-dialog', ref: node => { dialogRef.current = node; if (node && !node.open) node.showModal?.(); }, 'aria-label': state.title, onCancel: event => { event.preventDefault(); dismiss(); },
+            onClick: event => {
+                if (event.target !== event.currentTarget) return;
+                const box = event.currentTarget.getBoundingClientRect();
+                if (event.clientX < box.left || event.clientX >= box.right || event.clientY < box.top || event.clientY >= box.bottom) dismiss();
+            } },
+            h('header', null, h('h2', null, state.title), h('button', { type: 'button', 'aria-label': 'Close Alex', onClick: dismiss }, '×')), body);
+        return root.WR?.Sheet ? h(root.WR.Sheet, { open: true, title: state.title, onClose: dismiss, height: '92dvh', desktop }, body) : desktop;
     }
     root.WR = root.WR || {};
     root.WR.MissionAlex = { scopeFor, cleanFeedback, readFeedback, buildContext, createConversation };
