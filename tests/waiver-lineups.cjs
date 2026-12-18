@@ -39,3 +39,21 @@ assert.equal(uncovered.before.unscored.join(''),'r');
 assert.equal(uncovered.after(null,{pid:'low',position:'WR',pts:-1}).total,-1);
 assert.equal(uncovered.after('r',{pid:'high',position:'RB',pts:6}).unscored.length,0);
 console.log('PASS',calls,'waiver substitutions match exact full weekly recomputation, including FLEX, IDP and multiple eligibility.');
+let trades=0;
+for(const slots of sets) for (let i=0;i<60;i++){
+    const roles=slots.includes('DB')?['DE','DL','DB','LB','S','CB']:['QB','RB','WR','TE','PK','K','DEF','D/ST'];
+    const make=(pid)=>({pid:String(pid),position:roles[integer(roles.length)],available:integer(11)!==1,
+        fantasy_positions:integer(3)?[]:[roles[integer(roles.length)]],pts:integer(10)?(integer(2512)-412)/100:0});
+    const active=Array.from({length:slots.length+7},(_,i)=>make(i+1)), extras=Array.from({length:9},(_,i)=>make(i+100));
+    const scenario=SS.swapTotals(active,slots);
+    for(let n=0;n<64;n++){
+        const drop=[...new Set(Array.from({length:integer(4)},()=>active[integer(active.length)].pid))];
+        const add=[...new Set(Array.from({length:integer(4)},()=>extras[integer(extras.length)]))];
+        const expected=SS.optimalLineupWeekly([...active.filter(p=>!drop.includes(p.pid)),...add],slots);
+        const actual=scenario(drop,add);
+        assert.equal(actual.total,expected.total);
+        assert.equal(actual.count,expected.starters.length);
+        trades++;
+    }
+}
+console.log('PASS',trades,'multi-player exchanges match complete weekly lineup reconstruction');

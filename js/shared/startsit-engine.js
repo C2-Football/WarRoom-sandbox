@@ -268,22 +268,9 @@
             slot.player = p;
             pool.delete(id);
         });
-        function place(p, seen) {
-            // Prefer a free slot so a higher-ranked QB stays at QB over superflex.
-            const free = ordered.find(slot => !slot.locked && !slot.player && eligiblePlayer(p, slot.allowed));
-            if (free) { free.player = p; return true; }
-            for (const slot of ordered) {
-                if (slot.locked || seen.has(slot) || !eligiblePlayer(p, slot.allowed)) continue;
-                seen.add(slot);
-                if (place(slot.player, seen)) {
-                    slot.player = p;
-                    return true;
-                }
-            }
-            return false;
-        }
+        const place = lineupPlacement(ordered);
         for (const p of [...pool.values()].sort((a,b) => b.pts - a.pts)) {
-            if (p.available !== false && !locks.has(String(p.pid))) place(p, new Set());
+            if (p.available !== false && !locks.has(String(p.pid))) place(p);
         }
         const starters = slots.filter(s => s.player).map(({slot, player: p}) =>
             ({ pid: p.pid, pos: normSlot(p.pos || p.position), slot, pts: p.pts }));
@@ -315,6 +302,57 @@
             startInstead: benched,   // [{pid,slot,pts,pos}]
             benchInstead: sitters,   // [pid]
             isOptimal: benched.length === 0,
+        };
+    }
+
+    // Both full reconstruction and batched comparisons use this same
+    // augmenting-path pass. A slot can only be visited once per starter.
+    function lineupPlacement(ordered, cache) {
+        let stamp=0;
+        function visit(player) {
+            let choices=cache?.get(player);
+            if (!choices) {
+                choices=ordered.filter(slot=>!slot.locked && eligiblePlayer(player,slot.allowed));
+                cache?.set(player,choices);
+            }
+            for (const slot of choices) {
+                if (!slot.player) { slot.player=player; return true; }
+            }
+            for (const slot of choices) {
+                if (slot.visited===stamp) continue;
+                slot.visited=stamp;
+                if (visit(slot.player)) { slot.player=player; return true; }
+            }
+            return false;
+        }
+        return player=>{ stamp++; return visit(player); };
+    }
+
+    // Price-neutral search across many combinations of the same assets.
+    // Input rows are immutable and already restricted to the active roster.
+    // Detailed results are reconstructed by optimalLineupWeekly.
+    function swapTotals(active,positions) {
+        const slots=positions.map(slotEligibility).filter(Boolean).map(allowed=>({allowed}));
+        const place=lineupPlacement([...slots].sort((a,b)=>a.allowed.length-b.allowed.length),new WeakMap());
+        const usable=p=>p && p.available!==false && Number.isFinite(p.pts);
+        const sorted=active.filter(usable).sort((a,b)=>b.pts-a.pts);
+        return function compare(outIds,addRows) {
+            const incoming=addRows.filter(usable).sort((a,b)=>b.pts-a.pts);
+            for (const slot of slots) slot.player=null;
+            let i=0,j=0,count=0;
+            // Merge ordered additions with the incumbent roster. At a tie
+            // preserve the incumbent order, just as the full solver does.
+            while ((i<sorted.length || j<incoming.length) && count<slots.length) {
+                let p;
+                if (i===sorted.length || (j<incoming.length && incoming[j].pts>sorted[i].pts)) p=incoming[j++];
+                else {
+                    p=sorted[i++];
+                    if (outIds.includes(String(p.pid))) continue;
+                }
+                if (place(p)) count++;
+            }
+            const total=slots.reduce((n,slot)=>n+(slot.player?.pts || 0),0);
+            return {count,total:Math.round(total*10)/10};
         };
     }
 
@@ -374,7 +412,7 @@
         normSlot, slotEligibility, eligiblePlayer, BENCH_SLOTS, perGameLine, blendLines,
         applyMatchup, applyVegas, applyWeather, scaleLine, availability, matchupGrade,
         projectPlayerWeek, scoreProjection,
-        optimalLineupWeekly, lineupDelta, lineupComparisons,
+        optimalLineupWeekly, lineupDelta, lineupComparisons, swapTotals,
     };
 
     App.StartSit = App.StartSit || StartSit;
