@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 global.window = globalThis; window.App = {};
-for (const name of ['roster', 'rules', 'draft-room', 'era-rules', 'season', 'helmet', 'engine', 'hidden-years', 'strategy', 'rivals', 'ai']) require(`../js/shared/time-league-${name}.js`);
+for (const name of ['roster', 'rules', 'draft-room', 'era-rules', 'season', 'helmet', 'engine', 'hidden-years', 'strategy', 'rivals', 'ai', 'actions']) require(`../js/shared/time-league-${name}.js`);
 const { TimeLeagueEngine: E, TimeLeagueAI: AI } = App;
 const stamp = '2026-10-27T12:00:00Z';
 const scoring = { passTd: 4, reception: .5, rushRecYd: .1, passingYd: .04, turnover: -2 };
@@ -62,6 +62,42 @@ test('invalid, missing, closed, human and deferred packages do not invent an acc
     noRead({ ...state, teams: state.teams.map(team => ({ ...team, manager: 'human' })) }, offer);
     noRead(state, offer, new Map());
     noRead(state, offer, new Map([...cards].map(([id, card]) => [id, { ...card, seasons: card.seasons.map(season => ({ ...season, points: null })) }])));
+});
+
+test('the public archive, rival reply and settlement all use the league scoring when the evidence is complete', () => {
+    const S = App.TimeLeagueSeason;
+    const { state, cards, offer } = fixture({ hidden: true, value: 160 });
+    const logs = [...cards.values()].flatMap(card => card.seasons.flatMap(row =>
+        Array.from({ length: row.games }, (_, i) => ({ identity: card.identity, season: row.season, week: i + 1,
+            stats: { ...S.emptyStatLine(), rushYd: card.identity === '0-rb' ? 15 : 100 } }))));
+    const data = { logIndex: S.buildGameLogIndex(logs) };
+    const entry = state.teams[0].roster[0];
+    const read = AI.tradeRead(state, entry, cards, data);
+    assert.equal(read.value, 1.5);
+    assert.equal(read.basis, 'League scoring');
+    assert.equal(read.value, App.TimeLeagueHiddenYears.read(state, entry, cards, data.logIndex).estimatedAverage);
+    const snapshot = JSON.stringify(state);
+    const before = AI.previewTrade(state, offer, cards);
+    const after = AI.previewTrade(state, offer, cards, data);
+    assert.equal(before.percent, 100, 'The original reference archive favors this offer');
+    assert.equal(after.percent, 0, 'The real league includes different production');
+    assert.equal(after.starterChange, -8.5);
+    assert(after.reply.includes('8.50'));
+    assert.equal(JSON.stringify(state), snapshot);
+    assert.equal(AI.aiRespondToTrades(E.proposeTrade(state, offer, stamp), cards, stamp, data).trades[0].status, 'rejected');
+    const pending = E.proposeTrade(state, offer, stamp);
+    const result = App.TimeLeagueActions.applyOnlineAction({ ...pending, weekStage: 'lineup' }, { type: 'ping-ai' },
+        { role: 'commissioner', seat_team_id: 't1' }, { cards, ...data }, stamp);
+    assert.equal(result.trades[0].status, 'rejected');
+    assert(result.trades[0].note.includes(after.reply));
+    const partial = AI.tradeRead(state, entry, cards, { logIndex: S.buildGameLogIndex(logs.slice(1)) });
+    assert.equal(partial.basis, 'Reference scoring');
+    assert.equal(partial.value, 10);
+    const current = { ...state, currentWeek: 2, finalizedWeeks: [{ week: 1, results: [], matchups: [],
+        playerProduction: [{ editionId: entry.editionId, points: -2, stats: { ...S.emptyStatLine(), fumblesLost: 1 } }] }] };
+    assert.equal(AI.tradeRead(current, entry, cards, data).value, -2, 'A negative game is still an observation');
+    assert.equal(AI.tradeRead(current, entry, cards, { ...data, throughWeek: 0 }).value, 1.5);
+    assert.equal(AI.counterOffer({ ...state, publicSnapshotVersion: 1 }, offer, cards, data), null);
 });
 
 test('hidden-year acceptance reads only known archive/observations, never the assigned edition or future deck', () => {

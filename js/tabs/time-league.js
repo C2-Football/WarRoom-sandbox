@@ -1372,7 +1372,7 @@
                 return false;
             }
             const stamp = new Date().toISOString();
-            if (!retryingLocalSave && previous?.phase === 'draft' && next.phase === 'season' && cards) next = window.App.TimeLeagueAI.aiGenerateTrades(next, cards, stamp);
+            if (!retryingLocalSave && previous?.phase === 'draft' && next.phase === 'season' && cards) next = window.App.TimeLeagueAI.aiGenerateTrades(next, cards, stamp, { logIndex, eraFactors });
             if (previous && (previous.weekStage !== next.weekStage || previous.phase !== next.phase)) next = { ...next, gateStartedAt: stamp, gateVotes: [] };
             const safe = Engine.normalizeTimeLeague(next);
             if (!safe) return false;
@@ -1428,7 +1428,7 @@
             leagueRef.current = safe;
             setLeague(safe);
             return true;
-        }, [persistLeague, acceptRow, cards, authRequired]);
+        }, [persistLeague, acceptRow, cards, authRequired, logIndex, eraFactors]);
 
         // Resume old saves at their current planning gate. This only adds an
         // offer to the inbox; accepting it remains the manager's decision.
@@ -1439,6 +1439,7 @@
                 || league.planningRecoveryWeek === league.currentWeek) return;
             const current = leagueRef.current;
             if (!current || pendingLocalSave.current || writeBusy.current) return;
+            if (!onlineRef.current && current.settings.gameDeckVersion === 1 && current.settings.hiddenYears && !logIndex && !logsMissing) return;
             const key = `${onlineMeta?.rowId || current.leagueId}:${current.currentWeek}:${current.weekStage}`;
             if (tradeRefreshKey.current === key) return;
             tradeRefreshKey.current = key;
@@ -1447,10 +1448,10 @@
                 // Only the authoritative server generates online offers.
                 handleUpdate(current, { type: 'refresh-trade-offers' }, { background: true, optional: true });
             } else {
-                const next = window.App.TimeLeagueAI.aiGenerateTrades(current, cards, new Date().toISOString(), { humanOnly: true });
+                const next = window.App.TimeLeagueAI.aiGenerateTrades(current, cards, new Date().toISOString(), { humanOnly: true, logIndex, eraFactors });
                 if (next !== current) handleUpdate(next);
             }
-        }, [league?.leagueId, league?.currentWeek, league?.weekStage, league?.seasonsRevealed, league?.planningRecoveryWeek, onlineMeta?.rowId, cards, saving, storageError, handleUpdate, authRequired]);
+        }, [league?.leagueId, league?.currentWeek, league?.weekStage, league?.seasonsRevealed, league?.planningRecoveryWeek, onlineMeta?.rowId, cards, saving, storageError, handleUpdate, authRequired, logIndex, eraFactors, logsMissing]);
 
         const loadLatestLocalSave = useCallback(() => {
             const stored = readLeague(leagueRef.current?.leagueId, localSnapshot);

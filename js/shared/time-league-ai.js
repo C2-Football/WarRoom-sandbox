@@ -88,9 +88,9 @@
         return card.peak;
     }
 
-    const observedRead = (state, cards, entry, logIndex) => {
-        const visible = entry.editionId ? entry : { identity: entry.identity, name: entry.name, position: entry.position, hiddenDecade: entry.hiddenDecade, editionId: `mystery:${entry.identity}` };
-        const read = App.TimeLeagueHiddenYears?.read(state, visible, cards, logIndex);
+    const observedRead = (state, cards, entry, logIndex, throughWeek, eraFactors) => {
+        const visible = entry.editionId || entry.entryId ? entry : { identity: entry.identity, name: entry.name, position: entry.position, hiddenDecade: entry.hiddenDecade, editionId: `mystery:${entry.identity}` };
+        const read = App.TimeLeagueHiddenYears?.read(state, visible, cards, logIndex, throughWeek, eraFactors);
         if (read) return read;
         // A missing helper cannot give an AI permission to inspect the draw.
         const seasons = App.TimeLeagueEraRules.filterSeasonsForEra(cards.get(entry.identity)?.seasons || [], state.settings.eraRules, entry.position);
@@ -117,14 +117,14 @@
     // Read one public scouting report per card for the entire round. For a
     // mystery player the reported average includes only completed Vault games
     // or the advertised years. An open edition uses the named year on the wire.
-    function scoutPool(state, cards) {
+    function scoutPool(state, cards, tradeData) {
         const cache = new Map();
         return entry => {
             const key = entry.entryId || 'wire:' + entry.identity;
             if (cache.has(key)) return cache.get(key);
             let average, spread = 0, trend = 0, prior = null, played = 0, volatility = 0;
             if (hidden(state)) {
-                const read = observedRead(state, cards, entry);
+                const read = tradeData ? tradeRead(state, entry, cards, tradeData).report : observedRead(state, cards, entry);
                 const history = (read.observed || []).filter(row => row.available && Number.isFinite(row.points)).map(row => row.points);
                 const archive = (read.candidates || []).map(row => row.average).filter(Number.isFinite);
                 average = read.estimatedAverage;
@@ -136,13 +136,15 @@
                     trend = (recent[recent.length - 1] - recent[0]) / recent.length;
                     volatility = Math.sqrt(history.reduce((sum, x) => sum + (x - average) ** 2, 0) / played);
                 }
+            } else if (tradeData) {
+                average = tradeRead(state, entry, cards, tradeData).average;
             } else {
                 const card = cards.get(entry.identity);
                 const year = entry.entryId ? entry.drawnSeason : App.TimeLeagueEngine.waiverSeason(state, card, state.currentWeek);
                 const season = card?.seasons.find(row => row.season === year);
                 if (Number.isFinite(season?.points)) average = season.points / Math.max(1, season.games || 16);
             }
-            const result = { average: Number.isFinite(average) ? Math.max(0, average) : null, spread, trend, prior, played, volatility };
+            const result = { average: Number.isFinite(average) ? tradeData ? average : Math.max(0, average) : null, spread, trend, prior, played, volatility };
             cache.set(key, result);
             return result;
         };
@@ -676,14 +678,15 @@
             const credit = Math.max(0, gain) * (.6 + persona.needWeight);
             const ready = complete && plan.legal && plan.filled >= before.filled && competing(state, from) && competing(state, to);
             const protectedDepth = cover < 0 && ((to.aiPersona === 'sentinel' && gain < 2) || (to.aiPersona === 'steward' && gain < 1));
-            const priced = [...outgoing, ...incoming].every(entry => scout(entry).average != null);
+            const priced = [...to.roster, ...incoming].every(entry => ['IR', 'TAXI'].includes(entry.slot) || scout(entry).average != null);
             const accept = ready && priced && gain >= 0 && !protectedDepth && offer + credit >= price * threshold;
-            const outgoingName = bestName(cards, outgoing, 'my starter', state);
+            const keyPlayer = [...outgoing].sort((a, b) => valueOf(b) - valueOf(a))[0];
+            const outgoingName = keyPlayer?.name || 'my starter';
             const amount = Math.abs(gain).toFixed(2);
             const explanation = !ready ? 'This deal needs two active, legal rosters.'
-                : !priced ? 'I need a public value for both sides.'
+                : !priced ? 'I need public values for the full lineup.'
                 : gain < 0 ? 'Moving ' + outgoingName + ' costs my starters ' + amount + ' pts/game.'
-                : protectedDepth ? 'I need ' + outgoingName + ' as cover at ' + outgoing.find(entry => entry.name === outgoingName)?.position + '.'
+                : protectedDepth ? 'I need ' + outgoingName + ' as cover at ' + keyPlayer.position + '.'
                 : !accept ? 'I need more back for ' + outgoingName + '.'
                 : gain > 0 ? 'My starters gain ' + amount + ' pts/game.'
                 : 'I keep my starting strength.';
@@ -694,9 +697,29 @@
         return { from, to, persona, strategy, incoming, outgoing, accept };
     }
 
+    // One public price per player for the builder, counter terms, proposal and
+    // final review. Hidden editions use the completed games or the advertised
+    // pool. The archive is re-scored only where complete source logs exist.
+    function tradeRead(state, entry, cards, data = {}) {
+        if (hidden(state)) {
+            const report = observedRead(state, cards, entry, data.logIndex, data.throughWeek, data.eraFactors);
+            const observed = report.estimateBasis === 'completed Vault games';
+            const bases = new Set((report.candidates || []).map(row => row.basis));
+            const basis = observed || (bases.size === 1 && bases.has('league scoring')) ? 'League scoring'
+                : bases.size > 1 ? 'Mixed scoring' : 'Reference scoring';
+            const value = Number.isFinite(report.estimatedAverage) ? report.estimatedAverage : null;
+            return { value, average: value, report, basis, evidence: observed ? 'Completed Vault games' : 'Candidate archive' };
+        }
+        const card = cards?.get(entry.identity);
+        const season = state.seasonsRevealed && card?.seasons?.find(row => row.season === entry.drawnSeason);
+        const value = state.seasonsRevealed ? season?.points : card?.peak;
+        return { value: Number.isFinite(value) ? value : null, basis: 'Reference scoring',
+            average: Number.isFinite(season?.points) ? season.points / Math.max(1, season.games || 16) : null };
+    }
+
     // Acceptance is deterministic in this game. A preview therefore reports
     // the current rule's 0/100 decision, never an invented midrange probability.
-    function previewTrade(state, offer, cards) {
+    function previewTrade(state, offer, cards, data = {}) {
         const unavailable = (label, reason) => ({ percent: null, label, reason });
         if (state.phase !== 'season' || !['claims', 'lineup'].includes(state.weekStage) || !state.seasonsRevealed) return unavailable('Desk closed', 'Review acceptance during trade planning.');
         if (!offer || (offer.status && offer.status !== 'pending')) return unavailable('Offer settled', 'This offer already has a saved outcome.');
@@ -712,16 +735,17 @@
             const card = cards?.get(entry.identity);
             if (!card?.seasons?.length) return false;
             if (hidden(state)) {
-                const read = observedRead(state, cards, entry);
-                bases.add(read.estimateBasis === 'completed Vault games' ? 'Completed Vault averages' : 'Reference archive averages');
-                return Number.isFinite(read.estimatedAverage);
+                const read = tradeRead(state, entry, cards, modern(state) ? data : {});
+                bases.add(read.evidence + ' · ' + read.basis);
+                return read.value != null;
             }
             bases.add(modern(state) ? 'Revealed season averages' : 'Reference season totals');
             return Number.isFinite(card.seasons.find(season => season.season === entry.drawnSeason)?.points);
         });
         if (!available) return unavailable('Archive unavailable', 'Every selected player needs an available public value.');
-        const read = aiTradeRead(state, offer, cards);
+        const read = aiTradeRead(state, offer, cards, modern(state) ? scoutPool(state, cards, data) : null);
         return { percent: read.accept ? 100 : 0, label: read.accept ? 'Would accept now' : 'Would decline now',
+            ...(read.explanation ? { reply: read.explanation, starterChange: read.gain } : {}),
             reason: read.explanation ? read.explanation + ' · ' + [...bases].join(' + ')
                 : [...bases].join(' + ') + ' · Roster fit and trade value' };
     }
@@ -729,14 +753,14 @@
     // A one-for-one counter is an editable quote, never a submitted offer.
     // Change just one player, preferring the owner's original target. Protect
     // both starting lineups and price the reply with the recipient's own rule.
-    function counterOffer(state, offer, cards) {
-        if (!modern(state) || state.weekStage !== 'claims' || offer?.giveEntryIds?.length !== 1
-            || offer.receiveEntryIds?.length !== 1 || previewTrade(state, offer, cards).percent !== 0) return null;
+    function counterOffer(state, offer, cards, data = {}) {
+        if (!modern(state) || state.publicSnapshotVersion === 1 || state.weekStage !== 'claims' || offer?.giveEntryIds?.length !== 1
+            || offer.receiveEntryIds?.length !== 1 || previewTrade(state, offer, cards, data).percent !== 0) return null;
         const from = state.teams.find(team => team.teamId === offer.fromTeamId);
         const to = state.teams.find(team => team.teamId === offer.toTeamId);
         if (from.manager !== 'human' || !competing(state, from) || !competing(state, to)) return null;
         cards = App.TimeLeagueEngine.cardsFor(state, cards);
-        const scout = scoutPool(state, cards);
+        const scout = scoutPool(state, cards, data);
         const valueOf = entry => scout(entry).average;
         const eligible = entry => !['IR', 'TAXI'].includes(entry.slot) && valueOf(entry) != null;
         const mine = from.roster.filter(eligible), theirs = to.roster.filter(eligible);
@@ -762,10 +786,10 @@
             || best(theirs.filter(entry => entry !== target).map(entry => consider(original, entry))) || null;
     }
 
-    function resolveAiTrade(state, trade, cards, createdAt) {
+    function resolveAiTrade(state, trade, cards, createdAt, data) {
         cards = App.TimeLeagueEngine.cardsFor(state, cards);
         if (trade.status !== 'pending') return state;
-        const read = aiTradeRead(state, trade, cards);
+        const read = aiTradeRead(state, trade, cards, modern(state) ? scoutPool(state, cards, data) : null);
         if (!read) return state;
         const { to, persona, strategy, incoming, outgoing, accept } = read;
         const inName = bestName(cards, incoming, "That package", state);
@@ -777,14 +801,14 @@
         return resolved === state ? state : pushActivity(resolved, "trade", `${to.name} — ${persona.label}: "${note}"`, createdAt);
     }
 
-    function aiRespondToTrades(state, cards, createdAt) {
+    function aiRespondToTrades(state, cards, createdAt, data = {}) {
         cards = App.TimeLeagueEngine.cardsFor(state, cards);
         return state.trades.reduce((next, trade) => {
             if (trade.status !== "pending" || trade.deferredUntilWeek > state.currentWeek) return next;
             const to = next.teams.find((team) => team.teamId === trade.toTeamId);
             if (!to || to.manager !== "ai") return next;
             const live = next.trades.find((item) => item.tradeId === trade.tradeId);
-            return live ? resolveAiTrade(next, live, cards, createdAt) : next;
+            return live ? resolveAiTrade(next, live, cards, createdAt, data) : next;
         }, state);
     }
 
@@ -879,9 +903,12 @@
             || !['claims', 'lineup'].includes(state.weekStage) || state.publicSnapshotVersion === 1) return state;
         cards = App.TimeLeagueEngine.cardsFor(state, cards);
         if (!cards?.size) return state;
-        const active = state.teams.filter(team => competing(state, team));
+        const publicReads = modern(state) ? scoutPool(state, cards, options) : null;
+        const active = state.teams.filter(team => competing(state, team) && (!publicReads || team.roster.every(entry =>
+            ['IR', 'TAXI'].includes(entry.slot) || publicReads(entry).average != null)));
         if (!active.some(team => team.manager === 'ai') || active.length < 2) return state;
-        const values = new Map(active.flatMap(team => team.roster).map(entry => [entry.entryId, tradeEntryAverage(cards, entry, state)]));
+        const values = new Map(active.flatMap(team => team.roster).map(entry => [entry.entryId,
+            publicReads ? publicReads(entry).average : tradeEntryAverage(cards, entry, state)]));
         const valueOf = entry => values.get(entry.entryId) || 0;
         const strategies = new Map(active.map(team => [team.teamId, strategyFor(state, team)]));
         const before = new Map(active.map(team => [team.teamId, tradeLineup(team.roster, state.settings, valueOf, strategies.get(team.teamId).depthWeight)]));
@@ -943,7 +970,7 @@
                 + `Both rosters can field a legal lineup. ${hidden(state) ? 'An estimate from observed games and possible years.' : 'Archive comparison, not a game forecast.'} `
                 + strategies.get(proposer.teamId).reason;
             const offer = { fromTeamId: proposer.teamId, toTeamId: partner.teamId, giveEntryIds: [give.entryId], receiveEntryIds: [receive.entryId], note };
-            if (partner.manager === 'ai' && !aiTradeRead(next, offer, cards)?.accept) continue;
+            if (partner.manager === 'ai' && !aiTradeRead(next, offer, cards, publicReads)?.accept) continue;
             const proposed = proposeTrade(next, offer, createdAt);
             if (proposed === next || proposed.trades.length !== next.trades.length + 1) continue;
             next = proposed;
@@ -965,7 +992,7 @@
 
     const api = {
         AI_PERSONAS, AI_DIFFICULTY_LABELS, entryValueFromCard, aiDraftChoice, aiAuctionStep, auctionTell, aiPrepareWeek, aiSubmitWaiverClaims,
-        aiRespondToTrades, aiGenerateTrades, strategyFor, adaptivePersona, previewTrade, counterOffer,
+        aiRespondToTrades, aiGenerateTrades, strategyFor, adaptivePersona, tradeRead, previewTrade, counterOffer,
     };
     App.TimeLeagueAI = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

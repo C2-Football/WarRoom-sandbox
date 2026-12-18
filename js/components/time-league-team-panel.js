@@ -1089,17 +1089,11 @@
         const responseOpen = league.phase === 'season' && league.weekStage === 'lineup';
         const lineupOpen = league.phase === 'season' && ['claims', 'lineup'].includes(league.weekStage);
         const counterparty = league.teams.find((t) => t.teamId === counterpartyId);
+        const tradeData = { logIndex, throughWeek, eraFactors };
+        const publicValues = new Map();
         const valueRead = entry => {
-            if (concealed) {
-                const read = window.App.TimeLeagueHiddenYears?.read(league, entry, cards, logIndex, throughWeek, eraFactors);
-                const observed = read?.estimateBasis === 'completed Vault games';
-                return { value: Number.isFinite(read?.estimatedAverage) ? read.estimatedAverage : null,
-                    evidence: observed ? 'Completed Vault games' : 'Candidate archive',
-                    basis: observed ? 'League scoring' : read?.candidates?.length ? read.candidates.every(row => row.basis === 'league scoring') ? 'League scoring' : read.candidates.every(row => row.basis === 'reference scoring') ? 'Reference scoring' : 'Mixed scoring' : 'Public archive' };
-            }
-            const card = cards.get(entry.identity);
-            const value = revealed ? card?.seasons?.find(row => row.season === entry.drawnSeason)?.points : card?.peak;
-            return { value: Number.isFinite(value) ? value : null, basis: 'Reference scoring' };
+            if (!publicValues.has(entry.entryId)) publicValues.set(entry.entryId, AI.tradeRead(league, entry, cards, tradeData));
+            return publicValues.get(entry.entryId);
         };
         const valueOf = entry => valueRead(entry).value;
         const points = value => Number.isFinite(value) ? fmt1(value) : '—';
@@ -1113,7 +1107,7 @@
         const grade = comparable ? fairnessGrade(giveValue, receiveValue) : null;
         const offer = { fromTeamId: team.teamId, toTeamId: counterpartyId, giveEntryIds: give, receiveEntryIds: receive };
         const acceptanceProblem = balanced ? Engine.tradeProblem(league, offer) : null;
-        const aiPreview = counterparty?.manager === 'ai' && balanced && typeof AI.previewTrade === 'function' ? AI.previewTrade(league, offer, cards) : null;
+        const aiPreview = counterparty?.manager === 'ai' && balanced && typeof AI.previewTrade === 'function' ? AI.previewTrade(league, offer, cards, tradeData) : null;
         const acceptancePercent = aiPreview && [0, 100].includes(aiPreview.percent) ? aiPreview.percent : null;
         const toggle = (ids, id) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
         const sortByValue = (roster) => [...roster].sort((l, r) => {
@@ -1145,7 +1139,7 @@
             tradeBusy.current = true; setSending(true); setMessage('');
             try {
                 const next = decision === 'delay' ? Engine.deferTrade(league, trade.tradeId)
-                    : decision === 'ping' ? AI.aiRespondToTrades(league, cards, nowIso())
+                    : decision === 'ping' ? AI.aiRespondToTrades(league, cards, nowIso(), tradeData)
                         : Engine.respondToTrade(league, trade.tradeId, decision === 'accept', '', nowIso());
                 if (next === league) { setMessage(decision === 'ping' ? 'The GM has not changed this offer. Its current status is still shown in the inbox.' : 'This offer could not be changed. Review its current ownership and status.'); return; }
                 const saved = await apply(next, decision === 'ping' ? { type: 'ping-ai' } : { type: 'respond-trade', tradeId: trade.tradeId, ...(decision === 'delay' ? { decision: 'delay' } : { accept: decision === 'accept' }) });

@@ -6,6 +6,7 @@
     function applyOnlineAction(state, action, member, data, stamp, options = {}) {
         const E = App.TimeLeagueEngine, AI = App.TimeLeagueAI;
         const cards = data.cards;
+        const tradeData = () => ({ logIndex: data.logIndex, eraFactors: data.eraFactors });
         const own = member.seat_team_id;
         const host = member.role === 'commissioner';
         const deny = (message) => { throw new Error(message); };
@@ -167,12 +168,12 @@
         case 'refresh-trade-offers':
             if (state.phase !== 'season' || !['claims', 'lineup'].includes(state.weekStage)) deny('Trade suggestions open during weekly planning.');
             if (!state.teams.some(team => team.teamId === own && team.manager === 'human')) deny('Only a league manager can refresh trade offers.');
-            next = state.planningRecoveryWeek === state.currentWeek ? state : AI.aiGenerateTrades(state, cards, stamp, { humanOnly: true });
+            next = state.planningRecoveryWeek === state.currentWeek ? state : AI.aiGenerateTrades(state, cards, stamp, { ...tradeData(), humanOnly: true });
             break;
         case 'ping-ai':
             if (state.weekStage !== 'lineup') deny('Final trade decisions open after waivers settle.');
             if (!state.trades.some(t => t.fromTeamId === own && t.status === 'pending' && state.teams.some(team => team.teamId === t.toTeamId && team.manager === 'ai'))) deny('No pending offer to an AI manager.');
-            next = AI.aiRespondToTrades(state, cards, stamp);
+            next = AI.aiRespondToTrades(state, cards, stamp, tradeData());
             break;
         case 'gate-settings':
             commissioner();
@@ -199,7 +200,7 @@
         case 'advance-week':
             commissioner();
             if (state.phase !== 'season' || state.weekStage !== 'postgame') deny('Review the current week first.');
-            next = AI.aiGenerateTrades({ ...state, weekStage: 'claims' }, cards, stamp);
+            next = AI.aiGenerateTrades({ ...state, weekStage: 'claims' }, cards, stamp, tradeData());
             break;
         case 'process-claims': {
             commissioner();
@@ -210,7 +211,7 @@
             const recovery = state.planningRecoveryWeek === state.currentWeek;
             const staged = recovery ? state : AI.aiSubmitWaiverClaims(state, cards, stamp);
             next = E.processWaivers(staged, cards, stamp);
-            next = AI.aiRespondToTrades({ ...(recovery ? next : AI.aiGenerateTrades(next, cards, stamp)), weekStage: 'lineup' }, cards, stamp);
+            next = AI.aiRespondToTrades({ ...(recovery ? next : AI.aiGenerateTrades(next, cards, stamp, tradeData())), weekStage: 'lineup' }, cards, stamp, tradeData());
             break;
         }
         case 'finalize-rosters': {
@@ -234,7 +235,7 @@
         default: deny('Unknown game action.');
         }
         if (next === state && !['auto-lineup', 'refresh-trade-offers'].includes(action.type)) deny('That move is no longer legal. Refresh and try again.');
-        if (state.phase === 'draft' && next.phase === 'season') next = AI.aiGenerateTrades(next, cards, stamp);
+        if (state.phase === 'draft' && next.phase === 'season') next = AI.aiGenerateTrades(next, cards, stamp, tradeData());
         if (next.weekStage !== state.weekStage || next.phase !== state.phase) next = { ...next, gateStartedAt: stamp, gateVotes: [] };
         const taken = E.draftedIdentities(next);
         next = { ...next, teams: next.teams.map(t => ({ ...t, queue: t.queue.filter(id => !taken.has(id)) })) };
