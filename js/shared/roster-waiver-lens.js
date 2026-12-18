@@ -135,6 +135,10 @@
         const basis=basisOf(args), week=number(args.week) || App.WeeklyProj?.currentWeek?.() || null;
         if (basis !== 'projected' && !App.RosterLensBasis) return result(args,'unavailable','The current-season average comparison service has not loaded.');
         if (basis !== 'projected') args.projectionsByPid=App.RosterLensBasis.adapt(args);
+        else if (App.RosterForecastScenario?.adapt && args.projectionsByPid) {
+            args.projectionsByPid = Object.fromEntries(Object.entries(args.projectionsByPid)
+                .map(([pid,p])=>[pid,App.RosterForecastScenario.adapt(p)]));
+        }
         if (!(week >= 1 && week <= 18)) return result(args,'unavailable','The current NFL week is unavailable.');
         const players=args.players || {}, owned=new Set(ids(args.roster));
         if (!Object.keys(players).length || [...owned].some(pid => !players[pid]?.position)) return result(args,'unavailable','Player and roster data are still loading.');
@@ -201,13 +205,15 @@
                 if (delta < 0) cautions.push((basis === 'projected' ? 'Lowers this week’s best lineup by ':'Lowers the lineup benchmark by ')+Math.abs(delta).toFixed(1)+' points.');
                 if (basis !== 'projected') cautions.push('Current-season averages describe past games and do not forecast next week.');
                 if (rosDelta < 0) cautions.push('Lowers projected ROS lineup points by '+Math.abs(rosDelta).toFixed(1)+'.');
+                if (fit.participationNotice) cautions.push(fit.participationNotice);
                 const price={bid:null,remaining,minimum:minBid,minimumSource,basis:'No winning bid is predicted.'};
                 candidates.push({id,pid,dropPid,selectedFor,anchorPlayerId:dropPid,player:p,drop:dropPid ? players[dropPid]:null,
                     incoming:[incoming],outgoing:outgoing ? [outgoing]:[],weekly,season,price,cautions,requiresLockCheck:true,
+                    participationNotice:fit.participationNotice,conditionalParticipation:fit.conditionalParticipation,conditionalPids:fit.conditionalPids,
                     weeklyChanges:fit.weeklyChanges,seasonChanges:fit.seasonChanges,weeks:fit.weeks,
                     dynasty:type === 'dynasty' && fit.benchGain != null ? {delta:fit.benchGain,before:fit.dropValue ?? 0,after:value} : null,
                     basis,averageWindow:windowOf(args),reason:partial && delta > 0 ? '+'+delta.toFixed(1)+' points across compared lineup slots.' : delta > 0 ? '+'+delta.toFixed(1)+(basis === 'average' ? (windowOf(args) === 'season' ? ' current-season average lineup points.' : ' last '+windowOf(args)+' games average lineup points.'):basis === 'idp-average' ? ' mixed-basis lineup points.':' projected lineup points this week.') : rosDelta > 0 ? '+'+rosDelta.toFixed(1)+' projected ROS lineup points.' : '+'+fit.benchGain+' dynasty roster value.',
-                    handoff:{pid,dropPid,position:pos,leagueId:idOf(args.league),week,basis,averageWindow:windowOf(args),source:'roster-waiver-lens',reason:'Compare '+incoming.name+(outgoing ? ' for '+outgoing.name : ' using an open roster spot')+'. '+(delta == null ? 'Lineup comparison unavailable.' : (partial ? 'Change across compared lineup slots ' : basis === 'projected' ? 'Week lineup gain ':'Average-basis lineup change ')+(delta>0?'+':'')+delta.toFixed(1)+'.')+(basis !== 'projected' ? ' Historical averages are not forecasts.':rosDelta == null ? ' ROS gain unavailable.' : ' ROS lineup gain '+(rosDelta>0?'+':'')+rosDelta.toFixed(1)+'.')+(type==='dynasty' && fit.benchGain!=null ? ' Dynasty roster value '+(fit.benchGain>0?'+':'')+fit.benchGain+'.' : '')}});
+                    handoff:{pid,dropPid,position:pos,leagueId:idOf(args.league),week,basis,averageWindow:windowOf(args),source:'roster-waiver-lens',reason:(fit.participationNotice ? fit.participationNotice+'. ' : '')+'Compare '+incoming.name+(outgoing ? ' for '+outgoing.name : ' using an open roster spot')+'. '+(delta == null ? 'Lineup comparison unavailable.' : (partial ? 'Change across compared lineup slots ' : basis === 'projected' ? 'Week lineup gain ':'Average-basis lineup change ')+(delta>0?'+':'')+delta.toFixed(1)+'.')+(basis !== 'projected' ? ' Historical averages are not forecasts.':rosDelta == null ? ' ROS gain unavailable.' : ' ROS lineup gain '+(rosDelta>0?'+':'')+rosDelta.toFixed(1)+'.')+(type==='dynasty' && fit.benchGain!=null ? ' Dynasty roster value '+(fit.benchGain>0?'+':'')+fit.benchGain+'.' : '')}});
             });
         });
         return result(args,candidates.length ? 'ready':'empty',candidates.length ? null:basis !== 'projected' ? 'No upgrade found with the available scores.' : 'No confirmed upgrade with the available forecasts.',{
@@ -277,11 +283,8 @@
             });
         }
         const evaluated=evaluate(args);
-        const participationNotice=App.RosterForecastScenario?.notice(args.projectionsByPid,args.players,args.roster);
-        const answer = { ...evaluated, participationNotice, candidates:evaluated.candidates.map(c => {
-            const notice=App.RosterForecastScenario?.notice(args.projectionsByPid,args.players,{players:[...ids(args.roster),...(Array.isArray(c.incoming) ? c.incoming:[c.incoming]).filter(Boolean).map(p => p.pid)]});
-            return {...c,conditionalParticipation:!!notice,cautions:[...(c.cautions || []),...(notice ? [notice]:[])]};
-        }) };
+        const warnings=[...new Set(evaluated.candidates.map(c=>c.participationNotice).filter(Boolean))];
+        const answer={...evaluated,participationNotice:warnings.length === 1 && evaluated.candidates.every(c=>c.conditionalParticipation) ? warnings[0] : null};
         if (typeof inspectInputs === 'function') inspectInputs(args);
         return answer;
     }

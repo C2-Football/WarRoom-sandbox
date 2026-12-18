@@ -55,3 +55,30 @@ assert.equal(first(run({current:18,omit:'wire'}),'week').season.delta,null);
 assert.equal(first(run({current:18,locked:'C'}),'week'),undefined);
 assert.equal(first(run({current:20,open:true,prices:{bench:0}}),'week').dropPid,null);
 console.log('PASS byes, held alternatives, championship week, signed tradeoffs, lock, missing data, open slot and dynasty scope.');
+
+const testRoster={roster_id:1,owner_id:'u',players:['starter','cover']};
+const settings={league_id:'L',season:2026,total_rosters:1,scoring_settings:{rec:1},settings:{type:0},roster_positions:['WR','BN']};
+for (const key of ['locked_players','protected_players','keepers','reserve','ir','taxi']) {
+    const source={...testRoster,[key]:['cover']},league={...settings,rosters:[source]};
+    assert.equal(window.App.RecommendationEligibility.check(league,testRoster).ok,false,key);
+    assert.equal(window.App.RecommendationEligibility.check(league,source).ok,true,key);
+    const request={pid:'wire',position:'WR',dropPid:'cover'};
+    const policy=window.App.WaiverDropPolicy;
+    assert(policy.dropRestriction('cover',testRoster,league),key);
+    assert.equal(policy.planFor(request,null,{},testRoster,league).dropPid,null,key);
+    assert.equal(policy.planFor({...request,dropSource:'edited'},null,{},testRoster,league).dropPid,'cover');
+}
+const team={...testRoster,players:[...testRoster.players,'prospect'],taxi:['prospect']};
+const data={roster:team,league:{...settings,rosters:[team]},rosters:[team],week:13,userId:'u',skin:{type:'redraft',phase:'in_season'},
+    players:Object.fromEntries(['starter','cover','prospect','wire'].map(key=>[key,{position:'WR',team:key,full_name:key}])),
+    projectionsByPid:{starter:{availabilityUnknown:true,available:false,conditionalPoints:{median:12},statLine:{median:{rec:12}}},cover:8,wire:17,prospect:40},
+    valuesByPid:{starter:2500,wire:1000,cover:100,prospect:2000}};
+data.players.starter.injury_status='Questionable';
+window.App.WeeklyProj.gameStatusFor=team=>team==='prospect'?'final':'upcoming';
+const offer=first(lens.evaluate(data),'week');
+assert.equal(offer.weekly.delta,5);
+assert.equal(offer.conditionalParticipation,true);
+assert.match(offer.handoff.reason,/If they play: starter/);
+assert.equal(data.projectionsByPid.starter.available,false);
+assert.equal(lens.targets({candidates:[offer]}).length,0);
+console.log('PASS roster snapshot drift, protected handoffs, taxi-only game locks and conditional forecasts.');

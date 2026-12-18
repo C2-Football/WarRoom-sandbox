@@ -4,6 +4,16 @@
     'use strict';
     // Shared preflight used by boards, roster lenses and Home. Unknown ownership
     // can never establish a free agent. This is read-only transaction planning.
+    const rosterLists = ['players','reserve','ir','taxi','keepers','locked_players','protected_players'];
+    const listKey = (r, field) => JSON.stringify([...(r?.[field] || [])].map(String).sort());
+    function sameMembership(left,right) {
+        if (!left || !right) return false;
+        if (left === right) return true;
+        return String(left.roster_id) === String(right.roster_id)
+            && (left.owner_id == null || right.owner_id == null || String(left.owner_id) === String(right.owner_id))
+            && rosterLists.every(field=>listKey(left,field) === listKey(right,field));
+    }
+    const liveRoster = (league, roster) => league?.rosters?.find?.(r=>String(r?.roster_id) === String(roster?.roster_id));
     function eligibility(league, roster, kind = 'waiver') {
         const spectator = root.App?.Chopped?.spectator?.(league, roster);
         if (spectator && kind !== 'ownership') return { ok:false, reason:spectator.label };
@@ -18,7 +28,7 @@
             || new Set(rosters.map(r => String(r.roster_id))).size !== rosters.length || rosters.some(r => !Array.isArray(r.players)))
             return { ok: false, reason: 'Complete league rosters and team count are required to verify ownership.' };
         const mine = rosters.find(r => String(r.roster_id) === String(roster?.roster_id));
-        if (!mine || JSON.stringify([...(mine.players || [])].map(String).sort()) !== JSON.stringify([...(roster?.players || [])].map(String).sort()))
+        if (!sameMembership(mine, roster))
             return { ok: false, reason: 'Your roster snapshot does not match the league. Refresh league data.' };
         const owners = {}, copies = Math.max(1, Number(settings.player_copies) || 1);
         rosters.forEach(r => new Set([...(r.players || []), ...(r.reserve || []), ...(r.ir || []), ...(r.taxi || [])].map(String)).forEach(pid => owners[pid] = (owners[pid] || 0) + 1));
@@ -58,6 +68,7 @@
     }
     function taggedReplacement(position, roster, league, players) {
         if (!position || !Array.isArray(roster?.players) || !league?.roster_positions?.length) return null;
+        if (league.rosters?.length && !sameMembership(liveRoster(league,roster),roster)) return null;
         const reserve = new Set([...(roster.reserve || []), ...(roster.ir || []), ...(roster.taxi || [])].map(String));
         const active = [...new Set(roster.players.map(String))].filter(id => !reserve.has(id));
         const capacity = league.roster_positions.filter(slot => !['IR','TAXI','RES','RESERVE'].includes(slot)).length;
@@ -77,8 +88,11 @@
         if (!pid) return '';
         const contains = list => [...(list || [])].some(id => String(id) === String(pid));
         if (root._playerTags?.[pid] === 'untouchable' || contains(root.WR?.GmMode?.effects?.(league?.league_id || league?.id)?.untouchable)) return 'Drop marked Untouchable';
-        if (contains(roster?.locked_players) || contains(league?.locked_players) || contains(roster?.keepers) || contains(roster?.protected_players) || contains(league?.protected_players)) return 'Drop locked or protected';
-        if (contains(roster?.reserve) || contains(roster?.taxi) || contains(roster?.ir)) return 'Reserve release cannot open an active spot';
+        const live = liveRoster(league,roster);
+        if (contains(league?.locked_players) || contains(league?.protected_players)
+            || [live,roster].some(r=>contains(r?.locked_players) || contains(r?.keepers) || contains(r?.protected_players))) return 'Drop locked or protected';
+        if ([live,roster].some(r=>contains(r?.reserve) || contains(r?.taxi) || contains(r?.ir))) return 'Reserve release cannot open an active spot';
+        if (league?.rosters?.length && !sameMembership(live,roster)) return 'Roster changed. Refresh league data';
         return '';
     }
     function planFor(request, saved, players, roster, league) {
@@ -148,6 +162,7 @@
             if (!scores) return null;
             let delta = 0, countLoss = false;
             const changes = [];
+            const starters = details ? new Set() : null;
             const incoming = { ...add, available:true };
             for (let i=0; i<weeks.length; i++) {
                 const frame = frames[i], before = frame.before;
@@ -156,13 +171,17 @@
                 const change = after.total - before.total;
                 countLoss ||= after.count < before.count;
                 delta += change;
+                if (details) {
+                    for (const id of before.pids) starters.add(id);
+                    for (const id of after.pids) starters.add(id);
+                }
                 if (details && (Math.abs(change) > .00001 || after.count !== before.count || after.pids.includes(add.pid))) {
                     changes.push({week:weeks[i], before:+before.total.toFixed(2), after:+after.total.toFixed(2),
                         delta:+change.toFixed(2), starters:after.count,
                         entered:after.pids.filter(id=>!before.pids.includes(id)), left:before.pids.filter(id=>!after.pids.includes(id))});
                 }
             }
-            return {delta:+delta.toFixed(2), countLoss, changes, incoming:+scores.reduce((sum,n)=>sum+(n ?? 0),0).toFixed(2)};
+            return {delta:+delta.toFixed(2), countLoss, changes, starters, incoming:+scores.reduce((sum,n)=>sum+(n ?? 0),0).toFixed(2)};
         };
         return {complete:true,total:+total.toFixed(2),weeks,compare};
     }
@@ -228,7 +247,7 @@
         // An NFL backup can be the fantasy owner's only depth. Preserve both
         // playable coverage and the active roster's actual QB depth.
         const qbDepth = qbSlots ? Math.min(qbSlots + 1, active.filter(p => p.pos === 'QB').length) : 0;
-        const weeklyLocked = owned.some(p => ['live','locked','final'].includes(root.App?.WeeklyProj?.gameStatusFor?.(players?.[p.pid]?.team, week)));
+        const weeklyLocked = active.some(p => ['live','locked','final'].includes(root.App?.WeeklyProj?.gameStatusFor?.(players?.[p.pid]?.team, week)));
         const partialWeekly = options.allowPartialWeekly && usable.some(p => p.projection == null);
         const weeklyBook = SS?.lineupComparisons?.(usable.map(p=>({...p,pts:p.projection})),slots,partialWeekly);
         const beforeWeekly = weeklyBook?.before || lineup(usable, 'projection', partialWeekly);
@@ -369,9 +388,15 @@
             if (best.availabilityNote) notes.push(best.availabilityNote);
             if (!options.locksVerified) notes.push('Check player locks before submitting');
             const { drop, ...terms } = best;
-            const changes = best.rosGain != null && calendar?.compare?.(drop,add,true)?.changes;
+            const dated = best.rosGain != null ? calendar?.compare?.(drop,add,true) : null;
+            const compared = new Set([...(dated?.starters || []),...(best.weeklyGain == null ? [] : beforeWeekly.pids),...(best.weeklyChanges?.entered || [])]);
+            const conditionalPids = [...compared].filter(pid=>options.conditionalPids?.has(pid));
+            const participants = conditionalPids.map(pid=>players?.[pid]?.full_name || pid);
+            const participationNotice = participants.length ? 'If they play: ' + participants.join(', ') : null;
+            if (participationNotice) notes.push(participationNotice);
             return { ...hold, ...terms, gain, metric, horizon, weeks:calendar?.weeks || null,
-                seasonChanges:changes || null, score:benchOnly ? 1 : fills ? 4 : 3,
+                participationNotice, conditionalPids, conditionalParticipation:!!participationNotice,
+                seasonChanges:dated?.changes || null, score:benchOnly ? 1 : fills ? 4 : 3,
                 short: benchOnly ? 'Dynasty stash' : fills ? 'Coverage' : longTerm ? 'Dynasty upgrade' : 'Starter upgrade',
                 need:fills ? {pos,urgency:'deficit'} : null, color:'var(--good)', label:notes.join(' · ') };
         }
@@ -380,7 +405,7 @@
     root.App = root.App || {};
     root.App.buildFaRosterRead = buildFaRosterRead;
     root.App.WaiverDropPolicy = WaiverDropPolicy;
-    root.App.RecommendationEligibility = { check: eligibility };
+    root.App.RecommendationEligibility = { check: eligibility, sameMembership };
     // A healthy-production scenario is evidence, but never an availability probability.
     // Keep the canonical forecast intact; acquisition previews label this assumption.
     root.App.RosterForecastScenario = {

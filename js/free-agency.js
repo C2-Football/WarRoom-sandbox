@@ -1574,7 +1574,7 @@
             const suggestion = target ? faabSuggest(target.dhq, target.pos || normPos(target.p.position), target.p.age) : null;
             return <section className="fa-acquisition-plan mc-claim-editor" style={{ marginBottom: 12, padding: 14, border: '1px solid var(--acc-line2, rgba(212,175,55,.35))', borderRadius: 10, background: 'var(--acc-fill1, rgba(212,175,55,.04))' }}>
                 <div className="mc-claim-editor-head" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}><strong style={{ color: 'var(--gold)' }}>{target ? 'Waiver plan · ' + name : 'Improve ' + (acquisitionContext.position || 'your team')}{acquisitionContext.week ? ' · Week ' + acquisitionContext.week : ''}</strong><button type="button" onClick={() => { window.WR.acquisitionContext = null; setAcquisitionContext(null); setPlannedBid(''); setMissionNotice(''); setFaFilter(''); }}>{_faPhone ? 'Back to plans' : 'Close editor'}</button></div>
-                {!conflict && acquisitionContext.reason && <p style={{ margin: '8px 0', color: 'var(--silver)', fontSize: '.82rem' }}>{acquisitionContext.reason}</p>}
+                {!conflict && !protectedDrop && acquisitionContext.reason && <p style={{ margin: '8px 0', color: 'var(--silver)', fontSize: '.82rem' }}>{acquisitionContext.reason}</p>}
                 {acquisitionContext.pid && !target && <p role="status" style={{ color: 'var(--warn)', fontSize: '.8rem' }}>{name || 'This target'} is not in the current available-player pool. Choose an available player from Market.</p>}
                 {_faPhone && !target && <button type="button" onClick={() => setFaSection('market')}>Choose player from Market</button>}
                 {(!_faPhone || target) && <div className="mc-claim-editor-fields" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 }}>
@@ -1657,7 +1657,7 @@
                 if (!chopped && streamHorizon !== 'season' && !currentOnly) values.push(['Rest of season',fit.rosGain]);
                 return values;
             };
-            const planReason = row => ['+' + row.gain + ' ' + row.basis, ...cost(row)
+            const planReason = row => [...(row.fit.participationNotice ? [row.fit.participationNotice] : []),'+' + row.gain + ' ' + row.basis, ...cost(row)
                 .map(([period,value])=>period+' '+(value == null ? 'unknown' : signed(value)+' pts'))].join(' · ');
             const boardRows = rows.slice(0, 3);
             const leadWithTopPick = _faPhone || standardLeague;
@@ -1673,7 +1673,8 @@
                 const plans = (row ? [row] : boardRows).map(pick => ({
                     pid:pick.pid, name:playerName(pick.p), position:pick.pos || pick.p.position,
                     gain:pick.gain, gainUnit:pick.basis, weeklyGain:pick.fit.weeklyGain ?? null, rosGain:pick.fit.rosGain ?? null,
-                    partialWeekly:pick.fit.partialWeekly, weeklyChanges:pick.fit.weeklyChanges, seasonChanges:pick.fit.seasonChanges, weeks:pick.fit.weeks,
+                    partialWeekly:pick.fit.partialWeekly, participationNotice:pick.fit.participationNotice, conditionalPids:pick.fit.conditionalPids,
+                    weeklyChanges:pick.fit.weeklyChanges, seasonChanges:pick.fit.seasonChanges, weeks:pick.fit.weeks,
                     beforeWeekly:pick.fit.beforeWeekly, afterWeekly:pick.fit.afterWeekly, beforeRos:pick.fit.beforeRos, afterRos:pick.fit.afterRos,
                     dropValue:pick.fit.dropValue, candidateValue:pick.fit.candidateValue, dynastyGain:pick.fit.benchGain ?? null,
                     dropPid:pick.fit.dropPid || null, dropName:pick.fit.dropName || null,
@@ -1706,7 +1707,7 @@
                 const weeks = fit.seasonChanges || [];
                 const changed = fit.weeklyChanges;
                 const names = ids => ids?.map(pid=>playersData?.[pid] ? playerName(playersData[pid]) : pid).join(', ');
-                const status = fit.availabilityNote || risk;
+                const status = [fit.availabilityNote || risk, fit.participationNotice].filter(Boolean).join(' · ');
                 const projectedWeeks = fit.weeks?.length;
                 return <article key={row.pid} className="mc-waiver-pick"><div className="mc-waiver-pick-head"><span className="mc-pick-rank">{index + 1}</span><button type="button" onClick={() => openFaPlayer(row.pid)}><strong>{playerName(row.p)}</strong><small>{row.pos} · {row.p.team || 'FA'} · {byeRead(row.p)}</small></button><div className="mc-waiver-gain"><b>+{row.gain.toLocaleString(undefined, { maximumFractionDigits: row.gain < .1 ? 2 : 1 })}</b><small><span className="mc-waiver-basis-full">{row.basis}</span><span className="mc-waiver-basis-short" aria-hidden="true">{compactBasis}</span></small></div></div>
                         <div className="mc-waiver-pick-details">
