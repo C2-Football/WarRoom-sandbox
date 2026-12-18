@@ -1563,12 +1563,11 @@
                         else setAcquisitionContext({ ...acquisitionContext, ...saved });
                         setClaimPlanRevision(n => n + 1);
                     }
-                    setMissionNotice(saved ? 'Plan saved on this device. Submit it on your league platform.' : 'Could not save the plan on this device. Your edits remain open.');
+                    setMissionNotice(saved ? 'Plan saved.' : 'Could not save the plan on this device. Your edits remain open.');
                 }}>{window.WR?.WaiverPlans?.get(currentLeague, target.pid) ? 'Update claim plan' : 'Save claim plan'}</button>}
                 {missionNotice && <p role="status">{missionNotice}</p>}
                 {target && hasFAAB && isPro && _faPhone && <details className="mc-claim-bid-evidence"><summary>League bid history</summary><FaabCommandCard league={currentLeague} myRoster={myRoster} playersData={playersData} targets={[{ pid: target.pid, name, pos: target.pos || normPos(target.p.position), dhq: target.dhq, valueRange: suggestion }]} /></details>}
                 {target && window.WR?.PlayerNotebook?.NotebookEditor && (_faPhone ? <details className="mc-claim-player-notes"><summary>Player notes</summary>{React.createElement(window.WR.PlayerNotebook.NotebookEditor, { pid: target.pid, leagueId: acquisitionLeagueId, leagueName: currentLeague.name || 'This league', compact: true })}</details> : React.createElement(window.WR.PlayerNotebook.NotebookEditor, { pid: target.pid, leagueId: acquisitionLeagueId, leagueName: currentLeague.name || 'This league', compact: true }))}
-                {!_faPhone && <small data-mobile-caption style={{ display: 'block', marginTop: 8, color: 'var(--text-muted)' }}>Planning only. Submit any claim and roster change on your league platform.</small>}
             </section>;
         }
 
@@ -1650,9 +1649,20 @@
                     possibleDrop:pick.fit.dropPid ? { pid:pick.fit.dropPid, name:pick.fit.dropName, position:playersData?.[pick.fit.dropPid]?.position || null } : null,
                     injury:pick.p.injury_status || null, projectionEvidence:pick.fit.projectionEvidence || null,
                 }));
-                const context = { ...waiverSnapshot, horizon: streamHorizon, preferences: activeVotes,
-                    candidates:plans, selectedPlan:row ? plans[0] : null };
-                window.dispatchEvent(new CustomEvent('wr:ask-open', { detail: { title: row ? 'Waiver plan · ' + playerName(row.p) : 'Your waiver outlook', kind: 'waiver-plan', prompt: 'Help me decide whether to make this waiver move. Use only this supplied league evidence. Discuss the supplied drop only. Never name a different release. For kickers and defenses use an open spot or the same position. Discuss risk. Incorporate my saved up/down preferences without changing the measured gains. Do not invent playoff or title odds, a winning bid, or player news. ' + JSON.stringify(context) } }));
+                const evidence = {
+                    leagueId: acquisitionLeagueId, season: currentLeague?.season, rosterId: myRoster?.roster_id,
+                    week: waiverSnapshot.week ?? marketWeek, horizon: streamHorizon,
+                    budget: waiverSnapshot.budget, evidence: waiverSnapshot.evidence,
+                    rosterPlayerIds: waiverSnapshot.rosterPlayerIds, lineupBefore: waiverSnapshot.lineupBefore?.weekly,
+                    preferences: Object.fromEntries(plans.map(pick => [streamHorizon + ':' + pick.pid, activeVotes[streamHorizon + ':' + pick.pid]]).filter(pair => pair[1])),
+                    candidates: plans, selectedPlan: row ? plans[0] : null,
+                };
+                const when = streamHorizon === 'week' ? 'this week' : streamHorizon === 'season' ? 'for the rest of the season' : 'for the long term';
+                const move = row && (row.fit.dropName ? `replace ${row.fit.dropName} with ${playerName(row.p)}` : `add ${playerName(row.p)}`);
+                window.dispatchEvent(new CustomEvent('wr:ask-open', { detail: {
+                    kind:'waiver-plan', title:'Waivers', evidence,
+                    prompt: row ? `Should I ${move} ${when}, or hold?` : `Which waiver move, if any, makes sense ${when}?`,
+                } }));
             };
             const renderPick = (row, index) => {
                     const evidence = waiverBidEvidence(bidHistory?.leagueId === acquisitionLeagueId ? bidHistory.txns : [], currentLeague, myRoster, playersData, row.pos);
@@ -1742,7 +1752,7 @@
                     else if (window.App.WaiverDropPolicy.dropRestriction(plan.dropPid, myRoster, currentLeague)) review.push(window.App.WaiverDropPolicy.dropRestriction(plan.dropPid, myRoster, currentLeague));
                     else if (plan.dropPid && window.App.WaiverDropPolicy.replacementConflict(playersData[plan.pid]?.position || plan.position, playersData[plan.dropPid])) review.push('Review cross-position drop');
                     if (hasFAAB && balance != null && plan.bid != null && plan.bid > balance) review.push('Bid exceeds $' + balance + ' remaining');
-                    return <article key={plan.id} className="mc-claim-row"><header><span className="mc-claim-priority">{index + 1}</span><div><strong>Add {name}</strong><small>{plan.dropPid ? 'Drop ' + playerName(playersData[plan.dropPid] || {}, plan.dropPid) : 'No drop selected'}</small></div><b>{hasFAAB ? plan.bid == null ? 'Bid unset' : '$' + plan.bid : 'Priority ' + (index + 1)}</b></header>{!available && <p className="mc-risk">Target no longer available. Review or remove this plan.</p>}{review.length > 0 && <p className="mc-risk" role="alert">Review: {review.join(' · ')}.</p>}<div className="mc-claim-actions"><button type="button" onClick={() => edit(plan)}>Edit plan</button><details className="mc-claim-manage"><summary>Order &amp; remove</summary><div><button type="button" aria-label={'Move ' + name + ' up'} disabled={index === 0} onClick={() => changeOrder(plan, -1)}>↑</button><button type="button" aria-label={'Move ' + name + ' down'} disabled={index === claimPlans.length - 1} onClick={() => changeOrder(plan, 1)}>↓</button><button type="button" onClick={() => remove(plan)}>Remove</button></div></details></div></article>;
+                    return <article key={plan.id} className="mc-claim-row"><header><span className="mc-claim-priority">{index + 1}</span><div><strong>Add {name}</strong><small>{plan.dropPid ? 'Drop ' + playerName(playersData[plan.dropPid] || {}, plan.dropPid) : 'No drop selected'}</small></div><b>{hasFAAB ? plan.bid == null ? 'Bid unset' : '$' + plan.bid : 'Priority ' + (index + 1)}</b></header>{!available && <p className="mc-risk">Target no longer available. Review or remove this plan.</p>}{review.length > 0 && <p className="mc-risk" role="alert">{review.join(' · ')}.</p>}<div className="mc-claim-actions"><button type="button" onClick={() => edit(plan)}>Edit plan</button><details className="mc-claim-manage"><summary>Order &amp; remove</summary><div><button type="button" aria-label={'Move ' + name + ' up'} disabled={index === 0} onClick={() => changeOrder(plan, -1)}>↑</button><button type="button" aria-label={'Move ' + name + ' down'} disabled={index === claimPlans.length - 1} onClick={() => changeOrder(plan, 1)}>↓</button><button type="button" onClick={() => remove(plan)}>Remove</button></div></details></div></article>;
                 }) : !acquisitionContext && <div className="mc-claim-empty"><strong>No claim plans</strong><button type="button" onClick={() => setFaSection('market')}>Browse available players →</button></div>}</div>}
             </section>;
         }

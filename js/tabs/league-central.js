@@ -409,7 +409,7 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
     const ask = () => {
         const topics = [showLineup && 'lineup', showPerformance && 'finished-player performance', showLeagueOutlook && 'league outlook', cup && 'Cup outlook'].filter(Boolean);
         const evidence = {
-            leagueId: currentLeague?.league_id || currentLeague?.id, week, requestedTopics: topics,
+            leagueId: currentLeague?.league_id || currentLeague?.id, season: currentLeague?.season, rosterId: myRoster?.roster_id, week, requestedTopics: topics,
             ...(showLineup ? { rosterKnown: decision.known, automaticLineup: decision.automatic, starterChecks: actionableFlags,
                 unverifiedStarterChecks: decision.flags.filter(flag => !actionableFlags.includes(flag)), lockedStarterChecks: decision.lockedFlags,
                 nextKickoff: nextGame ? { home: nextGame.home, away: nextGame.away, kickoff: nextGame.kickoff, startersInGame: nextStarters, scope: decision.nextStarterGame ? 'your starters' : 'NFL' } : null, scheduleStatus: current.status } : {}),
@@ -420,10 +420,10 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
         };
         window.dispatchEvent(new CustomEvent('wr:mission-alex-open', { detail: {
             title: started ? 'Your week so far' : 'Your next move',
-            prompt: (started ? 'Summarize my week so far. ' : 'Help me prioritize my next move in this league. ')
-                + 'Discuss only the requested topics and competitions with supplied evidence. '
+            kind: 'league-outlook', evidence,
+            prompt: !topics.length ? '' : started ? 'How is my week going?' : 'What should I do next in this league?',
+            guidance: 'Discuss only the requested topics and competitions with supplied evidence. '
                 + (topics.length ? '' : 'My proactive topics are off; ask what I want help with. ')
-                + 'Current league evidence: ' + JSON.stringify(evidence)
                 + (showPlayoffs ? '. Playoff percentages are season-model estimates conditional on a win or loss, not live win probabilities.' : '')
                 + (cup ? ' Cup forecasts are hypothetical, not finalized results.' : '')
                 + ' Listed injury statuses may be stale. Do not recommend replacing players whose games are live, locked, final, or unverified. Confirm current player availability and league lock rules before suggesting a change. Do not invent a waiver deadline, projections, or odds; no move has been submitted.',

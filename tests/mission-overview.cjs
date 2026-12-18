@@ -1,4 +1,8 @@
 'use strict';
+function askContext(detail) {
+    assert(!detail.prompt.includes('{') && detail.prompt.length < 120, 'Only the human question enters the composer');
+    return detail.guidance + JSON.stringify(detail.evidence);
+}
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm'), Babel = require('@babel/standalone');
 const { test } = require('node:test');
 const source = fs.readFileSync('js/tabs/league-central.js', 'utf8');
@@ -53,8 +57,8 @@ test('overview prioritizes the next kickoff involving your starters while retain
     h.render(); h.hooks[0]={key:'l1|2026|6',status:'ready',games:[earlier,personal],now:Date.parse('2026-10-07T12:00:00Z')};
     let tree=h.render(); assert.match(text(tree),/Your next kickoff/); assert.match(text(tree),/1 starter/);
     button(tree,'Ask Alex').props.onClick();
-    assert.match(h.events[0].detail.prompt, /"kickoff":"2026-10-08T20:00:00Z"/);
-    assert.match(h.events[0].detail.prompt, /"scope":"your starters"/);
+    assert.match(askContext(h.events[0].detail), /"kickoff":"2026-10-08T20:00:00Z"/);
+    assert.match(askContext(h.events[0].detail), /"scope":"your starters"/);
     h.hooks[0]={...h.hooks[0],games:[earlier]}; tree=h.render();
     assert.match(text(tree),/Next NFL kickoff/); assert.doesNotMatch(text(tree),/Your next kickoff/);
     assert.equal(h.read({roster:{starters:['unknown']},games:[{state:'pre',kickoff:personal.kickoff}]}).startersInNext,0,'Missing NFL teams never count as participating starters');
@@ -76,7 +80,7 @@ test('unavailable starters stop being replacement advice once their game starts'
     h.hooks[0]={key:'l1|2026|6',status:'ready',games:[{...upcoming,completed:true}],now:Date.parse('2026-10-09T12:00:00Z')};
     const tree=h.render(); assert.doesNotMatch(text(tree),/Replace Listed Out|Check availability for Listed Out/);
     button(tree,'Ask Alex').props.onClick();
-    assert.match(h.events[0].detail.prompt,/lockedStarterChecks/); assert.match(h.events[0].detail.prompt,/Do not recommend replacing players/);
+    assert.match(askContext(h.events[0].detail),/lockedStarterChecks/); assert.match(askContext(h.events[0].detail),/Do not recommend replacing players/);
 });
 
 test('questionable is a monitoring flag and automatic lineup leagues get a clear roster action',()=>{
@@ -94,7 +98,7 @@ test('overview names one primary lineup move and keeps waivers and Alex within r
     assert.equal(text(walk(primary).find(n=>n.type==='p')),'Bye this week.','Decision evidence stays beside the action');
     button(tree,'Game Day →').props.onClick(); button(tree,'Explore waivers').props.onClick(); button(tree,'Ask Alex').props.onClick();
     assert.equal(h.events[0],'lineup'); assert.equal(h.events[1],'fa'); assert.equal(h.events[2].type,'wr:mission-alex-open');
-    assert.match(h.events[2].detail.prompt,/"week":6/); assert.match(h.events[2].detail.prompt,/"kind":"bye"/); assert.match(h.events[2].detail.prompt,/no move has been submitted/);
+    assert.match(askContext(h.events[2].detail),/"week":6/); assert.match(askContext(h.events[2].detail),/"kind":"bye"/); assert.match(askContext(h.events[2].detail),/no move has been submitted/);
     assert.equal(walk(tree).some(n=>n.type==='details'),false);
 });
 
@@ -123,7 +127,7 @@ test('loading or unavailable kickoff data never surfaces stale replacement advic
     h.hooks[0]={key:'l1|2026|6',status:'unavailable',games:[],now:Date.now()};
     assert.doesNotMatch(text(h.render()),/Listed Out|listed unavailable|Replace/);
     button(h.render(),'Ask Alex').props.onClick();
-    assert.match(h.events[0].detail.prompt,/"starterChecks":\[\]/); assert.match(h.events[0].detail.prompt,/unverifiedStarterChecks/);
+    assert.match(askContext(h.events[0].detail),/"starterChecks":\[\]/); assert.match(askContext(h.events[0].detail),/unverifiedStarterChecks/);
 });
 
 test('missing lineup and schedule data never claim lineup readiness or an invented deadline',()=>{
@@ -231,8 +235,8 @@ test('Alex flags finished-game deviations and streaks for the manager’s curren
     assert(walk(standouts).some(n => n.props?.['aria-label'] === 'Cold Runner, bench'), 'Bench players remain identified accessibly');
     assert.doesNotMatch(text(standouts), /Did Not Play|Still Playing|Opponent Standout|Former Player/);
     button(tree, 'Ask Alex').props.onClick();
-    assert.match(h.events[0].detail.prompt, /"finishedPlayerForm":.*"pid":"hot"/);
-    assert.doesNotMatch(h.events[0].detail.prompt, /"pid":"(?:opponent|dropped)"/);
+    assert.match(askContext(h.events[0].detail), /"finishedPlayerForm":.*"pid":"hot"/);
+    assert.doesNotMatch(askContext(h.events[0].detail), /"pid":"(?:opponent|dropped)"/);
     // In the sports overview the final scores belong to the matchup card.
     const target = {};
     h.props.finishedPlayersTarget = target;
@@ -275,7 +279,7 @@ test('live Alex panel renders the personal matchup, win/loss playoff impact and 
     assert.match(text(tree),/50% entering the week · 72% with a win · projected · 31% with a loss/);
     assert.doesNotMatch(text(tree),/projected result points toward/);
     assert.doesNotMatch(text(tree),/Replace|Explore waivers|Your Cup outlook/);
-    button(tree,'Ask Alex').props.onClick();assert.match(h.events[0].detail.prompt,/"playoff":\{"current":50/);
+    button(tree,'Ask Alex').props.onClick();assert.match(askContext(h.events[0].detail),/"playoff":\{"current":50/);
     h.props.leagueSkin={type:'chopped',features:{showPlayoffOdds:false}};
     assert.doesNotMatch(text(h.render()),/Playoff outlook|% with a win/);
     h.props.leagueSkin=null;h.props.scoreBoard.status='stale';
@@ -304,7 +308,7 @@ test('Cup discovery errors and explicit no-Cup leagues stay silent',async()=>{
         assert.doesNotMatch(text(h.render()),/Cup outlook|League Cup/);
         assert.equal(h.hooks[3].cup,null,'Discovery never invents a Cup');
         button(h.render(),'Ask Alex').props.onClick();
-        assert.doesNotMatch(h.events.at(-1).detail.prompt,/Cup outlook|Cup forecasts/,'Alex is not asked to discuss an unconfirmed Cup');
+        assert.doesNotMatch(askContext(h.events.at(-1).detail),/Cup outlook|Cup forecasts/,'Alex is not asked to discuss an unconfirmed Cup');
         cleanup();
     }
 });
@@ -319,9 +323,9 @@ test('a confirmed personal Cup still renders and reaches Ask Alex',async()=>{
     h.render();h.hooks[0]={key:'l1|2026|6',status:'ready',games:[{home:'KC',away:'LV',completed:true}],now:Date.now()};
     h.render();const cleanup=h.effects[3]();await new Promise(setImmediate);
     const tree=h.render();assert.match(text(tree),/Our Cup/);
-    button(tree,'Ask Alex').props.onClick();assert.match(h.events.at(-1).detail.prompt,/Cup outlook/);
-    assert.match(h.events.at(-1).detail.prompt,/"cup":\{"title":"Our Cup"/);
-    assert.match(h.events.at(-1).detail.prompt,/Cup forecasts are hypothetical/);
+    button(tree,'Ask Alex').props.onClick();assert.match(askContext(h.events.at(-1).detail),/Cup outlook/);
+    assert.match(askContext(h.events.at(-1).detail),/"cup":\{"title":"Our Cup"/);
+    assert.match(askContext(h.events.at(-1).detail),/Cup forecasts are hypothetical/);
     cleanup();
 });
 
@@ -359,7 +363,7 @@ test('malformed Cup participants cannot crash a mounted overview before engine v
         assert.doesNotThrow(()=>h.render());
         assert.doesNotMatch(text(h.render()),/Cup outlook|League Cup/);
         button(h.render(),'Ask Alex').props.onClick();
-        assert.doesNotMatch(h.events.at(-1).detail.prompt,/Cup outlook|Cup forecasts/);
+        assert.doesNotMatch(askContext(h.events.at(-1).detail),/Cup outlook|Cup forecasts/);
     }
 });
 
@@ -407,10 +411,10 @@ test('global Alex topics filter live content and Ask Alex evidence together',()=
     disabled=new Set(['performance','leagueOutlook']);tree=h.render();
     assert.doesNotMatch(text(tree),/Healthy Starter|Playoff outlook|League outlook/);
     button(tree,'Ask Alex').props.onClick();
-    assert.doesNotMatch(h.events.at(-1).detail.prompt,/finishedPlayerForm|finished-player performance|"matchup"|"playoff"|"survival"|league outlook/);
+    assert.doesNotMatch(askContext(h.events.at(-1).detail),/finishedPlayerForm|finished-player performance|"matchup"|"playoff"|"survival"|league outlook/);
     h.props.leagueSkin={type:'chopped'};h.window.App.Chopped={survivalInsight:()=>({title:'Chop danger',detail:'Risky',message:'Caption'})};
     tree=h.render();assert.doesNotMatch(text(tree),/Chop danger/);
-    button(tree,'Ask Alex').props.onClick();assert.doesNotMatch(h.events.at(-1).detail.prompt,/Chop danger|"survival"/);
+    button(tree,'Ask Alex').props.onClick();assert.doesNotMatch(askContext(h.events.at(-1).detail),/Chop danger|"survival"/);
 });
 
 test('global lineup and waiver topics remove pregame advice and its prompt evidence',()=>{
@@ -418,7 +422,7 @@ test('global lineup and waiver topics remove pregame advice and its prompt evide
     h.render();h.hooks[0]={key:'l1|2026|6',status:'ready',games:[{home:'KC',away:'NYJ',state:'pre',kickoff:'2099-10-08T20:00:00Z'}],now:Date.now()};
     const tree=h.render();assert.doesNotMatch(text(tree),/Replace|Game Day|kickoff|Explore waivers/);
     button(tree,'Ask Alex').props.onClick();
-    assert.doesNotMatch(h.events.at(-1).detail.prompt,/"lineup"|starterChecks|nextKickoff|rosterKnown/);
+    assert.doesNotMatch(askContext(h.events.at(-1).detail),/"lineup"|starterChecks|nextKickoff|rosterKnown/);
 });
 
 test('Alex Settings opens the shared settings route and saved preferences trigger updates',()=>{
@@ -429,7 +433,7 @@ test('Alex Settings opens the shared settings route and saved preferences trigge
     assert.equal(h.hooks[4],before+1);
     assert.doesNotMatch(text(h.render()),/Game Day|Explore waivers/);
     button(h.render(),'Ask Alex').props.onClick();
-    assert.match(h.events.at(-1).detail.prompt,/My proactive topics are off/);
+    assert.match(askContext(h.events.at(-1).detail),/My proactive topics are off/);
     cleanup();assert.equal(unsubscribed,true);
 });
 

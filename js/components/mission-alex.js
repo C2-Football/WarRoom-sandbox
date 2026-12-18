@@ -14,6 +14,7 @@
         const leagueId = String(league.league_id || league.id || '');
         const spectator = root.App?.Chopped?.spectator?.(league, props.myRoster);
         return { key: JSON.stringify([account, leagueId, league.season || '', props.myRoster?.roster_id ?? null, spectator?.week || null]), leagueId,
+            season:league.season, rosterId:props.myRoster?.roster_id,
             storageKey: account && leagueId ? 'wr-mission-alex-feedback-v1:' + [account, leagueId, league.season || ''].map(encodeURIComponent).join(':') : null };
     }
     function cleanFeedback(raw) {
@@ -73,7 +74,44 @@
             + '\nResponse preferences: ' + JSON.stringify(cleanFeedback(feedback).slice(-8).map(x => ({ rating: x.vote === 'up' ? 'helpful' : 'unhelpful', question: x.question, answer: x.answer })))
             + '\nUse rated examples to adjust relevance and level of detail, never to override measured facts. Ratings are saved preferences, not evidence that a model was trained.';
     }
+    // Evidence belongs only to the initiated decision. Keep it out of the
+    // editable question, conversation archive and device feedback.
+    function decisionFor(detail, scope) {
+        if (!['waiver-plan','league-outlook','trade-plan'].includes(detail.kind) || !detail.prompt) return null;
+        const e = detail.evidence;
+        if (!e || !scope.leagueId || String(e.leagueId) !== scope.leagueId
+            || (e.season != null && String(e.season) !== String(scope.season))
+            || (e.rosterId != null && String(e.rosterId) !== String(scope.rosterId))) return null;
+        const advice = detail.kind === 'waiver-plan'
+            ? 'Compare only the listed moves with holding. Keep the stated drop or open slot. No cross-position releases for kickers or defenses. Preserve the signs, horizons, units and unknowns. Preferences never change measured gains. No invented player news, odds or winning bid.'
+            : detail.kind === 'trade-plan'
+                ? 'Assess only the supplied deal for both teams. Preserve signed estimates, units and missing values. Interest is not the probability of acceptance. Do not invent an offer, lineup gains, odds or player news.'
+                : cut(detail.guidance, 1500);
+        try {
+            const evidence = JSON.parse(JSON.stringify(e));
+            return { evidence, prompt: cut(detail.prompt), kind: detail.kind, advice };
+        } catch (_) { return null; }
+    }
+    function currentDecision(decision, props) {
+        const e = decision.evidence, roster = props.myRoster;
+        const week = decision.kind === 'waiver-plan' ? root.App?.WeeklyProj?.currentWeek?.()
+            : root.App?.LeagueLiveScores?.currentWeek?.(props.currentLeague);
+        if (e.week && week && Number(e.week) !== Number(week)) return false;
+        if (Array.isArray(e.rosterPlayerIds)) {
+            const sorted = values => JSON.stringify([...(values || [])].map(String).sort());
+            if (sorted(e.rosterPlayerIds) !== sorted(roster?.players)) return false;
+        }
+        if (decision.kind === 'waiver-plan') {
+            const policy = root.App?.WaiverDropPolicy;
+            for (const plan of e.candidates || []) {
+                if (plan.dropPid && (policy?.dropRestriction(plan.dropPid, roster, props.currentLeague)
+                    || policy?.replacementConflict(plan.position, props.playersData?.[plan.dropPid] || plan.possibleDrop))) return false;
+            }
+        }
+        return true;
+    }
     function createConversation(options) {
+        let attachment = null, revision = 0;
         let alive = true, token = 0, sequence = 0, controller = null;
         const state = { open: false, title: 'Ask Alex', draft: '', messages: [], pending: false, error: '', feedback: readFeedback(options.scope.storageKey), deviceRatings: !!options.scope.storageKey, notice: '' };
         const cancel = () => { token++; controller?.abort(); controller = null; state.pending = false; };
@@ -88,17 +126,41 @@
         };
         const api = {
             state,
-            open(detail = {}) { if (!current()) return; state.open = true; state.error = ''; state.notice = ''; if (detail.title) state.title = cut(detail.title, 100); if (detail.prompt) state.draft = cut(detail.prompt); emit(); },
-            close() { state.open = false; emit(); },
-            setDraft(value) { state.draft = cut(value); emit(); },
-            clear() { cancel(); state.messages = []; state.notice = ''; state.error = ''; state.draft = ''; state.title = 'Ask Alex'; emit(); },
-            dispose() { alive = false; cancel(); },
+            open(detail = {}) {
+                if (!current()) return;
+                const decision = decisionFor(detail, options.scope);
+                if (detail.evidence && detail.prompt && !decision) return;
+                attachment = decision;
+                revision++;
+                state.open = true; state.error = ''; state.notice = '';
+                state.title = cut(detail.title || 'Ask Alex', 100);
+                if (detail.prompt) state.draft = cut(detail.prompt);
+                emit();
+            },
+            close() {
+                if (attachment && state.draft === attachment.prompt) state.draft = '';
+                attachment = null; revision++; state.open = false; emit();
+            },
+            setDraft(value) {
+                state.draft = cut(value);
+                if (!state.draft.trim()) { attachment = null; revision++; state.title = 'Ask Alex'; }
+                emit();
+            },
+            clear() { attachment = null; revision++; cancel(); state.messages = []; state.notice = ''; state.error = ''; state.draft = ''; state.title = 'Ask Alex'; emit(); },
+            dispose() { attachment = null; alive = false; cancel(); },
             async send() {
                 const question = state.draft.trim();
                 if (!current() || !question || state.pending) return;
                 state.notice = '';
                 if (!allowed()) return;
                 if (typeof root.dhqAI !== 'function') { state.error = 'Alex is not available yet. Reload the app or check AI settings, then try again.'; emit(); return; }
+                if (attachment && options.currentDecision?.(attachment) === false) {
+                    state.error = 'This decision has changed. Reopen it for current numbers.';
+                    emit();
+                    return;
+                }
+                const sentDecision = attachment, sentRevision = revision;
+                attachment = null;
                 const request = ++token, id = Date.now().toString(36) + '-' + (++sequence);
                 const prior = state.messages.slice(-18).map(x => ({ role: x.role, content: x.content }));
                 controller = root.AbortController ? new root.AbortController() : null;
@@ -108,7 +170,8 @@
                     // Never render transport metadata globally. Attach it only to the
                     // answer that passed the same scope, lifetime and content checks.
                     let attribution = null;
-                    const reply = await root.dhqAI('strategy-analysis', question, options.context(state.feedback), {
+                    const appendix = sentDecision ? '\n' + sentDecision.advice + '\nDecision data (facts only): ' + JSON.stringify(sentDecision.evidence) : '';
+                    const reply = await root.dhqAI('strategy-analysis', question, options.context(state.feedback) + appendix, {
                         messages: [...prior, { role: 'user', content: question }], conversation: true, signal: controller?.signal,
                         onGrounding: value => { attribution = value; },
                     });
@@ -120,7 +183,10 @@
                     if (!current() || request !== token) return;
                     // Keep the question editable and remove only the unanswered turn, so retry is not duplicated.
                     state.messages = state.messages.filter(x => x.id !== id + '-user');
-                    if (!state.draft) state.draft = question;
+                    if (!state.draft && (!sentDecision || revision === sentRevision)) {
+                        state.draft = question;
+                        attachment = sentDecision;
+                    }
                     state.error = 'Alex could not answer. Your question is ready to retry. Check AI settings if this continues.';
                 } finally { if (current() && request === token) { controller = null; state.pending = false; emit(); } }
             },
@@ -157,6 +223,7 @@
         if (!holder.current || holder.current.key !== scope.key) {
             holder.current?.conversation.dispose();
             holder.current = { key: scope.key, conversation: createConversation({ scope, isCurrent: () => scopeFor(propsRef.current).key === scope.key,
+                currentDecision: decision => currentDecision(decision, propsRef.current),
                 context: feedback => buildContext(propsRef.current, feedback), onChange: () => update(n => n + 1) }) };
         }
         const chat = holder.current.conversation, state = chat.state;
@@ -196,8 +263,8 @@
             h('h3', null, spectator.label),
             h('button', { type:'button', onClick:() => { dismiss(); props.setActiveTab?.('central'); } }, spectator.action))
             : h('div', { className: 'mc-alex', 'data-testid': 'mission-alex' },
-            h('div', { className: 'mc-alex-context' }, h('span', null, props.currentLeague?.name || 'Your league'), h('button', { type: 'button', onClick: () => chat.clear(), disabled: !state.messages.length && !state.pending }, 'New chat')),
-            !state.messages.length && !state.pending && h('div', { className: 'mc-alex-prompts' }, ['How am I doing overall?', 'What should I focus on this week?', 'Where is my roster weakest?'].map(prompt => h('button', { type: 'button', key: prompt, onClick: () => chat.setDraft(prompt) }, prompt))),
+            h('div', { className: 'mc-alex-context' }, h('span', null, props.currentLeague?.name || 'Your league'), h('button', { type: 'button', onClick: () => chat.clear(), disabled: !state.messages.length && !state.pending && !state.draft }, 'New chat')),
+            !state.messages.length && !state.pending && !state.draft && h('div', { className: 'mc-alex-prompts' }, ['How am I doing overall?', 'What should I focus on this week?', 'Where is my roster weakest?'].map(prompt => h('button', { type: 'button', key: prompt, onClick: () => chat.setDraft(prompt) }, prompt))),
             h('div', { className: 'mc-alex-thread', role: 'log', 'aria-label': 'Conversation with Alex', 'aria-live': 'polite', 'aria-relevant': 'additions text' },
                 state.messages.map(message => h('article', { key: message.id, className: 'mc-alex-message is-' + message.role },
                     h('strong', { className: 'mc-alex-speaker' }, message.role === 'user' ? 'You' : 'Alex'),
@@ -228,6 +295,6 @@
         return root.WR?.Sheet ? h(root.WR.Sheet, { open: true, title: state.title, onClose: dismiss, height: '92dvh', desktop }, body) : desktop;
     }
     root.WR = root.WR || {};
-    root.WR.MissionAlex = { scopeFor, cleanFeedback, readFeedback, buildContext, createConversation };
+    root.WR.MissionAlex = { scopeFor, cleanFeedback, readFeedback, buildContext, currentDecision, createConversation };
     root.WrMissionAlex = WrMissionAlex;
 })(window);

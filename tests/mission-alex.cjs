@@ -14,7 +14,7 @@ function harness(overrides = {}) {
         addEventListener: (type, fn) => events.set(type, fn), removeEventListener: (type, fn) => { if (events.get(type) === fn) events.delete(type); }, ...overrides };
     vm.runInNewContext(source, { window: root, console });
     const api = root.WR.MissionAlex;
-    function conversation() { const scope = api.scopeFor(props); return api.createConversation({ scope, isCurrent: () => api.scopeFor(props).key === scope.key, context: feedback => api.buildContext(props, feedback), onChange() {} }); }
+    function conversation() { const scope = api.scopeFor(props); return api.createConversation({ scope, isCurrent: () => api.scopeFor(props).key === scope.key, currentDecision: decision=>api.currentDecision(decision,props), context: feedback => api.buildContext(props, feedback), onChange() {} }); }
     return { root, api, stored, calls, events, conversation, props: () => props, setProps: p => { props = { ...props, ...p }; }, setAccount: id => { account = id; } };
 }
 
@@ -313,4 +313,54 @@ test('weekly starter evidence is scoped to a visible conversation and never fall
     const alternate = context({ status: 'unsupported' }, { ...h.props().currentLeague, _mfl: true });
     assert.equal(alternate.roster.find(player => player.id === 'a').rosterStatus, 'starter');
     assert.deepEqual(h.props().myRoster.starters, ['a']);
+});
+test('a scoped waiver question attaches evidence to one turn only and keeps it out of the transcript, feedback and retries after dismissal', async () => {
+    const h = harness(), chat = h.conversation();
+    const payload = { kind:'waiver-plan', title:'Waivers', prompt:'Should I add Cooper this week?', evidence:{
+        leagueId:'league-a', season:2026, selectedPlan:{ pid:'cooper', dropPid:'kicker2', weeklyGain:6, rosGain:-8 }
+    }};
+    chat.open({...payload,evidence:{...payload.evidence,leagueId:'league-b'}});
+    chat.open({...payload,evidence:{...payload.evidence,season:2027}});
+    assert.equal(chat.state.open,false);
+    chat.open(payload);
+    assert.equal(chat.state.draft,payload.prompt);
+    chat.setDraft(payload.prompt + ' I have $9 left.');
+    payload.evidence.selectedPlan.dropPid = 'old-qb';
+    await chat.send();
+    const [,question,context,meta] = h.calls[0];
+    assert.equal(question,payload.prompt+' I have $9 left.');
+    assert.match(context,/"dropPid":"kicker2"/); assert.match(context,/"rosGain":-8/);
+    assert.doesNotMatch(JSON.stringify(meta.messages), /selectedPlan|kicker2/);
+    chat.vote(chat.state.messages.at(-1).id,'up');
+    assert.doesNotMatch(JSON.stringify(chat.state),/selectedPlan|kicker2/);
+    chat.setDraft('And my bench?'); await chat.send();
+    assert.doesNotMatch(h.calls[1][2], /selectedPlan|kicker2/);
+    chat.open(payload); chat.close(); chat.open();
+    assert.equal(chat.state.draft,'');
+    for (const reset of [()=>chat.clear(),()=>chat.setDraft(''),()=>chat.open({prompt:'Other topic'})]) {
+        chat.open(payload); reset(); chat.setDraft('My lineup?'); await chat.send();
+        assert.doesNotMatch(h.calls.at(-1)[2],/selectedPlan|old-qb/);
+    }
+});
+test('a failed analysis keeps the exact question and measured terms available for retry',async () => {
+    const h=harness(), chat=h.conversation(), send=h.root.dhqAI;
+    h.root.dhqAI=async()=>{throw new Error('Offline');};
+    chat.open({kind:'waiver-plan',prompt:'Should I hold?',evidence:{leagueId:'league-a',selectedPlan:{rosGain:0}}});
+    await chat.send(); assert.equal(chat.state.draft,'Should I hold?');
+    h.root.dhqAI=send; await chat.send(); assert.match(h.calls[0][2],/"rosGain":0/);
+});
+test('waiver evidence must still match the roster and week when sending',async()=>{
+    const h=harness(), chat=h.conversation();
+    h.root.App.WeeklyProj={currentWeek:()=>7};
+    const evidence={leagueId:'league-a',rosterPlayerIds:['missing','a','b'],week:7,candidates:[{pid:'k',position:'K',dropPid:'a'}]};
+    const open=()=>chat.open({kind:'waiver-plan',prompt:'Kicker?',evidence});
+    open(); h.root.App.WeeklyProj.currentWeek=()=>8;
+    await chat.send(); assert.equal(h.calls.length,0);
+    h.root.App.WeeklyProj.currentWeek=()=>7; h.root.App.WaiverDropPolicy={dropRestriction:()=> 'Locked'};
+    open(); await chat.send(); assert.equal(h.calls.length,0);
+    delete h.root.App.WaiverDropPolicy;
+    h.setProps({myRoster:{...h.props().myRoster,players:['a','b']}});
+    await chat.send(); assert.equal(h.calls.length,0);
+    h.setProps({myRoster:{...h.props().myRoster,players:['a','b','missing']}});
+    open(); await chat.send(); assert.equal(h.calls.length,1);
 });

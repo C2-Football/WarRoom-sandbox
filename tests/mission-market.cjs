@@ -47,7 +47,9 @@ assert(!/playoff.*\d+%|title.*\d+%|win chance.*\d+%/i.test(text(tree)));
 find(tree, 'Plan add').props.onClick();
 assert.equal(opened.pid, 'target'); assert.equal(opened.dropPid, 'drop'); assert.equal(opened.leagueId, 'league-a'); assert.equal(section, 'claims');
 find(tree, 'Why this move?').props.onClick();
-assert.equal(lastEvent.type, 'wr:ask-open'); assert.match(lastEvent.detail.prompt, /"horizon":"week"/); assert.match(lastEvent.detail.prompt, /"dropPid":"drop"/); assert.match(lastEvent.detail.prompt, /"week:target":"up"/);
+assert.equal(lastEvent.type, 'wr:ask-open');
+assert.match(lastEvent.detail.prompt, /Target Player/);
+assert(lastEvent.detail.prompt.length < 150 && !lastEvent.detail.prompt.includes('{')); assert.match(JSON.stringify(lastEvent.detail.evidence), /"horizon":"week"/); assert.match(JSON.stringify(lastEvent.detail.evidence), /"dropPid":"drop"/); assert.match(JSON.stringify(lastEvent.detail.evidence), /"week:target":"up"/);
 walk(tree).find(n => n.props['aria-label'] === 'Unhelpful suggestion for Target Player').props.onClick();
 assert.equal(ctx.readWaiverPreferences(a)['week:target'], 'down'); assert.equal(feedback.recId, 'waiver-board:2026:week:target');
 const alternateTargets=[1,2].map(n=>({...target,pid:'alternate-'+n,p:{...target.p,full_name:'Alternate '+n},fit:{...target.fit,weeklyGain:3.2-n,dropPid:'drop-'+n,dropName:'Bench '+n}}));
@@ -60,7 +62,7 @@ const featuredPicks=walk(tree).filter(n=>n.props.className==='mc-waiver-pick'&&!
 assert.equal(featuredPicks.length,1);assert.match(text(featuredPicks[0]),/Target Player/,'The top pick remains outside the alternate disclosure');
 alternatePicks.forEach((pick,index)=>{
     find(pick,'Plan add').props.onClick();assert.equal(opened.pid,alternateTargets[index].pid);assert.equal(opened.dropPid,alternateTargets[index].fit.dropPid);assert.equal(section,'claims','Collapsed alternate ideas retain their acquisition handoff');
-    find(pick,'Why this move?').props.onClick();assert.match(lastEvent.detail.prompt,new RegExp('"pid":"'+alternateTargets[index].pid+'"'));assert.match(lastEvent.detail.prompt,new RegExp('"dropPid":"'+alternateTargets[index].fit.dropPid+'"'));
+    find(pick,'Why this move?').props.onClick();assert.match(JSON.stringify(lastEvent.detail.evidence),new RegExp('"pid":"'+alternateTargets[index].pid+'"'));assert.match(JSON.stringify(lastEvent.detail.evidence),new RegExp('"dropPid":"'+alternateTargets[index].fit.dropPid+'"'));
 });
 ctx._faPhone = false;
 ctx.standardLeague = true;
@@ -78,10 +80,10 @@ ctx.streamCandidates = [{ fa: target, rosGain: 14.5, delta:-1.2, dropPid:'drop',
 ctx.waiverSnapshot.candidates=[{pid:'old-target', possibleDrop:{pid:'old-qb'}}];
 tree=ctx.renderMissionWaiverBoard();
 find(tree,'Why this move?').props.onClick();
-assert(!lastEvent.detail.prompt.includes('old-qb') && !lastEvent.detail.prompt.includes('old-target'));
-assert.match(lastEvent.detail.prompt,/"horizon":"season"/);
-assert.match(lastEvent.detail.prompt,/"rosGain":14\.5/);
-assert.match(lastEvent.detail.prompt,/"weeklyGain":-1\.2/);
+assert(!JSON.stringify(lastEvent.detail.evidence).includes('old-qb') && !JSON.stringify(lastEvent.detail.evidence).includes('old-target'));
+assert.match(JSON.stringify(lastEvent.detail.evidence),/"horizon":"season"/);
+assert.match(JSON.stringify(lastEvent.detail.evidence),/"rosGain":14\.5/);
+assert.match(JSON.stringify(lastEvent.detail.evidence),/"weeklyGain":-1\.2/);
 ctx.isPro = false; assert.equal(ctx.renderMissionWaiverBoard(), 'Pro required');
 // Coverage summarizes usable owned players; legal FLEX matching, rather than
 // a comparison with dedicated slot counts, determines which rooms need help.
