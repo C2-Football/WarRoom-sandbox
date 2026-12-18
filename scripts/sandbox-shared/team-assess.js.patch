@@ -1,6 +1,33 @@
 --- a/team-assess.js
 +++ b/team-assess.js
-@@ -139,7 +139,7 @@
+@@ -31,7 +31,8 @@
+       posCount[norm]++;
+     });
+     Object.entries(posCount).forEach(([pos, count]) => {
+-      ideal[pos] = Math.max(count, Math.ceil(count * 1.5));
++      // A specialist stream is one active starter per dedicated slot.
++      ideal[pos] = ['K','DEF'].includes(pos) ? count : Math.max(count, Math.ceil(count * 1.5));
+     });
+     return ideal;
+   }
+@@ -52,7 +53,7 @@
+     });
+     Object.entries(slots).forEach(([pos, count]) => {
+       const rounded = Math.max(1, Math.round(count));
+-      msq[pos] = Math.max(rounded, Math.ceil(rounded * 1.3));
++      msq[pos] = ['K','DEF'].includes(pos) ? rounded : Math.max(rounded, Math.ceil(rounded * 1.3));
+     });
+     return msq;
+   }
+@@ -93,6 +94,7 @@
+     if (['DL', 'DE', 'DT', 'NT', 'IDL', 'EDGE'].includes(raw)) return 'DL';
+     if (['LB', 'OLB', 'ILB', 'MLB'].includes(raw))            return 'LB';
+     if (['DEF', 'DST', 'D/ST'].includes(raw))                 return 'DEF';
++    if (raw === 'PK') return 'K';
+     return raw;
+   }
+
+@@ -139,7 +141,7 @@
        if (!bucket) continue;       // not a depth position we track
        // Prefer dynasty value; fall back to season stats
        const val = scoreMap?.[pid] || getDynastyValue(pid);
@@ -9,7 +36,7 @@
        if (pts > 0) bucket.push({ pid, pts });
      }
      DEPTH_POSITIONS.forEach(pos => {
-@@ -154,77 +154,15 @@
+@@ -154,77 +156,15 @@
    // calcOptimalPPG
    // ─────────────────────────────────────────────────────────────
 
@@ -96,7 +123,7 @@
    }
 
    // ─────────────────────────────────────────────────────────────
-@@ -239,6 +177,12 @@
+@@ -239,6 +179,12 @@
     * @returns {Object}           - { rosterId: [{year, round, originalOwnerRid}] }
     */
    function buildPicksByOwner(rosters, leagueInfo, tradedPicks) {
@@ -109,7 +136,7 @@
      const draftRounds = leagueInfo?.settings?.draft_rounds || DRAFT_ROUNDS;
      const curYear = parseInt(leagueInfo?.season) || new Date().getFullYear();
      const years = Array.from({ length: PICK_HORIZON }, (_, i) => curYear + i);
-@@ -323,10 +267,8 @@
+@@ -323,10 +269,8 @@
      const ties   = roster.settings?.ties   || 0;
      const pf     = Number(roster.settings?.fpts || 0) + Number(roster.settings?.fpts_decimal || 0) / 100;
 
@@ -122,7 +149,29 @@
 
      // Group players by normalized position
      const posGroups = {};
-@@ -352,11 +294,13 @@
+@@ -339,6 +283,7 @@
+
+     // Assess each position — only positions that exist in the league
+     const posAssessment = {};
++    const inactiveSlots = new Set([...(roster.reserve || []), ...(roster.taxi || []), ...(roster.ir || [])].map(String));
+     for (const [pos, ideal] of Object.entries(IDEAL_ROSTER)) {
+       if (!leaguePositions.has(pos)) continue; // skip positions not in this league
+       const playerIds   = posGroups[pos] || [];
+@@ -348,15 +293,26 @@
+
+       // NFL-starter count
+       const posStarters   = nflStarterSet[pos] || new Set();
+-      const nflStarterIds = playerIds.filter(id => posStarters.has(id));
++      const specialist = ['K','DEF'].includes(pos);
++      const nflStarterIds = playerIds.filter(id => {
++        if (inactiveSlots.has(String(id))) return false;
++        if (!specialist) return posStarters.has(id);
++        // A playable defense or starting kicker still occupies its slot
++        // when a small seasonal scoring sample ranks it below the pool cut.
++        const p = players[id];
++        return p?.team && !['FA','FA*'].includes(p.team) && p.active !== false && !['Inactive','Retired'].includes(p.status)
++          && (pos === 'DEF' || !(Number(p.depth_chart_order) > 1));
++      });
        const nflStarters   = nflStarterIds.length;
        const minQuality    = MIN_STARTER_QUALITY[pos] || startingReq;
 
@@ -130,7 +179,7 @@
 +      // Current-season production from eligible players in this position group.
        const withPPG = playerIds
 -        .map(id => ({ id, ppg: playerStats?.[id]?.seasonAvg || playerStats?.[id]?.prevAvg || 0 }))
-+        .filter(id => ![...(roster.reserve || []), ...(roster.taxi || []), ...(roster.ir || [])].map(String).includes(String(id)))
++        .filter(id => !inactiveSlots.has(String(id)))
 +        .map(id => ({ id, ppg: playerStats?.[id]?.seasonAvg }))
 +        .filter(p => Number.isFinite(p.ppg))
          .sort((a, b) => b.ppg - a.ppg);
@@ -139,7 +188,16 @@
 
        // Status determination — dynamic based on minQuality from league config
        let status;
-@@ -409,9 +353,12 @@
+@@ -375,6 +331,8 @@
+         status = 'thin';
+       }
+
++      if (specialist) status = nflStarters < startingReq ? 'deficit' : nflStarters === startingReq ? 'ok' : 'surplus';
++
+       // Sort display order by dynasty value
+       const sortedIds = [...playerIds]
+         .map(id => ({ id, score: getDynastyValue(id) }))
+@@ -409,9 +367,12 @@
      }
      const totalPicks    = Object.values(pickCountByRound).reduce((a, b) => a + b, 0);
      const roundsMissing = Object.values(pickCountByRound).filter(c => c === 0).length;
@@ -154,7 +212,7 @@
      else if (totalPicks < pickIdeal)   picksStatus = 'thin';
      else if (totalPicks === pickIdeal) picksStatus = 'ok';
      else                               picksStatus = 'surplus';
-@@ -419,18 +366,10 @@
+@@ -419,18 +380,10 @@
 
      // Optimal weekly scoring
      const rosterPositions = leagueInfo?.roster_positions || [];
@@ -177,7 +235,7 @@
      let coverageScore  = 0;
      const hasValueData = Object.keys(nflStarterSet).length > 0;
      for (const [pos, data] of Object.entries(posAssessment)) {
-@@ -440,7 +379,7 @@
+@@ -440,7 +393,7 @@
        coverageScore += ratio * ((POS_WEIGHTS[pos] || 0) / TOTAL_WEIGHT) * 40;
      }
      const projBonus   = weeklyPts > WEEKLY_TARGET + 10 ? 3 : weeklyPts >= WEEKLY_TARGET ? 1 : 0;
@@ -186,7 +244,7 @@
 
      // Tier classification — driven by health score for balanced distribution
      let tier, tierColor, tierBg;
-@@ -515,7 +454,7 @@
+@@ -515,7 +468,7 @@
      const picksByOwner  = buildPicksByOwner(rosters, leagueInfo, tradedPicks);
 
      // Compute WEEKLY_TARGET from league data — median of all teams' optimal PPG
@@ -195,9 +253,14 @@
      const WEEKLY_TARGET_DYN = allPPGs.length ? allPPGs.sort((a,b) => a-b)[Math.floor(allPPGs.length/2)] * 1.05 : 150;
 
      // Build dynamic config from league settings
-@@ -565,9 +504,11 @@
+@@ -563,11 +516,15 @@
+       // refreshes these on rosters in place during the season without
+       // necessarily changing the player list, so they must be part of the
        // signature or a stale assessment gets served after every result comes in.
-       fp += r.roster_id + ':' + ((r.players || []).join('.'))
+-      fp += r.roster_id + ':' + ((r.players || []).join('.'))
++      fp += r.roster_id + ':' + ((r.players || []).join('.')) + ':' + JSON.stringify([r.reserve, r.taxi, r.ir])
++        + ':' + (r.players || []).map(id => S.players?.[id]).filter(p => ['K','DEF'].includes(normPos(p?.position)))
++            .map(p => [p.team, p.active, p.status, p.depth_chart_order].join(',')).join('.')
          + ':' + (st.wins || 0) + ',' + (st.losses || 0) + ',' + (st.ties || 0)
 -        + ',' + (st.fpts || 0) + '.' + (st.fpts_decimal || 0) + ',' + (st.waiver_budget_used || 0) + ';';
 -    }
@@ -206,11 +269,11 @@
 +    }
 +    const league = S.leagues?.find(l => String(l.league_id ?? l.id) === String(S.currentLeagueId)) || S.league;
 +    const rules = window.App.FaabPolicy?.read(league);
-+    return [S.currentLeagueId,league?.season,rules?.budget,rules?.minBid].join(':') + '|' + (LI.builtAt || '') + '|tp' + ((S.tradedPicks || []).length) + '|' + fp;
++    return [S.currentLeagueId,league?.season,rules?.budget,rules?.minBid,league?.roster_positions?.join('.')].join(':') + '|' + (LI.builtAt || '') + '|tp' + ((S.tradedPicks || []).length) + '|' + fp;
    }
 
    function buildNflStarterSetFromGlobal() {
-@@ -684,7 +625,13 @@
+@@ -684,7 +641,13 @@
      const pos = meta.pos || playerPos(pid, S.players || {});
      const curve = window.App?.ageCurveWindows?.[pos];
      const declineEnd = meta.declineEnd || curve?.decline?.[1] || (window.App?.peakWindows?.[pos]?.[1] || 29);
@@ -225,7 +288,7 @@
 
      // Ownership check
      const myRoster = S.rosters?.find(r =>
-@@ -715,6 +662,8 @@
+@@ -715,6 +678,8 @@
        // Rookie stash
        if (meta.source === 'FC_ROOKIE') return { action: 'STASH', label: 'Stash', reason: 'Incoming rookie — hold and develop', col: 'var(--blue)', bg: 'var(--blueL)' };
 
@@ -234,7 +297,7 @@
        // Elite cornerstone
        const _isElite = typeof window.App?.isElitePlayer === 'function' ? window.App.isElitePlayer(pid) : val >= 7000;
        if (_isElite && peakYrsLeft >= 3) return { action: 'CORE', label: 'Build Around', reason: 'Elite value with ' + peakYrsLeft + ' peak years left', col: 'var(--green)', bg: 'var(--greenL)' };
-@@ -730,12 +679,13 @@
+@@ -730,12 +695,13 @@
        if (peakYrsLeft <= 0 && valueYrsLeft > 0 && trend <= -10) return { action: 'SELL_HIGH', label: 'Sell High', reason: 'Veteran decline band and production slipping', col: 'var(--amber)', bg: 'var(--amberL)' };
        if (peakYrsLeft <= 0 && valueYrsLeft > 0) return { action: 'HOLD', label: 'Hold', reason: valueYrsLeft + ' value year' + (valueYrsLeft > 1 ? 's' : '') + ' left in veteran band', col: 'var(--amber)', bg: 'var(--amberL)' };
 
@@ -251,7 +314,7 @@
 
        // Solid hold — in peak with good value
        if (peakYrsLeft >= 2 && val >= 4000) return { action: 'HOLD', label: 'Hold', reason: peakYrsLeft + ' peak years left at starter value', col: 'var(--accent)', bg: 'var(--accentL)' };
-@@ -771,7 +721,6 @@
+@@ -771,7 +737,6 @@
      } catch (e) { /* gm-mode optional */ }
      if (!gmFx) return base;
 
@@ -259,7 +322,7 @@
      const posKey = String(pos || '');
 
      // (a) Untouchable — never advise selling a protected player.
-@@ -796,6 +745,9 @@
+@@ -796,6 +761,9 @@
          return { action: 'SELL', label: 'Sell', reason: 'GM plan: sell rule — ' + (ruleHit.pos || posKey) + (ruleHit.ageAbove ? ' age ' + ruleHit.ageAbove + '+' : ''), col: 'var(--red)', bg: 'var(--redL)' };
        }
      }

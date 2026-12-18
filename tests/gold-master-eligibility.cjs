@@ -161,3 +161,23 @@ test('trade review uses player age and the actual position curve, keeping missin
     assert.equal(call(35, -20).action, 'SELL');
     assert.equal(call(34, -20).reason, 'Age unavailable');
 });
+test('a dedicated kicker or team defense slot needs one playable owner asset without a generic depth premium', () => {
+    for (const [role, aliases] of [['K',['K','PK']],['DEF',['DEF','D/ST','DST']]]) for (const key of aliases) {
+        const players={ a:{position:key,team:'SEA',active:true}, b:{position:key,team:'BAL'} };
+        const read=(ids,n=1,other={})=>{
+            const league={season:2026,roster_positions:Array(n).fill(key).concat('BN'),settings:{}};
+            return window.App.assessTeam({roster_id:1,players:ids,...other},players,{},league,[],{},[],[]).posAssessment[role];
+        };
+        for (const n of [1,2]) for(const ids of [[],['a'],['a','b']]) {
+            const result=read(ids,n);
+            assert.equal(result.ideal,n,key); assert.equal(result.minQuality,n,key);
+            assert.equal(result.status,ids.length<n?'deficit':ids.length===n?'ok':'surplus',key);
+        }
+        for(const field of ['reserve','ir','taxi']) assert.equal(read(['a'],1,{[field]:['a']}).status,'deficit');
+        if(role==='K'){
+            players.a.depth_chart_order=2;
+            assert.equal(read(['a']).status,'deficit');
+        }
+        players.a.active=false; assert.equal(read(['a']).status,'deficit');
+    }
+});
