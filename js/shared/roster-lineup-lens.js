@@ -548,8 +548,12 @@
             unsubscribe = client.subscribe(args.league, args.week, value => { state = value; });
             await client.refresh(args.league, args.week);
             if (state?.status !== 'ready' || !Array.isArray(state.rows)) return null;
-            const row = state.rows.find(value => String(value.roster_id) === String(args.roster.roster_id));
-            return Array.isArray(row?.starters) ? row.starters : null;
+            if (args.week === args.currentWeek && live.submittedRoster)
+                return live.submittedRoster(args.league, args.roster, state)?.starters ?? null;
+            const rows = state.rows.filter(value => String(value?.roster_id) === String(args.roster.roster_id));
+            if (rows.length !== 1 || live.interrupted?.(rows[0])) return null;
+            return live.submittedLineup ? live.submittedLineup(rows[0],args.league)
+                : Array.isArray(rows[0]?.starters) ? rows[0].starters : null;
         } catch (_) { return null; }
         finally { unsubscribe?.(); }
     }

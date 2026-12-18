@@ -331,3 +331,25 @@ test('Taxi advice expires at the first approaching lock, schedule refresh or exp
     assert.equal(f.run({taxiPolicy:{activationDeadlineMs:now+1500}}).expiresAt,now+1500);
     f.no({now:now+1500,taxiPolicy:{activationDeadlineMs:now+1500}});
 });
+
+test('Use one fresh, uninterrupted submitted lineup for active swaps and taxi calls',async()=>{
+    const f=fixture();
+    vm.runInContext(fs.readFileSync('js/shared/league-live-scores.js','utf8'),f.c);
+    const row={ roster_id:1,starters:f.roster.starters };
+    let board;
+    f.c.App.LeagueLiveScores.createClient=()=>({
+        subscribe(_league,_week,callback){ callback(board); return ()=>{}; },
+        async refresh(){},
+    });
+    const read=patch=>{
+        board={status:'ready',supported:true,week:6,rows:[row],updatedAt:Date.now(),...patch};
+        return f.api.load(f.args);
+    };
+    assert.equal((await read({})).taxi.candidates[0].pid,'young');
+    for(const patch of [{rows:[row,row]}, {week:5}, {updatedAt:Date.now()-96000}, {error:'stale'},
+        {rows:[{...row,starters:['passer','passer']}]}, ...['cancelled','postponed','suspended'].map(status=>({rows:[{...row,status}]}))]){
+        const loaded=await read(patch);
+        assert.equal(loaded.status,'unavailable',JSON.stringify(patch));
+        assert.equal(loaded.taxi?.candidates?.length || 0,0);
+    }
+});
