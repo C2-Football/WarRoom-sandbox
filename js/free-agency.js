@@ -896,6 +896,7 @@
                 const latest = claimData.current;
                 const saved = next.pid ? window.WR?.WaiverPlans?.get(latest.currentLeague, next.pid) : null;
                 const draft = window.App.WaiverDropPolicy.planFor(next, saved, latest.playersData, latest.myRoster, latest.currentLeague);
+                window.App.WaiverDropPolicy.draftCurrent(draft,latest.playersData,latest.myRoster,latest.currentLeague);
                 setAcquisitionContext(draft);
                 setPlannedBid(saved?.bid == null ? '' : String(saved.bid));
                 setMissionNotice(draft.reviewSavedDrop ? 'Review the drop before updating your saved plan.' : '');
@@ -1561,6 +1562,12 @@
             const {remaining:balance,minBid} = waiverBidEvidence([],currentLeague,myRoster,playersData,'');
             const target = acquisitionContext.pid ? availablePlayers.find(row => String(row.pid) === acquisitionContext.pid) : null;
             const targetPlayer = playersData[acquisitionContext.pid];
+            const checkDraft = () => {
+                const active=typeof claimData!=='undefined' && claimData.current;
+                return window.App.WaiverDropPolicy.draftCurrent(acquisitionContext,
+                    active?.playersData || playersData,active?.myRoster || myRoster,active?.currentLeague || currentLeague);
+            };
+            const validDraft=checkDraft();
             const ownedIds = [...new Set([...(myRoster?.players || []), ...(myRoster?.taxi || []), ...(myRoster?.reserve || [])].map(String))];
             const role = targetPlayer?.position || target?.pos || acquisitionContext.position;
             const conflict = acquisitionContext.dropPid && window.App.WaiverDropPolicy.replacementConflict(role, playersData[acquisitionContext.dropPid]);
@@ -1577,7 +1584,8 @@
             const suggestion = target ? faabSuggest(target.dhq, target.pos || normPos(target.p.position), target.p.age) : null;
             return <section className="fa-acquisition-plan mc-claim-editor" style={{ marginBottom: 12, padding: 14, border: '1px solid var(--acc-line2, rgba(212,175,55,.35))', borderRadius: 10, background: 'var(--acc-fill1, rgba(212,175,55,.04))' }}>
                 <div className="mc-claim-editor-head" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}><strong style={{ color: 'var(--gold)' }}>{target ? 'Waiver plan · ' + name : 'Improve ' + (acquisitionContext.position || 'your team')}{acquisitionContext.week ? ' · Week ' + acquisitionContext.week : ''}</strong><button type="button" onClick={() => { window.WR.acquisitionContext = null; setAcquisitionContext(null); setPlannedBid(''); setMissionNotice(''); setFaFilter(''); }}>{_faPhone ? 'Back to plans' : 'Close editor'}</button></div>
-                {!conflict && !protectedDrop && acquisitionContext.reason && <p style={{ margin: '8px 0', color: 'var(--silver)', fontSize: '.82rem' }}>{acquisitionContext.reason}</p>}
+                {!validDraft && !protectedDrop && <p role="alert">Claim changed. Reopen the player in Market.</p>}
+                {validDraft && !conflict && !protectedDrop && acquisitionContext.reason && <p style={{ margin: '8px 0', color: 'var(--silver)', fontSize: '.82rem' }}>{acquisitionContext.reason}</p>}
                 {acquisitionContext.pid && !target && <p role="status" style={{ color: 'var(--warn)', fontSize: '.8rem' }}>{name || 'This target'} is not in the current available-player pool. Choose an available player from Market.</p>}
                 {_faPhone && !target && <button type="button" onClick={() => setFaSection('market')}>Choose player from Market</button>}
                 {(!_faPhone || target) && <div className="mc-claim-editor-fields" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 }}>
@@ -1590,20 +1598,17 @@
                 {conflict && dropId && <p role="status" style={{ color: 'var(--warn)' }}>Manual choice · {window.App.WaiverDropPolicy.positionOf(playersData[dropId]) || 'Unknown'} for {window.App.WaiverDropPolicy.positionOf(role)}. Check your depth before releasing {playerName(playersData[dropId] || {}, dropId)}.</p>}
                 {acquisitionContext.dropPid && !ownedIds.includes(acquisitionContext.dropPid) && <p role="status" style={{ color: 'var(--warn)', fontSize: '.8rem' }}>The earlier drop candidate is no longer on your roster. No drop is selected.</p>}
                 {target && isPro && !_faPhone && <FaabCommandCard league={currentLeague} myRoster={myRoster} playersData={playersData} targets={[{ pid: target.pid, name, pos: target.pos || normPos(target.p.position), dhq: target.dhq, valueRange: suggestion }]} />}
-                {target && <button type="button" className="mc-claim-save" onClick={() => {
-                    const checked = window.App.FaabPolicy.plannedBid(currentLeague,myRoster,plannedBid);
+                {target && <button type="button" className="mc-claim-save" disabled={!validDraft || !!protectedDrop} onClick={() => {
+                    if (!validDraft || !checkDraft()) { setMissionNotice('Claim changed. Reopen the player in Market.'); return; }
+                    const latest=typeof claimData!=='undefined' && claimData.current;
+                    const checked = window.App.FaabPolicy.plannedBid(latest?.currentLeague || currentLeague,latest?.myRoster || myRoster,plannedBid);
                     if (!checked.ok) { setMissionNotice(checked.reason); return; }
                     const {bid}=checked;
                     const policy=window.App.WaiverDropPolicy;
                     const restricted = policy.dropRestriction(dropId,myRoster,currentLeague);
                     if (restricted) { setMissionNotice(restricted + '. Choose another player.'); return; }
-                    const inUse = currentLeague.rosters?.filter(r=>[r.players,r.reserve,r.taxi,r.ir].some(list=>list?.some(id=>String(id)===String(target.pid)))) || [];
-                    if (inUse.length>=Math.max(1,Number(currentLeague.settings?.player_copies)||1)
-                        || inUse.some(r=>String(r.roster_id)===String(myRoster?.roster_id))
-                        || [currentLeague.locked_players,currentLeague.protected_players].some(list=>list?.some(id=>String(id)===String(target.pid)))
-                        || !playersData[target.pid]?.position || policy.positionOf(playersData[target.pid])!==policy.positionOf(role)
-                        || dropId && (!myRoster?.players?.some(id=>String(id)===String(dropId)) || !playersData[dropId]?.position
-                            || !chosen && policy.replacementConflict(playersData[target.pid],playersData[dropId]))) {
+                    if (!playersData[target.pid]?.position || policy.positionOf(playersData[target.pid])!==policy.positionOf(role)
+                        || !chosen && acquisitionContext.dropPid && dropId!==acquisitionContext.dropPid) {
                         setMissionNotice('Availability changed. Review the claim.'); return;
                     }
                     const saved = window.WR?.WaiverPlans?.save(currentLeague, { pid: target.pid, dropPid: dropId || null, bid, position: target.pos || normPos(target.p.position), reason: acquisitionContext.reason, source: acquisitionContext.source });
@@ -1614,7 +1619,7 @@
                     }
                     setMissionNotice(saved ? 'Plan saved.' : 'Could not save the plan on this device. Your edits remain open.');
                 }}>{window.WR?.WaiverPlans?.get(currentLeague, target.pid) ? 'Update claim plan' : 'Save claim plan'}</button>}
-                {missionNotice && <p role="status">{missionNotice}</p>}
+                {missionNotice && validDraft && !protectedDrop && <p role="status">{missionNotice}</p>}
                 {target && hasFAAB && isPro && _faPhone && <details className="mc-claim-bid-evidence"><summary>League bid history</summary><FaabCommandCard league={currentLeague} myRoster={myRoster} playersData={playersData} targets={[{ pid: target.pid, name, pos: target.pos || normPos(target.p.position), dhq: target.dhq, valueRange: suggestion }]} /></details>}
                 {target && window.WR?.PlayerNotebook?.NotebookEditor && (_faPhone ? <details className="mc-claim-player-notes"><summary>Player notes</summary>{React.createElement(window.WR.PlayerNotebook.NotebookEditor, { pid: target.pid, leagueId: acquisitionLeagueId, leagueName: currentLeague.name || 'This league', compact: true })}</details> : React.createElement(window.WR.PlayerNotebook.NotebookEditor, { pid: target.pid, leagueId: acquisitionLeagueId, leagueName: currentLeague.name || 'This league', compact: true }))}
             </section>;

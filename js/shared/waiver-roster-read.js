@@ -81,6 +81,39 @@
         });
         return eligible.find(pid => positionOf(players[pid]) === positionOf(position)) || eligible[0] || null;
     }
+    // Bind an open editor to its original account, lineup and both players.
+    // This proof never enters browser storage or a shared acquisition link.
+    const drafts=new WeakMap();
+    function draftCurrent(request,players,roster,league) {
+        try {
+            const s=root.S || {}, id=String(league.league_id || league.id);
+            const pid=request.pid, drop=request.dropPid;
+            const playerKey=key=>{
+                const player=players?.[key];
+                return [String(key || ''),player?.position,player?.team,player?.active,player?.status,player?.injury_status,
+                    (player?.fantasy_positions || []).map(String).sort()];
+            };
+            const stamp=JSON.stringify([root.WR?.WaiverPlans?.scope?.(league),s.user?.user_id,s.myUserId,s.myRosterId,
+                s.currentLeagueId,s.currentWeek,s.nflState?.season,s.nflState?.week,s.nflState?.display_week,
+                id,league.season,league.status,league.roster_positions,league.settings?.player_copies,
+                roster.roster_id,roster.owner_id,...rosterLists.map(field=>listKey(roster,field)),playerKey(pid),playerKey(drop)]);
+            if (!drafts.has(request)) drafts.set(request,stamp);
+            if (s.currentLeagueId && String(s.currentLeagueId)!==id || request.leagueId && String(request.leagueId)!==id
+                || drafts.get(request)!==stamp || league.rosters?.length && !sameMembership(liveRoster(league,roster),roster)) return false;
+            const matches=(list,key)=>list?.some(item=>String(item)===String(key));
+            const owners=(league.rosters || []).filter(r=>[r.players,r.reserve,r.ir,r.taxi].some(list=>matches(list,pid)));
+            if (owners.length>=Math.max(1,Number(league.settings?.player_copies)||1)
+                || [roster.players,roster.reserve,roster.ir,roster.taxi,league.locked_players,league.protected_players].some(list=>matches(list,pid))
+                || roster.locked || roster.settings?.locked || drop && (!matches(roster.players,drop) || !players[drop]?.position)) return false;
+            const explicit=['edited','saved'].includes(request.dropSource);
+            if (!explicit && drop && (replacementConflict(players[pid],players[drop]) || dropRestriction(drop,roster,league))) return false;
+            if (league.rosters?.length && league.roster_positions?.length && !explicit && drop) {
+                const capacity=league.roster_positions.filter(slot=>!['IR','TAXI','RES','RESERVE'].includes(slot)).length;
+                if (capacity!==activeRoster(roster).length) return false;
+            }
+            return true;
+        } catch { return false; }
+    }
     // A new recommendation can reuse an existing bid without converting a
     // past manual exception into advice. The saved record is never rewritten.
     function dropRestriction(pid, roster, league) {
@@ -192,7 +225,7 @@
             return true;
         } catch { return false; }
     }
-    const WaiverDropPolicy = Object.freeze({ positionOf, replacementConflict, taggedReplacement, planFor, dropRestriction,
+    const WaiverDropPolicy = Object.freeze({ positionOf, replacementConflict, taggedReplacement, planFor, dropRestriction, draftCurrent,
         currentPlan, reviewHandle });
 
     // Price and projected scoring are different measurements. The current

@@ -57,6 +57,25 @@ for (const dropPid of [null, 'drop-a','drop-b']) {
 }
 receive({detail:{...store.get(league,'add-a'),leagueId:'league-a',dropSource:'saved'}});
 assert.equal(ctx.acquisitionContext.dropPid,'drop-b');
+// A captured action cannot transfer a private draft to a different owner,
+// league or scoring week, even if the UI has not run its effects yet.
+{
+    ctx.plannedBid='10';
+    const click=button(ctx.renderAcquisitionPlan(),'Update claim plan').props.onClick;
+    for(const change of ['user','league','week','role']) {
+        const original=window.S, originalUser=user;
+        if (change==='user') user='bob';
+        if (change==='league') window.S={...window.S,currentLeagueId:'other'};
+        if (change==='week') window.S={...window.S,nflState:{week:9}};
+        if (change==='role') ctx.playersData['drop-b'].position='QB';
+        const before=JSON.stringify([...values]);
+        click();
+        assert.equal(walk(ctx.renderAcquisitionPlan()).find(n=>n.props.className==='mc-claim-save').props.disabled,true);
+        assert.equal(JSON.stringify([...values]),before,change);
+        window.S=original; user=originalUser;ctx.playersData['drop-b'].position='WR';
+    }
+    ctx.plannedBid='17';
+}
 // Phone planning keeps its budget and primary save above optional bid history.
 Object.assign(ctx,{_faPhone:true,isPro:true,FaabCommandCard:()=>null});
 tree=ctx.renderAcquisitionPlan();
