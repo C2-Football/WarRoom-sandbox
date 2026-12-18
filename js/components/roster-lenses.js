@@ -48,6 +48,8 @@
             statsSeason: input.statsSeason,
             rosters: (input.league?.rosters || []).map(r => [text(r.roster_id), text(r.owner_id), r.players, r.starters, r.reserve, r.taxi, r.keepers, r.locked_players, r.settings]),
             roster: [input.roster?.players, input.roster?.starters, input.roster?.reserve, input.roster?.taxi, input.roster?.keepers, input.roster?.locked_players],
+            taxiRules: input.roster?.taxi?.length ? [input.roster?.owner_id, input.roster?.co_owners, input.roster?.locked,
+                input.roster?.settings, input.roster?.ir, input.roster?.protected_players, input.league?.locked_players, input.league?.protected_players] : null,
             scoring: input.league?.scoring_settings, settings: input.league?.settings, slots: input.league?.roster_positions,
             gm: { mode: input.gm?.mode, saved: input.gm?.hasStrategy, untouchable: [...(input.gm?.untouchable || [])].map(text).sort(),
                 targets: [...(input.gm?.targetPositions || [])].map(text).sort(), sell: [...(input.gm?.sellPositions || [])].map(text).sort(), rules: input.gm?.sellRules },
@@ -320,6 +322,8 @@
         const strategy = result?.strategy;
         const dynasty = dynastyOf(lens.input);
         const lineup = lens.mode === 'lineup';
+        const taxi = lineup && lens.ui.basis === 'projected' && lens.ui.week === lens.firstWeek
+            && result?.taxi?.status === 'ready' && result.taxi.candidates.length > 0 && WR.TaxiStarters;
         const showHorizon = !lineup && lens.input.skin?.type !== 'chopped' && (lens.ui.basis === 'projected' || lens.mode === 'trades' && dynasty);
         return <section className={'wr-roster-lens' + (active ? ' is-on' : '')} data-lens={lens.mode} aria-label="Roster lenses">
             <div className="wr-lens-switch" role="group" aria-label="Roster lens">
@@ -339,12 +343,13 @@
                         {showHorizon && <div className="wr-lens-horizons" role="group" aria-label="Acquisition projection horizon"><button type="button" aria-pressed={lens.ui.horizon === 'week'} onClick={() => lens.setHorizon('week')}>{lens.mode === 'trades' ? 'Next full week' : 'This week'}</button><button type="button" aria-pressed={lens.ui.horizon === 'season'} onClick={() => lens.setHorizon('season')}>{lens.mode === 'trades' && dynasty ? 'Future fit' : 'Season'}</button>{lens.mode === 'waivers' && lens.input.skin?.type === 'dynasty' && <button type="button" aria-pressed={lens.ui.horizon === 'dynasty'} onClick={() => lens.setHorizon('dynasty')}>Dynasty</button>}</div>}
                     </div>
                 </div>
+                {taxi && <WR.TaxiStarters key={result.scope} taxi={result.taxi} league={lens.input.league} roster={lens.input.roster} week={lens.ui.week} />}
                 {result?.comparisonNote && <p className="wr-lens-note" role="status">{result.comparisonNote}</p>}
                 {lens.loading ? <p className="wr-lens-status" role="status">Finding {lineup ? 'lineup swaps' : lens.mode === 'waivers' ? 'waiver moves' : 'trade fits'}…</p> : result?.status === 'unavailable' || result?.status === 'disabled' || result?.suggestProjected ? <div className="wr-lens-status" role="status"><p>{result.reason || 'This comparison is not available for the current league.'}</p>{result.suggestProjected ? <button type="button" onClick={() => lens.setBasis('projected')}>Use projections</button> : <button type="button" onClick={lens.retry}>Try again</button>}</div> : <React.Fragment>
                     {result?.participationNotice && <p className="wr-lens-note" role="status">{result.participationNotice}</p>}
                     {selected && !lineup && (!inline || compact) && <Impact lens={lens} />}
                     {!selected && lens.ui.selected && <p className="wr-lens-note" role="status">Move no longer available. Choose another.</p>}
-                    {!lens.options.length ? <React.Fragment><p className="wr-lens-status" role="status">{result?.reason || (lineup ? 'No clear upgrades.' : 'No upgrades found.')}</p>{selected && !lineup && (!inline || compact) && <Preview lens={lens} candidate={selected} />}</React.Fragment> : <React.Fragment>
+                    {!lens.options.length ? <React.Fragment>{!taxi && <p className="wr-lens-status" role="status">{result?.reason || (lineup ? 'No clear upgrades.' : 'No upgrades found.')}</p>}{selected && !lineup && (!inline || compact) && <Preview lens={lens} candidate={selected} />}</React.Fragment> : <React.Fragment>
                         {lineup && result?.reason && <p className="wr-lens-note" role="status">{result.reason}</p>}
                         {(!inline || compact) && selected && <Preview lens={lens} candidate={selected} />}
                         {fallbackOptions.some(candidate => candidate.id !== selected?.id) && <div className="wr-lens-alternatives" aria-label={lineup ? 'Other lineup swaps' : 'Other acquisition ideas'}>{fallbackOptions.filter(candidate => candidate.id !== selected?.id).slice(0, 4).map(candidate => {

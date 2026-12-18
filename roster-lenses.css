@@ -187,3 +187,131 @@
   .wr-lens-tools:has(.wr-lens-horizons>button:nth-child(3)){grid-template-columns:minmax(0,1fr)}
   .wr-lens-horizons:has(>button:nth-child(3)){grid-template-columns:repeat(3,minmax(0,1fr));grid-column:1/-1}
 }
+
+/* Shared read-only taxi preview. Adapt to the roster column as well as Game Day. */
+.wr-taxi {
+    --sport-hit: 44px;
+    container: taxi / inline-size;
+    box-sizing: border-box;
+    min-width: 0;
+    margin-block: 8px 14px;
+    padding: 14px 14px 0;
+    border-radius: var(--card-radius, 14px);
+    border: 1px solid var(--ov-6, rgba(160,178,202,.22));
+    background: var(--black);
+    color: var(--white);
+    font: 500 14px/1.35 var(--font-body, sans-serif);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.wr-taxi-main {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    grid-template-areas: "lead edge" "form form" "route route";
+    gap: 9px;
+}
+.wr-taxi-lead { grid-area: lead; }
+.wr-taxi-role { font-size: 13px; font-weight: 750; color: var(--gold); }
+.wr-taxi-name { font-size: 20px; font-weight: 750; line-height: 1.15; }
+.wr-taxi .wr-taxi-profile {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    padding: 0;
+    min-height: 44px;
+    margin-block: -3px;
+    border: 0;
+    background: transparent;
+    color: var(--white);
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    cursor: pointer;
+}
+.wr-taxi-profile span[aria-hidden] { color: var(--silver); }
+.wr-taxi-profile:hover { text-decoration: underline; }
+.wr-taxi-club { color: var(--silver); font-size: 13px; }
+.wr-taxi-edge { grid-area: edge; align-self: center; text-align: right; color: var(--silver); font-size: 13px; }
+.wr-taxi-edge strong { display: block; font-size: 26px; font-weight: 750; line-height: 1.2; color: var(--good); }
+.wr-taxi-edge strong span { font-size: 15px; }
+.wr-taxi-form { grid-area: form; display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 16px; color: var(--silver); }
+.wr-taxi-form b { font-size: 16px; color: var(--white); }
+.wr-taxi-route { grid-area: route; display: grid; color: var(--silver); }
+.wr-taxi-route div, .wr-taxi-baseline { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.wr-taxi-route .wr-taxi-profile, .wr-taxi-baseline .wr-taxi-profile { font-weight: 650; }
+.wr-taxi-rules { display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; padding-block: 4px 10px; color: var(--silver); font-size: 13px; }
+.wr-taxi-rules .is-caution { color: var(--warn,var(--gold)); font-weight: 650; }
+.wr-taxi-steps { border-top: 1px solid var(--ov-6,rgba(160,178,202,.22)); }
+.wr-taxi-steps summary { min-height: 44px; line-height: 44px; color: var(--gold); font-weight: 650; cursor: pointer; }
+.wr-taxi-totals { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; color: var(--silver); }
+.wr-taxi-totals b, .wr-taxi-baseline b { color: var(--white); }
+.wr-taxi-baseline { color: var(--silver); padding-block: 6px; }
+.wr-taxi-steps table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; margin: 4px 0 10px; }
+.wr-taxi-steps th, .wr-taxi-steps td {
+    padding: 7px 6px 7px 0;
+    text-align: left;
+    vertical-align: top;
+    border-top: 1px solid var(--ov-6,rgba(160,178,202,.22));
+    white-space: normal;
+    text-transform: none;
+    letter-spacing: normal;
+    font: 500 14px/1.35 var(--font-body,sans-serif);
+    color: var(--silver);
+}
+.wr-taxi-steps th:first-child { width: 22%; }
+.wr-taxi-steps td:last-child { padding-right: 0; font-weight: 700; color: var(--white); }
+.wr-taxi-alternatives { display: grid; border-top: 1px solid var(--ov-6,rgba(160,178,202,.22)); }
+.wr-taxi-alternatives button {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 3px 0;
+    min-height: 44px;
+    border: 0;
+    background: transparent;
+    color: var(--white);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+}
+.wr-taxi-alternatives b { color: var(--good); white-space: nowrap; }
+.wr-taxi button:focus-visible, .wr-taxi summary:focus-visible, .wr-taxi-widget:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+button.wr-taxi-widget {
+    container: taxi-widget / size;
+    gap: 5px;
+    width: 100%;
+    text-align: left;
+    align-items: flex-start;
+    justify-content: center;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    color: var(--silver);
+    font: 500 14px/1.25 var(--font-body,sans-serif);
+    font-variant-numeric: tabular-nums;
+}
+.wr-taxi-widget-bench { display: none; }
+@container taxi-widget (min-height: 192px) {
+    .wr-taxi-widget-bench { display: block; }
+}
+.wr-taxi-widget-name { color: var(--white); font-size: 17px; }
+.wr-taxi-widget-edge { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; font-size: 13px; }
+.wr-taxi-widget-edge b { color: var(--good); font-size: 20px; }
+@container taxi (min-width: 520px) {
+    .wr-taxi-main { grid-template-areas: "lead edge" "form edge" "route edge"; }
+    .wr-taxi-name { font-size: 22px; }
+    .wr-taxi-edge strong { font-size: 30px; }
+    .wr-taxi-rules { gap: 18px; }
+}
+@container taxi (min-width: 720px) {
+    .wr-taxi-main {
+        grid-template-columns: minmax(0,1fr) minmax(0,1.25fr) auto;
+        grid-template-areas: "lead form edge" "lead route edge";
+        gap: 0 14px;
+    }
+    .wr-taxi-form { align-self: end; }
+    .wr-taxi-steps th:first-child { width: 15%; }
+    .wr-taxi-rules { padding-top: 10px; }
+}

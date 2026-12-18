@@ -298,7 +298,8 @@ function MyLineupTab({
             if (event.detail?.leagueId != null && String(event.detail.leagueId) !== String(id)) return;
             setCtxTick(tick => tick + 1);
         };
-        window.addEventListener('wr:weekly-points-loaded', refreshForm);
+        const changes = ['wr:weekly-points-loaded', 'wr:roster-data-updated', 'wr:gm-mode-changed', 'wr:player-tags-changed', 'wr:auth-changed'];
+        changes.forEach(event => window.addEventListener(event, refreshForm));
         const refreshProjections = event => {
             if (event.detail?.week != null && Number(event.detail.week) !== planningWeek) return;
             if (event.detail?.season != null && String(event.detail.season) !== String(currentLeague?.season)) return;
@@ -306,7 +307,7 @@ function MyLineupTab({
         };
         window.addEventListener('wr:projections-loaded', refreshProjections);
         return () => {
-            window.removeEventListener('wr:weekly-points-loaded', refreshForm);
+            changes.forEach(event => window.removeEventListener(event, refreshForm));
             window.removeEventListener('wr:projections-loaded', refreshProjections);
         };
     }, [currentLeague?.id, currentLeague?.league_id, currentLeague?.season, planningWeek]);
@@ -352,6 +353,23 @@ function MyLineupTab({
         return new Date(kickoff).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     };
     const gamesFresh = nflGames.key === liveKey && Date.now() - nflGames.updatedAt < 90000;
+    // Evaluate the submitted lineup separately. A taxi player never enters
+    // the editable plan, ordinary optimizer, or platform submission.
+    const taxi = React.useMemo(() => {
+        const review = window.App?.RosterLineupLens?.evaluateTaxi;
+        if (!pro || !review || seasonView || isFutureWeek || !myRoster?.taxi?.length || !gamesFresh) return null;
+        try {
+            const submitted = Live?.submittedRoster?.(currentLeague, myRoster, liveScores);
+            if (!submitted) return null;
+            return review({ league: currentLeague, skin: leagueSkin, roster: myRoster, rosters: currentLeague?.rosters,
+                userId: sleeperUserId, players: playersData, statsData, statsSeason, priorData: stats2025Data,
+                projectionsData: window.S?.projectionsData, basis: 'projected', week: planningWeek, currentWeek: liveWeek, platformStarters: submitted.starters,
+                games, gamesUpdatedAt: nflGames.updatedAt, scheduleWeek: planningWeek, scheduleSeason: currentLeague?.season });
+        } catch (error) { window.wrLog?.('lineup.taxi', error); return null; }
+    }, [pro, seasonView, planningWeek, liveWeek, leagueScope, myRoster, currentLeague, leagueSkin, playersData, statsData,
+        statsSeason, stats2025Data, sleeperUserId, timeRecomputeTs, ctxTick, gamesFresh, nflGames, liveScores.rows, liveScores.status, liveScores.updatedAt, liveScores.error]);
+    const taxiPreview = taxi?.status === 'ready' && window.WR?.TaxiStarters
+        ? <window.WR.TaxiStarters key={liveKey} taxi={taxi} league={currentLeague} roster={myRoster} week={planningWeek} /> : null;
     const weekStarted = games.some(g => ['live', 'final', 'locked'].includes(statusOfGame(g)));
     const optimizerAvailable = gamesFresh && games.length > 0 && !weekStarted
         && games.every(g => statusOfGame(g) === 'upcoming')
@@ -1112,11 +1130,12 @@ function MyLineupTab({
             </div>
             <p data-mobile-caption className="roster-lineup-hint">{tracking ? 'Started players are locked. You can still plan changes for later games.' : 'Live scores start at kickoff.'} {isMfl ? 'Set your final lineup on MFL.' : 'Set your final lineup on your league platform.'}</p>
             <div className="roster-lineup-actions">
-                {pro ? <button type="button" className="gd-primary" disabled={!canOptimize} onClick={applyOptimal}>Apply Optimal</button> : null}
+                {pro ? <button type="button" className="gd-primary" disabled={!canOptimize} onClick={applyOptimal}>{taxiPreview ? 'Use best active lineup' : 'Apply Optimal'}</button> : null}
                 <span>{formWinLabel} PPG · {workingTotal.toFixed(1)} lineup total{missingPlanForm ? ' · partial' : ''}</span>
             </div>
             <p data-mobile-caption className="roster-lineup-hint">{formHelp}</p>
             {tracking ? mobileScoreboard : null}
+            {taxiPreview}
             <div className="roster-lineup-players">{[...slots].sort((a, b) => (SLOT_DISPLAY_ORDER[a.slotName] ?? 50) - (SLOT_DISPLAY_ORDER[b.slotName] ?? 50)).map(sl => {
                 const pid = assigned[sl.idx] || null;
                 const meta = pid ? pmeta(pid) : { name: 'Empty slot', pos: '', team: '' };
@@ -1180,6 +1199,7 @@ function MyLineupTab({
                     <p className="gd-standard-note">{reviewText}</p>
                 </>) : <>
                     {weekNavigator}
+                    {taxiPreview}
                     <div className="gd-standard-score-layout">
                         <div>{trackingLineup && mobileScoreboard}
                             <p className="gd-standard-note">Weekly projections are unavailable for Week {planningWeek}.</p>
@@ -1207,6 +1227,7 @@ function MyLineupTab({
                 {isPhone && <div className="wr-seg gd-view-nav" aria-label="Game Day views"><button type="button" aria-pressed={phoneView !== 'matchup'} onClick={() => openView('week')}>Lineup</button><button type="button" aria-pressed={phoneView === 'matchup'} onClick={() => openView('matchup')}>Matchup</button></div>}
                 {isPhone && phoneView === 'matchup' ? scoreReview : <>
                 {weekNavigator}
+                {taxiPreview}
                 {trackingLineup ? mobileScoreboard : null}
                 <div style={{ padding: '32px 12px', textAlign: 'center', maxWidth: '520px', margin: '0 auto' }}>
                 <div style={{ fontSize: '1.1rem', color: GOLD, fontWeight: 600, marginBottom: '10px', letterSpacing: '0.04em' }}>{isPhone ? 'Projections unavailable' : 'LINEUP COMMAND CENTER'}</div>
@@ -1807,9 +1828,10 @@ function MyLineupTab({
                 </div> : null}
 
                 {phoneView === 'matchup' ? matchupPanel : (<React.Fragment>
+                {taxiPreview}
                 <section id="gameday-starting-lineup" className="gd-working-lineup" aria-label="Local lineup plan">
                     <div className="gd-list-heading mc-lineup-heading"><h2>Starting lineup</h2><span className="mc-lineup-total">{workingTotal.toFixed(1)} {formWinLabel} PPG{missingPlanForm ? ' · partial' : ''}</span></div>
-                    {pro && canOptimize && !isOptimal ? <button type="button" className="gd-secondary" onClick={applyOptimalWithSummary}>Use optimal in my plan</button> : null}
+                    {pro && canOptimize && !isOptimal ? <button type="button" className="gd-secondary" onClick={applyOptimalWithSummary}>{taxiPreview ? 'Use best active lineup' : 'Use optimal in my plan'}</button> : null}
                     {trackingLineup ? mobileScoreboard : null}
                     <div className="gd-player-list">{sortHeader(false)}{sortedDispSlots.map(slotRow)}</div>
                     <details className="mc-lineup-rules"><summary>How lineup suggestions work</summary><p className="gd-muted">{formHelp}</p></details>
@@ -1855,11 +1877,11 @@ function MyLineupTab({
                 <Sheet open={applyOpen} onClose={() => setApplyOpen(false)} title="Working lineup" desktop={null}>
                     <div className="gd-mobile-sheet" style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '10px 14px 4px' }}>
                         <div style={{ fontSize: '0.82rem', color: TEXT }}>
-                            {!optimizerAvailable ? <span style={{ fontWeight: 700 }}>Lineup planning · {formWinLabel} PPG</span> : pro ? (!formComplete || missingPlanForm || planUnavailable ? <span>Review your lineup · {formWinLabel} PPG</span> : isOptimal ? <span style={{ color: GREEN, fontWeight: 700 }}>Lineup is optimal for {formWinLabel} PPG</span> : <span style={{ color: GOLD, fontWeight: 700 }}>{benchPts.toFixed(1)} {formWinLabel} PPG below optimal</span>) : <span style={{ fontWeight: 700 }}>Your lineup {workingTotal.toFixed(1)} {formWinLabel} PPG</span>}
+                            {!optimizerAvailable ? <span style={{ fontWeight: 700 }}>Lineup planning · {formWinLabel} PPG</span> : pro ? (!formComplete || missingPlanForm || planUnavailable ? <span>Review your lineup · {formWinLabel} PPG</span> : isOptimal ? <span style={{ color: GREEN, fontWeight: 700 }}>{taxiPreview ? 'Best active lineup' : 'Lineup is optimal'} for {formWinLabel} PPG</span> : <span style={{ color: GOLD, fontWeight: 700 }}>{benchPts.toFixed(1)} {formWinLabel} PPG below optimal</span>) : <span style={{ fontWeight: 700 }}>Your lineup {workingTotal.toFixed(1)} {formWinLabel} PPG</span>}
                             {pro ? <span style={{ color: SILVER, fontSize: '0.76rem' }}> · yours {workingTotal.toFixed(1)}{missingPlanForm ? ' (partial)' : ''} · optimal {formComplete ? optimalTotal.toFixed(1) : '—'}</span> : null}
                         </div>
                         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                            {pro ? <button className="lineup-apply" disabled={!canOptimize} onClick={applyOptimal} style={{ ...actBtn, color: GOLD, borderColor: 'var(--acc-line2, rgba(212,175,55,0.4))', background: 'var(--league-selection-fill, rgba(212,175,55,0.12))' }}>Apply Optimal</button> : null}
+                            {pro ? <button className="lineup-apply" disabled={!canOptimize} onClick={applyOptimal} style={{ ...actBtn, color: GOLD, borderColor: 'var(--acc-line2, rgba(212,175,55,0.4))', background: 'var(--league-selection-fill, rgba(212,175,55,0.12))' }}>{taxiPreview ? 'Use best active lineup' : 'Apply Optimal'}</button> : null}
                             <button onClick={() => { setWorkingAssign(currentAssign); setOpenSlot(null); }} style={actBtn}>Reset</button>
                         </div>
                         {renderMflPush()}
@@ -1983,11 +2005,11 @@ function MyLineupTab({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
                     <div className="gd-plan-total">
                         <strong>Your lineup {workingTotal.toFixed(1)} {formWinLabel} PPG{missingPlanForm ? ' · partial' : ''}</strong>
-                        {pro && <div>{!optimizerAvailable ? null : !formComplete ? 'More game history needed' : missingPlanForm ? 'Some averages are missing' : planUnavailable ? 'Replace unavailable starters' : isOptimal ? 'Lineup is optimal' : `Optimal ${optimalTotal.toFixed(1)} · ${benchPts.toFixed(1)} PPG difference`}</div>}
+                        {pro && <div>{!optimizerAvailable ? null : !formComplete ? 'More game history needed' : missingPlanForm ? 'Some averages are missing' : planUnavailable ? 'Replace unavailable starters' : isOptimal ? (taxiPreview ? 'Best active lineup' : 'Lineup is optimal') : `Optimal ${optimalTotal.toFixed(1)} · ${benchPts.toFixed(1)} PPG difference`}</div>}
                     </div>
                     <div>
                         <div style={{ display: 'flex', gap: '6px', marginTop: '10px', justifyContent: 'flex-end' }}>
-                            {pro ? <button className="lineup-apply" disabled={!canOptimize} onClick={applyOptimal} style={{ ...actBtn, color: GOLD, borderColor: 'var(--acc-line2, rgba(212,175,55,0.4))', background: 'var(--league-selection-fill, rgba(212,175,55,0.12))' }}>Apply Optimal</button> : null}
+                            {pro ? <button className="lineup-apply" disabled={!canOptimize} onClick={applyOptimal} style={{ ...actBtn, color: GOLD, borderColor: 'var(--acc-line2, rgba(212,175,55,0.4))', background: 'var(--league-selection-fill, rgba(212,175,55,0.12))' }}>{taxiPreview ? 'Use best active lineup' : 'Apply Optimal'}</button> : null}
                             <button onClick={() => { setWorkingAssign(currentAssign); setOpenSlot(null); }} style={actBtn}>Reset</button>
                         </div>
                     </div>
@@ -2002,6 +2024,7 @@ function MyLineupTab({
 
             {!standardLeague && matchupPanel}
 
+            {taxiPreview}
             {/* Unified interactive lineup table */}
             <div id="gameday-starting-lineup" style={{ background: PANEL, border: `1px solid ${LINE}`, borderRadius: 'var(--card-radius-sm, 8px)', overflow: 'hidden' }}>
                 <div style={{ padding: '10px 14px', borderBottom: `1px solid ${LINE}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>

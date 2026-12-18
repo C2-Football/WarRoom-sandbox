@@ -13,6 +13,136 @@
 (function () {
     'use strict';
 
+    const slot = name => String(name).replace(/_/g, ' ');
+    const points = n => Number.isFinite(n) ? n.toFixed(1) : '—';
+    const gain = c => '+' + points(c.weekly.delta);
+    const sample = f => (f.window === 'season' ? 'Season · ' : 'Last ') + f.games + ' games';
+    const space = c => c.needsSpace ? 'Needs 1 active spot' : 'Active spot open';
+    const activeLeague = league => !window.S?.currentLeagueId || String(window.S.currentLeagueId) === String(league?.league_id || league?.id);
+
+    // The clock can cross kickoff between polls, including in a background tab.
+    // Hide expired previews immediately. Only a new engine result can restore one.
+    function useCurrentTaxi(taxi, league, roster, week) {
+        const [, update] = React.useState(0);
+        const expires = taxi?.expiresAt;
+        React.useEffect(() => {
+            if (!expires || expires <= Date.now()) return;
+            const check = () => update(n => n + 1);
+            const timeout = window.setTimeout(check, expires - Date.now() + 1);
+            document.addEventListener('visibilitychange', check);
+            return () => { window.clearTimeout(timeout); document.removeEventListener('visibilitychange', check); };
+        }, [expires]);
+        if (taxi?.status !== 'ready' || (expires && expires <= Date.now()) || !activeLeague(league)
+            || Number(taxi.week) !== Number(week) || (window.wrIsPro && !window.wrIsPro())) return [];
+        return taxi.candidates.filter(c => String(c.leagueId) === String(league.league_id || league.id)
+            && String(c.season) === String(league.season) && String(c.rosterId) === String(roster.roster_id)
+            && Number(c.week) === Number(week) && roster.taxi?.some(pid => String(pid) === c.pid));
+    }
+
+    // This is a read-only review, separate from both the working plan and bench swaps.
+    // The submitted starter can differ from the best available active alternative.
+    function TaxiStarters({ taxi, league, roster, week }) {
+        const candidates = useCurrentTaxi(taxi, league, roster, week);
+        const [choice, select] = React.useState(null);
+        const c = candidates.find(item => item.id === choice) || candidates[0];
+        if (!c) return null;
+        const player = asset => typeof window.WR?.openPlayerCard === 'function'
+            ? <button type="button" className="wr-taxi-profile" aria-label={'Open player details for ' + asset.name}
+                onClick={event => { event.stopPropagation(); window.WR.openPlayerCard(asset.pid, { scoringSettings: league.scoring_settings, context: 'lineup' }); }}>
+                <span>{asset.name}</span><span aria-hidden="true">›</span>
+            </button> : <strong>{asset.name}</strong>;
+        const vacant = c.changes.find(row => !row.from && row.to);
+        const { form, weekly, displaced } = c;
+        return <section className="wr-taxi" data-taxi-pid={c.pid} aria-label="Taxi starter preview">
+            <div className="wr-taxi-main">
+                <div className="wr-taxi-lead" aria-live="polite" aria-atomic="true">
+                    <div className="wr-taxi-role">Taxi → Start at {slot(c.slotName)}</div>
+                    <div className="wr-taxi-name">{player(c)}</div>
+                    <div className="wr-taxi-club">{c.position} · {c.team}</div>
+                </div>
+                <div className="wr-taxi-edge">
+                    <strong>{gain(c)} <span>pts</span></strong>
+                    <span>vs best active</span>
+                </div>
+                <div className="wr-taxi-form">
+                    <span><b>{points(c.projection)}</b> Wk {week} proj.</span>
+                    <span><b>{points(form.average)}</b> PPG · {sample(form)}</span>
+                </div>
+                <div className="wr-taxi-route">
+                    {c.benched.map(asset => <div key={asset.pid}><span>Bench</span> {player(asset)}</div>)}
+                    {vacant && <div>Fills open {slot(vacant.slotName)} slot</div>}
+                </div>
+            </div>
+            <div className="wr-taxi-rules">
+                <span className={c.needsSpace ? 'is-caution' : ''}>{space(c)}</span>
+                <span className={c.returnEligibility === 'ineligible' ? 'is-caution' : ''}>{c.returnEligibility === 'ineligible' ? 'Cannot return to taxi' : 'Check taxi return rules'}</span>
+            </div>
+            <details key={c.id} className="wr-taxi-steps">
+                <summary>{c.changes.length > 1 ? c.changes.length + ' lineup changes' : 'Lineup comparison'}</summary>
+                {!weekly.partial && <div className="wr-taxi-totals"><span>Best active <b>{points(weekly.before)}</b></span><span>With promotion <b>{points(weekly.after)}</b></span></div>}
+                {displaced && <div className="wr-taxi-baseline"><span>Active alternative</span>{player(displaced)}<b>{points(displaced.projection)} proj.</b></div>}
+                <table aria-label="Submitted lineup changes">
+                    <thead><tr><th scope="col">Slot</th><th scope="col">Submitted</th><th scope="col">Proposed</th></tr></thead>
+                    <tbody>{c.changes.map(change => <tr key={change.slotIndex}>
+                        <th scope="row">{slot(change.slotName)}</th>
+                        <td>{change.from?.name || 'Open'}</td>
+                        <td>{change.to?.name || 'Open'}</td>
+                    </tr>)}</tbody>
+                </table>
+            </details>
+            {candidates.length > 1 && <div className="wr-taxi-alternatives" role="group" aria-label="Alternative taxi starters">
+                {candidates.filter(item => item.id !== c.id).map(item => <button type="button" key={item.id} onClick={() => select(item.id)}>
+                    <span>Or {item.name}</span><b>{gain(item)} pts</b>
+                </button>)}
+            </div>}
+        </section>;
+    }
+
+    // Saved views can contain multiple copies of Lineup Check. Share only
+    // simultaneous reads for the same roster, week and supporting evidence.
+    const pending = new WeakMap();
+    function useHomeTaxi(league, roster, players, statsData, priorData, week) {
+        const app = window.App, state = window.S || {}, service = app?.RosterLineupLens;
+        const [loaded, setLoaded] = React.useState(null);
+        const [revision, update] = React.useState(0);
+        const userId = state.user?.user_id;
+        const enabled = !!(userId && league && activeLeague(league) && roster?.taxi?.length && players && week && service?.load
+            && (!window.wrIsPro || window.wrIsPro()));
+        const rosterKey = enabled && JSON.stringify([service.scope({ league, roster, userId, week }), userId, roster.owner_id,
+            roster.players, roster.starters, roster.reserve, roster.ir, roster.taxi, roster.locked, roster.settings, roster.locked_players,
+            roster.protected_players, league.scoring_settings, league.roster_positions, league.settings, league.locked_players, league.protected_players]);
+        const request = React.useMemo(() => enabled && { league, roster, players, statsData, priorData, statsSeason: state.statsSeason,
+            userId, week, skin: app.LeagueSkin?.build?.({ league }), rosters: league.rosters, projectionsData: state.projectionsData },
+        [enabled, rosterKey, revision, league, league?.rosters, roster, players, statsData, priorData, state.statsSeason, state.projectionsData]);
+        React.useEffect(() => {
+            if (!enabled) return;
+            const changed = () => { if (!document.hidden) update(n => n + 1); };
+            const events = ['wr:gm-mode-changed', 'wr:player-tags-changed', 'wr:projections-loaded', 'wr:weekly-points-loaded', 'wr:roster-data-updated', 'wr:auth-changed'];
+            events.forEach(event => window.addEventListener(event, changed));
+            document.addEventListener('visibilitychange', changed);
+            const timer = window.setInterval(changed, 30000);
+            return () => {
+                events.forEach(event => window.removeEventListener(event, changed));
+                document.removeEventListener('visibilitychange', changed);
+                window.clearInterval(timer);
+            };
+        }, [enabled, league]);
+        React.useEffect(() => {
+            if (!request) return;
+            let live = true;
+            let read = pending.get(league);
+            if (!read || read.rosterKey !== rosterKey || read.revision !== revision ||
+                ['players', 'roster', 'rosters', 'statsData', 'priorData', 'statsSeason', 'projectionsData'].some(k => request[k] !== read.request[k])) {
+                read = { rosterKey, revision, request, promise: Promise.resolve().then(() => service.load(request)).catch(() => null) };
+                pending.set(league, read);
+                read.promise.finally(() => { if (pending.get(league) === read) pending.delete(league); });
+            }
+            read.promise.then(result => { if (live) setLoaded({ request, taxi: result?.taxi }); });
+            return () => { live = false; };
+        }, [request]);
+        return useCurrentTaxi(request && loaded?.request === request ? loaded.taxi : null, league, roster, week)[0];
+    }
+
     function LineupCheckWidget({ size, myRoster, currentLeague, playersData, statsData, prevStatsData, setActiveTab, navigateWidget }) {
         const cardStyle = window.WrTheme?.cardStyle?.() || { background: 'var(--black)', border: 'var(--card-border)', borderRadius: 'var(--card-radius)' };
         const go = () => { if (navigateWidget) navigateWidget('lineup'); else if (setActiveTab) setActiveTab('lineup'); };
@@ -28,7 +158,22 @@
         const monoFont = 'var(--font-mono, monospace)';
         const base = { ...cardStyle, height: '100%', padding: 'var(--card-pad, 14px 16px)', display: 'flex', flexDirection: 'column', cursor: 'pointer', boxSizing: 'border-box' };
 
+        const week = window.App?.LeagueLiveScores?.currentWeek?.(currentLeague) || result?.week;
+        const taxi = useHomeTaxi(currentLeague, myRoster, playersData, statsData, prevStatsData, week);
         if (window.App?.Chopped?.spectator?.(currentLeague, myRoster)) return null;
+        if (taxi) {
+            const compact = size === 'sm';
+            const bench = !taxi.weekly.partial && result?.week === taxi.week && result.objective === 'median'
+                && result.delta?.optimalTotal === taxi.weekly.before && result.delta.delta > 0 ? result.delta.delta : null;
+            return <button type="button" className="wr-taxi-widget" style={base} onClick={go}>
+                <span className="wr-taxi-role">Taxi → {slot(taxi.slotName)}</span>
+                <strong className="wr-taxi-widget-name">{taxi.name}</strong>
+                <span className="wr-taxi-widget-edge"><b>{gain(taxi)} pts</b><span>vs best active</span></span>
+                {!compact && <span>{points(taxi.form.average)} PPG · {sample(taxi.form)}</span>}
+                {size === 'lg' && <span>{space(taxi)}</span>}
+                {!compact && bench && <span className="wr-taxi-widget-bench">Active bench +{points(bench)} pts</span>}
+            </button>;
+        }
         if (!result || result.delta?.complete === false) {
             return (
                 <div style={base} onClick={go}>
@@ -101,5 +246,7 @@
         );
     }
 
+    window.WR = window.WR || {};
+    window.WR.TaxiStarters = TaxiStarters;
     window.LineupCheckWidget = LineupCheckWidget;
 })();
