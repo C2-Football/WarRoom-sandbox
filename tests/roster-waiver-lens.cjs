@@ -17,6 +17,15 @@ assert.equal(out.status,'ready'); assert(pick);
     const context={...args,league:live};
     window.App.PlayerValue={quote:pid=>({value:args.valuesByPid[pid]})};
     const check=()=>Lens.currentClaim(context,pick);
+    const policy=window.App.WaiverDropPolicy;
+    const ticket=policy.evidenceFor(pick.handoff);
+    assert.equal(JSON.stringify(ticket),'{}','A review handle never exports player or roster evidence');
+    const same={...pick.handoff,...ticket};
+    assert.equal(policy.draftCurrent(same,players,roster,live),true);
+    const initial=args.valuesByPid.add;
+    args.valuesByPid.add=1;
+    assert.equal(policy.draftCurrent({...same},players,roster,live),false,'A late handoff cannot rebase a stale reason');
+    args.valuesByPid.add=initial;
     assert.equal(check(),true,'A live private draft can use the original verified recommendation');
     for(const field of ['ir','protected_players','locked_players','taxi']) {
         roster[field]=['b']; assert.equal(check(),false,field); delete roster[field];

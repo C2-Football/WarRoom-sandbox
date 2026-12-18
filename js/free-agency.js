@@ -1490,14 +1490,14 @@
 
         function renderCandidateRow(x, i, isPrimary) {
             const dhqCol = x.dhq >= 4000 ? 'var(--k-3498db, #3498db)' : x.dhq >= 2000 ? 'var(--silver)' : 'var(--ov-8, rgba(255,255,255,0.45))';
-            if (_faPhone) return <button key={x.pid} type="button" className={'fa-mobile-candidate' + (isPrimary ? ' is-primary' : '')} aria-label={'Plan a waiver claim for ' + playerName(x.p)} onClick={() => window.WR?.openAcquisition ? window.WR.openAcquisition({ pid: x.pid, position: x.pos, leagueId: acquisitionLeagueId, source: 'ranked-waiver-plan', week: marketWeek, dropPid: x.fit.dropPid, reason: x.fit.label + ' · ' + x.windowLabel }) : openFaPlayer(x.pid)}>
+            if (_faPhone) return <button key={x.pid} type="button" className={'fa-mobile-candidate' + (isPrimary ? ' is-primary' : '')} aria-label={'Plan a waiver claim for ' + playerName(x.p)} onClick={() => window.WR?.openAcquisition ? window.WR.openAcquisition({ pid: x.pid, position: x.pos, leagueId: acquisitionLeagueId, source: 'ranked-waiver-plan', ...window.App?.WaiverDropPolicy?.evidenceFor?.(x.fit), week: marketWeek, dropPid: x.fit.dropPid, reason: x.fit.label + ' · ' + x.windowLabel }) : openFaPlayer(x.pid)}>
                 <span className="fa-mobile-candidate-head"><PlayerAvatar pid={x.pid} p={x.p} size={34} /><span><strong>{playerName(x.p)}</strong><small>{x.pos} · {x.p.team || 'FA'} · {x.windowLabel}</small></span><span className="fa-mobile-candidate-value"><strong>{x.dhq != null ? x.dhq.toLocaleString() : '—'}</strong><small>{valueShortLabel}</small></span></span>
                 <span className="fa-mobile-candidate-reason">{x.fit.label}</span>
                 <small className="fa-mobile-candidate-bye">{byeRead(x.p)} · {recommendationBasis(x.fit)}</small>
                 <span className="fa-mobile-candidate-action">{x.faab ? 'History $' + x.faab.lo + '–' + x.faab.hi + ' · ' : ''}Plan claim <span aria-hidden="true">›</span></span>
             </button>;
             return (
-                <button key={x.pid} className={'fa-hq-candidate' + (isPrimary ? ' is-primary' : '')} title="Plan this waiver" onClick={() => window.WR?.openAcquisition ? window.WR.openAcquisition({ pid: x.pid, position: x.pos, leagueId: acquisitionLeagueId, source: 'ranked-waiver-plan', week: marketWeek, dropPid: x.fit.dropPid, reason: x.fit.label + ' · ' + x.windowLabel }) : openFaPlayer(x.pid)}>
+                <button key={x.pid} className={'fa-hq-candidate' + (isPrimary ? ' is-primary' : '')} title="Plan this waiver" onClick={() => window.WR?.openAcquisition ? window.WR.openAcquisition({ pid: x.pid, position: x.pos, leagueId: acquisitionLeagueId, source: 'ranked-waiver-plan', ...window.App?.WaiverDropPolicy?.evidenceFor?.(x.fit), week: marketWeek, dropPid: x.fit.dropPid, reason: x.fit.label + ' · ' + x.windowLabel }) : openFaPlayer(x.pid)}>
                     <span className="fa-hq-rank">{i + 1}</span>
                     <PlayerAvatar pid={x.pid} p={x.p} size={30} />
                     <span className="fa-hq-player-main">
@@ -1679,7 +1679,7 @@
             };
             const planReason = row => [...(row.fit.participationNotice ? [row.fit.participationNotice] : []),'+' + row.gain + ' ' + row.basis, ...cost(row)
                 .map(([period,value])=>period+' '+(value == null ? 'unknown' : signed(value)+' pts'))].join(' · ');
-            const planFor = row => ({ pid: row.pid, dropPid: row.fit.dropPid, position: row.pos, leagueId: acquisitionLeagueId,
+            const planFor = row => ({ ...window.App?.WaiverDropPolicy?.evidenceFor?.(row.fit),pid: row.pid, dropPid: row.fit.dropPid, position: row.pos, leagueId: acquisitionLeagueId,
                 source: 'mission-waiver-board', week: marketWeek, reason: planReason(row) });
             const boardRows = rows.slice(0, 3);
             const leadWithTopPick = _faPhone || standardLeague;
@@ -2025,7 +2025,7 @@
                     headline: playerName(_heroPro.p, _heroPro.pid).toUpperCase() + (heroFaab ? ' — BID $' + heroFaab.lo + '–' + heroFaab.hi : ''),
                     cta: heroFaab ? 'SET BID' : 'OPEN PLAYER CARD',
                     onCta: () => openFaPlayer(_heroPro.pid, {pid:_heroPro.pid,position:_heroPro.pos,week:marketWeek,leagueId:acquisitionLeagueId,
-                        source:'ranked-waiver-plan',dropPid:_heroPro.fit?.dropPid || null, reason:_heroPro.why || _heroPro.fit?.label || ''}),
+                        ...window.App?.WaiverDropPolicy?.evidenceFor?.(_heroPro.fit),source:'ranked-waiver-plan',dropPid:_heroPro.fit?.dropPid || null, reason:_heroPro.why || _heroPro.fit?.label || ''}),
                 });
             } else if (_heroFree) {
                 _faHeroEl = React.createElement(window.WR.HeroCard, {

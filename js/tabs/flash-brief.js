@@ -102,7 +102,8 @@ function IntelligenceBriefWidget({
 	        }) : null;
 	        if (actionTarget) {
 	            return {
-	                pid: actionTarget.pid,
+	                ...window.App?.WaiverDropPolicy?.evidenceFor?.(actionTarget.fit),
+                    pid: actionTarget.pid,
 	                week: actionTarget.week ?? null,
 	                dropPid: actionTarget.fit?.dropPid || null,
 	                name: actionTarget.name || actionTarget.p?.full_name || '',
@@ -323,7 +324,7 @@ function IntelligenceBriefWidget({
     if (alexFocus.waivers !== false && waiverTarget) {
         actions.push({
             icon: '🎯', tab: 'fa', priority: 80,
-            acquisition: { pid: waiverTarget.pid, week: waiverTarget.week, dropPid: waiverTarget.dropPid, position: waiverTarget.pos, reason: waiverTarget.why || '', source: 'home-briefing', leagueId: currentLeague?.league_id || currentLeague?.id },
+            acquisition: { ...window.App?.WaiverDropPolicy?.evidenceFor?.(waiverTarget), pid: waiverTarget.pid, week: waiverTarget.week, dropPid: waiverTarget.dropPid, position: waiverTarget.pos, reason: waiverTarget.why || '', source: 'home-briefing', leagueId: currentLeague?.league_id || currentLeague?.id },
             title: [waiverTarget.name, waiverTarget.pos].filter(Boolean).join(' · '),
             detail: [
                 Number.isFinite(waiverTarget.dhq) ? (leagueSkin?.vocabulary?.valueShortLabel || (isSeasonal ? 'Season value' : leagueSkin?.type==='keeper' ? 'Keeper' : 'DHQ')) + ' ' + waiverTarget.dhq.toLocaleString() : null,

@@ -84,6 +84,13 @@
     // Bind an open editor to its original account, lineup and both players.
     // This proof never enters browser storage or a shared acquisition link.
     const drafts=new WeakMap();
+    // A symbol carries only an opaque reference across in-memory route copies.
+    // No evidence, league state or account identifiers enter storage or URLs.
+    const ticket=Symbol('waiverReview');
+    function evidenceFor(source) {
+        const handle=source?.[ticket] || reviewHandles.get(source);
+        return handle ? {[ticket]:handle} : {};
+    }
     function draftCurrent(request,players,roster,league) {
         try {
             const s=root.S || {}, id=String(league.league_id || league.id);
@@ -94,7 +101,7 @@
                     (player?.fantasy_positions || []).map(String).sort()];
             };
             const explicit=['edited','saved'].includes(request.dropSource);
-            const measured=!explicit && (request.reason || request.week || request.source==='mission-waiver-board');
+            const measured=!explicit && (request[ticket] || request.reason || request.week || request.source==='mission-waiver-board');
             let proof=null;
             if (measured && pid) {
                 const app=root.App,week=app.WeeklyProj?.currentWeek?.() || s.nflState?.display_week || s.nflState?.week || s.currentWeek || request.week;
@@ -102,8 +109,12 @@
                 const skin=app.LeagueSkin?.build?.({league}) || {type:({0:'redraft',1:'keeper',2:'dynasty',3:'chopped'})[league.settings?.type]};
                 const price=id=>app.PlayerValue?.quote
                     ? app.PlayerValue.quote(id,{league,skin,week})?.value : skin.type==='dynasty' ? app.LI?.playerScores?.[id] : null;
-                proof=[targetState(pid,players,week,league),waiverState(league,roster,players,week),
-                    [String(pid),...activeRoster(roster).sort()].map(id=>[id,price(id)])];
+                const target=targetState(pid,players,week,league), context=waiverState(league,roster,players,week);
+                const evidence=request[ticket] && reviewInputs.get(request[ticket]);
+                if (request[ticket] && (!evidence || evidence.context!==context || evidence.target!==target
+                    || String(pid)!==evidence.pid || String(drop || '')!==String(evidence.dropPid || '')
+                    || price(pid)!==evidence.addValue || drop && price(drop)!==evidence.dropValue)) return false;
+                proof=[target,context,[String(pid),...activeRoster(roster).sort()].map(id=>[id,price(id)])];
             }
             const stamp=JSON.stringify([proof,root.WR?.WaiverPlans?.scope?.(league),s.user?.user_id,s.myUserId,s.myRosterId,
                 s.currentLeagueId,s.currentWeek,s.nflState?.season,s.nflState?.week,s.nflState?.display_week,
@@ -237,7 +248,7 @@
         } catch { return false; }
     }
     const WaiverDropPolicy = Object.freeze({ positionOf, replacementConflict, taggedReplacement, planFor, dropRestriction, draftCurrent,
-        currentPlan, reviewHandle });
+        currentPlan, reviewHandle, evidenceFor });
 
     // Price and projected scoring are different measurements. The current
     // week uses the same scored projection as the weekly board. For future
@@ -534,7 +545,7 @@
                 need:fills ? {pos,urgency:'deficit'} : null, color:'var(--good)', label:notes.join(' · ') };
             const handle = Object.freeze({});
             reviewHandles.set(plan,handle);
-            reviewInputs.set(handle,{ pid:add.pid, dropPid:plan.dropPid, horizon,
+            reviewInputs.set(handle,{ pid:add.pid, dropPid:plan.dropPid, horizon,addValue:plan.candidateValue,dropValue:plan.dropValue,
                 target:targetState(add.pid,players,week,league),
                 context:inputState ??= waiverState(league,roster,players,week) });
             return plan;

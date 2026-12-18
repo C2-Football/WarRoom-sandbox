@@ -129,6 +129,7 @@
     }
     function normalizeContext(context = {}) {
         return {
+            ...window.App?.WaiverDropPolicy?.evidenceFor?.(context),
             leagueId: String(context.leagueId || lidOf()),
             pid: context.pid == null ? null : String(context.pid),
             position: String(context.position || ''),
