@@ -507,13 +507,13 @@
             let label, detail;
             if (!humanTeam) {
                 label = 'DRAFT IN PROGRESS';
-                detail = nomination ? 'Watching the current auction.' : 'Watching the draft.';
+                detail = '';
             } else if (nomination) {
                 label = full ? 'YOUR ROSTER IS FULL' : 'BIDDING OPEN';
-                detail = full ? 'Follow the remaining auctions.' : 'Eligible teams can bid on this player.';
+                detail = '';
             } else if (distance < 0) {
                 label = 'YOUR DRAFT IS COMPLETE';
-                detail = 'Follow the remaining selections.';
+                detail = '';
             } else if (isAuction) {
                 label = yours ? 'YOUR NOMINATION' : distance === 1 ? 'YOU NOMINATE NEXT' : `${distance} NOMINATIONS UNTIL YOURS`;
                 detail = yours ? '' : `${onClockTeam?.name || 'The current manager'} is choosing a player.`;
@@ -522,7 +522,7 @@
                 detail = yours ? '' : nextPick ? `Next pick: ${pickLabel(league.draftOrder, nextPick.overall, nextPick.round)} · #${nextPick.overall}` : '';
             }
             if (paused || waiting) {
-                detail = !humanTeam ? paused ? 'The draft will continue when the room resumes.' : 'The draft has not started.'
+                detail = !humanTeam ? ''
                     : nomination ? 'Bidding resumes with the current player.'
                     : yours ? `Your ${isAuction ? 'nomination' : 'pick'} when the draft ${paused ? 'resumes' : 'starts'}.`
                         : distance > 0 ? `${distance} ${isAuction ? 'nomination' : 'pick'}${distance === 1 ? '' : 's'} until your turn.` : 'Your draft is complete.';
@@ -618,8 +618,8 @@
                                 h('strong', { style: { fontSize: 15 } }, selectedCard.name),
                                 h('span', { className: 'tl-pos-badge tl-pos-' + selectedCard.position }, selectedCard.position),
                                 selectedCard.bio?.hofYear && h('span', { className: 'tl-pill gold' }, `HOF ${selectedCard.bio.hofYear}`),
-                                h('span', { className: 'tl-label' }, `${spanOf(scoutSeasons)} · ${fullSeasonScout ? 'NFL archive peak' : mixedSeasonScout ? 'archive peak' : 'draw peak'} ${peakOf(scoutSeasons).toFixed(1)}`),
-                                scoutHidden > 0 && scoutSeasons.length > 0 && h('span', { className: 'tl-pill warn' }, `${scoutHidden} seasons outside this draw`)),
+                                h('span', { className: 'tl-label' }, `${fullSeasonScout ? 'NFL archive peak' : mixedSeasonScout ? 'archive peak' : 'draw peak'} ${peakOf(scoutSeasons).toFixed(1)}`),
+                                scoutHidden > 0 && scoutSeasons.length > 0 && h('span', { className: 'tl-pill warn' }, `${scoutHidden} season${scoutHidden === 1 ? '' : 's'} outside this draw`)),
                             hasScoutBio && h('div', { className: 'tl-scout-bio', style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 10, fontSize: 12 } },
                                 selectedCard.bio.college && h('div', null, h('span', { className: 'tl-label', style: { display: 'block' } }, 'College'), h('strong', null, selectedCard.bio.college)),
                                 (selectedCard.bio.height || selectedCard.bio.weight) && h('div', null, h('span', { className: 'tl-label', style: { display: 'block' } }, 'Size'), h('strong', null, [selectedCard.bio.height, selectedCard.bio.weight].filter(Boolean).join(' · '))),
@@ -634,10 +634,9 @@
                                     h('td', { className: 'num' }, season.points.toFixed(1), ...(scoutLegacyFallbackYears.has(season.season) ? [h('small', { style: { display: 'block' } }, 'Legacy W1–14')] : [])), h('td', null, season.season), h('td', { className: 'num' }, season.games, ...(mixedSeasonScout && scoutLegacyFallbackYears.has(season.season) ? [h('small', { style: { display: 'block' } }, 'Vault GP')] : [])),
                                     legacyScout && h('td', { className: 'num' }, selectedCard.seasons.find(row => row.season === season.season)?.points.toFixed(1) ?? '—'),
                                     statColumnsFor(selectedCard.position).map((c) => h('td', { className: 'num', key: c.key }, season[c.key]))))))),
-                            scoutHidden > 0 && h('p', { className: 'tl-hint', style: { marginBottom: 10 } }, `${scoutHidden} season${scoutHidden === 1 ? '' : 's'} hidden — outside the league's era rule for ${selectedCard.position}, so they cannot be drawn.`),
                             scoutOpen && pickFeedback,
                             h('div', { className: 'tl-draft-card-actions', style: { display: 'flex', gap: 8 } },
-                                h('button', { className: 'tl-btn primary', disabled: !canDraftSelected, onClick: () => draftCard(selectedCard, 'human') }, `${isAuction ? 'NOMINATE' : 'DRAFT'} ${selectedCard.name.toUpperCase()}`),
+                                h('button', { className: 'tl-btn primary', disabled: !canDraftSelected, onClick: () => draftCard(selectedCard, 'human') }, `${isAuction ? 'NOMINATE' : 'DRAFT'} ${selectedCard.name.toUpperCase()}${isAuction ? ' · $1' : ''}`),
                                 h('button', { className: 'tl-btn', disabled: !humanTeam || !revealReady || drafted.has(selectedCard.identity), 'aria-pressed': selectedQueued, onClick: () => toggleQueueFor(selectedCard.identity) }, selectedQueued ? 'Unqueue' : 'Queue')),
                             scoutBlock && h('p', { style: { fontSize: 11.5, color: 'var(--warn)', marginTop: 8 } }, scoutBlock))
                             : null);
@@ -901,7 +900,7 @@
                 humanTeam && DraftRoster && h('button', { type: 'button', className: 'tl-dock-roster', 'aria-label': 'View my drafted team', onClick: viewMyDraft }, h('small', null, 'My team'), h('strong', { className: 'tabular' }, `${humanTeam.roster.length}/${Engine.rosterCapacity(league.settings)}`)),
                 h('button', { className: 'tl-dock-player', onClick: (event) => openScout(selectedCard, event), 'aria-label': `Scout ${selectedCard.name}` },
                     h('span', { className: `tl-pos-badge tl-pos-${selectedCard.position}` }, selectedCard.position), h('span', null, h('small', null, turn.label), h('b', null, selectedCard.name))),
-                h('button', { className: 'tl-btn primary', 'aria-label': `${isAuction ? 'Nominate' : 'Draft'} ${selectedCard.name}`, disabled: !canDraftSelected, onClick: () => draftCard(selectedCard, 'human') }, isAuction ? 'Nominate' : 'Draft', h('span', { 'aria-hidden': 'true' }, '↗'))),
+                h('button', { className: 'tl-btn primary', 'aria-label': `${isAuction ? 'Nominate $1' : 'Draft'} ${selectedCard.name}`, disabled: !canDraftSelected, onClick: () => draftCard(selectedCard, 'human') }, isAuction ? 'Nominate $1' : 'Draft', h('span', { 'aria-hidden': 'true' }, '↗'))),
             h('div', { className: 'tl-grid-2 tl-draft-grid' },
                 h('div', { className: 'tl-draft-main-board' },
                     !scoutOpen && pickFeedback,
@@ -912,7 +911,7 @@
                         rows: draftRows, columns: draftColumns, positionOptions: draftPositionOptions,
                         selectedId: selectedIdentity, onSelect: (row, event) => openScout(row.card, event),
                         queuedIds: humanTeam?.queue || [], onToggleQueue: humanTeam ? row => toggleQueueFor(row.id) : undefined,
-                        onDraft: row => myTurn ? draftCard(row.card, 'human') : undefined, draftLabel: isAuction ? 'Nominate' : 'Draft',
+                        onDraft: row => myTurn ? draftCard(row.card, 'human') : undefined, draftLabel: isAuction ? 'Nominate $1' : 'Draft',
                         query, onQueryChange: setQuery, restoreQuery: true,
                         emptyText: cards.size === 0 ? 'No player cards loaded.' : 'No eligible players match these filters.',
                         filterControls: h('p', { className: 'tl-draft-metric-note' }, 'PPG and peak use reference scoring for eligible seasons.'),
@@ -959,7 +958,7 @@
                                 h('button', { type: 'button', className: 'tl-queue-player-card', onClick: event => openScout(card, event) }, card.name),
                                 h('span', { className: `tl-pos-badge tl-pos-${card.position}` }, card.position),
                                 h('button', { className: 'tl-btn icon', style: { padding: '2px 5px' }, 'aria-label': `Remove ${card.name} from queue`, onClick: (e) => { e.stopPropagation(); toggleQueueFor(card.identity); } }, '✕')))),
-                        h('button', { className: 'tl-btn', disabled: !myTurn || !clockReady || (isAuction && Boolean(league.draftAuction?.nomination)) || queueCards.length === 0, onClick: autoFromQueue, style: { marginTop: 8 } }, isAuction ? 'Nominate from queue' : 'Auto from queue')))));
+                        h('button', { className: 'tl-btn', disabled: !myTurn || !clockReady || (isAuction && Boolean(league.draftAuction?.nomination)) || queueCards.length === 0, onClick: autoFromQueue, style: { marginTop: 8 } }, isAuction ? 'Nominate from queue · $1' : 'Auto from queue')))));
     }
 
     window.WrTimeLeagueDraftPanel = WrTimeLeagueDraftPanel;

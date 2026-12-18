@@ -561,6 +561,16 @@
 .tl-root.tl-play .tl-complete-announcement { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .tl-root.tl-play .tl-rule-error { display:block; color:#ffc095; margin-top:4px; font:600 14px/1.32 var(--font-body); }
 .tl-root.tl-play .tl-wizard input[aria-invalid=true] { border-color:#efab7e; }
+.tl-root.tl-play .tl-wizard input[type=checkbox] { accent-color:var(--mint); }
+.tl-root.tl-play .tl-wizard .tl-custom-rules { margin:10px 0; background:transparent; border:0; border-top:1px solid var(--charcoal); border-radius:0; padding:4px 0; }
+.tl-root.tl-play .tl-wizard .tl-custom-rules summary { font-weight:600; line-height:1.4; padding-block:12px; }
+.tl-root.tl-play .tl-wizard .tl-custom-grid { grid-template-columns:repeat(auto-fit,minmax(min(118px,100%),1fr)); }
+.tl-root.tl-play .tl-wizard .tl-custom-grid label { min-width:0; align-content:end; color:var(--text-secondary); }
+.tl-root.tl-play .tl-wizard .tl-waiver-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:16px 0 0; max-width:400px; }
+.tl-root.tl-play .tl-wizard .tl-waiver-options button { font:600 14px var(--font-body); min-height:44px; min-width:0; }
+.tl-root.tl-play .tl-wizard .tl-waiver-options label { grid-column:1/-1; display:grid; gap:6px; min-width:0; font:500 14px/1.35 var(--font-body); }
+.tl-root.tl-play .tl-wizard .tl-waiver-options .tl-input { width:100%; min-height:44px; padding:8px 12px; }
+.tl-root.tl-play .tl-wizard input.tl-input[type=number] { min-width:0; font-size:16px; }
 @media(max-width:900px) {
     .tl-root.tl-play .tl-season-list { grid-template-columns:minmax(0,1fr); }
 }

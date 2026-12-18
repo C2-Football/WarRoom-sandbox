@@ -231,7 +231,8 @@
                     onBlur: () => {
                         if (invalid) setEdits(previous => ({ ...previous, [key]: { ...edit, touched: true } }));
                     } }),
-                message && h('small', { id: `${id}-error`, className: 'tl-rule-error', role: 'alert' },
+                invalid && h('small', { id: `${id}-error`, className: 'tl-rule-error', role: message ? 'alert' : undefined,
+                    style: message ? undefined : { visibility: 'hidden' } },
                     integer ? `Enter a whole number from ${min} to ${max}.` : 'Enter a number.'));
         };
         const needsCorrection = before => {
@@ -243,7 +244,10 @@
             for (let parent = input?.parentElement; parent; parent = parent.parentElement) {
                 if (parent.tagName === 'DETAILS') parent.open = true;
             }
-            window.requestAnimationFrame?.(() => input?.focus());
+            window.requestAnimationFrame?.(() => {
+                input?.focus({ preventScroll: true });
+                input?.closest('label')?.scrollIntoView({ block: 'center', behavior: 'instant' });
+            });
             return true;
         };
         const origin = playMode === 'friends' ? 'online' : 'local';
@@ -510,13 +514,13 @@
                         h('label', { className: 'tl-toggle' }, h('input', { type: 'checkbox', checked: eraAdjusted, onChange: (event) => setEraAdjusted(event.target.checked) }),
                             h('span', null, h('b', null, 'Era-adjusted scoring'), h('small', null, 'Normalize production across decades.'))),
                         h('label', { className: 'tl-toggle' }, h('input', { type: 'checkbox', checked: waiversEnabled, onChange: (event) => setWaiversEnabled(event.target.checked) }),
-                            h('span', null, h('b', null, 'Waivers'), h('small', null, waiverMode === 'faab' ? `$${faabBudget} blind-bid budget.` : 'Worst record claims first.'))),
+                            h('span', null, h('b', null, 'Waivers'), waiversEnabled && h('small', null, waiverMode === 'faab' ? 'Blind bids' : 'Worst record claims first.'))),
                         h('label', { className: 'tl-toggle' }, h('input', { type: 'checkbox', checked: tradesEnabled, onChange: (event) => setTradesEnabled(event.target.checked) }),
-                            h('span', null, h('b', null, 'Trades'), h('small', null, 'Negotiate with human and AI rivals.')))),
+                            h('span', null, h('b', null, 'Trades')))),
                     waiversEnabled && h('div', { className: 'tl-waiver-options' },
-                        h('button', { type: 'button', className: waiverMode === 'priority' ? 'selected' : '', onClick: () => setWaiverMode('priority') }, 'PRIORITY'),
-                        h('button', { type: 'button', className: waiverMode === 'faab' ? 'selected' : '', onClick: () => setWaiverMode('faab') }, 'FAAB'),
-                        waiverMode === 'faab' && h('label', null, 'BUDGET $', numberField('faab', faabBudget, setFaabBudget, { min: 0, max: 1000 }))))))),
+                        h('button', { type: 'button', className: waiverMode === 'priority' ? 'selected' : '', 'aria-pressed': waiverMode === 'priority', onClick: () => setWaiverMode('priority') }, 'PRIORITY'),
+                        h('button', { type: 'button', className: waiverMode === 'faab' ? 'selected' : '', 'aria-pressed': waiverMode === 'faab', onClick: () => setWaiverMode('faab') }, 'FAAB'),
+                        waiverMode === 'faab' && h('label', null, 'FAAB budget ($)', numberField('faab', faabBudget, setFaabBudget, { label: 'FAAB budget ($)', min: 0, max: 1000 }))))))),
 
             createError && h('div', { role: 'alert', className: 'tl-feedrow caution tl-create-error' }, h('time', null, 'TRY AGAIN'), h('p', null, createError)),
             h('div', { className: 'tl-launch-bar', hidden: step !== 4 },

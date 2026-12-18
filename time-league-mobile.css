@@ -250,6 +250,8 @@
   .tl-root.tl-play .tl-on-clock .tl-draft-sim-actions { width:auto; gap:6px; }
   .tl-root.tl-play .tl-on-clock .tl-draft-sim-actions .tl-btn { flex:1; font-size:13px; }
   .tl-root.tl-play .tl-draft-feed-player small,.tl-root.tl-play .tl-draft-feed-era { margin-top:2px; font-size:13px; }
+}
+@media(max-width:767px), (max-width:1023px) and (max-height:500px) {
   .tl-root.tl-play .tl-vault-draft-table .game-draft-heading { margin-bottom:7px; gap:8px; }
   .tl-root.tl-play .tl-vault-draft-table .game-draft-tools { display:grid; grid-template-columns:minmax(0,1fr) minmax(100px,.8fr) 44px; gap:6px; }
   .tl-root.tl-play .tl-vault-draft-table .game-draft-tools > label { min-width:0; }
@@ -280,6 +282,8 @@
   .tl-root.tl-play .tl-vault-draft-table .game-draft-row-actions button { margin:0!important; min-height:44px; padding:6px 8px; font-size:13px; }
   .tl-root.tl-play .tl-vault-draft-table .game-draft-row-actions .game-draft-queue { min-width:44px; font-size:19px; }
   .tl-root.tl-play .tl-vault-draft-table .game-draft-row-actions .game-draft-pick { min-width:70px; }
+}
+@media(max-width:767px) {
   .tl-root.tl-play .tl-mobile-player-pick { grid-template-columns:30px minmax(0,1fr) 58px; gap:6px; padding:7px 5px; }
   .tl-root.tl-play .tl-mobile-player-pick .tl-player-peak { display:flex; flex-direction:column; gap:3px; text-align:right; }
   .tl-root.tl-play .tl-mobile-player-pick .tl-player-peak b { font-size:16px; }

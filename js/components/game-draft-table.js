@@ -37,6 +37,22 @@
         const comparing = Boolean(onRemove);
         return h('div', { className: 'game-draft-measures' },
             h('div', { className: 'game-draft-comparison-scroll', role: 'region', tabIndex: rows.length === 3 ? 0 : undefined,
+                onKeyDown: event => {
+                    if (event.target !== event.currentTarget || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+                    const box = event.currentTarget;
+                    if (box.scrollWidth <= box.clientWidth) return;
+                    event.preventDefault();
+                    box.scrollLeft += (event.key === 'ArrowLeft' ? -1 : 1) * Math.ceil(box.clientWidth / 2);
+                },
+                onFocus: event => {
+                    // Account for the sticky measure column when tabbing backwards.
+                    const box = event.currentTarget, cell = event.target.closest('td,th');
+                    if (!cell || box.scrollWidth <= box.clientWidth) return;
+                    const viewport = box.getBoundingClientRect(), bounds = cell.getBoundingClientRect();
+                    const start = viewport.left + cell.parentElement.firstElementChild.getBoundingClientRect().width;
+                    if (bounds.right > viewport.right) box.scrollLeft += Math.ceil(bounds.right - viewport.right);
+                    else if (bounds.left < start) box.scrollLeft -= Math.ceil(start - bounds.left);
+                },
                 'aria-label': comparing ? 'Side-by-side player comparison' : 'Scouting metrics' },
                 h('table', { 'data-columns': rows.length },
                     comparing && h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Player'),
@@ -117,8 +133,15 @@
         const [showCompare, setShowCompare] = React.useState(false);
         const [showInspector, setShowInspector] = React.useState(false);
         const inspectorRef = React.useRef(null), compareRef = React.useRef(null), compareLauncher = React.useRef(null), scoutTrigger = React.useRef(null);
+        const searchRef = React.useRef(null);
         const [focusTarget, setFocusTarget] = React.useState('');
-        React.useEffect(() => { if (focusTarget) { (focusTarget === 'compare' ? compareRef.current || compareLauncher.current : inspectorRef.current)?.focus(); setFocusTarget(''); } }, [focusTarget]);
+        React.useEffect(() => {
+            if (!focusTarget) return;
+            const launcher = compareLauncher.current;
+            const compare = compareRef.current || (launcher?.disabled ? searchRef.current : launcher);
+            (focusTarget === 'compare' ? compare : focusTarget === 'search' ? searchRef.current : inspectorRef.current)?.focus();
+            setFocusTarget('');
+        }, [focusTarget]);
         const [limit, setLimit] = React.useState(pageSize);
         const query = controlledQuery ?? workspace.query;
         const setQuery = value => { updateResearch({ query: value }); onQueryChange?.(value); };
@@ -149,6 +172,7 @@
         }
         function clear() {
             setQuery(''); updatePreferences({ position: '', queueOnly: false, showDrafted: false }); onClearFilters?.();
+            if (compactTools) setFocusTarget('search');
         }
         const stop = (callback, row) => event => { event.stopPropagation(); callback?.(row, event); };
         const currentRows = new Map(rows.map(row => [String(row.id), row]));
@@ -176,10 +200,14 @@
                     h('div', null, h('label', null, 'Row spacing', h('select', { 'aria-label': 'Draft row spacing', value: prefs.density, onChange: event => updatePreferences({ density: event.target.value }) }, h('option', { value: 'comfortable' }, 'Comfortable'), h('option', { value: 'compact' }, 'Compact'))),
                         columns.map(column => h('label', { key: column.key }, h('input', { type: 'checkbox', checked: !prefs.hiddenColumns.includes(column.key), onChange: event => updatePreferences({ hiddenColumns: event.target.checked ? prefs.hiddenColumns.filter(key => key !== column.key) : [...prefs.hiddenColumns, column.key] }) }), column.label)),
                         h('button', { type: 'button', onClick: () => updatePreferences({ ...defaults, density: 'comfortable', hiddenColumns: [], position: '', queueOnly: false, showDrafted: false }) }, 'Reset view')));
-        return h('section', { className: 'game-draft-board ' + className + ' game-draft-density-' + prefs.density, 'aria-label': title },
+        return h('section', { className: 'game-draft-board ' + className + ' game-draft-density-' + prefs.density, 'aria-label': title,
+            onFocus: compactTools ? event => {
+                const target = event.target;
+                if (target.matches(':focus-visible')) target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+            } : undefined },
             h('header', { className: 'game-draft-heading' }, h('h3', null, title, boardContext && h('span', null, boardContext)), h('span', { role: 'status' }, `${filtered.length} ${queueOnly ? 'queued' : showDrafted ? 'players' : countNoun}${query || activePosition || hasExternalFilters ? ' matching' : ''}`)),
             h('div', { className: 'game-draft-tools' },
-                h('label', { className: 'game-draft-search' }, h('span', null, 'Search'), h('input', { type: 'search', 'aria-label': 'Search draft players', placeholder: 'Search players…', value: query, onChange: event => setQuery(event.target.value) })),
+                h('label', { className: 'game-draft-search' }, h('span', null, 'Search'), h('input', { ref: searchRef, type: 'search', 'aria-label': 'Search draft players', placeholder: 'Search players…', value: query, onChange: event => setQuery(event.target.value) })),
                 h('label', null, h('span', null, 'Position'), h('select', { 'aria-label': 'Draft position', value: activePosition, onChange: event => setPosition(event.target.value) },
                     h('option', { value: '' }, 'All positions'), positionOptions.map(optionOf).map(option => h('option', { key: option.value, value: option.value }, option.label)))),
                 !compactTools && sortTools, !compactTools && filterControls),
@@ -203,7 +231,10 @@
             enableComparison && workspace.compareIds.length > 0 && (!compactTools || showCompare) && h('section', { className: 'game-draft-comparison', 'aria-label': 'Player comparison' },
                 h('header', null, h('h4', { ref: compareRef, tabIndex: -1 }, `Compare players · ${workspace.compareIds.length}/3`), h('button', { type: 'button', onClick: () => { updateResearch({ compareIds: [] }); setShowCompare(false); setFocusTarget('compare'); } }, 'Clear comparison')),
                 !compactTools && h('p', { className: 'game-draft-context' }, 'Compare the same public archive measures. A range of possible seasons is not a probability.'),
-                compareRows.length < workspace.compareIds.length && h('p', { role: 'status' }, 'Some selections are outside this board view. ', h('button', { type: 'button', onClick: () => updateResearch({ compareIds: compareRows.map(row => String(row.id)) }) }, 'Remove selections outside this view')),
+                compareRows.length < workspace.compareIds.length && h('p', { role: 'status' }, 'Some selections are outside this board view. ', h('button', { type: 'button', onClick: () => {
+                    updateResearch({ compareIds: compareRows.map(row => String(row.id)) });
+                    if (compactTools) { if (!compareRows.length) setShowCompare(false); setFocusTarget('compare'); }
+                } }, 'Remove selections outside this view')),
                 comparisonCards({ rows: compareRows, columns, scoutingForRow, compactTools, onSelect: openCard, onRemove: row => { toggleCompare(row); setFocusTarget('compare'); } })),
             h('div', { className: 'game-draft-workspace' + (inspector ? ' has-inspector' : '') },
             h('div', { className: 'game-draft-list' },
@@ -226,7 +257,9 @@
                                 onToggleQueue && h('button', { type: 'button', className: 'game-draft-queue', 'aria-label': `${queued ? 'Remove' : 'Queue'} ${row.name}${queued ? ' from queue' : ''}`, 'aria-pressed': queued, disabled: Boolean(row.drafted && !queued), onClick: stop(onToggleQueue, row) }, queued ? '★' : '☆'),
                                 onDraft && h('button', { type: 'button', className: 'game-draft-pick', disabled: row.canDraft !== true || Boolean(row.drafted), 'aria-label': `${label} ${row.name}`, title: row.draftDisabledReason || undefined, onClick: stop((value, event) => { if (value.canDraft === true && !value.drafted) onDraft(value, event); }, row) }, row.drafted ? 'Drafted' : label)));
                     })))),
-            !filtered.length && h('div', { className: 'game-draft-empty', role: 'status' }, queueOnly && !queue.size ? 'Your queue is empty. Star a player to add them.' : emptyText, activeFilters && h('button', { type: 'button', onClick: clear }, 'Clear filters')),
+            !filtered.length && h('div', { className: 'game-draft-empty', role: 'status' },
+                queueOnly && !queue.size ? (compactTools ? 'Your queue is empty.' : 'Your queue is empty. Star a player to add them.') : emptyText,
+                !compactTools && activeFilters && h('button', { type: 'button', onClick: clear }, 'Clear filters')),
             filtered.length > visible.length && h('button', { type: 'button', className: 'game-draft-more', onClick: () => setLimit(value => value + pageSize) }, `Show ${Math.min(pageSize, filtered.length - visible.length)} more players · ${filtered.length - visible.length} remaining`)),
             inspector && h('aside', { className: 'game-draft-inspector', 'aria-label': 'Scouting inspector' }, h('header', null, h('h4', { ref: inspectorRef, tabIndex: -1 }, inspector.name), h('button', { type: 'button', 'aria-label': 'Close scouting inspector', onClick: closeInspector }, '✕')), h('small', null, inspector.position, inspector.drafted ? ' · Drafted' : ''), scouting(inspector),
                 h('button', { type: 'button', onClick: event => onSelect?.(inspector, event) }, 'Open full player card'), compareButton(inspector))));

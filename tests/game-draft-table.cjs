@@ -216,6 +216,9 @@ test('queue and empty states remain actionable and Clear filters clears both int
     assert.equal(button(tree, '★ My queue (1)').props['aria-pressed'], false); assert.equal(bodyRows(tree).length, 4);
     tree = draw({ queuedIds: [] }); click(button(tree, '★ My queue (0)')); tree = draw();
     assert(words(tree).includes('Your queue is empty. Star a player to add them.'));
+    tree = draw({ compactTools: true, queuedIds: [] });
+    assert(words(tree).includes('Your queue is empty.') && !words(tree).includes('Star a player'));
+    assert.equal(nodes(tree, node => node.type === 'button' && words(node) === 'Clear filters').length, 1);
 });
 
 test('controlled search, removed position choices, and unavailable sort columns recover without an empty stale board', () => {

@@ -171,7 +171,7 @@
 .tl-root.tl-play .tl-vault-draft-table .game-draft-row-actions .game-draft-queue[aria-pressed=true] { background:#f6d38a14; color:var(--gold); }
 .tl-root.tl-play .tl-vault-draft-table .game-draft-table tbody tr.is-selected { background:#81f5cb0b; }
 .tl-root.tl-play .tl-vault-draft-table :is(.game-draft-row-actions button,.game-draft-more) { min-height:44px; border-radius:10px; }
-@media(max-width:767px) {
+@media(max-width:767px), (max-width:1023px) and (max-height:500px) {
   .tl-root.tl-play .tl-vault-draft-table .game-draft-tools { grid-template-columns:minmax(0,1fr) minmax(115px,36%); }
   .tl-root.tl-play .tl-vault-draft-table .game-draft-tools select { padding-inline:6px 23px; }
   .tl-root.tl-play .tl-vault-draft-table .game-draft-table-scroll { border-radius:0; }
@@ -204,7 +204,7 @@
   .tl-root.tl-play .tl-vault-draft-table .game-draft-visibility > button,
   .tl-root.tl-play .tl-vault-draft-table .game-draft-filters > summary { font-size:13px!important; padding-inline:4px; }
 }
-@media(min-width:550px) and (max-width:767px) and (max-height:500px) {
+@media(min-width:550px) and (max-width:1023px) and (max-height:500px) {
   .tl-root.tl-play .tl-draft-workspace:not(:has(.tl-auction-room,.tl-era-review)):has(.tl-vault-draft-table) {
     display:grid; grid-template-columns:minmax(0,34%) minmax(0,1fr); grid-template-rows:auto auto auto 1fr; gap:6px 12px; align-items:start;
   }
@@ -217,7 +217,7 @@
   .tl-root.tl-play .tl-draft-workspace .tl-on-clock .tl-draft-clock { order:1; border-top:1px solid var(--charcoal); padding-top:4px; }
   .tl-root.tl-play .tl-draft-workspace .tl-on-clock .tl-draft-clock-bar { flex-wrap:wrap; gap:4px; justify-content:center; }
   .tl-root.tl-play .tl-on-clock .tl-draft-clock-face:has([aria-label="Clock off"]) { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
-  .tl-root.tl-play .tl-draft-workspace:not(:has(.tl-auction-room,.tl-era-review)) .tl-on-clock .tl-clock-popover { left:0; right:auto; top:0; max-height:58dvh; }
+  .tl-root.tl-play .tl-draft-workspace:not(:has(.tl-auction-room,.tl-era-review)) .tl-on-clock .tl-clock-popover { left:max(12px,env(safe-area-inset-left)); right:auto; }
   .tl-root.tl-play .tl-draft-workspace .tl-on-clock .tl-draft-turn-footer { grid-template-columns:minmax(0,1fr); }
   .tl-root.tl-play .tl-on-clock .tl-draft-sim-actions { flex-wrap:wrap; }
   .tl-root.tl-play .tl-draft-latest-rival { text-align:left; }
@@ -279,4 +279,37 @@
 }
 @media(max-width:460px) {
   .tl-root.tl-play .tl-auction-room .tl-auction-response { grid-template-columns:minmax(0,1fr); }
+}
+.tl-root.tl-play .tl-scout-dialog { background:#0c201c; border-color:#39584e; }
+.tl-root.tl-play .tl-scout-dialog-header { background:#102822; border-color:#34534a; }
+.tl-root.tl-play .tl-scout-dialog-header .tl-btn { color:#e8f8f0; background:#19352d; border-color:#40665a; }
+.tl-root.tl-play .tl-scout-dialog .tl-draft-card-actions .tl-btn.primary { color:#071610; background:#8aedcb; }
+.tl-root.tl-play .tl-scout-dialog .tl-scout-seasons .tl-tbl th { background:#15332c; }
+@media(max-height:500px) {
+  .tl-root.tl-play .tl-draft-workspace .tl-on-clock .tl-clock-popover {
+    position:fixed; top:max(10px,env(safe-area-inset-top)); right:max(12px,env(safe-area-inset-right));
+    max-height:calc(100dvh - 88px - env(safe-area-inset-bottom) - env(safe-area-inset-top)); overflow-y:auto;
+  }
+}
+.tl-root.tl-play .tl-auction-stage { scroll-margin-top:78px; }
+@media(max-width:767px) {
+  .tl-root.tl-play .tl-vault-draft-table :is(button,input,select,summary,[tabindex]) {
+    scroll-margin-block:72px calc(82px + env(safe-area-inset-bottom));
+  }
+}
+@media(max-height:500px) {
+  .tl-root.tl-play .tl-auction-stage { scroll-margin-top:8px; }
+  .tl-root.tl-play[data-vault-tab="draft"] .tl-on-clock:has(.tl-clock-popover) { position:relative; z-index:125; }
+  .tl-root.tl-play[data-vault-tab="draft"] .tl-sidenav { margin-bottom:0; }
+  .tl-root.tl-play[data-vault-tab="draft"] .tl-main { padding-top:0; }
+  .tl-root.tl-play .tl-vault-draft-table :is(button,input,select,summary,[tabindex]) {
+    scroll-margin-block:12px calc(58px + env(safe-area-inset-bottom));
+  }
+}
+@media(max-height:350px) and (min-width:550px) {
+  .tl-root.tl-play[data-vault-tab="draft"] .tl-league-bar { margin-bottom:1px; padding-block:0; }
+  .tl-root.tl-play .tl-vault-draft-table .game-draft-table .game-draft-metric { line-height:1.2; }
+  .tl-root.tl-play .tl-draft-workspace:not(:has(.tl-auction-room,.tl-era-review)) .game-draft-heading {
+    position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden;
+  }
 }
