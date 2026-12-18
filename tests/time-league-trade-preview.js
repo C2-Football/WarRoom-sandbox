@@ -119,6 +119,31 @@ test('hidden-year acceptance reads only known archive/observations, never the as
     assert.equal(reads, 0);
 });
 
+test('unknown reserves cannot be offered, accepted or activated as a zero-point replacement', () => {
+    for (const slot of ['IR', 'TAXI']) {
+        const { state, cards, offer } = fixture({ hidden: true, value: 180 });
+        state.settings.rosterSlots[slot] = 1;
+        state.settings.rosterSlots.BN = 0;
+        for (const team of state.teams) team.roster[2].slot = slot;
+        state.teams[0].roster[2].position = 'RB';
+        cards.get('0-depth').position = 'RB';
+        cards.delete('1-depth');
+        assert.equal(AI.previewTrade(state, offer, cards).percent, 100, 'Unrelated reserve remains on the bench');
+        for (const [give, receive] of [['0-depth', '1-depth'], ['0-rb', '1-depth']]) {
+            const terms = { ...offer, giveEntryIds: [give], receiveEntryIds: [receive] };
+            const proposed = E.proposeTrade(state, terms, stamp);
+            assert.equal(proposed.trades.length, 1);
+            assert.equal(AI.previewTrade(state, terms, cards).percent, null);
+            assert.equal(AI.counterOffer(state, terms, cards), null);
+            assert.equal(AI.aiRespondToTrades(proposed, cards, stamp).trades[0].status, 'rejected');
+        }
+        const activate = { ...offer, receiveEntryIds: ['1-wr'] };
+        assert.equal(E.tradeProblem(state, activate), null);
+        assert.equal(AI.previewTrade(state, activate, cards).percent, null);
+        assert.equal(AI.aiRespondToTrades(E.proposeTrade(state, activate, stamp), cards, stamp).trades[0].status, 'rejected');
+    }
+});
+
 test('preview observes the same difficulty, rivalry and current public production as the actual rule', () => {
     const { state, cards, offer } = fixture({ hidden: true, value: 100 });
     let changed = state;
@@ -131,5 +156,14 @@ test('preview observes the same difficulty, rivalry and current public productio
             points: entry.entryId === '0-rb' ? 20 : 5, stats: { rushYd: entry.entryId === '0-rb' ? 200 : 50 } })) }] };
     const read = AI.previewTrade(observed, offer, cards), resolved = AI.aiRespondToTrades(E.proposeTrade(observed, offer, stamp), cards, stamp);
     assert.equal(read.percent, resolved.trades[0].status === 'accepted' ? 100 : 0);
+    const sparse = new Map(cards);
+    const missing = observed.teams[0].roster.find(entry => entry.entryId === '0-rb');
+    sparse.delete(missing.identity);
+    assert.equal(AI.previewTrade(changed, offer, sparse).percent, null, 'No public evidence at all yet');
+    assert.equal(AI.tradeRead(observed, missing, sparse).value, 20);
+    const sparseRead = AI.previewTrade(observed, offer, sparse);
+    const sparseReply = AI.aiRespondToTrades(E.proposeTrade(observed, offer, stamp), sparse, stamp).trades[0];
+    assert.equal(sparseRead.percent, 100, 'The completed score stands without an archive card');
+    assert.equal(sparseReply.status, 'accepted');
 });
 console.log(`PASS ${passed} trade-preview integrity groups; 108 old/new response parity fixtures`);

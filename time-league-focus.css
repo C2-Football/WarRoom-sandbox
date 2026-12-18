@@ -622,6 +622,7 @@
     .tl-root.tl-play .tl-wizard-step .tl-rival-preview { grid-template-columns:minmax(0,1fr); }
     .tl-root.tl-play .tl-wizard-step .tl-rival-preview > .tl-team-count { grid-column:1; grid-row:2; justify-self:start; }
     .tl-root.tl-play .tl-wizard-step .tl-rival-preview > .tl-scout-list { grid-row:3; }
+    .tl-root.tl-play .tl-wizard-step .tl-scout-list summary { gap:6px; }
 }
 .tl-root.tl-play .tl-wizard .tl-launch-bar { flex:none; border-top:1px solid #53614c; padding:12px 24px; margin:0; }
 .tl-root.tl-play .tl-wizard .tl-launch-bar > div { display:none; }
