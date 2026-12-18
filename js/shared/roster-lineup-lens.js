@@ -38,6 +38,8 @@
     function restrictions(args) {
         const league = args.league || {}, roster = args.roster;
         if (!account(args) || !idOf(league) || !league.season || !roster || !Array.isArray(roster.players)) return ['unavailable', 'Your account, league and roster are still loading.'];
+        if (['co_owners','taxi','ir','reserve','locked_players'].some(key => roster[key] != null && !Array.isArray(roster[key]))
+            || args.lockedPids != null && !Array.isArray(args.lockedPids) && typeof args.lockedPids[Symbol.iterator] !== 'function') return ['unavailable', 'Roster data is incomplete.'];
         if (args.dataScope && args.dataScope !== scope(args)) return ['unavailable', 'League data changed. Refresh the lens.'];
         if (args.rostersLeagueId && String(args.rostersLeagueId) !== idOf(league)) return ['unavailable', 'League roster data is still loading.'];
         const season = args.currentSeason || root.S?.nflState?.season;
@@ -65,7 +67,8 @@
     }
     function statusOf(pid, args) {
         const player = args.players?.[pid], projection = args.projectionsByPid?.[pid];
-        const bye = number(App.NFLByes?.weekForPlayer?.(player, Number(args.league.season)) ?? player?.bye_week);
+        const bye = number(App.NFLByes?.weekForPlayer ? App.NFLByes.weekForPlayer(player, Number(args.league.season))
+            : player?.bye_season == null || number(player.bye_season) === number(args.league.season) ? player?.bye_week : null);
         if (bye === args.week) return 'BYE';
         if (!player?.team || ['FA', 'FA*'].includes(upper(player.team))) return 'FA';
         if (player.active === false || ['INACTIVE', 'RETIRED'].includes(upper(player.status))) return 'INACTIVE';
@@ -88,6 +91,16 @@
         return { points, available: points != null, comparisonBasis: 'projected', conditional: uncertain && points != null };
     }
     function selectPlan(candidates) {
+        return assignSlots(candidates, candidate => {
+            // Fill empty/unavailable slots before numeric upgrades. Missing
+            // baselines stay unknown; never manufacture a displayed gain.
+            const delta = number(candidate.weekly?.delta), after = number(candidate.weekly?.after);
+            return [candidate.outgoing?.length ? 0 : -1,
+                candidate.outgoing?.length && delta == null ? -1 : 0,
+                -Math.round((delta ?? after ?? 0) * 100), 1, candidate.conditional ? 1 : 0];
+        });
+    }
+    function assignSlots(candidates, costOf) {
         // Exact rectangular assignment (Hungarian algorithm). A flexible
         // player is assigned once, even when several slots could use them.
         // The dummy columns mean any slot can keep its current starter.
@@ -103,12 +116,7 @@
         const minus = (a, b) => a.map((value, i) => value - b[i]);
         const edges = slots.map(() => Array(players.length).fill(null));
         candidates.forEach(candidate => {
-            // Fill empty/unavailable slots before numeric upgrades. Missing
-            // baselines stay unknown; never manufacture a displayed gain.
-            const delta = number(candidate.weekly?.delta), after = number(candidate.weekly?.after);
-            const cost = [candidate.outgoing?.length ? 0 : -1,
-                candidate.outgoing?.length && delta == null ? -1 : 0,
-                -Math.round((delta ?? after ?? 0) * 100), 1, candidate.conditional ? 1 : 0];
+            const cost = costOf(candidate);
             const row = slots.indexOf(candidate.slotIndex), column = players.indexOf(String(candidate.incoming[0].pid));
             if (!edges[row][column] || less(cost, edges[row][column].cost)) edges[row][column] = { candidate, cost };
         });
@@ -150,7 +158,294 @@
         return candidates.filter(candidate => selected.has(candidate));
     }
 
-    function evaluate(input) {
+    // An activation can cost a protected roster place. Require a material median
+    // gain AND production in league points. Percentages scale with scoring.
+    const TAXI_EDGE = 1.10, TAXI_FORM_SHARE = .75;
+    const clears = (value, floor) => value >= floor - 1e-8;
+    const listOf = values => Array.isArray(values) ? values
+        : values && typeof values.has === 'function' && typeof values[Symbol.iterator] === 'function' ? [...values] : [];
+    function taxiForm(pid, args, projection, displaced) {
+        const basis = App.RosterLensBasis, WP = App.WeeklyProj, state = root.S || {};
+        if (!basis?.currentAverage) return null;
+        const { league, week } = args, season = String(league.season);
+        const scopeKey = WP?.weeklyPointsScope?.(idOf(league), season, league.scoring_settings);
+        // Verify that game logs represent completed games in this league only.
+        // The currentAverage service checks the scoring context of explicit logs.
+        const live = scopeKey && state.weeklyPlayerPointsScope === scopeKey;
+        let history = args.averageHistory;
+        if (!history && live && state.weeklyPlayerPointsComplete === true) {
+            if (String(state.weeklyPlayerPointsLeagueId) !== idOf(league)
+                || String(state.weeklyPlayerPointsSeason) !== season || number(state.weeklyPlayerPointsThroughWeek) !== week - 1) return null;
+            history = { points: state.weeklyPlayerPoints, played: state.weeklyPlayerPlayed, complete: true,
+                context: basis.sourceContext(args), throughWeek: week - 1 };
+        }
+        const read = (averageWindow, id = pid) => basis.currentAverage(id, { ...args, averageWindow, averageHistory: history });
+        const seasonLine = read('season');
+        const seasonAverage = number(seasonLine?.value);
+        if (seasonAverage == null || !Number.isInteger(seasonLine.games) || seasonLine.games > week - 1) return null;
+        const benchmark = Math.max(0, displaced?.projection || 0);
+        const threshold = Math.max(benchmark * TAXI_EDGE, projection * TAXI_FORM_SHARE);
+        const trend = history ? read('3') : null;
+        if (history) {
+            if (!history.complete || number(history.throughWeek) !== week - 1 || !(trend?.games >= 2)) return null;
+            const games = [];
+            for (let w = week - 1; w > 0 && games.length < 3; w--) {
+                const pts = number(history.points?.[w]?.[pid]);
+                if (history.played?.[w]?.[pid] === false) continue;
+                if (pts == null) {
+                    if (history.played?.[w]?.[pid] === true) return null;
+                    continue;
+                }
+                games.push({ week:w, pts });
+            }
+            // A single spike or two old games cannot establish current form.
+            if (games.length !== trend.games || games[0].week < week - 2
+                || games.filter(g => g.week >= week - 4 && g.pts > benchmark && clears(g.pts,threshold)).length < 2) return null;
+        } else {
+            // A season aggregate lacks game-level corroboration. Require a
+            // verified current season, at least three games and a stronger edge.
+            const stats = args.statsData?.[pid];
+            if (String(args.statsSeason ?? stats?.season ?? '') !== season || seasonLine.games < 3
+                || (live && state.weeklyPlayerPointsComplete !== false)) return null;
+        }
+        const form = trend || seasonLine, average = number(form.value);
+        if (!(average > benchmark) || !clears(average, threshold) || (!trend && !clears(average, Math.max(benchmark * 1.25, projection * .85)))) return null;
+        // A favorable matchup alone should not burn a protected taxi slot
+        // when the active alternative is producing more in the same window.
+        const sample = trend ? '3' : 'season';
+        const observed = id => {
+            const row = read(sample,id);
+            if (row?.source !== form.source || !(row.games >= (trend ? 2 : 3)) || row.games > week - 1) return null;
+            return number(row.value);
+        };
+        const displacedAverage = displaced ? observed(displaced.pid) : null;
+        if (displacedAverage != null && average <= displacedAverage) return null;
+        // With no active starter to beat, an empty slot alone is weak evidence.
+        // Use the median of actual same-position starters where available.
+        let starterMedian = null;
+        if (!displaced) {
+            const role = norm(args.players[pid].position);
+            const starters = new Set((args.rosters || league.rosters || []).flatMap(row=>Array.isArray(row.starters) ? ids(row.starters) : []));
+            const peers = [...starters].filter(key=>key !== pid && norm(args.players[key]?.position) === role)
+                .map(observed).filter(value=>value != null).sort((a,b)=>a-b);
+            if (peers.length >= 3) {
+                const i = Math.floor(peers.length / 2);
+                starterMedian = peers.length % 2 ? peers[i] : (peers[i-1] + peers[i]) / 2;
+                if (average < starterMedian) return null;
+            }
+        }
+        return { average, games:form.games, window:sample, source:form.source, displacedAverage, starterMedian,
+            seasonAverage, recentAverage:trend ? average : null, aboveSeason:trend ? average > seasonAverage : null,
+            aboveDisplaced:displaced ? average > benchmark : null };
+    }
+
+    function taxiPlayers(args, startIds, now) {
+        const { league, roster, players, projectionsByPid } = args;
+        const reserve = new Set(ids([...(roster.reserve || []), ...(roster.ir || [])]));
+        const taxi = new Set(ids(roster.taxi)), starters = new Set(startIds);
+        const locked = new Set(ids([...(roster.locked_players || []), ...(league.locked_players || []), ...(args.lockedPids || [])]));
+        const gm = args.gm?.effects || args.gm || root.WR?.GmMode?.effects?.(idOf(league));
+        const protectedIds = new Set(ids([...(roster.protected_players || []), ...(league.protected_players || []),
+            ...listOf(args.protectedPids), ...listOf(gm?.untouchable || gm?.untouchables)]));
+        const active = [], promotions = [], frozen = new Set();
+        const healthy = value => ['', 'HEALTHY', 'ACTIVE'].includes(upper(value));
+        for (const pid of ids(roster.players)) {
+            if (reserve.has(pid)) continue;
+            const player = players[pid], candidate = taxi.has(pid);
+            if (candidate && (locked.has(pid) || protectedIds.has(pid) || root._playerTags?.[pid] === 'untouchable')) continue;
+            if (!player?.position || player.fantasy_positions != null && !Array.isArray(player.fantasy_positions)) return null;
+            const games = args.games.filter(game => game && [team(game.home), team(game.away)].includes(team(player.team)));
+            const kickoff = games.length === 1 ? gameStatus(games[0], now) : 'unknown';
+            const native = upper(player.status);
+            const status = OUT.has(native) ? native : statusOf(pid, args);
+            if (locked.has(pid) || ['final','live','locked'].includes(kickoff)) {
+                if (starters.has(pid)) frozen.add(pid);
+                continue;
+            }
+            if (OUT.has(status) && (!starters.has(pid) || status === 'BYE' || kickoff === 'upcoming')) continue;
+            const projection = comparison(pid, args), model = projectionsByPid?.[pid];
+            const verified = kickoff === 'upcoming' && healthy(status) && healthy(player.injury_status) && healthy(model?.injuryStatus)
+                && model?.scoringSupport?.supported !== false && !model?.availabilityUnknown
+                && (model?.comparisonBasis == null || model.comparisonBasis === 'projected')
+                && !model?.conditionalParticipation && projection.available && !projection.conditional
+                && (model?.pid == null || String(model.pid) === pid)
+                && (model?.leagueId == null || String(model.leagueId) === idOf(league));
+            const asset = { pid, name:player.full_name || [player.first_name,player.last_name].filter(Boolean).join(' ') || pid,
+                position:norm(player.position), team:player.team, projection:verified ? projection.points : null, projectionSource:model?.source || null };
+            const entry = { pid, position:player.position, fantasy_positions:player.fantasy_positions, pts:asset.projection, asset };
+            if (!candidate) active.push(entry);
+            else if (verified && entry.pts > 0 && asset.name !== pid && !(asset.position === 'QB'
+                && (number(player.depth_chart_order) > 1 || player.depth_chart_position && upper(player.depth_chart_position) !== 'QB'))) promotions.push(entry);
+        }
+        return { active, promotions, frozen };
+    }
+
+    // Compute only the affected group when an unrelated slot has unknown
+    // inputs. Follow dual eligibility and FLEX chains in both directions.
+    function affectedSlots(open, active, candidate) {
+        const reached = new Set([candidate]), slots = new Set();
+        for (const player of reached) {
+            for (const slot of open) {
+                if (slots.has(slot) || !eligiblePlayer(player,slot.eligible)) continue;
+                slots.add(slot);
+                for (const other of active) if (eligiblePlayer(other,slot.eligible)) reached.add(other);
+            }
+        }
+        return open.filter(slot => slots.has(slot));
+    }
+
+    function taxiChange(args, slots, startIds, active, candidate, full) {
+        const SS = App.StartSit, { pid, asset } = candidate;
+        const relevant = p => slots.some(s => eligiblePlayer(p, s.eligible));
+        const pool = active.filter(relevant);
+        if (!relevant(candidate) || pool.some(p => p.pts == null)) return null;
+        const names = slots.map(s => s.name);
+        const before = SS.optimalLineupWeekly(pool,names);
+        const after = SS.optimalLineupWeekly([...pool,candidate],names);
+        if (!after.used.has(pid) || after.used.size < before.used.size) return null;
+        // Match the complete roster total where all slots are verified. Locks
+        // and unrelated missing projections restrict display to the compared group.
+        const baseline = full?.before || before;
+        const projected = full ? SS.optimalLineupWeekly([...active,candidate],full.slots) : after;
+        const delta = +(projected.total - baseline.total).toFixed(1);
+        if (!projected.used.has(pid) || delta <= 0) return null;
+        const removed = pool.filter(p => before.used.has(p.pid) && !after.used.has(p.pid));
+        if (removed.length > 1 || [...after.used].some(id => id !== pid && !before.used.has(id))) return null;
+        const displaced = removed[0]?.asset || null;
+        if (displaced && !clears(asset.projection, displaced.projection * TAXI_EDGE)) return null;
+        const form = taxiForm(pid,args,asset.projection,displaced);
+        if (!form) return null;
+
+        // The optimizer chooses the players. Keep as many submitted positions
+        // as possible so equal-valued WR/FLEX slots don't imply extra moves.
+        const starters = [...pool,candidate].filter(p => after.used.has(p.pid));
+        const edges = slots.flatMap(s => starters.filter(p => eligiblePlayer(p,s.eligible)).map(p => ({
+            slotIndex:s.index, incoming:[p.asset], slot:s
+        })));
+        const chosen = assignSlots(edges, edge => [-1, startIds[edge.slotIndex] === edge.incoming[0].pid ? -1 : 0,
+            startIds[edge.slotIndex] ? 0 : -1, edge.incoming[0].pid === pid ? edge.slot.eligible.length : 0, 0]);
+        if (chosen.length !== starters.length) return null;
+        const bySlot = new Map(chosen.map(edge => [edge.slotIndex,edge.incoming[0]]));
+        const source = id => {
+            if (!id) return null;
+            const player = args.players[id];
+            return pool.find(p => p.pid === id)?.asset || { pid:id, name:player.full_name || [player.first_name,player.last_name].filter(Boolean).join(' ') || id,
+                position:norm(player.position), team:player.team, projection:null };
+        };
+        const changes = slots.filter(s => (bySlot.get(s.index)?.pid || null) !== startIds[s.index]).map(s => ({
+            slotIndex:s.index, slotName:s.name, from:source(startIds[s.index]), to:bySlot.get(s.index) || null
+        }));
+        const arrival = changes.find(change => change.to?.pid === pid);
+        const unnamed = asset => asset && (!String(asset.name || '').trim() || asset.name === asset.pid);
+        if (!arrival || unnamed(displaced) || changes.some(change=>unnamed(change.from) || unnamed(change.to))) return null;
+        const benched = changes.flatMap(change => change.from && !after.used.has(change.from.pid) ? [change.from] : []);
+        return { ...asset, id:'taxi:'+args.week+':'+pid, slotName:arrival.slotName, slotIndex:arrival.slotIndex,
+            weekly:{ before:baseline.total, after:projected.total, delta, partial:!full || !baseline.complete || !projected.complete },
+            form, displaced, changes, benched };
+    }
+
+    function taxiAdvice(input, slots, startIds, now) {
+        const { roster, league, week, skin, players } = input, state = root.S || {};
+        const empty = (reason = null, status = 'empty') => ({ status, reason, week, candidates:[] });
+        if (!roster.taxi?.length) return empty();
+        const settings = league.settings || {};
+        const type = App.LeagueSkin?.build?.({league})?.type || skin?.type || ({1:'keeper',2:'dynasty'})[settings.type];
+        const scheduleWeek = number(state.nflState?.display_week || state.nflState?.week || state.currentWeek);
+        const endWeek = number(settings.playoff_end_week || settings.end_week);
+        if (!['dynasty','keeper','empire'].includes(type) || Number(settings.type) === 3 || skin?.features?.showTaxi === false
+            || settings.best_ball === true || App.Chopped?.isChopped?.(league) || ['complete','offseason','pre_draft','drafting','post_season'].includes(league.status)
+            || skin?.phase && skin.phase !== 'in_season' || ['pre','post'].includes(state.nflState?.season_type)
+            || input.basis !== 'projected' || week !== input.currentWeek || input.isPro === false
+            || scheduleWeek > 0 && week !== scheduleWeek || endWeek > 0 && week > endWeek) return empty(null,'disabled');
+        const id = idOf(league), user = input.userId || state.user?.user_id;
+        const wrongOwner = !user || state.user?.user_id && String(user) !== String(state.user.user_id)
+            || state.myRosterId != null && String(state.myRosterId) !== String(roster.roster_id)
+            || !roster.owner_id && !(roster.co_owners || []).map(String).includes(String(user))
+            && !(league._mflFranchiseId != null && String(league._mflFranchiseId) === String(roster.roster_id));
+        if (!roster.roster_id || wrongOwner || state.currentLeagueId && String(state.currentLeagueId) !== id
+            || state.nflState?.season && String(state.nflState.season) !== String(league.season)
+            || input.statsSeason != null && String(input.statsSeason) !== String(league.season))
+            return empty('League or roster changed.','unavailable');
+        const locked = v => v === true || number(v) === 1;
+        // A platform taxi deadline may govern assignments *to* taxi. Only
+        // explicit activation rules can verify a block in the other direction.
+        const policy = input.taxiPolicy || {};
+        if (policy.canActivate === false || policy.activationDeadlineMs != null && !(number(policy.activationDeadlineMs) > now)
+            || [settings.taxi_locked,settings.disable_taxi_activations,roster.settings?.locked,roster.locked].some(locked))
+            return empty('Taxi activation is locked.','disabled');
+        if (!App.StartSit?.optimalLineupWeekly || slots.some(s=>!s.eligible.length)
+            || root.calcFantasyPts?.detailed?.({}, league.scoring_settings)?.supported === false)
+            return empty('Starting slots or scoring are unsupported.','unavailable');
+        const positions = league.roster_positions.map(normSlot);
+        const capacity = positions.filter(pos => !['IR','RES','RESERVE','TAXI'].includes(pos)).length;
+        const taxiCap = number(settings.taxi_slots ?? league.taxi_slots ?? positions.filter(pos => pos === 'TAXI').length);
+        const malformed = values => values != null && (!Array.isArray(values) || values.some(id=>!['string','number'].includes(typeof id)
+            || !String(id).trim() || String(id) === '0') || values.length !== ids(values).length);
+        if (![roster.players, roster.reserve, roster.ir, roster.taxi, roster.locked_players, league.locked_players,
+            roster.protected_players, league.protected_players, listOf(input.lockedPids), listOf(input.protectedPids)].every(values => !malformed(values))
+            || !Number.isInteger(taxiCap) || taxiCap < roster.taxi.length) return empty('Check taxi slots and roster data.','unavailable');
+        const rosterIds = ids(roster.players), owned = new Set(rosterIds);
+        const taxi = new Set(ids(roster.taxi)), reserve = new Set(ids([...(roster.ir || []),...(roster.reserve || [])]));
+        const activeCount = rosterIds.filter(pid=>!reserve.has(pid) && !taxi.has(pid)).length;
+        if (activeCount > capacity || [...taxi].some(pid=>!owned.has(pid) || reserve.has(pid) || !players[pid]?.position)
+            || startIds.some((pid,i)=>pid && (!owned.has(pid) || taxi.has(pid) || reserve.has(pid)
+                || !players[pid]?.position || players[pid].fantasy_positions != null && !Array.isArray(players[pid].fantasy_positions)
+                || !eligiblePlayer(players[pid],slots[i].eligible)))) return empty('Check roster capacity and player assignments.','unavailable');
+        const rosters = input.rosters || league.rosters || (String(state.currentLeagueId) === id ? state.rosters : null);
+        if (rosters) {
+            const same = (left,right) => JSON.stringify(ids(left).sort()) === JSON.stringify(ids(right).sort());
+            const mine = Array.isArray(rosters) && rosters.find(r=>String(r?.roster_id) === String(roster.roster_id));
+            if (!mine || rosters.some(r => !r || !Array.isArray(r.players) || ['taxi','ir','reserve'].some(k => r[k] != null && !Array.isArray(r[k])))
+                || String(mine.owner_id) !== String(roster.owner_id) || !['players','taxi','ir','reserve','locked_players','protected_players']
+                .every(key=> !malformed(mine[key]) && same(roster[key],mine[key]))) return empty('Roster data changed.','unavailable');
+            const verified = App.RecommendationEligibility?.check?.({...league,rosters},roster,'ownership');
+            if (verified && !verified.ok) return empty(verified.reason,'unavailable');
+        }
+        const args = { ...input };
+        if (!args.projectionsByPid) {
+            // Reuse a fresh weekly projection cache without starting a separate fetch.
+            const fresh = App.WeeklyProj?.freshness?.(week,league.season)?.expiresAt > Date.now();
+            const providerProjections = args.providerProjections ?? (fresh ? undefined : {});
+            args.projectionsByPid = {};
+            for (const pid of rosterIds) {
+                if (reserve.has(pid)) continue;
+                try {
+                    args.projectionsByPid[pid] = App.WeeklyProj?.projectPlayer?.(pid, {
+                        playersData:players, statsData:args.statsData, priorData:args.priorData ?? args.priorStatsData,
+                        projectionsData:args.projectionsData, providerProjections,
+                        leagueId:id, season:league.season, week, scoring:league.scoring_settings
+                    });
+                } catch (_) { /* Missing projections are never scored as zero. */ }
+            }
+        }
+        const pool = taxiPlayers(args,startIds,now);
+        if (!pool) return empty('Player eligibility is incomplete.','unavailable');
+        const { active, promotions, frozen } = pool;
+        const open = slots.filter(s=>!frozen.has(startIds[s.index]));
+        const names = slots.map(s=>s.name);
+        const full = open.length === slots.length && active.every(player=>player.pts != null)
+            ? { before:App.StartSit.optimalLineupWeekly(active,names), slots:names } : null;
+        const candidates = [];
+        for (const player of promotions) {
+            const affected = affectedSlots(open,active,player);
+            const move = taxiChange(args,affected,startIds,active,player,full);
+            if (!move) continue;
+            const years = number(settings.taxi_years), experience = number(players[player.pid].years_exp);
+            const returnBlocked = policy.canReturn === false || years >= 0 && years != null && experience > years;
+            candidates.push({ ...move, leagueId:id, season:league.season, rosterId:roster.roster_id, week, activeCount, capacity, needsSpace:activeCount === capacity,
+                returnEligibility:returnBlocked ? 'ineligible' : 'unknown', requiresRuleCheck:true });
+        }
+        candidates.sort((a,b)=>b.weekly.delta - a.weekly.delta || b.form.average - a.form.average || a.pid.localeCompare(b.pid));
+        // The evaluation can become stale before the next dashboard refresh.
+        // Do not keep a promotion on screen once the lock boundary moves.
+        const kickoffs = input.games.map(game=>Date.parse(game?.kickoff)).filter(at=>at>now);
+        const expiresAt = Math.min(number(input.gamesUpdatedAt)+90000, number(policy.activationDeadlineMs) ?? Infinity, ...kickoffs);
+        return { status:candidates.length ? 'ready':'empty', reason:null, week, candidates, expiresAt };
+    }
+
+    function evaluate(input) { return compareLineup(input, false); }
+    function evaluateTaxi(input) { return compareLineup(input, true); }
+    function compareLineup(input = {}, taxiOnly) {
         const args = { ...input, players: input.players || input.playersData || {}, basis: basisOf(input) };
         args.currentWeek = currentWeek(args);
         args.week = number(args.week) || args.currentWeek;
@@ -163,6 +458,7 @@
             || number(args.scheduleWeek) !== args.week || String(args.scheduleSeason) !== String(args.league.season)) return result(args, 'unavailable', 'Refresh the NFL schedule to verify this week’s player locks.');
         if (args.projectionsWeek != null && number(args.projectionsWeek) !== args.week || args.projectionsSeason != null && String(args.projectionsSeason) !== String(args.league.season)
             || args.week > args.currentWeek && args.basis !== 'average' && (number(args.projectionsWeek) !== args.week || String(args.projectionsSeason) !== String(args.league.season))) return result(args, 'unavailable', 'Projections for the selected week are unavailable.');
+        if (!App.StartSit?.BENCH_SLOTS || !App.StartSit?.eligiblePlayer) return result(args,'unavailable','Lineup rules are still loading.');
         const slots = [];
         args.league.roster_positions.forEach(raw => {
             const name = normSlot(raw);
@@ -173,6 +469,9 @@
         if (!Array.isArray(starters) || starters.length !== slots.length) return result(args, 'unavailable', 'Your submitted starting lineup is unavailable. Refresh your league.');
         const startIds = starters.map(pid => pid == null || !String(pid) || String(pid) === '0' ? null : String(pid));
         if (ids(startIds).length !== startIds.filter(Boolean).length) return result(args, 'unavailable', 'The submitted lineup contains duplicate players. Refresh your league.');
+        // Keep promotions separate from ordinary swaps and automatic lineup plans.
+        const taxi = taxiAdvice(args, slots, startIds, now);
+        if (taxiOnly) return taxi;
         const owned = new Set(ids(args.roster.players)), reserved = new Set(ids([...(args.roster.reserve || []), ...(args.roster.ir || []), ...(args.roster.taxi || [])]));
         const used = new Set(ids(startIds)), locked = new Set(ids([...(args.roster.locked_players || []), ...(args.lockedPids || [])]));
         const candidates = [], diagnostics = { missing: 0, unknownLocks: 0, locked: 0, unsupportedSlots: 0, compared: 0 };
@@ -235,7 +534,7 @@
         const reason = incomplete ? 'Some comparisons are unavailable because player data, forecasts or kickoff status are missing.'
             : candidates.length ? null : diagnostics.locked && !diagnostics.compared ? 'No eligible unlocked lineup changes remain this week.' : 'No better eligible bench replacement on the selected basis.';
         return result(args, candidates.length ? 'ready' : incomplete ? 'unavailable' : 'empty', reason,
-            { candidates, recommendations, diagnostics, readiness: { weekly: candidates.length > 0 || diagnostics.compared > 0, complete: !incomplete },
+            { candidates, recommendations, taxi, diagnostics, readiness: { weekly: candidates.length > 0 || diagnostics.compared > 0, complete: !incomplete },
                 lineupSource: args.lineupSource || (args.platformStarters ? 'Submitted starters' : 'Roster starters') });
     }
     async function submittedLineup(args) {
@@ -309,7 +608,8 @@
                 if (!published && !(number(args.statsData[pid]?.gp) > 0 && hasBaseline(args.statsData[pid])) && !(number(args.priorData[pid]?.gp) > 0 && hasBaseline(args.priorData[pid])) && !hasBaseline(args.projectionsData?.[pid])) return;
                 try {
                     const projection = App.WeeklyProj?.projectPlayer?.(pid, { playersData: args.players, statsData: args.statsData, priorData: args.priorData,
-                        projectionsData: args.projectionsData, providerProjections: provider || {}, scoring: args.league.scoring_settings, week: args.week });
+                        projectionsData: args.projectionsData, providerProjections: provider || {}, scoring: args.league.scoring_settings,
+                        leagueId: idOf(args.league), season: args.league.season, week: args.week });
                     if (projection) args.projectionsByPid[pid] = projection;
                 } catch (_) { /* No invented point value on projection failure. */ }
             });
@@ -317,7 +617,7 @@
         }
         return evaluate(args);
     }
-    const api = { evaluate, load, scope, normSlot, slotEligibility, eligiblePlayer, selectPlan };
+    const api = { evaluate, evaluateTaxi, load, scope, normSlot, slotEligibility, eligiblePlayer, selectPlan };
     App.RosterLineupLens = api;
     root.WR = root.WR || {}; root.WR.RosterLineupLens = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
