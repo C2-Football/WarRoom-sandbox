@@ -622,13 +622,16 @@ function DashboardCanvas(props) {
         const tab = layout.request(target, layout.leagueId(currentLeague)) ? 'central' : resolveWidgetDestination(target);
         if (tab && setActiveTab) setActiveTab(tab);
     }, [setActiveTab, currentLeague?.id, currentLeague?.league_id, readOnly]);
-    // Redraft → build ROS values so dashboard rankings/tiers/widgets reflect
-    // rest-of-season production (no-op → DHQ for dynasty/keeper).
-    React.useMemo(() => {
-        try { window.App?.PlayerValue?.ensureRos?.({ leagueId: currentLeague?.league_id || currentLeague?.id, league: currentLeague, playersData, statsData, priorData: prevStatsData, skin: resolvedLeagueSkin }); }
-        catch (e) { if (window.wrLog) window.wrLog('dashboard.ensureRos', e); }
-        return null;
-    }, [currentLeague, playersData, statsData, prevStatsData]);
+    // A market or projection refresh can invalidate the active price board
+    // without changing the league or roster objects seen by the dashboard.
+    // PlayerValue owns memoization and the lifetime of this snapshot.
+    if (['redraft','keeper','chopped','best_ball'].includes(resolvedLeagueSkin?.type)
+        && String(currentLeague?.league_id || currentLeague?.id) === String(window.S?.currentLeagueId)) {
+        try {
+            window.App?.PlayerValue?.ensureRos?.({ leagueId: currentLeague.league_id || currentLeague.id, league: currentLeague,
+                playersData, statsData, priorData: prevStatsData, projectionsData:window.S?.projectionsData, skin:resolvedLeagueSkin });
+        } catch (e) { if (window.wrLog) window.wrLog('dashboard.ensureRos',e); }
+    }
 
     React.useEffect(() => {
         const handler = () => setStarredWidgets(window.WrStarWidget?.getAll() || []);

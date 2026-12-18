@@ -1349,9 +1349,10 @@
         const selFaab = faSelectedPid ? faabSuggest(selDhq, selPos, selPlayer?.age) : null;
         const selInitials = selPlayer ? ((selPlayer.first_name||'?')[0] + (selPlayer.last_name||'?')[0]).toUpperCase() : '';
 
-        function openFaPlayer(pid) {
+        function openFaPlayer(pid, plan) {
             if (window.WR && typeof window.WR.openPlayerCard === 'function') {
-                window.WR.openPlayerCard(pid, { scoringSettings: currentLeague?.scoring_settings, context: { ...acquisitionContext, source: 'free-agency', leagueId: acquisitionLeagueId } });
+                window.WR.openPlayerCard(pid, { scoringSettings: currentLeague?.scoring_settings, context: plan || { ...(acquisitionContext?.pid != null && String(acquisitionContext.pid)===String(pid) ? acquisitionContext : {}),
+                    pid, source: 'free-agency', leagueId: acquisitionLeagueId } });
             } else if (typeof window.openFWPlayerModal === 'function') {
                 window.openFWPlayerModal(pid, playersData, statsData, currentLeague?.scoring_settings);
             } else {
@@ -1662,6 +1663,8 @@
             };
             const planReason = row => [...(row.fit.participationNotice ? [row.fit.participationNotice] : []),'+' + row.gain + ' ' + row.basis, ...cost(row)
                 .map(([period,value])=>period+' '+(value == null ? 'unknown' : signed(value)+' pts'))].join(' · ');
+            const planFor = row => ({ pid: row.pid, dropPid: row.fit.dropPid, position: row.pos, leagueId: acquisitionLeagueId,
+                source: 'mission-waiver-board', week: marketWeek, reason: planReason(row) });
             const boardRows = rows.slice(0, 3);
             const leadWithTopPick = _faPhone || standardLeague;
             const feedback = (row, action) => {
@@ -1709,13 +1712,9 @@
                 const {fit} = row;
                 const others = cost(row);
                 const weeks = fit.seasonChanges || [];
-                const changed = fit.weeklyChanges;
-                const names = ids => ids?.map(pid=>playersData?.[pid] ? playerName(playersData[pid]) : pid).join(', ');
                 const status = [fit.availabilityNote || risk, fit.participationNotice].filter(Boolean).join(' · ');
                 const projectedWeeks = fit.weeks?.length;
-                const roundingGap = fit.rosGain != null && weeks.length > 1
-                    && Math.abs(weeks.reduce((sum,w)=>sum+w.delta,0)-fit.rosGain) >= .005;
-                return <article key={row.pid} className="mc-waiver-pick"><div className="mc-waiver-pick-head"><span className="mc-pick-rank">{index + 1}</span><button type="button" onClick={() => openFaPlayer(row.pid)}><strong>{playerName(row.p)}</strong><small>{row.pos} · {row.p.team || 'FA'} · {byeRead(row.p)}</small></button><div className="mc-waiver-gain"><b>+{row.gain.toLocaleString(undefined, { maximumFractionDigits: 2 })}</b><small><span className="mc-waiver-basis-full">{row.basis}</span><span className="mc-waiver-basis-short" aria-hidden="true">{compactBasis}</span></small></div></div>
+                return <article key={row.pid} className="mc-waiver-pick"><div className="mc-waiver-pick-head"><span className="mc-pick-rank">{index + 1}</span><button type="button" onClick={() => openFaPlayer(row.pid, planFor(row))}><strong>{playerName(row.p)}</strong><small>{row.pos} · {row.p.team || 'FA'} · {byeRead(row.p)}</small></button><div className="mc-waiver-gain"><b>+{row.gain.toLocaleString(undefined, { maximumFractionDigits: 2 })}</b><small><span className="mc-waiver-basis-full">{row.basis}</span><span className="mc-waiver-basis-short" aria-hidden="true">{compactBasis}</span></small></div></div>
                         <div className="mc-waiver-pick-details">
                             <p>{fit.dropName ? <>Possible drop: <strong>{fit.dropName}</strong></> : 'Uses an open roster spot'}</p>
                             {others.map(([period,value])=><span key={period} className="mc-waiver-effect" data-loss={value < 0}>
@@ -1727,19 +1726,14 @@
                         <details className="mc-waiver-impact">
                             <summary>Lineup impact</summary>
                             <div>
-                                {!weeks.length && changed?.entered?.length > 0 && <p><strong>Starts</strong> {names(changed.entered)}{changed.left?.length ? ' for ' + names(changed.left) : ''}</p>}
                                 <p>{recommendationBasis(fit)}</p>
                                 {fit.rosGain != null && projectedWeeks > 1 && <p>{projectedWeeks} weeks · {exact(fit.beforeRos)} → {exact(fit.afterRos)} pts</p>}
-                                {weeks.length > 0 && <ol aria-label="Weekly changes">{weeks.map(w=><li key={w.week}>
-                                    <b>W{w.week}</b><span>{names(w.entered) || '—'}{w.left?.length ? ' for ' + names(w.left) : ''}</span>
-                                    <strong data-loss={w.delta < 0}>{w.delta > 0 ? '+' : ''}{exact(w.delta)}</strong>
-                                </li>)}</ol>}
-                                {roundingGap && <p>Season totals use unrounded projections.</p>}
+                                <window.WR.LineupChanges weeks={weeks} weekly={fit.weeklyChanges} players={playersData} seasonDelta={fit.rosGain} />
                                 {dynasty && fit.benchGain != null && <p>Dynasty value · {(fit.dropValue ?? 0).toLocaleString()} → {fit.candidateValue?.toLocaleString() || '—'}</p>}
                                 {hasFAAB && evidence.low == null && <p>Bid range unavailable</p>}
                             </div>
                         </details>
-                        <div className="mc-waiver-pick-actions"><button type="button" className="mc-primary-action" onClick={() => { window.WR?.openAcquisition?.({ pid: row.pid, dropPid: row.fit.dropPid, position: row.pos, leagueId: acquisitionLeagueId, source: 'mission-waiver-board', week: marketWeek, reason: planReason(row) }); }}>Plan add</button><button type="button" onClick={() => chat(row)}>Why this move?</button><span className="mc-feedback"><button type="button" aria-label={'Useful suggestion for ' + playerName(row.p)} aria-pressed={vote === 'up'} onClick={() => feedback(row, 'up')}><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M7 10v11H3V10zm0 0 5-8a3 3 0 0 1 2 3l-1 5h6a2 2 0 0 1 2 2l-2 7a2 2 0 0 1-2 2H7"/></svg></button><button type="button" aria-label={'Unhelpful suggestion for ' + playerName(row.p)} aria-pressed={vote === 'down'} onClick={() => feedback(row, 'down')}><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M7 14V3H3v11zm0 0 5 8a3 3 0 0 0 2-3l-1-5h6a2 2 0 0 0 2-2l-2-7a2 2 0 0 0-2-2H7"/></svg></button></span></div>
+                        <div className="mc-waiver-pick-actions"><button type="button" className="mc-primary-action" onClick={() => { window.WR?.openAcquisition?.(planFor(row)); }}>Plan add</button><button type="button" onClick={() => chat(row)}>Why this move?</button><span className="mc-feedback"><button type="button" aria-label={'Useful suggestion for ' + playerName(row.p)} aria-pressed={vote === 'up'} onClick={() => feedback(row, 'up')}><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M7 10v11H3V10zm0 0 5-8a3 3 0 0 1 2 3l-1 5h6a2 2 0 0 1 2 2l-2 7a2 2 0 0 1-2 2H7"/></svg></button><button type="button" aria-label={'Unhelpful suggestion for ' + playerName(row.p)} aria-pressed={vote === 'down'} onClick={() => feedback(row, 'down')}><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M7 14V3H3v11zm0 0 5 8a3 3 0 0 0 2-3l-1-5h6a2 2 0 0 0 2-2l-2-7a2 2 0 0 0-2-2H7"/></svg></button></span></div>
                     </article>;
             };
             return <section className="mc-waiver-board" aria-label="Alex’s waiver board">
@@ -2014,7 +2008,8 @@
                     kicker: 'Top add',
                     headline: playerName(_heroPro.p, _heroPro.pid).toUpperCase() + (heroFaab ? ' — BID $' + heroFaab.lo + '–' + heroFaab.hi : ''),
                     cta: heroFaab ? 'SET BID' : 'OPEN PLAYER CARD',
-                    onCta: () => openFaPlayer(_heroPro.pid),
+                    onCta: () => openFaPlayer(_heroPro.pid, {pid:_heroPro.pid,position:_heroPro.pos,week:marketWeek,leagueId:acquisitionLeagueId,
+                        source:'ranked-waiver-plan',dropPid:_heroPro.fit?.dropPid || null, reason:_heroPro.why || _heroPro.fit?.label || ''}),
                 });
             } else if (_heroFree) {
                 _faHeroEl = React.createElement(window.WR.HeroCard, {

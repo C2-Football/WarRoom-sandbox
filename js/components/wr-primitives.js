@@ -1202,6 +1202,26 @@
     window.WR.ConfChip = ConfChip;
     window.WR.DeltaLine = DeltaLine;
     window.WR.TradeIdeaCard = TradeIdeaCard;
+    // Detail rows in both acquisition previews come from the same schedule.
+    // Totals use the original projections, including fractional weekly points.
+    function LineupChanges({ weeks, weekly, players, seasonDelta }) {
+        const names = ids => (ids || []).map(id=>{
+            const player=players?.[id];
+            return player?.full_name || [player?.first_name,player?.last_name].filter(Boolean).join(' ') || String(id);
+        }).join(', ');
+        const shift=row=>{
+            const entered=names(row.entered), left=names(row.left);
+            return entered && left ? entered+' for '+left : entered ? entered+' starts' : left ? left+' sits' : '—';
+        };
+        if (!weeks?.length) return weekly?.entered?.length || weekly?.left?.length ? h('p',null,shift(weekly)) : null;
+        const gap=Number.isFinite(seasonDelta) && weeks.length>1 && Math.abs(weeks.reduce((sum,row)=>sum+row.delta,0)-seasonDelta)>=.005;
+        return h(React.Fragment,null,
+            h('ol',{'aria-label':'Weekly changes'},weeks.map(row=>h('li',{key:row.week},
+                h('b',null,'W'+row.week),h('span',null,shift(row)),
+                h('strong',{'data-loss':row.delta<0},(row.delta>0?'+':'')+row.delta.toFixed(2))))),
+            gap ? h('p',null,'Season totals use unrounded projections.') : null);
+    }
+    window.WR.LineupChanges = LineupChanges;
     window.WR.Kpi = Kpi;
     window.WR.InsightCard = InsightCard;
     window.WR.ClampedRead = ClampedRead;

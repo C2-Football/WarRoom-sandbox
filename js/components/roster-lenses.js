@@ -5,7 +5,7 @@
     const WR = root.WR = root.WR || {};
     const text = value => String(value == null ? '' : value);
     const finite = value => typeof value === 'number' && Number.isFinite(value);
-    const number = value => finite(value) ? value.toLocaleString(undefined, { maximumFractionDigits: 1, minimumFractionDigits: 1 }) : '—';
+    const number = value => finite(value) ? value.toLocaleString(undefined, { maximumFractionDigits: 2, minimumFractionDigits: 1 }) : '—';
     const signed = value => finite(value) ? (value > 0 ? '+' : '') + number(value) : '—';
     const compactNumber = value => finite(value) ? value.toLocaleString(undefined, { maximumFractionDigits: 1 }) : '—';
     const pidOf = asset => text(asset?.pid || asset?.id);
@@ -383,6 +383,7 @@
         if (lens.mode === 'lineup') return <LineupPreview lens={lens} candidate={candidate} onOpenPlayer={onOpenPlayer} inlineSource={inlineSource} />;
         const incoming = candidate.incoming || [], outgoing = candidate.outgoing || [];
         const trade = lens.mode === 'trades', metric = metricOf(candidate, lens.ui.horizon), partner = candidate.partner;
+        const notes = candidate.notes || candidate.cautions;
         const otherDelta = deltaOf(candidate, lens.ui.horizon === 'season' ? 'week' : 'season');
         const left = budget(lens.input);
         return <div className={'wr-lens-preview' + (inlineSource ? ' is-inline' : '')} data-lens-preview={candidate.id} data-lens-state="active" aria-label="Acquisition preview">
@@ -410,7 +411,11 @@
             {lens.ui.review && <section className="wr-lens-review" aria-label={trade ? 'Review trade package' : 'Review waiver claim plan'}>
                 {!trade && lens.input.skin?.type !== 'chopped' && otherDelta != null && otherDelta >= 0 && <p className="wr-lens-other-horizon">{lens.ui.horizon === 'season' ? 'This week' : 'Rest of season'}: {signed(otherDelta)} lineup pts</p>}
                 {!trade && lens.ui.horizon === 'dynasty' && candidate.weekly?.delta != null && candidate.weekly.delta >= 0 && <p className="wr-lens-other-horizon">This week: {signed(candidate.weekly.delta)} lineup pts</p>}
-                {!trade && candidate.cautions?.length > 0 && <ul>{candidate.cautions.map((caution, index) => <li key={index}>{typeof caution === 'string' ? caution : caution.text || caution.reason || ''}</li>)}</ul>}
+                {!trade && WR.LineupChanges && (candidate.seasonChanges?.length > 0 || candidate.weeklyChanges?.entered?.length > 0 || candidate.weeklyChanges?.left?.length > 0) && <details className="mc-waiver-impact">
+                    <summary>Lineup changes</summary>
+                    <div><WR.LineupChanges weeks={candidate.seasonChanges} weekly={candidate.weeklyChanges} players={lens.input.players} seasonDelta={candidate.season?.delta} /></div>
+                </details>}
+                {!trade && notes?.length > 0 && <ul>{notes.map((caution, index) => <li key={index}>{typeof caution === 'string' ? caution : caution.text || caution.reason || ''}</li>)}</ul>}
                 {!trade && usesBids(lens.input) && <label className="wr-lens-bid">Planned max bid <span>$<input type="number" min="0" max={left == null ? undefined : left} step="1" inputMode="numeric" aria-label="Planned maximum waiver bid" placeholder="Not set" value={lens.ui.bid} onChange={event => lens.setBid(event.target.value)} /></span><small>{left == null ? 'Remaining budget unavailable' : '$' + left + ' remaining'}</small></label>}
                 <div className="wr-lens-actions">{!trade && <button type="button" className="wr-lens-primary" onClick={() => lens.savePlan(candidate)}>Save claim plan</button>}<button type="button" className={trade ? 'wr-lens-primary' : ''} onClick={() => lens.openModule(candidate)}>{trade ? 'Open in Trade Builder' : 'Open in Waivers'}</button></div>
                 {lens.ui.notice && <p className={'wr-lens-feedback' + (lens.ui.error ? ' is-error' : '')} role={lens.ui.error ? 'alert' : 'status'}>{lens.ui.notice}</p>}
