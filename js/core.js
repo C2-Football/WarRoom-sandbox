@@ -535,24 +535,35 @@ const { useState, useEffect, useMemo, useRef, useCallback } = React;
     // calcPosGrades — league-relative position group grades
     // Sums DHQ per position for every team, ranks, and assigns A-F.
     // Returns [{ pos, rank, totalTeams, mySum, grade, col, pct }]
-    window.App.calcPosGrades = window.App.calcPosGrades || function calcPosGrades(myRosterId, rosters, playersData) {
-        // Format-aware: valueMap proxies to ROS values in redraft leagues and
-        // to the same dynasty playerScores everywhere else.
-        const scores = (window.App?.PlayerValue?.valueMap ? window.App.PlayerValue.valueMap() : null) || window.App?.LI?.playerScores || {};
-        const normPos = window.App.normPos || (p => p);
-        const posOrder = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB'];
-        const totalTeams = (rosters || []).length || 1;
-        return posOrder.map(pos => {
-            const byTeam = (rosters || []).map(r => {
-                const sum = (r.players || []).reduce((s, pid) => {
-                    const p = playersData?.[pid];
-                    if (p && normPos(p.position) === pos) return s + (scores[pid] || 0);
-                    return s;
-                }, 0);
-                return { rosterId: r.roster_id, sum };
-            }).sort((a, b) => b.sum - a.sum);
-            const mySum = byTeam.find(t => t.rosterId === myRosterId)?.sum || 0;
-            const rank = byTeam.findIndex(t => t.rosterId === myRosterId) + 1;
+    window.App.calcPosGrades = window.App.calcPosGrades || function calcPosGrades(myRosterId, rosters, playersData, league) {
+        const { StartSit: slots, PlayerValue: prices, LeagueSkin } = window.App;
+        const skin = LeagueSkin?.build?.({league,rosters}) || LeagueSkin?.getCurrent?.();
+        const totalTeams = rosters?.length || 0;
+        if (totalTeams < 2 || !prices?.quote || !slots?.slotEligibility || !league?.roster_positions?.length
+            || !rosters.some(r => String(r.roster_id) === String(myRosterId))) return [];
+        const allowed = new Set(league.roster_positions.flatMap(pos=>slots.slotEligibility(pos) || []));
+        const roles = [...new Set([...slots.BASE_POSITIONS,...allowed])].filter(pos=>allowed.has(pos));
+        const totals = rosters.map(r => ({ rosterId:r.roster_id, groups:new Map() }));
+        const missing = new Set();
+        const week = window.App.WeeklyProj?.currentWeek?.();
+        for (const [i,r] of rosters.entries()) {
+            if (!Array.isArray(r.players)) return [];
+            const team = totals[i].groups;
+            for (const pid of r.players) {
+                const p = playersData?.[pid];
+                if (!p?.position) return [];
+                const primary = slots.normSlot(p.position);
+                const role = allowed.has(primary) ? primary : roles.find(pos=>slots.eligiblePlayer(p,[pos]));
+                if (!role) continue;
+                const value = prices.quote(pid,{league,skin,week}).value;
+                if (!Number.isFinite(value)) missing.add(role);
+                else team.set(role,(team.get(role) || 0)+value);
+            }
+        }
+        // Don't turn an absent price or an unplayed position into a first-place grade.
+        return roles.filter(pos => !missing.has(pos) && totals.some(t=>t.groups.get(pos)>0)).map(pos => {
+            const mySum = totals.find(t => String(t.rosterId) === String(myRosterId)).groups.get(pos) || 0;
+            const rank = 1 + totals.filter(t => (t.groups.get(pos) || 0) > mySum).length;
             let grade, col;
             const pct = totalTeams > 1 ? Math.round((1 - (rank - 1) / totalTeams) * 100) : 50;
             if (rank <= Math.ceil(totalTeams * 0.2)) { grade = 'A'; col = 'var(--k-2ecc71, #2ecc71)'; }

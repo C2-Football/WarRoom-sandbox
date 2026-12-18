@@ -26,7 +26,7 @@ function harness() {
     };
     const ctx = vm.createContext({ window, React, ...React, console, localStorage: storage, Set, Map });
     return {
-        ctx, window, published, navigated, helperOptions, writes,
+        ctx, window, published, navigated, helperOptions, writes, state,
         load(file) { vm.runInContext(Babel.transform(source(file), { presets: ['react'] }).code, ctx, { filename: file }); },
         render(component, props) { index = 0; effects = []; return component(props); },
         flush() { effects.forEach(effect => effect()); },
@@ -107,3 +107,34 @@ for (const readOnly of [true, false]) {
     assert.deepEqual(h.navigated, readOnly ? [] : ['draft']);
 }
 console.log('PASS analyst preview computes locally without mutating draft state, persisting, or navigating');
+
+{
+    const h = harness();
+    h.window.WR.GmMode = { useGmEffects:()=>({ hasStrategy:false, faFilters:{} }) };
+    h.load('js/tabs/flash-brief.js');
+    const props={size:'xxl',currentLeague:league, myRoster:roster, playersData:{r:{position:'RB'}}, statsData:{}};
+    h.render(h.window.IntelligenceBriefWidget,props);
+    assert.equal(h.state[0],0);
+    h.window.App.getFreeAgencyBriefTarget=()=>({pid:'w',name:'Wire Runner',pos:'RB',week:8});
+    h.flush();
+    assert.equal(h.state[0],1,'A helper that appeared between render and effects schedules a new render');
+    assert.match(JSON.stringify(h.render(h.window.IntelligenceBriefWidget,props)),/Wire Runner/);
+}
+{
+    const h=harness();
+    vm.runInContext(source('js/shared/startsit-engine.js'), h.ctx);
+    const core=source('js/core.js');
+    vm.runInContext(core.slice(core.indexOf('window.App.calcPosGrades ='),core.indexOf('    // Shared observed scoring owns')),h.ctx);
+    const {App}=h.window;
+    const rosters=[{ roster_id:'1',players:['r','k','d'] },{ roster_id:2,players:['r2','k2','d2'] }];
+    const players={r:{position:'RB'},r2:{position:'RB'},k:{position:'K'},k2:{position:'PK'},d:{position:'DE'},d2:{position:'DL'}};
+    const values={r:240,r2:240,d:5,d2:7,k:2,k2:0};
+    const current={...league,rosters,roster_positions:['FLEX','QB','PK','BN']};
+    App.LeagueSkin={build:()=>({type:'redraft'})};
+    App.PlayerValue={quote(pid,opts){ assert.equal(opts.league,current);assert.equal(opts.skin.type,'redraft');return {value:values[pid]}; }};
+    const grades=()=>Array.from(App.calcPosGrades('2',rosters,players,current), g=>[g.pos,g.mySum,g.rank]);
+    assert.deepEqual(grades(),[['RB',240,1],['K',0,2]],'No all-zero grades, inactive roles or false loss on a tie');
+    current.roster_positions.push('IDP_FLEX');
+    values.r=null;
+    assert.deepEqual(grades(),[['K',0,2],['DL',7,1]],'Use configured role groups and withhold unpriced rankings');
+}

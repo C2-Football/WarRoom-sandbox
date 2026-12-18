@@ -99,7 +99,11 @@
         };
 
         // ── Position breakdown — league-relative DHQ ranking ────
-        const posOrder = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB'];
+        const slots = window.App?.StartSit;
+        const allowed = new Set((currentLeague?.roster_positions || []).flatMap(s=>slots?.slotEligibility?.(s) || []));
+        const posOrder = [...new Set([...(slots?.BASE_POSITIONS || []),...allowed])].filter(p=>allowed.has(p));
+        const skin = window.App?.LeagueSkin?.build?.({league:currentLeague,rosters:currentLeague?.rosters || []});
+        const scores = window.App?.PlayerValue?.valueMap?.({skin, league:currentLeague, week:window.App?.WeeklyProj?.currentWeek?.()}) || {};
 
         // Positions that hold an untouchable player — used to suppress any
         // 'sell'/'cut' framing on cornerstones marked off-limits in strategy.
@@ -115,7 +119,7 @@
             return set;
         }, [myRoster, playersData, untouchable]);
         const posBreakdown = React.useMemo(() => {
-            const grades = window.App?.calcPosGrades?.(myRoster?.roster_id, currentLeague?.rosters, playersData) || [];
+            const grades = window.App?.calcPosGrades?.(myRoster?.roster_id, currentLeague?.rosters, playersData, currentLeague) || [];
             return grades.map(g => ({
                 ...g,
                 // A-F letter grades are interpretations → Pro; free keeps the raw
@@ -123,7 +127,7 @@
                 col: !pro ? (colors.textMuted || 'var(--silver)')
                     : g.grade === 'A' ? colors.positive : g.grade === 'B' ? colors.accent : (g.grade === 'C' || g.grade === 'D') ? colors.warn : colors.negative,
             }));
-        }, [assess, currentLeague, myRoster, playersData, pro]);
+        }, [assess, currentLeague, myRoster, playersData, pro, window.App?.LI?.playerScores, window.App?.PlayerValue?.rosState?.()]);
 
         if (!rosterState.isUsable) {
             return window.App?.renderRosterDataBlocker?.(rosterState, {
@@ -342,8 +346,7 @@
                                     </div>
                                 )}
                             </div>}
-                            {/* Top players — fills the empty bottom space */}
-                            <TopPlayers
+                            <TopPlayers scores={scores}
                                 myRoster={myRoster} playersData={playersData}
                                 colors={colors} fonts={fonts} fs={fs} theme={theme}
                                 untouchable={untouchable}
@@ -362,7 +365,7 @@
 
                     {/* XXL extras: mini-roster (top player per position) */}
                     {size === 'xxl' && (
-                        <MiniRoster
+                        <MiniRoster scores={scores}
                             myRoster={myRoster} playersData={playersData}
                             posOrder={posOrder} colors={colors} fonts={fonts} fs={fs} theme={theme}
                             healthSparkData={healthSparkData} health={health}
@@ -414,9 +417,8 @@
     }
 
     // ── Top players strip (tall) ────────────────────────────────
-    function TopPlayers({ myRoster, playersData, colors, fonts, fs, theme, untouchable, limit }) {
+    function TopPlayers({ scores, myRoster, playersData, colors, fonts, fs, theme, untouchable, limit }) {
         const untouchableSet = untouchable || new Set();
-        const scores = window.App?.LI?.playerScores || {};
         const normPos = window.App?.normPos || (p => p);
         const players = (myRoster?.players || []).map(pid => {
             const p = playersData?.[pid] || {};
@@ -425,10 +427,10 @@
                 pid, name: p.full_name || pid,
                 pos: normPos(p.position) || '?',
                 age: Number.isFinite(rawAge) ? rawAge : null,
-                dhq: scores[pid] || 0,
+                dhq: scores[pid] ?? null,
                 locked: untouchableSet.has(String(pid)),
             };
-        }).sort((a, b) => b.dhq - a.dhq).slice(0, limit || 5);
+        }).filter(p=>Number.isFinite(p.dhq)).sort((a, b) => b.dhq - a.dhq).slice(0, limit || 5);
 
         if (!players.length) return null;
         const max = players[0]?.dhq || 1;
@@ -463,9 +465,8 @@
     }
 
     // ── Mini roster panel (xxl) ─────────────────────────────────
-    function MiniRoster({ myRoster, playersData, posOrder, colors, fonts, fs, theme, healthSparkData, health, percentile, healthRank, totalTeams, tier, needs, strengths, untouchable, setActiveTab }) {
+    function MiniRoster({ scores, myRoster, playersData, posOrder, colors, fonts, fs, theme, healthSparkData, health, percentile, healthRank, totalTeams, tier, needs, strengths, untouchable, setActiveTab }) {
         const untouchableSet = untouchable || new Set();
-        const scores = window.App?.LI?.playerScores || {};
         const normPos = window.App?.normPos || (p => p);
 
         const posGroups = React.useMemo(() => {
@@ -473,21 +474,22 @@
             posOrder.forEach(p => groups[p] = []);
             (myRoster?.players || []).forEach(pid => {
                 const p = playersData?.[pid] || {};
-                const pos = normPos(p.position);
+                const norm = window.App?.StartSit?.normSlot?.(p.position) || normPos(p.position);
+                const pos = groups[norm] ? norm : posOrder.find(role=>window.App?.StartSit?.eligiblePlayer?.(p,[role]));
                 if (!groups[pos]) return;
                 const rawAge = p.age || (p.birth_date ? Math.floor((Date.now() - new Date(p.birth_date).getTime()) / 31557600000) : null);
                 groups[pos].push({
                     pid,
                     name: p.full_name || pid,
                     age: Number.isFinite(rawAge) ? rawAge : null,
-                    dhq: scores[pid] || 0,
+                    dhq: scores[pid] ?? null,
                     team: p.team || 'FA',
                     locked: untouchableSet.has(String(pid)),
                 });
             });
-            posOrder.forEach(p => groups[p].sort((a, b) => b.dhq - a.dhq));
+            posOrder.forEach(p => groups[p].sort((a, b) => (b.dhq ?? -1) - (a.dhq ?? -1)));
             return groups;
-        }, [myRoster, playersData, untouchable]);
+        }, [myRoster, playersData, untouchable, scores, posOrder]);
 
         const onPlayerClick = (pid) => {
             if (typeof window.openPlayerModal === 'function' && pid) window.openPlayerModal(pid);
@@ -540,7 +542,7 @@
                                         fontSize: fs(0.54), fontWeight: 700,
                                         color: pl.dhq >= 5000 ? colors.positive : pl.dhq >= 2000 ? colors.accent : colors.textMuted,
                                         fontFamily: fonts.mono, minWidth: 24, textAlign: 'right',
-                                    }}>{pl.dhq >= 1000 ? (pl.dhq / 1000).toFixed(1) + 'k' : pl.dhq}</span>
+                                    }}>{pl.dhq == null ? '—' : pl.dhq >= 1000 ? (pl.dhq / 1000).toFixed(1) + 'k' : pl.dhq}</span>
                                 </div>
                             ))}
                         </div>

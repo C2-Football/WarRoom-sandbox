@@ -6,8 +6,6 @@
 // removed — ticker/standings now render only from dashboard.js.
 // ══════════════════════════════════════════════════════════════════
 
-function ordinal(n) { const s = ['th','st','nd','rd']; const v = n % 100; return n + (s[(v-20)%10] || s[v] || s[0]); }
-
 // Phone tier (≤767, plan Phase 2 item 11 wave 1): the xl brief splits into
 // two ~160px columns at 375 (prose | 2×2 action grid) and the xxl KPI /
 // position strips cut ~343px of content into 6–8 cells of ~40-50px. Stack
@@ -26,47 +24,7 @@ function ordinal(n) { const s = ['th','st','nd','rd']; const v = n % 100; return
     document.head.appendChild(st);
 })();
 
-// The four tier-message keys (elite/contender/crossroads/rebuilding) are
-// POOLS — AlexVoice.pick chooses one per league+week seed, so the read is
-// stable across re-renders but the phrasing rolls when the week does.
-// Greeting/waiver/trade/draft/rank stay single-variant by design (owner
-// call, de-busying plan Q4 — wider seeding waits for the hybrid-AI voice).
-// One canonical Alex voice (owner ruling 2026-07-08): the 7-preset
-// BRIEF_PERSONALITY table (selected via wr_alex_style / GM alexPersonality
-// through GM_VOICE_TO_BRIEF) is retired — this is the single voice for
-// everyone. Stored wr_alex_style / strategy alexPersonality values are
-// ignored here: tolerated, never migrated.
-const BRIEF_VOICE = {
-    greeting: (t, name) => (t < 12 ? 'Good morning' : t < 17 ? 'Good afternoon' : 'Good evening') + ', ' + name + '.',
-    elite: [
-        (rank, hs) => "Your roster is elite — top of the food chain right now.",
-        (rank, hs) => "This roster is the class of the league — the target's on your back now.",
-        (rank, hs) => "Elite territory. Everyone else is chasing you.",
-    ],
-    contender: [
-        (rank, hs) => "Your roster's sitting in solid shape — " + ordinal(rank) + " in the league with a health score of " + hs + ". You're right in the mix.",
-        (rank, hs) => "You're a legit contender — " + ordinal(rank) + " with a health score of " + hs + ", well within striking distance.",
-        (rank, hs) => "Sitting " + ordinal(rank) + " with a health score of " + hs + " — one sharp move could tip this your way.",
-    ],
-    crossroads: [
-        (rank, hs) => "You're at a crossroads — ranked " + ordinal(rank) + " with a health score of " + hs + ". Some decisions coming up that'll define your direction.",
-        (rank, hs) => "Ranked " + ordinal(rank) + ", health score " + hs + " — you could push in or pull back, and I'd rather we choose than drift.",
-        (rank, hs) => "This is a fork-in-the-road roster — " + ordinal(rank) + ", health score " + hs + ". The next move sets your direction.",
-    ],
-    rebuilding: [
-        (rank, hs) => "Rebuilding mode — ranked " + ordinal(rank) + ". Health score is " + hs + ". But that's where the opportunity is.",
-        (rank, hs) => "You're rebuilding from " + ordinal(rank) + " with a health score of " + hs + " — the goal right now is assets, not wins.",
-        (rank, hs) => "Ranked " + ordinal(rank) + ", health score " + hs + ". Rebuilds reward patience — stack picks and youth.",
-    ],
-    draft: (days, date) => "Draft is " + days + " day" + (days !== 1 ? 's' : '') + " out. Time to sharpen your board.",
-    rank: (rank, tier) => "You're #" + rank + " in the league pecking order right now.",
-};
-
-// ══════════════════════════════════════════════════════════════════
-// IntelligenceBriefWidget — Alex's greeting + action CTAs
-// Renders as a dashboard widget at md / lg / xl sizes. The xl size
-// spans the full dashboard grid width for the premium landing look.
-// ══════════════════════════════════════════════════════════════════
+// One prioritized list across all dashboard sizes.
 function IntelligenceBriefWidget({
   size = 'xl',
   myRoster,
@@ -102,11 +60,12 @@ function IntelligenceBriefWidget({
     const rosterState = window.App?.getRosterDataState?.({ roster: myRoster, currentLeague, rosters: currentLeague?.rosters }) || { isUsable: true };
     const myAssess = typeof window.assessTeamFromGlobal === 'function' ? window.assessTeamFromGlobal(myRoster?.roster_id) : null;
     const tier = (myAssess?.tier || 'UNKNOWN').toUpperCase();
-    const hs = myAssess?.healthScore || 0;
+    const hs = myAssess?.healthScore ?? null;
     const needs = rosterState.isUsable ? (myAssess?.needs || []) : [];
-    const elites = rosterState.isUsable && typeof window.App?.countElitePlayers === 'function' ? window.App.countElitePlayers(myRoster?.players || []) : 0;
     const myRank = rosterState.isUsable ? ((rankedTeams || []).findIndex(t => t.userId === sleeperUserId) + 1) : 0;
-    const scores = window.App?.LI?.playerScores || {};
+    const scores = useMemo(()=>window.App?.PlayerValue?.valueMap?.({league:currentLeague,skin:leagueSkin,week:window.App?.WeeklyProj?.currentWeek?.()})
+        || (!isSeasonal && leagueSkin?.type!=='keeper' && window.App?.LI?.playerScores) || {},
+    [currentLeague, leagueSkin?.type, isSeasonal, timeRecomputeTs, window.App?.LI?.playerScores]);
     const tradeEligible = canTrade && window.App?.RecommendationEligibility?.check?.(currentLeague, myRoster, 'trade')?.ok === true;
 
     // FAAB
@@ -116,13 +75,16 @@ function IntelligenceBriefWidget({
 	    // getFreeAgencyBriefTarget. Kick off the load and recompute once it lands so the
 	    // brief picks up the same measured plans as the waiver board.
 	    const [faModuleTick, setFaModuleTick] = useState(0);
+	    const faReady = typeof window.App?.getFreeAgencyBriefTarget === 'function';
 	    useEffect(() => {
-	        if (typeof window.App?.getFreeAgencyBriefTarget === 'function') return;
+	        if (faReady) return;
+	        // The deferred script can register after render but before effects.
+	        if (typeof window.App?.getFreeAgencyBriefTarget === 'function') { setFaModuleTick(1); return; }
 	        if (!window.wrLoadModuleGroup) return;
 	        let alive = true;
 	        window.wrLoadModuleGroup('fa').then(() => { if (alive) setFaModuleTick(1); }).catch(() => {});
 	        return () => { alive = false; };
-	    }, []);
+	    }, [faReady]);
 
 	    // Best waiver target
 	    const waiverTarget = useMemo(() => {
@@ -141,6 +103,7 @@ function IntelligenceBriefWidget({
 	        if (actionTarget) {
 	            return {
 	                pid: actionTarget.pid,
+	                week: actionTarget.week ?? null,
 	                dropPid: actionTarget.fit?.dropPid || null,
 	                name: actionTarget.name || actionTarget.p?.full_name || '',
 	                dhq: actionTarget.dhq ?? null,
@@ -151,7 +114,7 @@ function IntelligenceBriefWidget({
 	            };
 	        }
 	        return null;
-	    }, [readOnly, rosterState.isUsable, playersData, statsData, prevStatsData, myRoster, currentLeague, briefDraftInfo, scores, timeRecomputeTs, faModuleTick, gm.faFilters]);
+	    }, [readOnly, rosterState.isUsable, playersData, statsData, prevStatsData, myRoster, currentLeague, briefDraftInfo, scores, timeRecomputeTs, faModuleTick, faReady, gm.faFilters]);
 
     // Lineup gap — the weekly start/sit read, promoted INTO the brief (owner
     // ask 2026-07-12): the dashboard's standalone phone "lineup alert" hero is
@@ -261,7 +224,8 @@ function IntelligenceBriefWidget({
 
     // Key drops (high-value players dropped in last 3 weeks)
     const keyDrops = useMemo(() => {
-        const drops = [];
+        const drops = [], seen = new Set();
+        if (String(window.S?.currentLeagueId) !== String(currentLeague?.league_id || currentLeague?.id)) return drops;
         const rostered = new Set((currentLeague?.rosters || []).flatMap(roster => (roster.players || []).concat(roster.reserve || [], roster.taxi || [])).map(String));
         const transactions = window.S?.transactions || {};
         const curWeek = window.S?.currentWeek || 1;
@@ -269,7 +233,8 @@ function IntelligenceBriefWidget({
             ((transactions['w' + w]) || []).forEach(t => {
                 if ((t.type !== 'free_agent' && t.type !== 'waiver') || (t.status && t.status !== 'complete' && t.status !== 'completed')) return;
                 Object.keys(t.drops || {}).forEach(pid => {
-                    if (rostered.has(String(pid))) return;
+                    if (rostered.has(String(pid)) || seen.has(String(pid))) return;
+                    seen.add(String(pid));
                     const dhq = scores[pid] || 0;
                     if (dhq >= 1500) drops.push({ pid, name: playersData?.[pid]?.full_name || '?', dhq, pos: playersData?.[pid]?.position || '?' });
                 });
@@ -301,60 +266,23 @@ function IntelligenceBriefWidget({
         return n;
     }, [currentLeague, timeRecomputeTs]);
 
-    // Greeting based on time of day — one canonical Alex voice (2026-07-08):
-    // the GM_VOICE_TO_BRIEF / wr_alex_style persona selection is retired.
-    const hour = new Date().getHours();
-    const userName = window.S?.user?.display_name || window.S?.user?.username || 'Commander';
-    const p = BRIEF_VOICE;
-    const greetingText = p.greeting(hour, userName);
-
-    // Home labels the chosen plan and current assessment separately. Rankings
-    // and health numbers live in the team summary, rather than repeating here.
     const needPos = needs.length ? (typeof needs[0] === 'string' ? needs[0] : needs[0]?.pos) : '';
     // Unknown or incomplete rosters never receive a fabricated assessment.
     const assessmentLabel = { ELITE: 'Elite', CONTENDER: 'Contender', CROSSROADS: 'Crossroads', REBUILDING: 'Rebuilding' }[tier] || tier.toLowerCase().replace(/^./, c => c.toUpperCase());
-    const tierMsg = !rosterState.isUsable ? (rosterState.brief || (isChopped
-        ? 'Roster sync incomplete. I paused survival and waiver recommendations until player IDs finish loading.'
-        : 'Roster sync incomplete. I paused roster, trade, waiver, and league-rank recommendations until player IDs finish loading.'))
-        : isChopped ? 'Survival mode is active. Protect your weekly scoring floor, then keep enough FAAB ready for the next chopped roster.'
-        : (!myAssess || tier === 'UNKNOWN') ? 'Current assessment: awaiting roster data.'
-        : 'Current assessment: ' + assessmentLabel + (needPos ? '. Start with your ' + needPos + ' coverage.' : '. Review the next steps below.');
-
-    // AlexSettings focus areas — the narrative fragments are gated by whichever
-    // areas the user has enabled, so turning off "trades" or "waivers" in
-    // Alex Insights quiets those lines here too.
-    const alexFocus = (window.WR?.AlexSettings?.get?.()?.focus) || { trades: true, waivers: true, gmStyle: true };
-
-    // ONE strategy-frame lead sentence (owner rule: frame only — never restate
-    // adjacent KPIs). Built from the committed GM plan, not the roster grade.
-    const TIMELINE_FRAME = { '1_year': 'all-in on this season', '2_3_years': 'building for a 2-3 year window', 'dynasty_long': 'playing the long game' };
-    const strategyFrame = isChopped
-        ? 'Your survival plan: protect the weekly floor, preserve FAAB flexibility, and attack the player pool after every chop.'
-        : (gm.hasStrategy && !isSeasonal)
-        ? 'Your plan: ' + (gm.modeLabel || gm.mode) + ', ' + (TIMELINE_FRAME[gm.timeline] || 'on your timeline') + ' — everything below is read against that.'
-        : '';
-
-    // The assessment gets one sentence; the adjacent Your Plan strip owns
-    // strategy details and the action rows carry the next decisions.
-    const briefText = tierMsg;
-
-    // Three-sentence summary — fits a 160px-tall md row, no scroll
-    const threeSentence = (() => {
-        if (!rosterState.isUsable) return tierMsg + ' ' + rosterState.message;
-        const parts = [];
-        if (strategyFrame) parts.push(strategyFrame);
-        parts.push(tierMsg);
-        if (lineupAlert && alexFocus.startSit !== false) parts.push(`${lineupAlert.delta.toFixed(1)} pts on your bench this week.`);
-        else if (needPos && alexFocus.gmStyle !== false) parts.push(`Biggest gap: ${needPos}.`);
-        else if (elites > 0) parts.push(`${elites} elite anchor${elites > 1 ? 's' : ''}.`);
-        if (waiverTarget && alexFocus.waivers !== false) parts.push(`${waiverTarget.name} (${waiverTarget.pos}) sitting on the wire.`);
-        else if (draftCountdown) parts.push(draftCountdown.days === 0 ? 'Draft is today.' : `Draft in ${draftCountdown.days} day${draftCountdown.days !== 1 ? 's' : ''}.`);
-        else if (canTrade && activeTrades > 0 && alexFocus.trades !== false) parts.push(`${activeTrades} recent trade${activeTrades > 1 ? 's' : ''} in your league.`);
-        return parts.slice(0, 3).join(' ');
-    })();
-
-    // One-sentence headline — used at lg
-    const oneSentence = (gm.hasStrategy && !isSeasonal && !isChopped ? 'Your plan: ' + (gm.modeLabel || gm.mode) + '. ' : '') + tierMsg;
+    const tierMsg = !rosterState.isUsable ? (rosterState.brief || 'Roster sync incomplete')
+        : isChopped ? 'Survival' : !myAssess || tier === 'UNKNOWN' ? ''
+        : 'Roster · ' + assessmentLabel;
+    const alexFocus = window.WR?.AlexSettings?.get?.()?.focus || { trades:true, waivers:true, gmStyle:true };
+    const strategyFrame = gm.hasStrategy && !isSeasonal && !isChopped ? (gm.modeLabel || gm.mode) : '';
+    const briefText = [tierMsg,needPos && alexFocus.gmStyle!==false ? 'Need · '+needPos : ''].filter(Boolean).join('   /   ');
+    const oneSentence = [briefText,strategyFrame].filter(Boolean).join(' · ');
+    const threeSentence = !rosterState.isUsable ? tierMsg : [
+        lineupAlert && alexFocus.startSit !== false ? `+${lineupAlert.delta.toFixed(1)} pts on your bench` : null,
+        waiverTarget && alexFocus.waivers !== false ? 'Waivers · '+waiverTarget.name+(waiverTarget.pos?' ('+waiverTarget.pos+')':'') : null,
+        draftCountdown && alexFocus.draft!==false ? 'Draft · '+draftCountdown.date : null,
+        canTrade && activeTrades > 0 && alexFocus.trades !== false ? `${activeTrades} recent trade${activeTrades===1?'':'s'}` : null,
+        oneSentence,
+    ].filter(Boolean).slice(0,2).join('   /   ');
 
     // Header avatar renders via the canonical AlexAvatar component
     // (components.js photo/badge vocabulary). Legacy emoji ids stored on
@@ -385,11 +313,8 @@ function IntelligenceBriefWidget({
     if (alexFocus.startSit !== false && lineupAlert) {
         actions.push({
             icon: '⚡', tab: 'lineup', priority: 100,
-            title: lineupAlert.delta.toFixed(1) + ' projected pts sitting on your bench.',
-            detail: (lineupAlert.swap && lineupAlert.swap.name
-                ? 'Start ' + lineupAlert.swap.name + (lineupAlert.swap.pos ? ' · ' + lineupAlert.swap.pos + (lineupAlert.swap.slot ? ' → ' + lineupAlert.swap.slot : '') : '') + ' · Wk ' + lineupAlert.week + '. '
-                : 'Optimal swap ready for Wk ' + lineupAlert.week + '. ')
-                + (gm.hasStrategy && gm.mode === 'win_now' ? 'Your plan is win-now — every weekly point counts.' : 'Set it before kickoff.'),
+            title: '+' + lineupAlert.delta.toFixed(1) + ' projected pts · W' + lineupAlert.week,
+            detail: lineupAlert.swap?.name ? 'Start ' + lineupAlert.swap.name + (lineupAlert.swap.pos ? ' · ' + lineupAlert.swap.pos : '') : 'Lineup',
         });
     }
     // GM Strategy annotation: flag the waiver target when it fills a position
@@ -398,10 +323,10 @@ function IntelligenceBriefWidget({
     if (alexFocus.waivers !== false && waiverTarget) {
         actions.push({
             icon: '🎯', tab: 'fa', priority: 80,
-            acquisition: { pid: waiverTarget.pid, dropPid: waiverTarget.dropPid, position: waiverTarget.pos, reason: waiverTarget.why || '', source: 'home-briefing', leagueId: currentLeague?.league_id || currentLeague?.id },
+            acquisition: { pid: waiverTarget.pid, week: waiverTarget.week, dropPid: waiverTarget.dropPid, position: waiverTarget.pos, reason: waiverTarget.why || '', source: 'home-briefing', leagueId: currentLeague?.league_id || currentLeague?.id },
             title: [waiverTarget.name, waiverTarget.pos].filter(Boolean).join(' · '),
             detail: [
-                Number.isFinite(waiverTarget.dhq) ? (leagueSkin?.vocabulary?.valueShortLabel || 'DHQ') + ' ' + waiverTarget.dhq.toLocaleString() : null,
+                Number.isFinite(waiverTarget.dhq) ? (leagueSkin?.vocabulary?.valueShortLabel || (isSeasonal ? 'Season value' : leagueSkin?.type==='keeper' ? 'Keeper' : 'DHQ')) + ' ' + waiverTarget.dhq.toLocaleString() : null,
                 waiverTarget.why, waiverIsGmTarget ? 'GM target' : null,
             ].filter(Boolean).join(' · '),
         });
@@ -443,28 +368,27 @@ function IntelligenceBriefWidget({
     if (alexFocus.draft !== false && draftCountdown) {
         actions.push({
             icon: '📋', tab: 'draft', priority: draftCountdown.days <= 1 ? 110 : draftCountdown.days <= 7 ? 90 : 50,
-            // '0 days out' reads wrong — inside 24h the draft is today.
-            title: draftCountdown.days === 0 ? 'Draft is today. Time to lock in your board.' : p.draft(draftCountdown.days, draftCountdown.date),
-            detail: `${draftCountdown.date} · I've got your scouting report ready when you are.`,
+            title: draftCountdown.days === 0 ? 'Draft within 24 hours' : 'Draft · ' + draftCountdown.date,
+            detail: draftCountdown.days === 0 ? draftCountdown.date : null,
         });
     }
     const nextDeadline = (window.WrCalendar?.getUpcoming?.(currentLeague, leagueSkin) || []).find(event => {
         if (event.estimated || event.tbd || !event.date) return false;
         const until = new Date(event.date).getTime() - Date.now();
-        return Number.isFinite(until) && until <= 7 * 86400000 && !(event.id === 'draft' && draftCountdown);
+        return Number.isFinite(until) && until >= 0 && until <= 7 * 86400000 && !(event.id === 'draft' && draftCountdown);
     });
     if (nextDeadline) {
-        const days = Math.max(0, Math.ceil((new Date(nextDeadline.date).getTime() - Date.now()) / 86400000));
+        const day = d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());
+        const days = (day(new Date(nextDeadline.date))-day(new Date())) / 86400000;
         actions.push({
             icon: nextDeadline.icon || '🗓️', tab: 'calendar', priority: days <= 1 ? 105 : 90,
             title: nextDeadline.title + (days === 0 ? ' · Today' : days === 1 ? ' · Tomorrow' : ' · In ' + days + ' days'),
-            detail: 'Review the date and plan your next move in League Calendar.',
+            detail: new Date(nextDeadline.date).toLocaleString(undefined, {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),
         });
     }
     if (!actions.length) actions.push({
         icon: '✓', tab: 'team-outlook', priority: 0,
-        title: 'No urgent move in this briefing.',
-        detail: 'Review your team outlook or continue your plan.',
+        title: 'Team outlook',
     });
     }
     actions.sort((a, b) => (b.priority || 0) - (a.priority || 0));
@@ -493,7 +417,7 @@ function IntelligenceBriefWidget({
             React.createElement('span', { style: { fontSize: compact ? '0.85rem' : '1rem', flexShrink: 0 } }, a.icon),
             React.createElement('div', { style: { minWidth: 0, flex: 1 } },
                 React.createElement('div', { style: { fontWeight: 600, color: 'var(--white)', fontSize: compact ? '0.74rem' : '0.85rem' } }, a.title),
-                !compact && React.createElement('div', { style: { fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', marginTop: '2px' } },
+                !compact && a.detail && React.createElement('div', { style: { fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', marginTop: '2px' } },
                     Array.isArray(a.detail) ? a.detail : a.detail
                 ),
             ),
@@ -552,14 +476,13 @@ function IntelligenceBriefWidget({
         return React.createElement('div', { style: { padding: tight ? '8px 14px 6px' : '20px 20px 0', borderBottom: '1px solid var(--acc-fill2, rgba(212,175,55,0.1))', paddingBottom: tight ? '6px' : '12px', flexShrink: 0 } },
             React.createElement('div', { style: { fontFamily: 'Rajdhani, sans-serif', fontSize: tight ? '0.62rem' : '0.72rem', color: 'var(--gold)', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: tight ? '2px' : '4px', display: 'flex', alignItems: 'center', gap: '6px' } },
                 window.AlexAvatar ? React.createElement(window.AlexAvatar, { size: tight ? 14 : 16 }) : null,
-                'INTELLIGENCE BRIEFING',
+                'Intel Brief',
             ),
-            React.createElement('div', { style: { fontSize: tight ? '0.92rem' : '1.2rem', fontWeight: 700, color: 'var(--white)' } }, greetingText),
         );
     }
 
     // ── FREE TEASER (all sizes) — Scout Today-brief precedent ────────
-    // Free sees the greeting + section titles with counts only: the tier
+    // Free sees section counts only. The tier
     // read (tierMsg/briefText) and the action recs (waiver target, trade
     // steers, CTAs) never reach the DOM. Defense-in-depth behind the
     // dashboard registry gate (WIDGET_MODULES['intel-brief'].pro).
@@ -567,7 +490,6 @@ function IntelligenceBriefWidget({
     if (!briefPro) {
         const tight = size === 'md' || size === 'lg' || size === 'xl';
         const teaserRows = [
-            { label: "Alex's read", count: '1 briefing' },
             { label: 'Action items', count: actions.length + ' queued' },
         ];
         return React.createElement('div', { style: cardStyle },
@@ -580,7 +502,6 @@ function IntelligenceBriefWidget({
                 typeof window.WrGatedMoreRow === 'function'
                     ? React.createElement(window.WrGatedMoreRow, {
                         title: 'Unlock the full brief',
-                        sub: "Alex's roster read + " + actions.length + ' prioritized action' + (actions.length === 1 ? '' : 's'),
                         feature: 'briefing_reasoning',
                     })
                     : null,
@@ -645,22 +566,22 @@ function IntelligenceBriefWidget({
 
     // ── xxl (4×4, ~640×640) — full real-estate dashboard ─────────────
     if (size === 'xxl') {
-        const posBars = (window.App?.calcPosGrades?.(myRoster?.roster_id, currentLeague?.rosters, playersData) || []);
-
-        const myDHQ = (myRoster?.players || []).reduce((s, pid) => s + (window.App?.LI?.playerScores?.[pid] || 0), 0);
+        const posBars = rosterState.isUsable ? (window.App?.calcPosGrades?.(myRoster?.roster_id, currentLeague?.rosters, playersData, currentLeague) || []) : [];
+        const values = rosterState.isUsable && (myRoster?.players || []).map(pid => scores[pid]);
+        const totalValue = values?.length && values.every(Number.isFinite) ? values.reduce((a,b)=>a+b,0) : null;
         const kpis = [
-            { label: 'HEALTH', value: hs, col: hs >= 80 ? 'var(--good)' : hs >= 60 ? 'var(--gold)' : hs >= 40 ? 'var(--warn)' : 'var(--bad)' },
+            { label: 'HEALTH', value: hs ?? '—', col: hs >= 80 ? 'var(--good)' : hs >= 60 ? 'var(--gold)' : hs >= 40 ? 'var(--warn)' : 'var(--bad)' },
             { label: 'RANK', value: '#' + (myRank || '—'), col: 'var(--gold)' },
             { label: 'TIER', value: tier, col: tier === 'ELITE' ? 'var(--good)' : tier === 'CONTENDER' ? 'var(--gold)' : tier === 'CROSSROADS' ? 'var(--warn)' : 'var(--bad)' },
-            { label: 'ELITES', value: elites, col: 'var(--good)' },
-            { label: 'DHQ', value: myDHQ >= 1000 ? Math.round(myDHQ / 1000) + 'k' : myDHQ, col: 'var(--gold)' },
+            ...(totalValue != null ? [{ label: leagueSkin?.vocabulary?.valueShortLabel || (isSeasonal ? 'Season value' : leagueSkin?.type==='keeper' ? 'Keeper' : 'DHQ'),
+                value: totalValue.toLocaleString(), col: 'var(--gold)' }] : []),
             { label: 'FAAB', value: faabRemaining != null ? '$' + faabRemaining : '—', col: 'var(--k-7c6bf8, #7c6bf8)' },
         ];
 
         return React.createElement('div', { style: cardStyle },
             header(),
             React.createElement('div', { style: { padding: '14px 20px', flex: 1, display: 'flex', flexDirection: 'column', gap: '12px', overflow: 'hidden' } },
-                React.createElement('div', { className: 'wr-ib-kpi-strip', style: { display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '6px', flexShrink: 0 } },
+                React.createElement('div', { className: 'wr-ib-kpi-strip', style: { display: 'grid', gridTemplateColumns: 'repeat('+kpis.length+', minmax(0,1fr))', gap: '6px', flexShrink: 0 } },
                     ...kpis.map((k, i) => React.createElement('div', {
                         key: i,
                         style: { background: 'var(--ov-1, rgba(255,255,255,0.02))', border: '1px solid var(--ov-4, rgba(255,255,255,0.06))', borderRadius: 'var(--card-radius-sm, 8px)', padding: '8px 6px', textAlign: 'center' },
@@ -669,11 +590,11 @@ function IntelligenceBriefWidget({
                         React.createElement('div', { style: { fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '3px' } }, k.label),
                     )),
                 ),
-                React.createElement('div', { style: { flexShrink: 0 } },
+                posBars.length > 0 && React.createElement('div', { style: { flexShrink: 0 } },
                     React.createElement('div', { style: { fontSize: 'var(--text-label, 0.75rem)', fontWeight: 700, color: 'var(--gold)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '6px' } }, 'Position Health'),
-                    React.createElement('div', { className: 'wr-ib-pos-strip', style: { display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: '6px' } },
+                    React.createElement('div', { className: 'wr-ib-pos-strip', style: { display: 'grid', gridTemplateColumns: 'repeat('+posBars.length+', minmax(0,1fr))', gap: '6px' } },
                         ...posBars.map((pb, i) => React.createElement('div', { key: i, style: { textAlign: 'center' } },
-                            React.createElement('div', { style: { fontSize: 'var(--text-label, 0.75rem)', fontWeight: 700, color: 'var(--silver)' } }, pb.pos),
+                            React.createElement('div', { style: { fontSize: 'var(--text-label, 0.75rem)', fontWeight: 700, color: 'var(--silver)' } }, pb.pos==='DEF'?'D/ST':pb.pos),
                             React.createElement('div', { style: { fontFamily: 'JetBrains Mono, monospace', fontSize: '1rem', fontWeight: 700, color: pb.col, lineHeight: 1, margin: '2px 0' } }, pb.grade),
                             React.createElement('div', { style: { height: 4, background: 'var(--ov-4, rgba(255,255,255,0.06))', borderRadius: 2, overflow: 'hidden' } },
                                 React.createElement('div', { style: { width: pb.pct + '%', height: '100%', background: pb.col } }),

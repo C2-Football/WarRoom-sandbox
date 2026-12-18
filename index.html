@@ -2961,7 +2961,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
 
 <!-- War Room modules — loaded in dependency order by Babel standalone -->
 <!-- 1. Core: tier system, React hooks, fetch helpers (everything depends on this) -->
-<script type="text/babel" src="js/core.js?v=20261213gma1"></script>
+<script type="text/babel" src="js/core.js?v=gm4845198a6f"></script>
 <!-- 1a. Central data-sync manager — window.WR.Sync — stale-while-revalidate on tab return + in-season interval (plain JS) -->
 <script src="js/shared/sync-manager.js?v=20260706sync1"></script>
 <!-- 1a2. Shared viewport seam — WR.useViewport() hook + WR.viewport() snapshot (plain JS; must precede components.js and all tab files) -->
@@ -3240,7 +3240,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <script type="text/babel" data-wr-defer="trade" src="js/trade-calc.js?v=gm623c417d23"></script>
 <script type="text/babel" src="js/post-draft.js?v=20260609postdraft1"></script>
 <script type="text/babel" data-wr-defer="fa" src="js/shared/fa-market-data.js?v=20261213gma1"></script>
-<script type="text/babel" data-wr-defer="fa" src="js/free-agency.js?v=gm84079c124f"></script>
+<script type="text/babel" data-wr-defer="fa" src="js/free-agency.js?v=gm2bf0bfed1e"></script>
 <!-- League mobile and Game Day desktop share this deferred group. Load
      the odds panel before lineup.js so it is ready when either surface opens. -->
 <script type="text/babel" data-wr-defer="lineup" src="js/components/season-odds-panel.js?v=20261216hqs1"></script>
@@ -3329,7 +3329,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <script type="text/babel" data-wr-defer="draft" src="js/draft-room.js?v=20261214gmx6"></script>
 <!-- 5. League detail tab components (extracted from league-detail.js) -->
 <!-- v2 widget modules (load before dashboard.js which consumes them) -->
-<script type="text/babel" src="js/widgets/roster-pulse.js?v=20260613gm1"></script>
+<script type="text/babel" src="js/widgets/roster-pulse.js?v=gm4453eb370c"></script>
 <script type="text/babel" src="js/widgets/lineup-check.js?v=20261213gma1"></script>
 <script type="text/babel" src="js/widgets/window-forecast.js?v=20260613gm1"></script>
 <script type="text/babel" src="js/widgets/gap-plan.js?v=gma024b241ff"></script>
@@ -3356,7 +3356,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <script type="text/babel" src="js/components/dashboard-lenses.js?v=gm85c59412bb"></script>
 <script src="js/shared/overview-postseason.js?v=20261217postseason"></script>
 <script type="text/babel" src="js/tabs/dashboard.js?v=gm0e069e5348"></script>
-<script type="text/babel" src="js/tabs/flash-brief.js?v=gm4a9cfff6b9"></script>
+<script type="text/babel" src="js/tabs/flash-brief.js?v=gm6177ec5727"></script>
 <!-- Group "analysis": analytics.js embeds LeagueMapTab, so both defer together
      (league-map.js first — DOM order is execution order within a group). -->
 <script type="text/babel" data-wr-defer="analysis" src="js/tabs/league-map.js?v=20261216gmy10"></script>
