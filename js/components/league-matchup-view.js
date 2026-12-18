@@ -116,7 +116,7 @@ function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData
         const pid = row.starters?.[index], empty = !pid || String(pid) === '0';
         const player = playersData?.[pid];
         const status = !empty && reported ? statusFor(pid) : null;
-        const finish = status && status !== 'Final' && Live.freshScores(board) && !Live.interrupted(row) ? playerFinish(row, pid) : null;
+        const finish = status && status !== 'Final' && Live.freshScores(board) && !interruption ? playerFinish(row, pid) : null;
         const name = !reported ? 'Not reported' : empty ? 'Empty slot' : player?.full_name || [player?.first_name, player?.last_name].filter(Boolean).join(' ') || ('Player ' + pid);
         const actual = empty ? null : Live.playerPoints(row, pid);
         const detail = empty ? '' : [player?.position, player?.team, missingSchedule && status === 'Status unavailable' ? null : status].filter(Boolean).join(' · ');
@@ -138,7 +138,7 @@ function LeagueMatchupView({ matchupTarget, currentLeague, myRoster, playersData
             <div className="gd-league-game-scores"><div className="gd-matchup-teams">
                 {rows.map((row, side) => <div key={row.roster_id} className="gd-league-game-side">
                     {App.SportsScore.team({ league: currentLeague, rosterId: row.roster_id, name: names[side], nameAs: 'h2', actual: Live.rosterPoints(row),
-                        metadata: App.SportsScore.finishLine(Live.finishReading(row, playersData, games, currentLeague, week, projections, board)) })}
+                        metadata: interruption ? null : App.SportsScore.finishLine(Live.finishReading(row, playersData, games, currentLeague, week, projections, board)) })}
                 </div>)}
             </div></div>
             <div className="gd-matchup-section-heading"><h3>Submitted starters</h3>

@@ -386,7 +386,8 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
     // schedule or projections. Use the same evidence as Ask Alex.
     const pair = featured?.week === week && current.status === 'ready' && scoreBoard?.week === week
         && window.App.LeagueLiveScores.pairFor(scoreBoard.rows, myRoster?.roster_id);
-    const featuredRows = pair && [pair.mine, pair.opponent].every(row => featured.teams?.[row.roster_id])
+    const featuredRows = pair && !window.App.LeagueLiveScores.interruptionLabel(pair.mine, pair.opponent)
+        && [pair.mine, pair.opponent].every(row => featured.teams?.[row.roster_id])
         ? [pair.mine, pair.opponent] : [];
     const cupIds = leagueOverviewCupParticipants(cupState.cup);
     const knownCup = showCupTopic && cupState.key === cupKey && Array.isArray(cupIds) ? cupState.cup : null;

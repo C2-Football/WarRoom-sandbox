@@ -60,7 +60,7 @@ function lineupScorePresentation({ tracking, submitted, state, gamesFresh, actua
 
 // Position totals and their player comparisons share one disclosure. Flexes
 // stay in their actual lineup slot instead of duplicating cross-position pairs.
-function MatchupBreakdown({ matchup, comparison, week, pro, pmeta, upgrade, compact = false, reviewControls, benchmarkContext }) {
+function MatchupBreakdown({ matchup, comparison, week, pro, pmeta, upgrade, compact = false, reviewControls, externalNavigator = false, benchmarkContext }) {
     const [expanded, setExpanded] = React.useState({ scope: '', groups: [] });
     const [benchmarkChoice, setBenchmarkChoice] = React.useState({ scope: '', basis: 'projected' });
     const [benchmarkLoad, setBenchmarkLoad] = React.useState({ key: '', options: null, players: null, stats: null });
@@ -188,7 +188,7 @@ function MatchupBreakdown({ matchup, comparison, week, pro, pmeta, upgrade, comp
         {reviewControls}
         {pro && !actualMode && benchmarkContext && Basis?.comparison && <div className="gd-matchup-benchmark-tools"><select aria-label="Matchup point comparison basis" value={basis} onChange={event => setBenchmarkChoice({ scope, basis: ['average', 'idp-average'].includes(event.target.value) ? event.target.value : 'projected' })}><option value="projected">Projected</option><option value="average">Avg points</option>{hasIdp && <option value="idp-average">IDP avg</option>}</select>{empirical && nativeAverages && !prepared && <span role="status">Loading averages…</span>}</div>}
         <div className={'gd-matchup-summary' + (actualMode && !comparison.ready ? ' is-stale' : '')} role="status">
-            <span>{!reviewControls && <>Week {week} · </>}{headline}</span>
+            <span>{!reviewControls && !externalNavigator && <>Week {week} · </>}{headline}</span>
             {outcome && <strong className={'is-' + tone(margin)}>{outcome}</strong>}
         </div>
         <div className="gd-matchup-teams">
@@ -432,6 +432,7 @@ function MyLineupTab({
     }
     const planFor = week => {
         setWeekChoice({ scope: leagueScope, week });
+        setReviewChoice({ scope: leagueScope, week: Math.min(week, reviewWeek) });
         if (!rosterView && !seasonView) onGameDayView?.('week', week, week, Math.min(week, reviewWeek));
     };
     const weekNavigator = <div className="gd-week-nav" aria-label="Lineup week navigation">
@@ -951,8 +952,8 @@ function MyLineupTab({
     const liveOpponentName = opponentRoster?.metadata?.team_name || opponentUser?.metadata?.team_name || opponentUser?.display_name || (liveOpponent ? 'Team ' + liveOpponent.roster_id : 'Opponent');
     // Review is independent from planning. Earlier weeks only read submitted
     // score rows and archived baselines; they never edit an old lineup plan.
-    const [reviewChoice, setReviewChoice] = React.useState({ scope: forecastContextKey, week: initialView === 'matchup' && linkedWeek || validWeek(weekHistory?.reviewWeek) || planningWeek });
-    const reviewWeek = reviewChoice.scope === forecastContextKey ? Math.max(1, Math.min(planningWeek, Number(reviewChoice.week) || planningWeek)) : planningWeek;
+    const [reviewChoice, setReviewChoice] = React.useState({ scope: leagueScope, week: initialView === 'matchup' && linkedWeek || validWeek(weekHistory?.reviewWeek) || planningWeek });
+    const reviewWeek = reviewChoice.scope === leagueScope ? Math.max(1, Math.min(planningWeek, Number(reviewChoice.week) || planningWeek)) : planningWeek;
     const historicalReview = reviewWeek < liveWeek;
     const reviewKey = leagueScope + '|review|' + reviewWeek;
     const historicalScores = Live ? Live.useScores({ league: currentLeague, week: reviewWeek, enabled: !seasonView && reviewWeek !== planningWeek }) : { rows: [], status: 'unavailable', supported: false };
@@ -1002,7 +1003,7 @@ function MyLineupTab({
     }
     const openView = (view, chosenWeek) => {
         const week = view === 'matchup' ? chosenWeek || reviewWeek : view === 'week' ? planningWeek : null;
-        if (view === 'matchup') setReviewChoice({ scope: forecastContextKey, week });
+        if (view === 'matchup') setReviewChoice({ scope: leagueScope, week });
         if (view !== 'odds') setPhoneView(view);
         setGdView(view === 'odds' ? 'odds' : 'week');
         if (!rosterView && !seasonView) onGameDayView?.(view, week, planningWeek, view === 'matchup' ? week : reviewWeek);
@@ -1041,8 +1042,9 @@ function MyLineupTab({
         const active = includeOdds && gdView === 'odds' ? 'odds' : phoneView;
         const views = [['week', 'Lineup'], ['matchup', 'Matchup']];
         if (includeOdds) views.push(['odds', survivalLeague ? 'Survival odds' : 'Season odds']);
-        return <div className="gd-standard-views" role="group" aria-label="Game Day views">{views.map(([id,label]) =>
+        const controls = <div className="gd-standard-views" role="group" aria-label="Game Day views">{views.map(([id,label]) =>
             <button key={id} type="button" aria-pressed={id === active} onClick={() => openView(id)}>{label}</button>)}</div>;
+        return active === 'matchup' ? <div className="gd-review-bar">{controls}{reviewNavigator}</div> : controls;
     }
     const openBreakdown = standardLeague && !rosterView && phoneView !== 'matchup' && liveOpponent;
     const scoreRows = <>
@@ -1164,7 +1166,7 @@ function MyLineupTab({
         return <div style={{ padding: '24px', color: SILVER }}>Start/Sit engine not loaded.</div>;
     }
     if (!result || !result.optimal || !result.optimal.starters.length) {
-        const scoreReview = reviewComparison?.available && (reviewComparison.hasStarted || reviewComparison.phase === 'past') ? <MatchupBreakdown matchup={null} comparison={reviewComparison} week={reviewWeek} pro={pro} pmeta={pmeta} compact={isPhone} reviewControls={reviewNavigator} benchmarkContext={matchupBenchmarkContext} /> : <>{reviewNavigator}<p className="gd-muted">Submitted matchup scores are unavailable for this week.</p></>;
+        const scoreReview = reviewComparison?.available && (reviewComparison.hasStarted || reviewComparison.phase === 'past') ? <MatchupBreakdown matchup={null} comparison={reviewComparison} week={reviewWeek} pro={pro} pmeta={pmeta} compact={isPhone} externalNavigator={standardLeague} reviewControls={standardLeague ? null : reviewNavigator} benchmarkContext={matchupBenchmarkContext} /> : <>{reviewNavigator}<p className="gd-muted">Submitted matchup scores are unavailable for this week.</p></>;
         if (standardLeague) {
             const submitted = Array.isArray(liveRow?.starters) && !isFutureWeek ? liveRow.starters : [];
             const reviewAvailable = reviewComparison?.available && (reviewComparison.hasStarted || reviewComparison.phase === 'past');
@@ -1174,7 +1176,6 @@ function MyLineupTab({
             return <div className="gd-standard-workspace">
                 {gameDayViews()}
                 {phoneView === 'matchup' ? (reviewAvailable ? scoreReview : <>
-                    {reviewNavigator}
                     {trackingLineup && reviewWeek === planningWeek && mobileScoreboard}
                     <p className="gd-standard-note">{reviewText}</p>
                 </>) : <>
@@ -1474,8 +1475,8 @@ function MyLineupTab({
         }
     }
 
-    const matchupPanel = (reviewWeek === planningWeek && matchup || reviewComparison?.available) ? <MatchupBreakdown matchup={reviewWeek === planningWeek ? matchup : null} comparison={reviewComparison} week={reviewWeek} pro={pro} pmeta={pmeta} compact={isPhone} reviewControls={reviewNavigator} benchmarkContext={matchupBenchmarkContext}
-        upgrade={GatedRow ? <GatedRow title="Win probability + matchup breakdown" sub="Projected margin, slot-by-slot edges and position-strength bars" feature={STARTSIT_FEAT} /> : null} /> : <section className="gd-matchup gd-matchup-empty">{reviewNavigator}<p className="gd-muted">{historicalReview ? 'Submitted matchup scores are unavailable for this week.' : 'The matchup appears when an opponent and projections are available.'}</p></section>;
+    const matchupPanel = (reviewWeek === planningWeek && matchup || reviewComparison?.available) ? <MatchupBreakdown matchup={reviewWeek === planningWeek ? matchup : null} comparison={reviewComparison} week={reviewWeek} pro={pro} pmeta={pmeta} compact={isPhone} externalNavigator={standardLeague} reviewControls={standardLeague ? null : reviewNavigator} benchmarkContext={matchupBenchmarkContext}
+        upgrade={GatedRow ? <GatedRow title="Win probability + matchup breakdown" sub="Projected margin, slot-by-slot edges and position-strength bars" feature={STARTSIT_FEAT} /> : null} /> : <section className="gd-matchup gd-matchup-empty">{!standardLeague && reviewNavigator}<p className="gd-muted">{historicalReview ? 'Submitted matchup scores are unavailable for this week.' : 'The matchup appears when an opponent and projections are available.'}</p></section>;
 
     // ── MFL lineup push card (write to MyFantasyLeague) ──
     function renderMflPush() {
@@ -1794,12 +1795,12 @@ function MyLineupTab({
         return (
             <div className={standardLeague ? "gd-mobile gd-standard-workspace" : "gd-mobile"}>
                 {ledgerNode}
-                <div className="wr-seg gd-view-nav" aria-label="Game Day views">
+                {standardLeague && phoneView === 'matchup' ? gameDayViews(false) : <div className="wr-seg gd-view-nav" aria-label="Game Day views">
                     <button aria-pressed={phoneView === 'week'} className={phoneView === 'week' ? 'is-on' : ''} onClick={() => openView('week')}>Lineup</button>
                     <button aria-pressed={phoneView === 'matchup'} className={phoneView === 'matchup' ? 'is-on' : ''} onClick={() => openView('matchup')}>Matchup</button>
-                </div>
+                </div>}
 
-                {(phoneView === 'week' || phoneView === 'matchup') ? <div className={'gd-lineup-controls' + (phoneView === 'matchup' ? ' is-matchup' : '')}>
+                {(phoneView === 'week' || (phoneView === 'matchup' && !standardLeague)) ? <div className={'gd-lineup-controls' + (phoneView === 'matchup' ? ' is-matchup' : '')}>
                     {phoneView === 'week' && weekNavigator}
                     {phoneView === 'week' && metricPreference && <div className="gd-lineup-columns"><window.WR.PlayerMetrics.Picker preference={metricPreference} formGames={formGames} /></div>}
                     {phoneView === 'week' && <div className="roster-lineup-form" aria-label="Optimizer form window"><span className="gd-form-label">Average</span>{[['L3', 3], ['L5', 5], ['L8', 8], ['SZN', 'season']].map(([label, value]) => <button type="button" key={label} aria-pressed={formWindow === value} onClick={() => setFormWindow(value)}>{label}</button>)}</div>}

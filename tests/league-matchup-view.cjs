@@ -239,6 +239,14 @@ async function fixture({ deferred = false, direct = false, mutate } = {}) {
     // event must not alter the selected week or request different starters.
     assert(game.calls.projections.slice(priorProjections).every(call => call.options.week === 5 && JSON.stringify(call.ids) === '["future","final"]'));
 
+    for (const rosterId of [2, 3]) for (const status of ['cancelled', 'canceled', 'postponed', 'suspended']) {
+        const interrupted = await fixture({ mutate: ({ board }) => { board.rows.find(row => row.roster_id === rosterId).status = status; } });
+        assert.match(text(interrupted.out), /Matchup (cancelled|postponed|suspended)/);
+        assert.match(text(interrupted.out), /0\.00/);
+        assert.doesNotMatch(text(interrupted.out), /Proj\. finish/);
+        assert.equal(byClass(interrupted.out, 'is-finish').length, 0);
+        interrupted.dispose();
+    }
     const pending = await fixture({ deferred: true, direct: true });
     assert.doesNotMatch(text(pending.out), /Proj\. finish/);
     pending.props.matchupTarget = { ...pending.props.matchupTarget, rosterIds: [4, 5] }; await pending.render();

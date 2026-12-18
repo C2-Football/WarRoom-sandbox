@@ -595,6 +595,12 @@ async function checkKickoffPermutations() {
     assert.equal(select(history.out, node => node.type === 'select' && node.props['aria-label'] === 'Lineup week').props.value, 2, 'a forged earlier planning selection is clamped to the live week');
     assert(!history.planWrites.some(write => write.key.startsWith('wr-lineup-plan-v1|') && write.key.endsWith('|1')), 'the primary planner cannot write a historical plan through its change handler');
 
+    // Moving the planner to a later week must not silently move the review.
+    primaryWeek.props.onChange({ target: { value: '4' } }); await history.render();
+    button(history.out, 'Matchup').props.onClick(); await history.render();
+    assert.equal(select(history.out, node => node.props['aria-label'] === 'Matchup week').props.value, 1);
+    assert.match(textOf(select(history.out, matchupPanel)), /20\.00/);
+
     // Apply Optimal must follow the selected history window even when the
     // weekly projection ranks the two quarterbacks in the opposite order.
     for (const view of [{ rosterView: true, width: 390 }, { rosterView: true, width: 1280 }, { width: 390 }, { width: 1280 }]) {
