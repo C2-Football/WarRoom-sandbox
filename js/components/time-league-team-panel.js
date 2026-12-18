@@ -451,7 +451,6 @@
             const average = averageRead(league, entry, cards, logIndex, eraFactors, throughWeek, read);
             return { id: entry.entryId, name: entry.name, position: entry.position, slot: entry.slot, read, outlook, average };
         }) : [];
-        const showEstimates = comparisonRows.some(row => row.average.estimated);
         const comparisonScouting = ({ position, slot, read, outlook, average }) => {
             const eligible = STARTER_SLOTS.filter(id => Number(league.settings.rosterSlots[id]) > 0 && Roster.SLOT_ELIGIBILITY[id]?.includes(position)).map(slotName);
             return { publicRows: [
@@ -459,9 +458,9 @@
                 ['PPG', Number.isFinite(read.average) ? average.average : '—'],
                 ['Games', read.games ?? '—'],
                 ['Pts left', Number.isFinite(read.playableRemaining) ? `${read.playableRemainingEstimated ? 'Est. ' : ''}${fmt1(read.playableRemaining)}` : '—'],
-                ...(showEstimates ? [['Est. PPG', !average.estimated ? '—' : average.basis ? `${average.average} · ${average.basis}` : average.average]] : []),
                 ['Lineup', slot === position ? 'Starter' : slotName(slot)],
                 ['Eligible', eligible.join(', ') || '—'],
+                ...(average.estimated ? [['Est. PPG', average.basis ? `${average.average} · ${average.basis}` : average.average]] : []),
             ] };
         };
         const weeksRemaining = Math.max(0, Engine.seasonEndWeek(league) - league.currentWeek + 1);
