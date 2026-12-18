@@ -149,7 +149,7 @@
 }
 
 /* The same records and selectable teams carry from compact rows into the table. */
-.tl-home-show .tl-home-league { container-type:inline-size; }
+.tl-home-show :is(.tl-home-league,.tl-paused-standings) { container-type:inline-size; }
 .tl-root.tl-play .tl-home-show .tl-command-center { min-width:0; }
 .tl-root.tl-play .tl-home-show .tl-command-center > .tl-card {
   margin:0; padding:0; background:none; border:none; border-radius:0; box-shadow:none; min-width:0;

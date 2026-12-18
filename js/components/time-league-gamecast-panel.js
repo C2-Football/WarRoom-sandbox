@@ -642,7 +642,9 @@
                     h(ScoreboardStrip, { rows, teams: league.teams, myTeamId, seeds, leaders: leagueLeaders,
                         statusLabel: 'PAUSED', showLeaders: Boolean(leagueLeaders.length),
                         onSelect: row => { selectMatchup(row); onOpenGame(); } })),
-                window.WrTimeLeagueStandingsPanel && h(window.WrTimeLeagueStandingsPanel, { league: standings, embedded: true }));
+                window.WrTimeLeagueStandingsPanel && h('div', { className: 'tl-home tl-home-show' },
+                    h('div', { className: 'tl-paused-standings' },
+                        h(window.WrTimeLeagueStandingsPanel, { league: standings, embedded: true }))));
         }
         const strip = league.phase !== 'draft' && matchupRows.length > 0 && (!viewRow || matchupRows.length > 1)
             ? h(ScoreboardStrip, { rows: matchupRows, teams: league.teams, myTeamId, seeds,
