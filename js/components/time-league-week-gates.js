@@ -153,7 +153,9 @@
             else if (ownBlocker) secondary = h('button', { type: 'button', className: 'tl-btn', disabled: busy, onClick: () => repairLineup() }, recoveryByTeam.has(own) ? 'Review roster need' : stage.id === 'ready' ? 'Review my lineup' : 'Fix my lineup');
         }
         if (!authRequired && !saveError && !live && !hasBlockers && !incomingOffers && ['home', 'gameday'].includes(currentTab) && messageAction) secondary = messageAction;
-        const title = authRequired ? 'Sign-in required' : saveError ? 'Save needs attention' : live ? `Q${playback.quarter || 1} · ${playback.playing ? 'Playing' : 'Paused'}${playback.replay ? ' · Replay' : ''}` : complete ? 'Season complete' : recovery.active ? 'Roster recovery planning' : stage.id === 'postgame' ? 'Week recap' : stage.title;
+        const step = `${STAGES.indexOf(baseStage) + 1} of ${STAGES.length}`;
+        const recapLink = !authRequired && !saveError && !live && !complete && needsScreen && stage.id === 'postgame';
+        const title = authRequired ? 'Sign-in required' : saveError ? 'Save needs attention' : live ? `Q${playback.quarter || 1} · ${playback.playing ? 'Playing' : 'Paused'}${playback.replay ? ' · Replay' : ''}` : complete ? 'Season complete' : recovery.active ? 'Roster recovery planning' : recapLink ? `Step ${step}` : stage.title;
         const status = !authRequired && !live && !complete && onlineMeta ? mode === 'majority' ? `${votes.length}/${majority} votes` : mode === 'timed' ? `Deadline: ${deadline.toLocaleString()}` : host ? 'Commissioner' : 'Commissioner advances' : '';
 
         return h('footer', { className: `tl-week-action-row${hasBlockers && !authRequired && !saveError ? ' has-lineup-blockers' : ''}`, 'aria-label': 'Week actions' },
@@ -173,7 +175,7 @@
                             (!onlineMeta || team.teamId === own) && h('button', { type: 'button', className: 'tl-btn', disabled: busy, onClick: () => repairLineup(team.teamId) }, recoveryByTeam.has(team.teamId) ? `Review ${team.name} roster` : `${stage.id === 'ready' ? 'Review' : 'Fix'} ${team.name} lineup`))),
                         h('p', null, hasUnfillable ? !recovery.available ? recovery.reason : host ? 'Use Reopen planning to review the recovery window. Settled history stays final.' : 'Ask the commissioner to reopen planning for these roster needs.' : stage.id === 'ready' ? host ? 'Reopen lineups so managers can make these changes.' : 'The commissioner must reopen lineups before managers can make changes.' : 'Each manager can repair their own team. A majority vote does not skip lineup validation.'))),
                 h('div', { className: complete && !authRequired && !saveError && !live ? 'tl-complete-announcement' : 'tl-week-action-status', role: 'status' },
-                    !complete && !live && h('small', { 'aria-label': `Step ${STAGES.indexOf(baseStage) + 1} of 4` }, `${STAGES.indexOf(baseStage) + 1} of 4`),
+                    !complete && !live && !recapLink && h('small', { 'aria-label': `Step ${step}` }, step),
                     h('strong', null, title), status && h('span', null, status)),
                 h('div', { className: 'tl-week-action-buttons' }, secondary, primary),
                 !authRequired && !live && !complete && h('div', { className: 'tl-week-action-more' },

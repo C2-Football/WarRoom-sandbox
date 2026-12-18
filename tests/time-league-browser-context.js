@@ -149,7 +149,8 @@ test('era context preserves the phase, saved-week and active-playback header lab
     const league = fixture({ currentWeek: 5 }), before = JSON.stringify(league), draw = mount(league, 'gameday');
     const cast = component(draw(), 'Gamecast');
     cast.props.onPlaybackChange({ leagueId: league.leagueId, week: 2, done: false, replay: false, playing: true });
-    assert(text(byClass(draw(), 'tl-league-context')).includes('PLAYING · WEEK 2'));
+    assert(text(byClass(draw(), 'tl-league-context')).includes('WEEK 2'));
+    assert(!text(byClass(draw(), 'tl-league-context')).includes('PLAYING'), 'The action bar gives live status once');
     cast.props.onPlaybackChange({ leagueId: league.leagueId, week: 2, done: false, replay: true, playing: false });
     assert(text(byClass(draw(), 'tl-league-context')).includes('REPLAY · WEEK 2'));
     cast.props.onPlaybackChange({ leagueId: league.leagueId, week: 1, done: true, replay: true, box: true });

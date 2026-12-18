@@ -668,12 +668,11 @@
                     h('p', null, 'Your lineup counts toward points for and all-play. No head-to-head win, loss or tie.'), spotlight)
                     : h('p', { role: 'status' }, 'Matchup unavailable.');
         const ownDuel = Boolean(duel && viewRow && !viewingOther);
-        const sideGame = ownDuel && (displayedWeek
-            ? duelSlot && h(DuelScore, { duel, slot: duelSlot, week: displayedWeek, landed, final })
-            : offer && h(DuelOffer, { duel, offer, selected: duelSlot, onPick: slot => {
-                rememberDuel(league, duel, slot);
-                refreshDuel(value => value + 1);
-            } }));
+        const challenge = ownDuel && !displayedWeek && offer && h(DuelOffer, { duel, offer, selected: duelSlot, onPick: slot => {
+            rememberDuel(league, duel, slot);
+            refreshDuel(value => value + 1);
+        } });
+        const duelScore = ownDuel && displayedWeek && duelSlot && h(DuelScore, { duel, slot: duelSlot, week: displayedWeek, landed, final });
         const lineups = !overview && h(LiveLineups, { league, row: viewRow, singleTeamId: !viewRow && bye ? myTeamId : null, teams: league.teams, rosterSlots: league.settings.rosterSlots,
             weekData: displayedWeek, landed, final, currentPlay, identifiedYears, duelSlot: ownDuel ? duelSlot : null });
         const controls = playback && h('section', { className: 'tl-gameday-controls', 'aria-label': 'Game playback controls' },
@@ -743,9 +742,9 @@
                 h(BoxScores, { league, week: boxWeekData, teamName, identifiedYears, myTeamId: boxTeamId || myTeamId })));
         return h('div', { className: `tl-gameday-panel${playback ? ' is-playback' : ''}`, 'data-participation': viewRow ? 'matchup' : participation.kind },
             h('div', { className: 'tl-gameday-primary', ref: primaryRef, tabIndex: -1, role: 'region', 'aria-label': `Week ${weekLabel} matchup` },
-                h('div', { className: 'tl-gameday-score-rail' }, returnToOwn, hero, controls, command, sideGame,
+                h('div', { className: 'tl-gameday-score-rail' }, returnToOwn, hero, controls, command, challenge,
                     matchupDetails({ row: viewRow, final, clock, playback, teams: league.teams, landed, eraAdjusted: league.settings.eraAdjusted })),
-                lineups),
+                duelScore, lineups),
             final && !archiveWeek && mailNotice,
             !overview && strip && h('details', { className: 'tl-gamecast-details tl-match-picker' }, h('summary', null, 'All matchups'), strip),
             league.phase === 'complete' && currentFinal && !archiveWeek && onGoCeremony && h('button', { className: 'tl-btn', onClick: onGoCeremony }, 'CHAMPIONSHIP CEREMONY'),

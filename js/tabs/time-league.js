@@ -1827,7 +1827,9 @@
         const showingReplay = activeTab === 'gameday' && playback?.replay;
         const playbackInHeader = showingReplay || (watching && !playback.replay);
         const currentWeekLabel = Math.min(league.weekStage === 'postgame' ? league.currentWeek - 1 : league.currentWeek, Engine.seasonEndWeek(league));
-        const phaseStatus = playbackInHeader
+        const phaseStatus = playbackInHeader && activeTab === 'gameday' && !playback.replay && !playback.box
+            ? `WEEK ${playback.week}`
+            : playbackInHeader
             ? `${playback.box ? 'BOX' : playback.replay ? 'REPLAY' : playback.playing ? 'PLAYING' : 'PAUSED'} · WEEK ${playback.week}`
             : league.phase === 'draft' ? 'DRAFT' : league.phase === 'complete' ? 'COMPLETE'
                 : `${league.weekStage === 'postgame' ? 'FINAL · ' : ''}WEEK ${currentWeekLabel}`;

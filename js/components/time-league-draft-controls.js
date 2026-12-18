@@ -174,7 +174,6 @@
             return () => window.cancelAnimationFrame(frame);
         }, [league.leagueId, nomination?.identity]);
         const clock = league.draftClock || { status: 'waiting' };
-        const paused = clock.status === 'paused';
         const untimed = !league.settings.draftPickSeconds;
         const aiDue = Math.max(Date.parse(clock.startedAt) || 0, Date.parse(league.draftAuction?.lastAiAt) || 0) + (league.settings.draftAiSeconds || 2) * 1000;
         const aiDelayElapsed = now >= aiDue;
@@ -224,8 +223,7 @@
                     !canBid && h('p', { className: 'tl-hint', role: 'status' }, viewer?.teamId === nomination.highTeamId ? 'You hold the high bid.' : viewer ? 'This player does not fit your remaining roster or budget.' : 'Watch the bidding from your claimed team seat.')),
                 nomination && untimed && canControl(onlineMeta) && h('div', null,
                     h('button', { type: 'button', className: 'tl-btn tl-auction-award', disabled: !enabled || !canClose, onClick: () => { if (canClose) onAction({ type: 'auction-close' }); } }, 'Finish bidding & award player'),
-                    !canClose && clock.status === 'running' && h('p', { className: 'tl-hint', role: 'status' }, 'AI managers are considering their bids.')),
-                paused && h('p', { className: 'tl-hint', role: 'status' }, 'Resume the draft to continue bidding.')),
+                    !canClose && clock.status === 'running' && h('p', { className: 'tl-hint', role: 'status' }, 'AI managers are considering their bids.'))),
             h('details', { className: 'tl-auction-budgets' }, h('summary', null, 'Team budgets'),
                 h('div', { className: 'tl-auction-budget-list' }, league.teams.map(team => {
                     const remaining = team.draftBudgetRemaining ?? league.settings.draftAuctionBudget ?? 200;

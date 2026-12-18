@@ -289,6 +289,16 @@
     color:var(--cast-mint); background-color:#81f5cb14;
   }
 }
+/* A single tally follows the controls on phones and sits above the
+   highlighted starters whenever the matchup and lineup share a row. */
+.tl-root.tl-play .tl-gameday-primary:has(> .tl-duel-score) { row-gap:8px; }
+.tl-root.tl-play .tl-gameday-score-rail:has(+ .tl-duel-score) { display:contents; }
+.tl-root.tl-play .tl-gameday-score-rail:has(+ .tl-duel-score) .tl-matchup-analysis { order:1; }
+.tl-root.tl-play .tl-duel-score + .tl-live-lineups { order:2; }
+@media (min-width:990px), (orientation:landscape) and (max-height:510px) {
+  .tl-root.tl-play .tl-gameday-primary:has(> .tl-duel-score) { grid-template-rows:auto 1fr; }
+  .tl-root.tl-play .tl-gameday-score-rail:has(+ .tl-duel-score) { display:grid; grid-column:1; grid-row:1 / span 2; }
+}
 @media (min-width:990px) {
   .tl-root.tl-play .tl-gameday-primary { grid-template-columns:minmax(310px,1fr) minmax(0,1.55fr); gap:20px; }
   .tl-root.tl-play .tl-gameday-panel[data-participation=observer] .tl-gameday-primary { grid-template-columns:minmax(0,1fr); }
@@ -315,6 +325,14 @@
   .tl-root.tl-play .tl-gameday-panel .tl-current-play h3 { font-size:15px; }
   .tl-root.tl-play .tl-gameday-panel .tl-gameday-controls .tl-btn { padding:7px; font-size:12px; }
 }
+@media (orientation:landscape) and (max-height:510px) and (min-width:768px) and (max-width:1023px) {
+  .tl-root.tl-play:is([data-vault-tab=home],[data-vault-tab=gameday]) .tl-sidenav { padding-block:2px; margin-bottom:0; }
+  .tl-root.tl-play:is([data-vault-tab=home],[data-vault-tab=gameday]) .tl-sidenav .tl-tabbtn { min-height:44px; padding-block:8px; }
+  .tl-root.tl-play:is([data-vault-tab=home],[data-vault-tab=gameday]) .tl-week-action-row:not(.has-lineup-blockers) .tl-week-action-inner { display:flex; }
+}
+@media (orientation:landscape) and (max-height:510px) and (min-width:600px) and (max-width:1023px) {
+  .tl-root.tl-play:is([data-vault-tab=home],[data-vault-tab=gameday]) .tl-week-action-row:not(.has-lineup-blockers) .tl-week-action-buttons .tl-btn { flex:auto; min-width:116px; }
+}
 @media (orientation:landscape) and (max-height:510px) {
   .tl-root.tl-play .tl-gameday-panel .tl-gameday-primary { grid-template-columns:minmax(280px,1fr) minmax(0,1.05fr); gap:12px; }
   .tl-root.tl-play .tl-gameday-panel[data-participation=observer] .tl-gameday-primary { grid-template-columns:minmax(0,1fr); }
@@ -339,5 +357,6 @@
   .tl-root.tl-play .tl-gameday-panel .tl-current-play h3 { font-size:14px; line-height:1.2; }
   .tl-root.tl-play .tl-gameday-panel .tl-current-play strong { font-size:18px; }
   .tl-root.tl-play .tl-gameday-panel .tl-gameday-score-rail { gap:4px; }
+  .tl-root.tl-play .tl-gameday-panel .tl-cast-finish-actions .tl-btn { flex:1 1 130px; padding:6px; }
   .tl-root.tl-play .tl-gameday-panel .tl-live-lineups-title h3 { font-size:15px; }
 }

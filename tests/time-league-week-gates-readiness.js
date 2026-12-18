@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+/* global require, global, process, WrTimeLeagueWeekGates, WrTimeLeagueStandingsPanel */
 const assert = require('node:assert/strict');
 global.window = globalThis; window.App = {};
 for (const name of ['roster', 'helmet', 'rules', 'draft-room', 'era-rules', 'season', 'engine', 'ui']) require(`../js/shared/time-league-${name}.js`);
@@ -107,6 +108,26 @@ async function test(name, run) { reset(); action = target = review = undefined; 
         tree = gates(league, { playback: { week: 1, done: false, playing: false, nextQuarter() {}, toggle() {} }, currentTab: 'gameday' });
         assert(!hasReadiness(tree)); assert(button(tree, 'Next quarter')); assert(!button(tree, 'Lock lineup'));
         tree = gates({ ...league, weekStage: 'claims' }); assert(!hasReadiness(tree), 'Planning does not become a premature lineup gate');
+    });
+    await test('a single recap link preserves stage progress, manager status, and live or failed-save announcements', () => {
+        const league = { ...create(), weekStage: 'postgame' };
+        const view = props => gates(league, { currentTab: 'gameday', ...props });
+        const status = tree => content(walk(tree).find(node => node.props.role === 'status'));
+        const tree = view();
+        assert.equal(content(tree).match(/Week recap/g).length, 1);
+        assert.equal(status(tree).trim(), 'Step 4 of 4');
+        button(tree, 'Week recap').props.onClick();
+        assert.equal(target, 'home');
+        const home = view({ currentTab: 'home' });
+        assert(status(home).includes('Week recap') && button(home, 'End week'));
+        assert(status(view({ onlineMeta: { role: 'member', seatTeamId: 't1' } })).includes('Commissioner advances'));
+        assert(status(view({ authRequired: true })).includes('Sign-in required'));
+        assert(status(view({ saveError: true })).includes('Save needs attention'));
+        for (const playing of [false, true]) {
+            const active = view({ playback: { quarter: 2, playing, toggle() {}, nextQuarter() {} } });
+            assert.equal(status(active).trim(), playing ? 'Q2 · Playing' : 'Q2 · Paused');
+            assert(button(active, playing ? 'Pause' : 'Resume') && button(active, 'Next quarter'));
+        }
     });
     await test('no-record starters stay legal, regular byes require a lineup, playoff observers do not', () => {
         assert(!hasReadiness(gates(create())), 'A filled legal lineup is ready even without historical data');
