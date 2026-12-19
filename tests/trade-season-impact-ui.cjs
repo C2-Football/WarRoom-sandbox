@@ -119,9 +119,12 @@ const controller = data => ({ enabled: true, key: '2026-league-a', status: 'read
   assert.match(text, /No clear gain/); assert.match(text, /0\.0 expected wins/); assert.match(text, /0%/);
   assert(!text.includes('Remaining games'), 'Compact finder cards keep the full table for the expanded view'); ui.dispose();
 
-  ui = harness(); props = { controller: controller({ ...result, status: 'limited', wins: { delta: null }, playoffs: { available: false, reason: 'The remaining schedule is incomplete.' } }), deal, detailed: true };
+  ui = harness(); props = { controller: controller({ ...result, status: 'limited', wins: { delta: null }, playoffs: { available: false, reason: 'The remaining schedule is incomplete.' }, warnings:['The remaining schedule is incomplete.','Sufficient data for starter changes only.'] }), deal, detailed: true };
   ui.render(props); await turn(); text = copy(ui.render(props));
-  assert.match(text, /Impact incomplete/); assert.match(text, /Partial evidence/); assert.match(text, /Playoff odds unavailable: The remaining schedule is incomplete/); ui.dispose();
+  assert.match(text, /Impact incomplete/); assert.match(text, /Partial evidence/); assert.match(text, /Playoff odds unavailable: The remaining schedule is incomplete/);
+  assert.equal(text.split('The remaining schedule is incomplete.').length,2);
+  assert.match(text,/Sufficient data for starter changes only/);
+  ui.dispose();
 
   ui = harness(); props = { controller: controller({ ...result, wins: { ...result.wins, decisionsPerWeek: 2, beforeFinal: 8, afterFinal: 9 }, playoffs: { ...result.playoffs, byeBeforePct: 10, byeAfterPct: 20 } }), deal, detailed: true };
   ui.render(props); await turn(); text = copy(ui.render(props));

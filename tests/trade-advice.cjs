@@ -214,3 +214,16 @@ test('Projected comparisons reject foreign inputs, stale portfolios and conflict
     f.league.rosters[1].players.pop();
     assert.equal(scan(),0);
 });
+
+test('A league with open trading cannot gain starters after its championship',async()=>{
+    for (const format of formats) {
+        const f=fixture({format,week:16,mutate:f=>Object.assign(f.league.settings,{trade_deadline:0,playoff_end_week:16})});
+        assert.equal(f.lens().candidates.length,0);
+        assert.equal(f.scan().length,0);
+        f.c.tradeIds={A:['1_WR2'],B:['2_RB2']};
+        const v=f.c.computeManualVerdict();
+        assert.equal(v.likelihood,null);
+        assert(v.totalA>0 && v.totalB>0);
+        assert.match(v.warning,/scoring week/);
+    }
+});

@@ -334,7 +334,7 @@
         const DetailContainer = compact ? 'details' : 'div';
         const DetailSection = compact ? 'section' : 'details';
         const content = <section ref={anchor} className={'tc-season-impact is-' + tone + (embedded ? ' is-embedded' : '') + (compact ? ' is-compact' : '')} aria-label="Season impact estimate">
-            <header><h4>{headline}</h4><span>Model estimate</span></header>
+            <header><h4>{headline}</h4>{!compact && <span>Model estimate</span>}</header>
             {effectiveWeek && <p className="tc-season-timing">Starts Week {effectiveWeek}{effectiveWeek!==controller.currentWeek && " · this week's roster unchanged"}</p>}
             {ready ? <>
                 <div className="tc-season-metrics">
@@ -361,10 +361,10 @@
                         const sent = before.filter(name => !after.includes(name)), received = after.filter(name => !before.includes(name));
                         return sent.length || received.length || row.unfilledAfter ? <p key={row.week}><b>Week {row.week}:</b> {sent.length ? sent.join(', ') : 'No starters out'} → {received.length ? received.join(', ') : 'No starters in'}{row.unfilledAfter ? ' · ' + row.unfilledAfter + ' open lineup slot(s)' : ''}</p> : null;
                     })}</DetailSection>}
-                    <DetailSection className="tc-season-assumptions">{compact ? <h5>Assumptions and limits</h5> : <summary>Assumptions and limits</summary>}<p>Both teams change in the model from Week {effectiveWeek}. This week's roster stays unchanged. A change under 0.15 expected wins is shown as no clear gain. Estimates describe this model’s projection, not a measured prediction-accuracy claim.</p>{(data.assumptions || []).map((line, idx) => <p key={idx}>{line}</p>)}</DetailSection>
+                    <DetailSection className="tc-season-assumptions">{compact ? <h5>Assumptions and limits</h5> : <summary>Assumptions and limits</summary>}<p>Changes below 0.15 projected wins count as even.</p>{(data.assumptions || []).map((line, idx) => <p key={idx}>{line}</p>)}</DetailSection>
                 </DetailContainer>}
-                {(data.warnings || []).map((line, idx) => <p className="tc-season-warning" key={idx}>{line}</p>)}
-                {!detailed && <p className="tc-season-more">Open Why for each remaining matchup and the assumptions.</p>}
+                {[...new Set(data.warnings || [])].filter(line=>line && (data.playoffs?.available || line!==data.playoffs?.reason))
+                    .map(line => <p className="tc-season-warning" key={line}>{line}</p>)}
             </> : <><p className="tc-season-status" role="status">{message || 'Season impact unavailable with the current league data.'}</p>{children}</>}
         </section>;
         return renderLayout ? renderLayout({ content, ready, data, delta, headline, tone, effectiveWeek, message }) : content;
@@ -382,8 +382,8 @@
         const playoffs = season?.data?.playoffs;
         const playoffDelta = playoffs?.available && playoffs.beforePct != null && playoffs.afterPct != null ? Math.round(playoffs.afterPct) - Math.round(playoffs.beforePct) : null;
         return <section className={'mc-trade-builder-summary' + (season ? ' has-season' : '')} aria-label="Trade summary" aria-live="polite">
-            <div className="mc-trade-summary-grade"><span>Value grade</span><div className="mc-trade-summary-value"><strong style={{ color: verdict.verdictColor }}>{verdict.grade?.grade || '--'}</strong><small><span className="mc-trade-sr-only">Value difference </span>{verdict.diffDisplay}</small></div></div>
-            <div className="mc-trade-summary-acceptance" aria-label="Comparative negotiation score"><span>Negotiation score</span><div className="mc-trade-summary-value"><strong style={{ color: pro ? verdict.likelihoodColor : undefined }}>{pro ? (verdict.likelihood == null ? '—' : verdict.likelihood + '/100') : 'Pro'}</strong></div></div>
+            <div className="mc-trade-summary-grade"><span>Value grade</span><div className="mc-trade-summary-value"><strong style={{ color: verdict.grade?.color || verdict.verdictColor }}>{verdict.grade?.grade || '--'}</strong><small><span className="mc-trade-sr-only">{verdict.valueUnit || 'Value'} difference </span>{verdict.diffDisplay}</small></div></div>
+            <div className="mc-trade-summary-acceptance" aria-label="Comparative negotiation score"><span>{verdict.userSide===false ? 'Side B interest' : 'Partner interest'}</span><div className="mc-trade-summary-value"><strong style={{ color: pro ? verdict.likelihoodColor : undefined }}>{pro ? (verdict.likelihood == null ? '—' : verdict.likelihood + '/100') : 'Pro'}</strong></div></div>
             {season && <div className={'mc-trade-summary-season is-' + season.tone}><span>Season outlook</span><strong>{season.ready ? season.headline : season.message?.startsWith('Calculating') ? 'Calculating…' : 'Unavailable'}</strong><small>{season.ready ? wins || 'Impact incomplete' : null}</small>{playoffDelta != null && <small>{playoffDelta > 0 ? '+' : ''}{playoffDelta} pp playoff chance</small>}</div>}
             {season && <p>{season.data?.status === 'limited' ? 'Partial model estimate' : 'Model estimate'}{season.effectiveWeek ? ' · Starts Week ' + season.effectiveWeek : ''}</p>}
         </section>;
@@ -406,7 +406,7 @@
             : render();
     }
 
-    function TcVerdictPanel({ incomplete, warning, whyYou, whyPartner, userSide, verdictColor, diffDisplay, grade, totalA, totalB, rosterImpactLabel, starterValueDelta, pickCapitalDelta, pickQuantityDelta, faabDelta, FAAB_RATE, likelihoodColor, likelihood, netTaxTotal, manualBehaviorFit, otherOwnerId, theirPosture, otherDnaKey, otherDna, manualBehaviorProfile, psychTaxes, grudgeTax, gmFloor, gmModeLabel, gmViability, gmWarnings, seasonImpactController, seasonImpactDeal, secondOpinion, mobileDetails = false, seasonImpactContent }) {
+    function TcVerdictPanel({ incomplete, warning, valueUnit='DHQ', whyYou, whyPartner, userSide, verdictColor, diffDisplay, grade, totalA, totalB, rosterImpactLabel, starterValueDelta, pickCapitalDelta, pickQuantityDelta, faabDelta, FAAB_RATE, likelihoodColor, likelihood, netTaxTotal, manualBehaviorFit, otherOwnerId, theirPosture, otherDnaKey, otherDna, manualBehaviorProfile, psychTaxes, grudgeTax, gmFloor, gmModeLabel, gmViability, gmWarnings, seasonImpactController, seasonImpactDeal, secondOpinion, mobileDetails = false, seasonImpactContent }) {
         const _pro = typeof window.wrIsPro === 'function' ? window.wrIsPro() : true;
         const seasonal = !!seasonImpactController?.enabled;
         const ownerFold = seasonal || mobileDetails;
@@ -435,8 +435,8 @@
                 </dl>}
                 {seasonal && (seasonImpactContent || <TcSeasonImpact controller={seasonImpactController} deal={seasonImpactDeal} detailed embedded compact={mobileDetails}>
                     {!mobileDetails && <div className="tc-season-deal-summary" aria-label="Deal value and negotiation context">
-                        <div><span>Deal value</span><strong style={{ color: verdictColor }}>{grade?.grade || '--'} value grade · {diffDisplay}</strong><small>You send {totalA?.toLocaleString() ?? 'unknown'} / receive {totalB?.toLocaleString() ?? 'unknown'} season value</small>{faabDelta !== 0 && <small>FAAB {faabDelta > 0 ? '+' : ''}${faabDelta}</small>}</div>
-                        <div><span>Negotiation context</span>{_pro ? <><strong style={{ color: likelihoodColor }}>{likelihood == null ? 'Unknown' : likelihood + '/100 score'}</strong><small>Hand-set price, fit and owner-context comparison. Not a probability or data-quality rating.</small></> : <><strong>Pro</strong><small>Negotiation context and negotiation reads.</small></>}</div>
+                        <div><span>Deal value</span><strong style={{ color: verdictColor }}>{grade?.grade || '--'} value grade · {diffDisplay}</strong><small>{userSide===false ? 'Side A sends' : 'You send'} {totalA?.toLocaleString() ?? 'unknown'} / receive {totalB?.toLocaleString() ?? 'unknown'} season value</small>{faabDelta !== 0 && <small>FAAB {faabDelta > 0 ? '+' : ''}${faabDelta}</small>}</div>
+                        <div><span>Negotiation context</span>{_pro ? <><strong style={{ color: likelihoodColor }}>{likelihood == null ? 'Unknown' : likelihood + '/100 score'}</strong><small>Interest index · value, roster fit and manager history</small></> : <><strong>Pro</strong></>}</div>
                     </div>}
                 </TcSeasonImpact>)}
                 {!seasonal && <>
@@ -447,9 +447,9 @@
                     <span style={{ fontSize:'0.74rem', color:'var(--silver)', opacity:0.655 }}>(gave {totalA?.toLocaleString() ?? 'unknown'} / received {totalB?.toLocaleString() ?? 'unknown'})</span>
                 </div>}
                 {mobileDetails ? <dl className="tc-trade-value-rows">
-                    <div data-trend={valueTrend(starterValueDelta)}><dt>Player value</dt><dd><strong style={{ color: changeColor(starterValueDelta) }}>{valueChange(starterValueDelta, ' DHQ')}</strong><small>{rosterImpactLabel || 'Impact unavailable'}</small></dd></div>
-                    {(nonzero(pickCapitalDelta) || nonzero(pickQuantityDelta)) && <div data-trend={valueTrend(pickCapitalDelta)}><dt>Pick capital</dt><dd><strong style={{ color: changeColor(pickCapitalDelta) }}>{valueChange(pickCapitalDelta, ' DHQ')}</strong><small>{valueChange(pickQuantityDelta, ' picks')}</small></dd></div>}
-                    {nonzero(faabDelta) && <div data-trend={valueTrend(faabDelta)}><dt>FAAB</dt><dd><strong style={{ color: changeColor(faabDelta) }}>{Number(faabDelta) > 0 ? '+' : '−'}${Math.abs(Number(faabDelta)).toLocaleString()}</strong><small>{valueChange(Number(faabDelta) * Number(FAAB_RATE), ' DHQ value')}</small></dd></div>}
+                    <div data-trend={valueTrend(starterValueDelta)}><dt>Player value</dt><dd><strong style={{ color: changeColor(starterValueDelta) }}>{valueChange(starterValueDelta, ' '+valueUnit)}</strong><small>{rosterImpactLabel || 'Impact unavailable'}</small></dd></div>
+                    {(nonzero(pickCapitalDelta) || nonzero(pickQuantityDelta)) && <div data-trend={valueTrend(pickCapitalDelta)}><dt>Pick capital</dt><dd><strong style={{ color: changeColor(pickCapitalDelta) }}>{valueChange(pickCapitalDelta, ' '+valueUnit)}</strong><small>{valueChange(pickQuantityDelta, ' picks')}</small></dd></div>}
+                    {nonzero(faabDelta) && <div data-trend={valueTrend(faabDelta)}><dt>FAAB</dt><dd><strong style={{ color: changeColor(faabDelta) }}>{Number(faabDelta) > 0 ? '+' : '−'}${Math.abs(Number(faabDelta)).toLocaleString()}</strong><small>{valueChange(Number(faabDelta) * Number(FAAB_RATE), valueUnit==='DHQ' ? ' DHQ value' : ' '+valueUnit)}</small></dd></div>}
                 </dl> : <div className="tc-ta-impact-grid">
                     <div>
                         <span>Roster Impact</span>
@@ -464,17 +464,17 @@
                     {nonzero(faabDelta) && <div>
                         <span>FAAB</span>
                         <strong>{faabDelta >= 0 ? '+' : ''}${faabDelta}</strong>
-                        <em>{Math.round(faabDelta * FAAB_RATE).toLocaleString()} DHQ at {FAAB_RATE}/FAAB</em>
+                        <em>{Math.round(faabDelta * FAAB_RATE).toLocaleString()} {valueUnit} at {FAAB_RATE}/FAAB</em>
                     </div>}
                     {!mobileDetails && (_pro ? (
                         <div>
-                            <span>Negotiation score</span>
+                            <span>Partner interest</span>
                             <strong style={{ color: likelihoodColor }}>{likelihood == null ? '—' : likelihood + '/100'}</strong>
                             <em>{netTaxTotal >= 0 ? '+' : ''}{netTaxTotal} pts psych · {manualBehaviorFit ? `${manualBehaviorFit.acceptanceDelta >= 0 ? '+' : ''}${manualBehaviorFit.acceptanceDelta} pts behavior` : '0 pts behavior'}</em>
                         </div>
                     ) : (
                         <div>
-                            <span>Negotiation score</span>
+                            <span>Partner interest</span>
                             <strong style={{ color: 'var(--gold)' }}>{'🔒'} Pro</strong>
                         </div>
                     ))}
@@ -606,15 +606,13 @@
                         {deal.impact && <div className="tc-lineup-gain">
                         <span>{deal.impact.label}</span><span>You <b>{deal.impact.mine}</b></span><span>Partner <b>{deal.impact.theirs}</b></span>
                     </div>}
-                    {seasonImpactController?.enabled && <TcSeasonImpact controller={seasonImpactController} deal={deal} detailed={expanded} />}
-                    {marketEvidencePanel}
                     <div className="tc-dhq-decision-strip">
                         <div className="tc-dhq-decision">
                             <span>{seasonImpactController?.enabled ? 'Value grade' : 'Grade'}</span>
                             <strong style={{ color:deal.gradeColor }}>{deal.grade}</strong>
                         </div>
                         <div className="tc-dhq-decision">
-                            <span>Negotiation score</span>
+                            <span>Partner interest</span>
                             <strong style={{ color:likelihoodColor2 }}>{deal.likelihood}/100</strong>
                         </div>
                         <div className="tc-dhq-decision">
@@ -626,6 +624,8 @@
                         {expanded ? 'Hide why ▴' : 'Why ▾'}
                     </button>
                     {expanded && <div className="tc-dhq-detail-drawer">
+                        {seasonImpactController?.enabled && <TcSeasonImpact controller={seasonImpactController} deal={deal} detailed />}
+                        {marketEvidencePanel}
                         <div className="tc-dhq-stat-bar">
                             <div className="tc-dhq-stat">
                                 <span>Lineup gains</span>
@@ -647,7 +647,7 @@
                             {deal.behaviorReadout && <div><b>Behavior:</b><span>{deal.behaviorReadout}</span></div>}
                         </div>
                         {whyLines.length > 0 && <div className="tc-dhq-evidence">{whyLines.slice(0, 4).map(line => <span key={line}>{line}</span>)}</div>}
-                        {deal.caution.some(c=>c!==deal.participationNotice) && <div className="tc-dhq-cautions">{deal.caution.filter(c=>c!==deal.participationNotice).slice(0, 3).map(c => <span key={c}>{c}</span>)}</div>}
+                        {deal.caution.some(c=>c!==deal.participationNotice && !deal.rosterBenefit?.warnings?.includes(c)) && <div className="tc-dhq-cautions">{deal.caution.filter(c=>c!==deal.participationNotice && !deal.rosterBenefit?.warnings?.includes(c)).slice(0, 3).map(c => <span key={c}>{c}</span>)}</div>}
                     </div>}
                 </div>;
     }
@@ -821,7 +821,7 @@
         const date = value => value ? new Date(value).toLocaleString() : 'unavailable';
         const total = ids => ids.length && ids.every(id => cbs.entries[id]?.original != null) ? ids.reduce((sum,id)=>sum+cbs.entries[id].original,0) : null;
         const give = total(giveIds), receive = total(receiveIds), disagreement = give != null && receive != null && impact?.delta != null && (receive-give)*impact.delta < 0;
-        return <details className="tc-season-method tc-cbs-basis" style={{ padding:10, border:'1px solid var(--acc-line1, rgba(212,175,55,.2))', borderRadius:'var(--card-radius-sm, 8px)' }}>
+        return <details className="tc-season-method tc-cbs-basis" style={{ padding:'0 10px', border:'1px solid var(--acc-line1, rgba(212,175,55,.2))', borderRadius:'var(--card-radius-sm, 8px)' }}>
             <summary>CBS market basis · {cbs.week ? 'Week ' + cbs.week + ' · ' : ''}{cbs.active ? (cbs.status === 'current-week' ? 'current-week chart' : 'previous-week chart') : cbs.status === 'missing' ? 'no imported chart' : 'not applied'}{cbs.format?.approximate ? ' · approximate format' : ''}</summary>
             {cbs.sourceUrl && <p><a href={cbs.sourceUrl} target="_blank" rel="noopener noreferrer">CBS Sports chart — {cbs.season}, Week {cbs.week}</a><br />Published: {date(cbs.publishedAt)} · Updated: {date(cbs.updatedAt)}<br />Imported: {date(cbs.fetchedAt)} · {cbs.ageBasis === 'publication' ? 'Chart age' : 'First-import age (publication unknown)'}: {cbs.ageMs == null ? 'unknown' : Math.max(0, cbs.ageMs / 86400000).toFixed(1) + ' days'} · Version {cbs.version.slice(0,10)}</p>}
             <p>{basis?.cbsApplied ? 'CBS prices influence DHQ trade prices, never projected fantasy points.' : 'CBS is excluded. DHQ uses seasonal evidence, plus FantasyCalc when available; no dynasty fallback.'} {cbs.status === 'previous-week' ? 'Latest successfully imported; a current-week release has not been confirmed.' : ''} {cbs.status === 'stale' ? 'Older than one NFL week or ten days: no CBS influence.' : ''} {cbs.format?.warnings?.join(' ')}</p>
@@ -1201,6 +1201,11 @@
         const [phAssetLimit, setPhAssetLimit] = useState(28);
         const [phPickLimit, setPhPickLimit] = useState(40);
         const [dealHqNotice, setDealHqNotice] = useState(null);
+        useEffect(() => {
+            if (dealHqNotice !== 'Trade saved') return;
+            const timer=window.setTimeout(()=>setDealHqNotice(null),2200);
+            return ()=>window.clearTimeout(timer);
+        }, [dealHqNotice]);
         const [showAllDeals, setShowAllDeals] = useState(false);
         const [expandedDealId, setExpandedDealId] = useState(null);
         const [assetBrowserPos, setAssetBrowserPos] = useState('ALL');
@@ -1489,7 +1494,8 @@
         const offerDataKey = JSON.stringify([leagueId,currentLeague.season,sleeperUserId,currentScoringWeek,seasonalRefreshTick,seasonalProjectionTick,marketEpoch,
             window.App?.RosterTradeLens?.contextFor?.({league:currentLeague,roster:myRoster,rosters:currentLeague?.rosters})?.revision,
             window.App?.RosterTradeLens?.deskKey?.(currentLeague,playersData),
-            window.App?.LI?.builtAt,window.App?.LI?._projectedYear,window.App?.LI?.sourceLeagueId,window.App?.LI_LOADED]);
+            window.App?.RosterTradeLens?.tradeSession?.(currentLeague,myRoster,resolvedLeagueSkin?.type),
+            window.App?.LI?.builtAt,window.App?.LI?.season,window.App?.LI?._projectedYear,window.App?.LI?.sourceLeagueId,window.App?.LI_LOADED]);
         activeTradeVerdictKeyRef.current = tcTradeVerdictKey({ leagueId, season: currentLeague.season, owners: tradeOwner,
             tradeIds, tradePickIds, tradeFaab, marketKey: resolvedLeagueSkin?.type === 'redraft' ? JSON.stringify([window.App?.CbsMarket?.identity?.(currentLeague, window.App?.WeeklyProj?.currentWeek?.()), window.App?.PlayerValue?.rosState?.()?.marketFetchedAt]) : null, seasonKey: offerDataKey+(seasonalEnabled ? seasonalScope + ':' + seasonImpactController.status : '') });
         const savedOwnerDna = savedOwnerDnaState.scope === ownerScoutingScope ? savedOwnerDnaState.map : {};
@@ -2313,7 +2319,7 @@
             if (!deal) return;
             const row = window.WrTradePipeline.fromDeal(deal, { status: 'saved', source: 'trade-desk' });
             persistSavedDeals(rows => [row, ...rows.filter(d => d.id !== row.id)].slice(0, window.WrTradePipeline.CAP));
-            setDealHqNotice('Saved to Saved trades');
+            setDealHqNotice('Trade saved');
         }
 
         function removeSavedDeal(id) {
@@ -2359,12 +2365,12 @@
             setLedgerSyncing(false);
         }
 
-        function revealTradeBuilder({ fromPlayer = false } = {}) {
+        function revealTradeBuilder({ fromPlayer = false, fromOffer = false } = {}) {
             setTcTab('builder');
             setBuilderExpanded(true);
             if (!_vp.isPhone) window.requestAnimationFrame(() => document.getElementById('tc-active-builder')?.scrollIntoView({ block: 'start' }));
             // Only a new handoff should leave the source list's scroll position behind.
-            else if (fromPlayer) window.requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }));
+            else if (fromPlayer || fromOffer) window.requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }));
         }
 
         function loadDealIntoBuilder(deal) {
@@ -2380,7 +2386,8 @@
             });
             setTradeFaab({ A: deal.giveFaab || 0, B: deal.receiveFaab || 0 });
             setSearchText({ A: '', B: '' });
-            revealTradeBuilder();
+            setDealHqNotice(null);
+            revealTradeBuilder({ fromOffer: true });
         }
 
         // ── renderOwnerDna ──
@@ -2863,7 +2870,7 @@
                     const tagColor = tag === 'Attack' || tag === 'Prime' ? 'var(--good)' : tag === 'Possible' ? 'var(--warn)' : tag === 'Monitor' ? 'var(--k-bb8fce, #bb8fce)' : 'var(--silver)';
                     const scoreReasons = [];
                     if (mutualNeedFit > 0) scoreReasons.push(`your surplus matches ${mutualNeedFit} need${mutualNeedFit === 1 ? '' : 's'}`);
-                    if (compat >= 60) scoreReasons.push(`${compat}% roster fit`);
+                    if (compat >= 60) scoreReasons.push(`${compat}/100 roster fit`);
                     if (behaviorTags.has('active-trader')) scoreReasons.push('active trader');
                     if (posture.key === 'LOCKED') scoreReasons.push('locked roster drag');
                     if (!scoreReasons.length) scoreReasons.push('limited roster-fit signal');
@@ -2921,9 +2928,10 @@
         // Typed finder query → generation inputs (moved from renderDealHQ).
         const focusR = resolveFinderFocus(finderQuery.focus);
         const focusPlayerPid = focusR?.kind === 'player' ? focusR.id : null;
-        // Resolved pick focus (carries .pickAsset) — only routed when the pick still
-        // exists in the pool; a stale seed degrades to the plain mode branches.
+        // A retired pick or unowned player must never open unrelated offers.
         const focusPickR = focusR?.kind === 'pick' ? focusR : null;
+        const focusError = focusPickR && !focusPickR.pickAsset ? 'Pick unavailable'
+            : focusR?.kind === 'player' && !allRosters.some(r=>r.players?.some(pid=>String(pid)===String(focusR.id))) ? 'Player unavailable' : null;
         const effPartnerId = finderEffectivePartnerId(focusR);
         const effMode = deriveFinderMode(finderQuery, focusR);
         const selectedItem = effPartnerId == null ? partnerBoard[0] || null : partnerBoard.find(p => String(p.assessment.ownerId) === String(effPartnerId)) || null;
@@ -2947,7 +2955,7 @@
         // epoch-versioned cache whenever the scan does run.
         const finderBoardSig = offerDataKey+'|'+partnerBoard.map(p => p.assessment.ownerId).sort().join(',');
         const finderMarketKey = resolvedLeagueSkin?.type === 'redraft' ? JSON.stringify([window.App?.CbsMarket?.identity?.(currentLeague, window.App?.WeeklyProj?.currentWeek?.()), window.App?.PlayerValue?.rosState?.()?.marketFetchedAt]) : null;
-        const finderLoopKey = finderActive && effPartnerId == null && partnerBoard.length
+        const finderLoopKey = finderActive && !focusError && effPartnerId == null && partnerBoard.length
             ? JSON.stringify([finderQuery.intent, effMode, finderFocusKey, finderTuningHash, finderBoardSig, finderMarketKey])
             : null;
         // Explicit inputs arm a scan. A late price or projection refresh
@@ -3017,7 +3025,7 @@
         // penalized) + a small partner-board term, grade letter then accept % as ties.
         const FINDER_GRADE_RANK = { 'A+': 7, 'A': 6, 'B+': 5, 'B': 4, 'C': 3, 'D': 2, 'F': 1 };
         const finderDeals = useMemo(() => {
-            if (!finderActive) return [];
+            if (!finderActive || focusError) return [];
             if (finderPoolOn) {
                 if (finderPool.key !== finderLoopKey) return [];
                 return finderPool.deals
@@ -3031,7 +3039,7 @@
             }
             if (!selectedPartner) return [];
             return evalPartnerDeals(selectedPartner, effMode, focusPlayerPid, focusPickR).map(({ _sig, ...deal }) => deal);
-        }, [finderActive, finderPoolOn, finderPool, finderLoopKey, selectedPartner, effMode, focusPlayerPid, focusPickR?.id, focusPickR?.pickAsset?.value, focusPickR?.ownerId, offerDataKey, finderDataEpoch, finderTuningHash, seasonImpactController.key, seasonImpactController.status]);
+        }, [finderActive, focusError, finderPoolOn, finderPool, finderLoopKey, selectedPartner, effMode, focusPlayerPid, focusPickR?.id, focusPickR?.pickAsset?.value, focusPickR?.ownerId, offerDataKey, finderDataEpoch, finderTuningHash, seasonImpactController.key, seasonImpactController.status]);
         const finderActionable = finderDeals.filter(deal => !deal.conditionalParticipation && deal.likelihood >= finderActionFloor && (!seasonalEnabled || deal.rosterBenefit?.delta > 0));
         const finderMoonshotCount = Math.max(0, finderDeals.length - finderActionable.length);
         const finderVisibleDeals = showAllDeals ? finderDeals : finderActionable.slice(0, finderPoolOn ? 8 : 6);
@@ -3081,6 +3089,7 @@
                 setDealHqNotice('Choose two different teams for a trade.');
                 return false;
             }
+            setDealHqNotice(null);
             if (String(tradeOwner[side] ?? '') !== String(ownerId ?? '')) {
                 // A package belongs to one owner. Replacing the owner must not
                 // carry players, picks or FAAB from the previous team forward.
@@ -3138,7 +3147,7 @@
                 const roster = (currentLeague?.rosters || []).find(r => (r.players || []).includes(seedPid));
                 if (roster) addAssetToBuilder({ rosterId: roster.roster_id, pid: seedPid, ownerId: roster.owner_id });
             }
-            revealTradeBuilder();
+            revealTradeBuilder({ fromOffer: true });
         }, [seedOwnerId, seedPid, currentLeague]);
 
         useEffect(() => {
@@ -3167,8 +3176,8 @@
                     setSearchText({ A: '', B: '' });
                     setPhBuilderSide('A');
                     setBuilderPlayerContext(null);
-                    setDealHqNotice('Roster lens package loaded. Review both sides before acting.');
-                    revealTradeBuilder();
+                    setDealHqNotice(null);
+                    revealTradeBuilder({ fromOffer: true });
                     setPhBuilderOpen(true);
                     return;
                 }
@@ -3269,7 +3278,6 @@
             const deals = finderDeals;
             const actionFloor = finderActionFloor;
             const actionableDeals = finderActionable;
-            const moonshotCount = finderMoonshotCount;
             const visibleDeals = finderVisibleDeals;
             const finderIntents = [
                 { key: 'help', label: 'Find a player' },
@@ -3492,7 +3500,7 @@
 
             return <div className="tc-dhq-shell wr-fade-in">
                 {resolvedLeagueSkin?.type === 'redraft' && <TcCbsBasis league={currentLeague} playersData={playersData} controls />}
-                        {dealHqNotice && <div className="tc-dhq-notice" onAnimationEnd={() => setDealHqNotice(null)}>{dealHqNotice}</div>}
+                        {dealHqNotice && <div className="tc-dhq-notice" role="status">{dealHqNotice}</div>}
 
                 <section className="tc-dhq-panel tc-finder-panel" aria-label="Find trade ideas" style={{ overflow: 'visible' }}>
                     <div className="tc-dhq-panel-body" style={{ overflow: 'visible', paddingRight: 0, display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -3589,8 +3597,9 @@
                         <details className="tc-finder-method"><summary>How these ideas are ranked <span>· {focusTuning.modeLabel}</span></summary>
                             <p>{seasonalEnabled ? 'Redraft ideas rank by projected legal-lineup benefit over the remaining fantasy season. Prices and negotiation context are separate; unknown values or unresolved availability pause recommendations.' : 'Using roster needs, package prices and manager-context comparisons.'} Negotiation scores are uncalibrated comparisons, never acceptance odds. {seasonalEnabled ? 'The default list requires positive projected roster benefit.' : 'The default list uses at least ' + actionFloor + '/100 negotiation score.'} {focusTuning.untouchable.size ? `${focusTuning.untouchable.size} protected player${focusTuning.untouchable.size === 1 ? ' is' : 's are'} excluded from offers.` : null}</p>
                         </details>
-                        {(scanArmed || !finderPoolOn) && <div className="tc-finder-status" role="status">
-                            {scanArmed && !finderPool.done ? `Searching teams ${finderPool.scanned} of ${finderPool.total}…` : deals.length ? `${actionableDeals.length} recommended trade idea${actionableDeals.length === 1 ? '' : 's'}${moonshotCount ? ` · ${moonshotCount} lower-score ideas available` : ''}` : 'No matching deals yet. Try another player or trade partner, or build your own trade.'}
+                        {(scanArmed && !finderPool.done || !finderPoolOn && !deals.length || scanArmed && !deals.length) && <div className="tc-finder-status" role="status">
+                            {focusError || (scanArmed && !finderPool.done ? `Searching teams ${finderPool.scanned} of ${finderPool.total}…`
+                                : !deals.length ? (seasonImpactController.reason || 'No qualifying trades') : null)}
                         </div>}
                     </div>
                 </section>
@@ -3713,9 +3722,9 @@
                         <div className="tc-dhq-deal-stage-body">
                             {visibleDeals.length
                                 ? visibleDeals.map((deal, idx) => <TcDealCard key={deal.id} deal={deal} idx={idx} actionFloor={actionFloor} expandedDealId={expandedDealId} setExpandedDealId={setExpandedDealId} loadDealIntoBuilder={loadDealIntoBuilder} saveDeal={saveDeal} sideSummary={sideSummary} seasonImpactController={seasonImpactController} marketEvidencePanel={resolvedLeagueSkin?.type === 'redraft' ? <TcCbsBasis league={currentLeague} playersData={playersData} giveIds={(deal.givePlayers || []).map(p=>p.pid)} receiveIds={(deal.receivePlayers || []).map(p=>p.pid)} impact={deal.rosterBenefit} /> : null} />)
-                                : <div className="tc-dhq-empty">No ideas meet the {actionFloor}/100 negotiation score threshold. You can still explore the lower-score ideas below.</div>}
+                                : <div className="tc-dhq-empty">No offers meet your current criteria.</div>}
                         </div>
-                        {(deals.length > visibleDeals.length || showAllDeals) && <button className="tc-dhq-show-more" onClick={() => setShowAllDeals(!showAllDeals)}>{showAllDeals ? 'Show recommended ideas' : moonshotCount ? `Explore ${moonshotCount} lower-score idea${moonshotCount === 1 ? '' : 's'}` : `Show ${deals.length - visibleDeals.length} more`}</button>}
+                        {(deals.length > visibleDeals.length || showAllDeals) && <button className="tc-dhq-show-more" onClick={() => setShowAllDeals(!showAllDeals)}>{showAllDeals ? 'Show recommended' : `Show all ${deals.length} offers`}</button>}
                     </section>
                 )}
 
@@ -3761,7 +3770,7 @@
                         <div className="tc-dhq-chipline">
                             <span style={{ color: railItem.posture.color }}>{railItem.posture.label}</span>
                             {railItem.dnaKey !== 'NONE' && <span style={{ color: railItem.dna.color }}>{railItem.dna.label}</span>}
-                            <span>{railItem.compat}% fit</span>
+                            <span>{railItem.compat}/100 fit</span>
                         </div>
                         <p>{needsLine ? `Needs ${needsLine}. ` : 'No urgent roster hole. '}{railItem.behaviorProfile?.strategy?.offerFrame || railItem.dna?.strategy || railItem.posture.desc}</p>
                     </div>
@@ -3842,8 +3851,8 @@
                                 <div style={{ borderTop: '1px solid rgba(53,208,214,0.18)', padding: '12px', background: 'rgba(0,0,0,0.16)' }}>
                                     {_verdict.hasTrade && <div className="tc-basis">{resolvedLeagueSkin?.type === 'keeper' ? valueSourceLabel : skinVocabulary.valueLabel || 'Dynasty DHQ'}</div>}
                                     <div className="tc-builder-sides" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', alignItems: 'start' }}>
-                                        {TcTradeSide({ side: 'A', color: 'var(--k-5dade2, #5dade2)', label: 'YOU SEND', ..._tsDeps })}
-                                        {TcTradeSide({ side: 'B', color: 'var(--k-e74c3c, #e74c3c)', label: 'YOU GET', ..._tsDeps })}
+                                        {TcTradeSide({ side: 'A', color: 'var(--k-5dade2, #5dade2)', label: _verdict.userSide===false ? 'SIDE A' : 'YOU SEND', ..._tsDeps })}
+                                        {TcTradeSide({ side: 'B', color: 'var(--k-e74c3c, #e74c3c)', label: _verdict.userSide===false ? 'SIDE B' : 'YOU GET', ..._tsDeps })}
                                     </div>
                                 </div>
                             )}
@@ -3893,7 +3902,7 @@
         // the retired analyzer surface so the persistent builder strip can reuse it (and so the
         // verdict math lives in one place). Pure function of builder state; no behavior change.
         function computeManualVerdict() {
-            const userSide=String(tradeOwner.A)===String(myAssessment?.ownerId);
+            const userSide=tradeOwner.A==null || String(tradeOwner.A)===String(myAssessment?.ownerId);
             const otherOwnerId=tradeOwner.B;
             const readSide=side=>{
                 const owner=tradeOwner[side];
@@ -3970,6 +3979,7 @@
             }
             return { totalA,totalB,hasTrade,incomplete,warning,grade,userGain,otherOwnerId,otherDnaKey,otherDna,
                 selectedAssessment:a.assessment || null,userSide,theirPosture:interest?.posture,
+                valueUnit:resolvedLeagueSkin?.type==='keeper' ? 'keeper value' : seasonalEnabled ? 'season value' : 'DHQ',
                 weekly:decision?.weekly,partnerWeekly:decision?.partnerWeekly,whyYou:decision?.whyYou,whyPartner:decision?.whyPartner,
                 psychTaxes,grudgeTax,netTaxTotal,likelihood,manualBehaviorProfile:interest?.behaviorProfile,
                 manualBehaviorFit:interest?.behaviorFit,likelihoodColor,verdictColor,verdictText,diffDisplay,rosterImpactLabel,
@@ -4098,7 +4108,7 @@
                             tradeIds[side].map(id=>playerAsset(id)?.value),window.App.FaabPolicy?.read?.(league,team)?.remaining];
                     });
                     const session=lens.tradeSession(league,myRoster,resolvedLeagueSkin.type);
-                    return session && JSON.stringify([session,lens.deskKey(league,playersData),sides]);
+                    return session && JSON.stringify([session,lens.deskKey(league,playersData,false),sides]);
                 } catch (_) { return null; }
             };
             const evidence = snapshot();
@@ -4436,9 +4446,8 @@
                 <span style={{ fontFamily: MONO, fontSize: MICRO, fontWeight: 700, padding: '3px 8px', borderRadius: 'var(--card-radius-xs, 5px)', border: '1px solid ' + color, color, whiteSpace: 'nowrap' }}>{text}</span>
             );
             const kpiTile = (label, value, metric, valColor) => (
-                <div key={label} role="group" aria-label={metric} title={metric} style={{ background: 'var(--black, #121217)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 'var(--card-radius, 10px)', padding: '9px 11px' }}>
-                    <div style={{ fontFamily: MONO, fontSize: MICRO, color: 'var(--text-muted, #8B8B96)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</div>
-                    <div style={{ fontFamily: 'Rajdhani, sans-serif', fontSize: '1.3rem', fontWeight: 700, color: valColor || 'var(--white)', lineHeight: 1.15, marginTop: '2px', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
+                <div key={label} role="group" aria-label={metric} title={metric}>
+                    <span>{label}</span><strong style={{color:valColor}}>{value}</strong>
                 </div>
             );
             const actBtn = (goldOn) => ({ padding: '9px 14px', minHeight: '44px', fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.04em', cursor: 'pointer', borderRadius: 'var(--card-radius-xs, 5px)', fontFamily: 'var(--font-body)', border: '1px solid ' + (goldOn ? 'var(--acc-line2, rgba(212,175,55,0.4))' : 'rgba(255,255,255,0.14)'), background: goldOn ? 'rgba(212,175,55,0.12)' : 'transparent', color: goldOn ? 'var(--gold)' : 'var(--silver)' });
@@ -4464,8 +4473,9 @@
                 : focusR?.kind === 'player' ? (String(focusR.rosterId) === String(myRosterId) ? 'shop' : 'help')
                 : finderQuery.intent || 'help';
             const intentLabel = (finderIntents.find(i => i.key === phActiveIntent) || finderIntents[0]).label;
+            const offerUnit=resolvedLeagueSkin?.type==='keeper' ? 'keeper value' : seasonalEnabled ? 'season value' : 'DHQ';
             const assetBrowserSorts = [
-                { key: 'dhq', label: 'DHQ' },
+                { key: 'dhq', label: offerUnit==='DHQ' ? 'DHQ' : 'Value' },
                 { key: 'age', label: 'Age' },
                 { key: 'owner', label: 'Owned Team' },
                 { key: 'points', label: 'Last FP' },
@@ -4653,7 +4663,7 @@
             const phPickRow = (row) => (
                 <AssetRow className="mc-trade-asset" key={`${row.rosterId}-${row.id}`} pos="PK" name={row.label}
                     tag={(phPicksScopeMine ? 'Your pick' : row.ownerName) + (row.via && row.via !== row.ownerName ? ' · via ' + row.via : '')}
-                    slots={[{ label: 'DHQ', value: row.value.toLocaleString(), strong: true }]}
+                    slots={[{ label: offerUnit, value: row.value.toLocaleString(), strong: true }]}
                     verdict={phPickPlusChip(row)}
                     accent={finderQuery.focus && finderQuery.focus.kind === 'pick' && String(finderQuery.focus.id) === String(row.id) ? 'gold' : undefined}
                     onClick={() => {
@@ -4669,13 +4679,13 @@
                 return (
                     <div key={isPick ? asset.id : (asset.pid || asset.id)} className="mc-trade-value-asset">
                         <strong>{isPick ? asset.label : asset.name}</strong>
-                        <small>{isPick ? 'Pick' : asset.pos} · {(asset.value == null ? 'unknown' : asset.value.toLocaleString())} {seasonalEnabled ? 'season value' : 'DHQ'}</small>
+                        <small>{isPick ? 'Pick' : asset.pos} · {(asset.value == null ? 'unknown' : asset.value.toLocaleString())} {offerUnit}</small>
                     </div>
                 );
             };
             const phDealSide = (label, players, picks, faab, total) => (
                 <div>
-                    <header>{label}<b>{total == null ? 'unknown' : total.toLocaleString()} {seasonalEnabled ? 'season value' : 'DHQ'}</b></header>
+                    <header>{label}<b>{total == null ? 'unknown' : total.toLocaleString()} {offerUnit}</b></header>
                     {(players || []).map(phAssetLine)}
                     {(picks || []).map(phAssetLine)}
                     {faab > 0 ? (
@@ -4703,15 +4713,14 @@
                                 <small>{[receivePositions || ((deal.receivePicks || []).length ? 'Draft picks' : 'FAAB'), deal.partnerName].filter(Boolean).join(' · ')}</small>
                             </div>
                             <b className="mc-trade-grade" style={{ color: deal.gradeColor || 'var(--gold)' }}><span className="mc-trade-sr-only">{seasonalEnabled ? 'Value grade ' : 'Grade '}</span>{deal.grade}</b>
-                            <b style={{ color: likeColor }}><span className="mc-trade-sr-only">Negotiation score </span>{deal.likelihood}/100</b>
-                            <b style={{ color: deltaColor }}><span className="mc-trade-sr-only">Value change </span>{(deal.userGain >= 0 ? '+' : '') + Math.round(deal.userGain).toLocaleString()}<span className="mc-trade-sr-only"> DHQ</span></b>
+                            <b style={{ color: likeColor }}><span className="mc-trade-sr-only">Partner interest </span>{deal.likelihood}/100</b>
+                            <b style={{ color: deltaColor }}><span className="mc-trade-sr-only">Value change </span>{(deal.userGain >= 0 ? '+' : '') + Math.round(deal.userGain).toLocaleString()}<span className="mc-trade-sr-only"> {deal.valueUnit || 'value'}</span></b>
                         </div>
                         {deal.participationNotice && <p className="tc-availability-notice">{deal.participationNotice}</p>}
                         {deal.impact && <div className="tc-lineup-gain">
                             <span>{deal.impact.label}</span><span>You <b>{deal.impact.mine}</b></span><span>Partner <b>{deal.impact.theirs}</b></span>
                         </div>}
                         <p className="mc-trade-send-line"><span>You send</span> {phPackageNames(deal.givePlayers, deal.givePicks, deal.giveFaab)}</p>
-                        {seasonImpactController.enabled && <TcSeasonImpact controller={seasonImpactController} deal={deal} detailed={expanded} />}
                         <div className="mc-trade-idea-actions">
                             <button type="button" className="mc-trade-build" aria-label={'Build trade for ' + receiveLabel} onClick={() => { loadDealIntoBuilder(deal); setPhBuilderOpen(true); }}>Build trade <span aria-hidden="true">↗</span></button>
                             <button type="button" aria-label={'Save trade for ' + receiveLabel} onClick={() => saveDeal(deal)}>Save</button>
@@ -4722,12 +4731,13 @@
                                 {resolvedLeagueSkin?.type === 'redraft' && <TcCbsBasis league={currentLeague} playersData={playersData} giveIds={(deal.givePlayers || []).map(p=>p.pid)} receiveIds={(deal.receivePlayers || []).map(p=>p.pid)} impact={deal.rosterBenefit} />}
                                 <p><b>You</b> {deal.whyYou}</p>
                                 <p><b>Partner</b> {deal.whyPartner}</p>
+                                {seasonImpactController.enabled && <TcSeasonImpact controller={seasonImpactController} deal={deal} detailed compact />}
                                 <div className="mc-trade-idea-values">
                                     {phDealSide('You receive', deal.receivePlayers, deal.receivePicks, deal.receiveFaab, deal.totals.receive.total)}
                                     {phDealSide('You send', deal.givePlayers, deal.givePicks, deal.giveFaab, deal.totals.give.total)}
                                 </div>
-                                {(deal.caution || []).length > 0 && <p className="mc-trade-caution">{deal.caution.slice(0, 3).join(' · ')}</p>}
-                                <small>Negotiation scores compare offers. Acceptance odds are unknown.</small>
+                                {deal.caution?.some(c=>c!==deal.participationNotice && !deal.rosterBenefit?.warnings?.includes(c)) && <p className="mc-trade-caution">
+                                    {deal.caution.filter(c=>c!==deal.participationNotice && !deal.rosterBenefit?.warnings?.includes(c)).slice(0,3).join(' · ')}</p>}
                             </div>
                         )}
                     </article>
@@ -4754,48 +4764,6 @@
                 );
             }
 
-            // ── DNA-mini — the rail's second card re-homed inline at the bottom of
-            // the desk (and under the log). Same partner precedence and the same
-            // free-tier teaser as renderContextRail/renderAdaptiveWorkspace.
-            const railBoard = _pro ? partnerBoard : [];
-            const liveDealOwnerId = _verdict.hasTrade ? tradeOwner.B : null;
-            const railItem = (liveDealOwnerId != null && railBoard.find(p => String(p.assessment.ownerId) === String(liveDealOwnerId)))
-                || railBoard.find(p => String(p.assessment.ownerId) === String(effPartnerId))
-                || railBoard[0] || null;
-            const dnaPartner = railItem?.assessment || null;
-            let dnaMiniBody;
-            if (!_pro) {
-                dnaMiniBody = React.createElement(TcProTeaser, { label: 'Owner DNA', feature: 'owner-dna', sub: 'Profile every manager\'s trading psychology — posture, behavior reads, and exactly how to approach each negotiation.' });
-            } else if (!dnaPartner) {
-                dnaMiniBody = <div className="tc-dhq-empty">No partner in scope yet — pin one in the finder controls.</div>;
-            } else {
-                const needsLine = (dnaPartner.needs || []).slice(0, 4).map(n => n.pos).join(' · ');
-                dnaMiniBody = (
-                    <React.Fragment>
-                        <div className="tc-dhq-dossier-card">
-                            <h3>{dnaPartner.ownerName}</h3>
-                            <div className="tc-dhq-chipline">
-                                <span style={{ color: railItem.posture.color }}>{railItem.posture.label}</span>
-                                {railItem.dnaKey !== 'NONE' && <span style={{ color: railItem.dna.color }}>{railItem.dna.label}</span>}
-                                <span>{railItem.compat}% fit</span>
-                            </div>
-                            <p>{needsLine ? `Needs ${needsLine}. ` : 'No urgent roster hole. '}{railItem.behaviorProfile?.strategy?.offerFrame || railItem.dna?.strategy || railItem.posture.desc}</p>
-                        </div>
-                        <button type="button" className="tc-rail-dna-link" onClick={() => { setExpandedDnaOwner(dnaPartner.rosterId); setTcTab('dna'); }}>Full profile ▸</button>
-                    </React.Fragment>
-                );
-            }
-            const dnaMiniEl = (
-                <div className="tc-dhq-panel">
-                    <div className="tc-dhq-panel-head">
-                        <span>Owner DNA</span>
-                        <em>{dnaPartner ? dnaPartner.ownerName : 'No partner selected'}</em>
-                    </div>
-                    <div className="tc-dhq-panel-body tc-dhq-dossier-body" style={{ flex: '0 0 auto', minHeight: 'auto', overflow: 'visible', paddingRight: 0 }}>{dnaMiniBody}</div>
-                </div>
-            );
-
-            // ── P3 finder-controls sheet (Pro — the finder region's gate) ──
             // ── Inline finder-control choosers (owner ask: no modal window) ──
             // Each top pill toggles its own inline chooser rendered right under
             // the pill row — tap a value and it applies immediately + closes.
@@ -4866,7 +4834,7 @@
             const builderSheetEl = (
                 <TcMobileTradeAnalysis verdict={_verdict} FAAB_RATE={FAAB_RATE} secondOpinion={_verdict.hasTrade ? renderAlexVerdict() : null} onSave={saveManualTrade}>
                         {playerReturnButton}
-                        <div className="mc-trade-packages">{['A', 'B'].map(side => <div key={side}><header><span>{side === 'A' ? 'YOU SEND' : 'YOU GET'}</span><b>{(side === 'A' ? _verdict.totalA : _verdict.totalB)?.toLocaleString() ?? 'unknown'}</b></header>{tradeIds[side].map(pid => <div key={pid}><span>{playersData[pid]?.full_name || String(pid)}</span><button type="button" aria-label={'Remove ' + (playersData[pid]?.full_name || pid) + ' from ' + side} onClick={() => _tsDeps.removePlayer(side, pid)}>×</button></div>)}{tradePickIds[side].map(id => { const p = id.split('-'); return <div key={id}><span>{formatPickLabel(p[1], Number(p[2]), p[3], p[4]?.startsWith('s') ? Number(p[4].slice(1)) : null)}</span><button type="button" aria-label={'Remove pick from ' + side} onClick={() => _tsDeps.removePick(side, id)}>×</button></div>; })}{tradeFaab[side] > 0 && <p>${tradeFaab[side]} FAAB</p>}</div>)}</div>
+                        <div className="mc-trade-packages">{['A', 'B'].map(side => <div key={side}><header><span>{_verdict.userSide===false ? 'SIDE '+side : side === 'A' ? 'YOU SEND' : 'YOU GET'}</span><b>{(side === 'A' ? _verdict.totalA : _verdict.totalB)?.toLocaleString() ?? 'unknown'}</b></header>{tradeIds[side].map(pid => <div key={pid}><span>{playersData[pid]?.full_name || String(pid)}</span><button type="button" aria-label={'Remove ' + (playersData[pid]?.full_name || pid) + ' from ' + side} onClick={() => _tsDeps.removePlayer(side, pid)}>×</button></div>)}{tradePickIds[side].map(id => { const p = id.split('-'); return <div key={id}><span>{formatPickLabel(p[1], Number(p[2]), p[3], p[4]?.startsWith('s') ? Number(p[4].slice(1)) : null)}</span><button type="button" aria-label={'Remove pick from ' + side} onClick={() => _tsDeps.removePick(side, id)}>×</button></div>; })}{tradeFaab[side] > 0 && <p>${tradeFaab[side]} FAAB</p>}</div>)}</div>
                         {resolvedLeagueSkin?.type === 'redraft' && <TcCbsBasis league={currentLeague} playersData={playersData} giveIds={tradeIds.A} receiveIds={tradeIds.B} impact={seasonImpactController.status === 'ready' ? seasonImpactController.analyze(_verdict.seasonImpactDeal, true) : null} controls />}
                         <div className="mc-trade-builder-toolbar">
                             {window.WR?.PlayerMetrics?.Picker && <window.WR.PlayerMetrics.Picker preference={metricPreference} />}
@@ -4874,11 +4842,11 @@
                         </div>
                         <div className="mc-trade-side-switch" role="group" aria-label="Choose an asset list">
                             {['A','B'].map(side => <button key={side} type="button" aria-pressed={builderSide === side} aria-controls="mc-builder-assets"
-                                onClick={() => setBuilderSide(side)}>{side === 'A' ? 'Add to send' : 'Add to receive'}</button>)}
+                                onClick={() => setBuilderSide(side)}>{_verdict.userSide===false ? 'Add to side '+side : side === 'A' ? 'Add to send' : 'Add to receive'}</button>)}
                         </div>
                         <div id="mc-builder-assets" className="mc-trade-builder-sides">
-                            <section key={builderSide} className={'mc-trade-builder-side mc-trade-builder-side-' + builderSide.toLowerCase()} aria-label={builderSide === 'A' ? 'Assets you send' : 'Assets you receive'}>
-                                {TcTradeSide({ side: builderSide, color: builderSide === 'A' ? 'var(--cx-accent, #b7ceff)' : 'var(--good)', label: builderSide === 'A' ? 'YOU SEND' : 'YOU GET', ..._tsDeps, compact: true })}
+                            <section key={builderSide} className={'mc-trade-builder-side mc-trade-builder-side-' + builderSide.toLowerCase()} aria-label={_verdict.userSide===false ? 'Side '+builderSide+' assets' : builderSide === 'A' ? 'Assets you send' : 'Assets you receive'}>
+                                {TcTradeSide({ side: builderSide, color: builderSide === 'A' ? 'var(--cx-accent, #b7ceff)' : 'var(--good)', label: _verdict.userSide===false ? 'SIDE '+builderSide : builderSide === 'A' ? 'YOU SEND' : 'YOU GET', ..._tsDeps, compact: true })}
                             </section>
                         </div>
                 </TcMobileTradeAnalysis>
@@ -4911,7 +4879,7 @@
                 deskBody = (
                     <React.Fragment>
                         {resolvedLeagueSkin?.type === 'redraft' && <TcCbsBasis league={currentLeague} playersData={playersData} controls />}
-                        {dealHqNotice && <div className="tc-dhq-notice" onAnimationEnd={() => setDealHqNotice(null)}>{dealHqNotice}</div>}
+                        {dealHqNotice && <div className="tc-dhq-notice" role="status">{dealHqNotice}</div>}
                         {tradeContext && (
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', background: 'var(--acc-fill2, rgba(212,175,55,0.08))', border: '1px solid var(--acc-line1, rgba(212,175,55,0.24))', borderRadius: 'var(--card-radius-sm, 8px)', padding: '9px 11px' }}>
                                 <div style={{ minWidth: 0 }}>
@@ -4939,25 +4907,29 @@
                         {_pro && rosterState.isUsable && phFiltersOpen && <div id="mc-trade-filters" className="mc-trade-filter-panel">{pillsEl}{finderPanelEl}</div>}
                         {_pro && rosterState.isUsable && (focusR || effPartnerId != null || phActiveIntent !== 'help') && <div className="mc-trade-scope"><span>{intentLabel} · <b>{pinnedPartnerName}</b>{focusR && focusR.kind !== 'owner' ? ' · ' + focusR.label : ''}</span>{focusR && <button type="button" onClick={phClearFocus} aria-label="Clear trade focus">Clear ×</button>}</div>}
                         {_pro && rosterState.isUsable && (
-                            (finderPoolOn && !scanArmed)
+                            focusError ? <div className="tc-dhq-empty" role="status">{focusError}</div>
+                            : (finderPoolOn && !scanArmed)
                                 ? <div className="mc-trade-scan-action">
                                     <button type="button" onClick={() => setScanForKey(scanRequestKey)} style={{ flex: 'none', minHeight: '40px', padding: '9px 16px', borderRadius: 'var(--card-radius-sm, 8px)', border: 'none', background: 'var(--gold)', color: 'var(--page-bg, #0A0A0F)', fontFamily: MONO, fontSize: MICRO, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', cursor: 'pointer' }}>{scanForKey != null ? 'Refresh trade ideas' : 'Find trade ideas'}</button>
                                     <span>{scanForKey != null ? 'Settings changed' : `${partnerBoard.length} partners`}</span>
                                 </div>
                                 : finderDeals.length
                                 ? <React.Fragment>
-                                    <div className="mc-trade-finder-heading"><h2>Trade ideas</h2><span>{finderActionable.length} actionable · {finderMoonshotCount} moonshot{finderMoonshotCount === 1 ? '' : 's'}{scanArmed && !finderPool.done ? ` · scanning ${finderPool.scanned}/${finderPool.total}` : ''}</span></div>
+                                    <div className="mc-trade-finder-heading"><h2>Trade ideas</h2><span role="status">
+                                        {scanArmed && !finderPool.done ? `Searching ${finderPool.scanned}/${finderPool.total}`
+                                            : showAllDeals ? `${finderDeals.length} offers` : `${finderActionable.length} recommended`}
+                                    </span></div>
                                 </React.Fragment>
                                 : (scanArmed && !finderPool.done
-                                    ? <div style={{ fontFamily: MONO, fontSize: MICRO, color: 'var(--silver)', opacity: 0.7 }}>Scanning partner {finderPool.scanned}/{finderPool.total} — moves appear as the league scan runs.</div>
-                                    : <div className="tc-dhq-empty">{seasonalEnabled ? 'No supported roster improvement for this horizon. ' + (seasonImpactController.reason || 'Hold, or review the partner and available evidence.') : 'No package found for this intent — change the partner or focus in the finder controls.'}</div>)
+                                    ? <div className="tc-finder-status" role="status">Searching teams {finderPool.scanned}/{finderPool.total}…</div>
+                                    : <div className="tc-dhq-empty" role="status">{seasonImpactController.reason || 'No qualifying trades'}</div>)
                         )}
                         {_pro && rosterState.isUsable && finderVisibleDeals.length > 0 && <div className="mc-trade-board" aria-label="Trade ideas">
-                            <div className="mc-trade-target-grid mc-trade-board-head" aria-hidden="true"><span>You receive</span><span>{seasonalEnabled ? 'Value grade' : 'Grade'}</span><span>Negotiation<br />score</span><span>{seasonalEnabled ? 'Δ value' : 'Δ DHQ'}</span></div>
+                            <div className="mc-trade-target-grid mc-trade-board-head" aria-hidden="true"><span>You receive</span><span>Grade</span><span>Interest</span><span>{resolvedLeagueSkin?.type==='dynasty' ? 'Δ DHQ' : 'Δ value'}</span></div>
                             {finderVisibleDeals.map(phDealCard)}
                         </div>}
                         {_pro && rosterState.isUsable && (finderDeals.length > finderVisibleDeals.length || showAllDeals) && (
-                            <button type="button" style={{ ...actBtn(false), width: '100%' }} onClick={() => setShowAllDeals(!showAllDeals)}>{showAllDeals ? 'Hide moonshots' : finderMoonshotCount ? `Show ${finderMoonshotCount} moonshot${finderMoonshotCount === 1 ? '' : 's'}` : `Show ${finderDeals.length - finderVisibleDeals.length} more`}</button>
+                            <button type="button" style={{ ...actBtn(false), width: '100%' }} onClick={() => setShowAllDeals(!showAllDeals)}>{showAllDeals ? 'Show recommended' : `Show all ${finderDeals.length} offers`}</button>
                         )}
                         {!_pro && React.createElement(TcProTeaser, { label: 'Trade Finder', feature: 'trade-finder', sub: 'Compare trades using projected roster benefit, package price, and clearly labeled negotiation context.' })}
                         {/* Intent=Picks → a draft-pick board with an Owned/League scope toggle. */}
@@ -5053,10 +5025,10 @@
                     <React.Fragment>
                         {_pro ? (
                             <React.Fragment>
-                                {pipelineRows.length > 0 && <div className="wr-kpi-strip">
+                                {(pipelineRows.length > 1 || wins+losses+pending>0) && <div className="mc-trade-saved-stats">
                                     {kpiTile('Deals', pipelineRows.length, 'Tracked deals')}
                                     {kpiTile('Record', (wins + losses) ? `${wins}W-${losses}L` : '—', 'Record of logged trade outcomes', wins > losses ? 'var(--good)' : losses > wins ? 'var(--bad)' : undefined)}
-                                    {kpiTile('Avg grade', avgGrade, 'Average DHQ grade', avgGrade === '—' ? undefined : tcGradeColor(avgGrade))}
+                                    {kpiTile('Avg grade', avgGrade, 'Average value grade', avgGrade === '—' ? undefined : tcGradeColor(avgGrade))}
                                     {kpiTile('Pending', pending, 'Proposed deals', pending ? 'var(--warn)' : undefined)}
                                 </div>}
                                 {laneGroups.length
@@ -5065,7 +5037,6 @@
                             </React.Fragment>
                         ) : React.createElement(TcProTeaser, { label: 'Trade Pipeline', feature: 'trade-pipeline', sub: 'Track every deal from idea to proposed to done — logged outcomes teach Alex each owner\'s real trading psychology and inform future negotiation comparisons.' })}
                         {renderTradeLedger()}
-                        {_pro && dnaMiniEl}
                     </React.Fragment>
                 );
             }
@@ -5075,6 +5046,7 @@
             // all driving the EXISTING updatePipelineRow/logDealOutcome/
             // loadDealIntoBuilder/removeSavedDeal handlers).
             const phLogRow = phLogRowId ? (savedDeals.find(r => r.id === phLogRowId) || null) : null;
+            const savedManager=phLogRow?.partnerOwnerId && assessments.find(a=>String(a.ownerId)===String(phLogRow.partnerOwnerId));
             const phLogTerminal = !!phLogRow && (phLogRow.status === 'accepted' || phLogRow.status === 'rejected' || phLogRow.status === 'countered');
             const logSheetEl = (
                 <Sheet open={!!phLogRow} onClose={() => setPhLogRowId(null)} title={phLogRow ? (phLogRow.partnerName || 'Tracked deal') : ''} desktop={null}>
@@ -5082,10 +5054,15 @@
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '8px 14px 4px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                                 {phLogRow.snapshot?.grade ? chip(phLogRow.snapshot.grade, tcGradeColor(phLogRow.snapshot.grade)) : null}
-                                {phLogRow.snapshot?.likelihood != null && <span style={{ fontFamily: MONO, fontSize: MICRO, color: 'var(--silver)', opacity: 0.65 }}>{phLogRow.snapshot.likelihood}/100 @ save</span>}
+                                {phLogRow.snapshot?.likelihood != null && <span style={{ fontFamily: MONO, fontSize: MICRO, color: 'var(--silver)', opacity: 0.65 }}>Interest {phLogRow.snapshot.likelihood}/100 at save</span>}
                                 {phLogRow.source === 'alex-chat' && <span style={{ fontFamily: MONO, fontSize: MICRO, color: 'var(--gold)', opacity: 0.7 }}>Alex</span>}
                             </div>
-                            <div style={{ fontSize: '0.8rem', color: 'var(--silver)', lineHeight: 1.55 }}>{pipelineRowSummary(phLogRow)}</div>
+                            <div style={{ fontSize: '0.9rem', color: 'var(--white)', lineHeight: 1.5 }}>{pipelineRowSummary(phLogRow)}</div>
+                            {savedManager && <button type="button" className="mc-saved-manager" onClick={()=>{
+                                setPhLogRowId(null);
+                                setExpandedDnaOwner(savedManager.rosterId);
+                                setTcTab('dna');
+                            }}>Manager profile <span aria-hidden="true">›</span></button>}
                             {phLogTerminal ? (
                                 <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--white)' }}>
                                     Outcome: <span style={{ color: (GRUDGE_TYPES[phLogRow.outcome?.grudgeType]?.color) || 'var(--silver)' }}>{GRUDGE_TYPES[phLogRow.outcome?.grudgeType]?.label || phLogRow.status}</span>
@@ -5101,7 +5078,7 @@
                                         </div>
                                     </div>
                                     <div>
-                                        <div style={{ fontFamily: MONO, fontSize: MICRO, letterSpacing: '0.05em', color: 'var(--silver)', textTransform: 'uppercase', marginBottom: '6px' }}>{phLogRow.partnerOwnerId ? 'Log the real-world outcome — teaches Alex this owner\'s psychology' : 'Log outcome (no partner identity — updates status only)'}</div>
+                                        <div style={{ fontFamily: MONO, fontSize: MICRO, letterSpacing: '0.05em', color: 'var(--silver)', textTransform: 'uppercase', marginBottom: '6px' }}>{phLogRow.partnerOwnerId ? 'Outcome' : 'Outcome · Status only, no linked manager'}</div>
                                         {Object.keys(GRUDGE_TYPES).map(k => (
                                             <button key={k} type="button" onClick={() => logDealOutcome(phLogRow, k)}
                                                 style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '8px', minHeight: '44px', marginBottom: '6px', padding: '8px 10px', background: 'var(--black, #121217)', border: '1px solid ' + (GRUDGE_TYPES[k].color || 'rgba(255,255,255,0.1)'), borderRadius: 'var(--card-radius-sm, 8px)', color: GRUDGE_TYPES[k].color || 'var(--silver)', cursor: 'pointer', fontFamily: 'var(--font-body)', fontSize: '0.78rem', fontWeight: 600, textAlign: 'left' }}>
@@ -5249,7 +5226,7 @@
                         <div style={{ fontFamily: 'var(--font-title)', fontSize: '1.1rem', color: 'var(--silver)', letterSpacing: '0.06em', marginBottom: '8px', opacity: 0.6 }}>LOW PROBABILITY</div>
                         {avoid.map((t, i) => <div key={'avoid-'+i} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'var(--ov-1, rgba(255,255,255,0.02))', borderRadius: 'var(--card-radius-sm, 8px)', marginBottom: '4px', opacity: 0.5 }}>
                             <span style={{ fontSize: '0.82rem', color: 'var(--silver)' }}>{t.ownerName}</span>
-                            <span style={{ fontSize: '0.72rem', color: 'var(--silver)' }}>{t.compat}% fit {'\u00B7'} {t.dna.label}</span>
+                            <span style={{ fontSize: '0.72rem', color: 'var(--silver)' }}>{t.compat}/100 fit {'\u00B7'} {t.dna.label}</span>
                             <span style={{ fontSize: '0.72rem', color: 'var(--silver)', opacity: 0.4 }}>Low roster overlap</span>
                         </div>)}
                     </div>}

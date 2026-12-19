@@ -11,7 +11,7 @@ assert.deepEqual([...ctx.tradeIds.A],['mine']);assert.equal(ctx.tradeIds.B.lengt
 ctx.tradeIds.B=['new-player'];ctx.tradeFaab.B=7;
 ctx.changeBuilderOwner('B','new-owner');assert.deepEqual([...ctx.tradeIds.B],['new-player']);assert.equal(ctx.tradeFaab.B,7,'Re-selecting a team retains its package');
 assert.equal(ctx.changeBuilderOwner('B','me'),false);assert.equal(ctx.tradeOwner.B,'new-owner');assert.match(ctx.notice,/different teams/);
-ctx.changeBuilderOwner('B',null);assert.equal(ctx.tradeIds.B.length,0);assert.equal(ctx.tradeOwner.B,null);
+ctx.changeBuilderOwner('B',null);assert.equal(ctx.notice,null,'The previously rejected team is no longer selected');assert.equal(ctx.tradeIds.B.length,0);assert.equal(ctx.tradeOwner.B,null);
 let handler;Object.assign(ctx,{allRosters:[{roster_id:1,owner_id:'me',players:['mine']},{roster_id:2,owner_id:'partner',players:[],taxi:['target'],reserve:[]}],myRoster:{roster_id:1},sleeperUserId:'me',leagueId:'league',currentLeague:{league_id:'league',season:2026},resolvedLeagueSkin:{type:'dynasty',features:{showTrades:true}},playersData:{mine:{position:'WR'},target:{position:'WR'}},setPhBuilderSide:s=>ctx.side=s,setBuilderPlayerContext:value=>ctx.playerContext=value,revealTradeBuilder:()=>ctx.builderShown=true,useEffect:fn=>fn()});
 ctx.window={_wrTradeBuilderTarget:{pid:'target',returnTab:'stats'},addEventListener:(name,fn)=>{if(name==='wr:open-trade-builder')handler=fn;},removeEventListener(){}};
 let hook;babel.packages.traverse.default(ast,{CallExpression(p){if(p.node.callee.name==='useEffect'&&source.slice(p.node.start,p.node.end).includes("window.addEventListener('wr:open-trade-builder'"))hook=source.slice(p.node.start,p.node.end)}});assert(hook);
@@ -33,6 +33,8 @@ ctx.revealTradeBuilder();
 assert.deepEqual(revealed, []);
 handler({detail:{pid:'target',returnTab:'stats'}});
 assert.deepEqual(revealed, [0]);
+ctx.revealTradeBuilder({ fromOffer:true });
+assert.deepEqual(revealed,[0,0],'An offer handoff begins at the Builder summary');
 
 ctx.leagueId='league';ctx.setExpandedDnaOwner=id=>ctx.ownerId=id;ctx.setOwnerSection=section=>ctx.ownerSection=section;ctx.setTcTab=tab=>ctx.tab=tab;ctx.window._wrOwnerProfileTarget={rosterId:'2',leagueId:'league'};
 ctx.currentLeague={season:2026};ctx.setFinderQuery=value=>ctx.finderQuery=typeof value==='function'?value(ctx.finderQuery):value;ctx.setShowAllDeals=value=>ctx.showAllDeals=value;ctx.autoScanRequestedRef={current:false};

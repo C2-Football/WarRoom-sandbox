@@ -535,7 +535,7 @@
        chips: reasons.slice(0, opts.chipLimit || 4).map(reason => ({
          code: reason.code,
          label: reason.label,
-@@ -2058,27 +2150,185 @@
+@@ -2058,27 +2150,189 @@
      };
    }
 
@@ -585,7 +585,7 @@
 +      const protectedIds = new Set([...(gm.untouchable || []), ...(league.locked_players || []), ...(league.protected_players || [])].map(String));
 +      const week = App.WeeklyProj?.currentWeek?.() ?? s.currentWeek ?? s.nflState?.week;
 +      const skin = App.LeagueSkin?.build?.({ league }) || { type: detectLeagueType(league) };
-+      const key = JSON.stringify([identity, platform, league.season, week, mine.roster_id, membership, league.status,
++      const key = JSON.stringify([identity, platform, league.season, week, mine.roster_id, membership, league.status, league._portfolioStale,
 +        league.settings, league.scoring_settings, league.roster_positions, league.locked_players, skin.type,
 +        App.LI?.sourceLeagueId, App.LI?.season, App.LI?.builtAt, App.LI?._projectedYear, App.PlayerValue?.rosState?.()?.calculatedAt,
 +        gm.mode, gm.acceptanceFloor, gm.faFilters, gm.marketPosture, gm.sellRules,
@@ -632,10 +632,14 @@
 +    if (!partner?.owner_id || partner === mine || (terms.partnerOwnerId != null
 +        && String(terms.partnerOwnerId) !== String(partner.owner_id))) return false;
 +    const lens = App.RosterTradeLens;
++    if (league._portfolioStale || s.nflState?.season_type === 'post') return false;
++    if (terms.lineups && terms.lineups.week > App.WeeklyProj?.decisionHorizon?.(league,{week,games:[]})?.endWeek) return false;
 +    if (lens?.lockedRoster?.(mine) || lens?.lockedRoster?.(partner)) return false;
 +    if (terms.lineups) {
 +      const record = tradeEvidence.get(rec);
 +      if (!record || record.week !== Number(week) + 1 || terms.lineups.week !== record.week || !lens?.tradeInputs) return false;
++      const session = scope.checks.tradeSession ||= lens.tradeSession(league,mine,skin.type);
++      if (!session || session !== record.session) return false;
 +      const cache = scope.checks.tradeInputs ||= new Map();
 +      const read = roster => {
 +        if (!cache.has(roster)) cache.set(roster, lens.tradeInputs(league, roster, record.week, skin.type));
@@ -733,7 +737,7 @@
    }
 
    function sourceSummaryForEvidence(evidence) {
-@@ -2099,6 +2349,7 @@
+@@ -2099,6 +2353,7 @@
        confidence: rec.confidence,
        summary: rec.alex?.summary || summarizeRecommendation(rec),
        why: recommendationWhyLines(rec, 3),
@@ -741,7 +745,7 @@
        sources: sourceSummaryForEvidence(rec.evidence),
        stale: (rec.evidence || []).map(normalizeEvidence).some(ev => ev.stale),
      }));
-@@ -2135,12 +2386,15 @@
+@@ -2135,12 +2390,15 @@
      return block;
    }
 

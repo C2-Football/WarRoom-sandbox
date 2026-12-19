@@ -169,6 +169,10 @@
         if (!['redraft','keeper','dynasty'].includes(skin.type)) return 'Trade recommendations are unavailable for this format.';
         if (!id || !season || !roster || !rosters.length || !Number.isInteger(currentWeek) || currentWeek < 1 || currentWeek >= 18)
             return 'Current league, season and a full future scoring week are required.';
+        const horizon=App.WeeklyProj?.decisionHorizon?.(league,{week:currentWeek,games:[]});
+        const end=num(horizon?.endWeek) ?? num(league.settings?.playoff_end_week || league.settings?.end_week);
+        if (basisOf(opts)!=='average' && (end>0 && (num(opts.week) ?? currentWeek+1)>end || root.S?.nflState?.season_type==='post'))
+            return 'No full scoring week remains for a trade.';
         if (league.status === 'complete' || root.S?.nflState?.season && str(root.S.nflState.season)!==season)
             return 'Trade forecasts are unavailable for this season.';
         if (league._portfolioStale) return 'Refresh this league before comparing offers.';
@@ -256,14 +260,30 @@
     }
     // A compact render key makes silent feed mutations visible to the Finder
     // even when the provider has retained its existing player map.
-    function deskKey(league, players) {
+    function deskKey(league, players, includeProjection=true) {
+        const wp=App.WeeklyProj, s=root.S || {}, week=Number(wp?.currentWeek?.() ?? s.currentWeek)+1;
+        const ctx={playersData:players,statsData:s.statsData || {},priorData:s.priorData || {},
+            projectionsData:s.projectionsData || {},scoring:league.scoring_settings || {},week,season:league.season,
+            leagueId:league.league_id || league.id};
+        const signal=(pid,p)=>{
+            if (!includeProjection || !Number.isInteger(week) || week>18) return null;
+            try {
+                const inputs=wp?.comparisonInputs?.(pid,p,week,league.season);
+                const row=wp?.projectPlayer?.(pid,{...ctx,providerProjections:{[pid]:inputs?.[0]}});
+                return [row?.leagueId,row?.season,row?.week,row?.stale,row?.expired,
+                    row?.expiresAt!=null && Number(row.expiresAt)<=Date.now(),row?.scoringSupport?.supported,
+                    row?.available,row?.injuryStatus,row?.availabilityUnknown,row?.points?.median,row?.conditionalPoints?.median,
+                    !!row?.statLine?.median,inputs?.[0]];
+            } catch (_) { return false; }
+        };
         const snapshot=(league.rosters || []).map(r=>active(r).sort().map(pid=>{
             const p=players?.[pid] || {};
             return [pid,p.team,p.active,p.status,p.position,p.fantasy_positions,p.age,p.injury_status,p.bye_week,p.bye_season,
-                root._playerTags?.[pid], App.LI?.playerScores?.[pid]];
+                root._playerTags?.[pid], App.LI?.playerScores?.[pid],signal(pid,p)];
         }));
         return hash(JSON.stringify([snapshot,league._portfolioStale,league._draftInventoryState,league._draftInventory,
-            root.S?.tradedPicks,root.S?._mflFuturePicks]));
+            s.tradedPicks,s._mflFuturePicks,App.LI?.season,
+            s.rosters && s.rosters!==league.rosters ? contextFor({league,rosters:s.rosters}).revision : null]));
     }
     function tradeSession(league,roster,type) {
         const state=root.S || {}, principal=App.AccountStorage?.owner?.();
@@ -274,6 +294,13 @@
             type!=='redraft' && App.LI?._projectedYear) return null;
         const active=state.leagues?.find(l=>str(l.league_id || l.id)===leagueId) || state.currentLeague;
         if (active && (str(active.league_id || active.id)!==leagueId || active.season && str(active.season)!==str(league.season))) return null;
+        const currentWeek=num(App.WeeklyProj?.currentWeek?.()) ?? num(state.currentWeek);
+        const skin=App.LeagueSkin?.build?.({league}) || skinFor({league});
+        if (skin.type && skin.type!==type) return null;
+        for (const entry of new Set([league,active].filter(Boolean))) {
+            const data={...entry,rosters:entry.rosters || league.rosters};
+            if (integrity({league:data,roster,currentWeek,week:currentWeek+1},skin.type ? skin : {...skin,type},currentWeek)) return null;
+        }
         const revision=(entry,rosters)=>contextFor({league:entry,rosters,roster}).revision;
         const gm=root.WR?.GmMode?.effects?.(leagueId);
         return JSON.stringify([principal,state.platform,state.user?.user_id,state.myUserId,state.myRosterId,
@@ -370,7 +397,10 @@
                 if (!evidenceByRoster.has(r)) evidenceByRoster.set(r,tradeInputs(league,r,week,type));
                 return evidenceByRoster.get(r);
             };
-            try { return {week,mine:record(roster),partner:record(partner)}; }
+            try {
+                if (!evidenceByRoster.has('session')) evidenceByRoster.set('session',tradeSession(league,roster,type));
+                return {week,session:evidenceByRoster.get('session'),mine:record(roster),partner:record(partner)};
+            }
             catch (_) { return null; }
         }
         function book(r) {
