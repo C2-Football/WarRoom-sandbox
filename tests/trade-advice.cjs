@@ -177,6 +177,9 @@ test('Questionable trade terms and replacement starters remain conditional until
 
 test('Roster preview and Finder cover the same remaining weeks through the league championship',async()=>{
     const f=fixture({format:'redraft'});
+    f.league.settings.trade_review_days=0;
+    const decide=f.A.WeeklyProj.decisionHorizon;
+    f.A.WeeklyProj.decisionHorizon=(league,opts)=>({...decide(league,opts),tradeFromWeek:8});
     await prepareSeason(f);
     const result=await f.A.RosterTradeLens.load(f.opts);
     const selected=result.candidates[0];
@@ -184,6 +187,8 @@ test('Roster preview and Finder cover the same remaining weeks through the leagu
     const {season}=await f.A.RosterTradeLens.loadSeason({...f.opts,result,candidateId:selected.id});
     const desk=f.c.seasonImpactController.analyze({partnerRosterId:selected.partner.rosterId,givePlayers:selected.outgoing,receivePlayers:selected.incoming},true);
     assert(season.weeks.length>1);
+    assert.equal(season.weeks[0].week,9);
+    assert.equal(desk.weeks[0].week,9);
     assert.equal(season.weeks.length,desk.weeks.length);
     assert.equal(season.delta,desk.delta);
     assert.equal(season.partnerDelta,desk.partnerDelta);

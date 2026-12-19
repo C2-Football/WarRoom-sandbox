@@ -1439,7 +1439,8 @@
             }
             // Hydration can publish several real inputs in one burst. Let that
             // burst settle before reading every future projection week.
-            const prepareTimer = window.setTimeout(() => Promise.resolve().then(() => engine.prepare({ league: currentLeague, playersData, statsData, priorData: window.S?.priorData, horizon: 'season' })).then(context => {
+            const prepareTimer = window.setTimeout(() => Promise.resolve().then(() => engine.prepare({ league: currentLeague, playersData, statsData, priorData: window.S?.priorData,
+                projectionsData:window.S?.projectionsData, horizon: 'season', fromWeek:nextScoringWeek })).then(context => {
                 if (!active) return;
                 const prepared = { key: seasonalScope, status: context?.status === 'ready' ? 'ready' : 'unavailable', reason: context?.reason, fromWeek: context?.fromWeek, context, calculatedAt: Date.now() };
                 seasonalContextRef.current = prepared;
@@ -4096,11 +4097,8 @@
                         return [lens.tradeInputs(league,team,v.weekly.week,resolvedLeagueSkin.type),
                             tradeIds[side].map(id=>playerAsset(id)?.value),window.App.FaabPolicy?.read?.(league,team)?.remaining];
                     });
-                    const gm=window.WR?.GmMode?.effects?.(leagueId);
-                    const revision=teams=>lens.contextFor({league,roster:myRoster,rosters:teams}).revision;
-                    return JSON.stringify([state.user?.user_id,state.myUserId,state.myRosterId,state.nflState?.season,app.WeeklyProj?.currentWeek?.(),
-                        revision(rosters),revision(state.rosters || rosters),gm?.mode,[...(gm?.untouchable || [])].sort(),
-                        lens.deskKey(league,playersData),sides]);
+                    const session=lens.tradeSession(league,myRoster,resolvedLeagueSkin.type);
+                    return session && JSON.stringify([session,lens.deskKey(league,playersData),sides]);
                 } catch (_) { return null; }
             };
             const evidence = snapshot();

@@ -219,7 +219,7 @@
                 try { raw=App.WeeklyProj?.projectPlayer?.(pid,ctx); } catch (_) { raw=null; }
             }
             const p=players[pid];
-            if (raw && (raw.leagueId!=null && str(raw.leagueId)!==str(ctx.leagueId) || raw.stale || raw.expired
+            if (raw && (raw.leagueId!=null && str(raw.leagueId)!==str(ctx.leagueId) || raw.stale || raw.expired || raw.expiresAt!=null && Number(raw.expiresAt)<=Date.now()
                 || raw.week != null && num(raw.week)!==week || raw.season && str(raw.season)!==str(league.season)
                 || raw.scoringSupport?.supported === false
                 || raw.available && !raw.conditionalParticipation && (p?.active===false || ['INACTIVE','RETIRED'].includes(str(p?.status).toUpperCase())
@@ -247,7 +247,8 @@
             return [pid,p.position,p.fantasy_positions,p.age,p.team,p.injury_status,p.status,p.active,p.bye_week,p.bye_season,
                 p.full_name,p.first_name,p.last_name,ctx.statsData[pid],ctx.priorData[pid],ctx.projectionsData[pid],inputs,
                 raw?.available,raw?.availabilityUnknown,raw?.injuryStatus,raw?.points?.median,raw?.conditionalPoints?.median,
-                raw?.scoringSupport?.supported,raw?.statLine?.median,raw?.week,raw?.season];
+                raw?.scoringSupport?.supported,raw?.statLine?.median,raw?.week,raw?.season,
+                raw?.leagueId,raw?.stale,raw?.expired,raw?.expiresAt,raw?.expiresAt!=null && Number(raw.expiresAt)<=Date.now()];
         });
         return JSON.stringify([str(roster.roster_id),str(roster.owner_id),week,type,lines],(_key,value)=>
             value && typeof value==='object' && !Array.isArray(value)
@@ -263,6 +264,24 @@
         }));
         return hash(JSON.stringify([snapshot,league._portfolioStale,league._draftInventoryState,league._draftInventory,
             root.S?.tradedPicks,root.S?._mflFuturePicks]));
+    }
+    function tradeSession(league,roster,type) {
+        const state=root.S || {}, principal=App.AccountStorage?.owner?.();
+        const leagueId=str(league.league_id || league.id);
+        if (str(state.currentLeagueId)!==leagueId || App.AccountStorage?.owner && !principal ||
+            state.season && str(state.season)!==str(league.season) ||
+            state.nflState?.season && str(state.nflState.season)!==str(league.season) ||
+            type!=='redraft' && App.LI?._projectedYear) return null;
+        const active=state.leagues?.find(l=>str(l.league_id || l.id)===leagueId) || state.currentLeague;
+        if (active && (str(active.league_id || active.id)!==leagueId || active.season && str(active.season)!==str(league.season))) return null;
+        const revision=(entry,rosters)=>contextFor({league:entry,rosters,roster}).revision;
+        const gm=root.WR?.GmMode?.effects?.(leagueId);
+        return JSON.stringify([principal,state.platform,state.user?.user_id,state.myUserId,state.myRosterId,
+            state.nflState?.season,state.nflState?.week,state.season,state.currentWeek,App.WeeklyProj?.currentWeek?.(),
+            App.LI_LOADED,App.LI?.sourceLeagueId,App.LI?.season,App.LI?._projectedYear,App.LI?.builtAt,
+            App.PlayerValue?.rosState?.()?.calculatedAt,gm?.mode,[...(gm?.untouchable || [])].sort(),
+            revision(league,league.rosters),revision(league,state.rosters || league.rosters),
+            active && revision(active,active.rosters || league.rosters),active?._portfolioStale]);
     }
     function atRisk(players, league, roster, removed, added) {
         const before=active(roster), after=before.filter(pid=>!removed.includes(pid)).concat(added);
@@ -715,7 +734,7 @@
         }
         return { ok: true, myOwnerId: mine.owner_id, partnerOwnerId: other.owner_id, givePlayerIds: give.map(str), receivePlayerIds: receive.map(str) };
     }
-    const api = { VERSION, lockedRoster, tradeInputs, deskKey, load, loadSeason, build, rank, contextFor, scopeFor, validateBuilderContext, createReview, protectedFor,
+    const api = { VERSION, lockedRoster, tradeInputs, deskKey, tradeSession, load, loadSeason, build, rank, contextFor, scopeFor, validateBuilderContext, createReview, protectedFor,
         toBuilderContext: candidate => candidate?.builderContext ? JSON.parse(JSON.stringify(candidate.builderContext)) : null };
     App.RosterTradeLens = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -463,6 +463,7 @@ async function prepareSeason(f) {
     statsData: stats,
     priorData: {},
     games: [],
+    fromWeek: Number(f.opts.currentWeek)+1,
     horizon: 'season'
   });
   if (context.status !== 'ready' && !context.reason) throw new Error('prepare season missing result');
