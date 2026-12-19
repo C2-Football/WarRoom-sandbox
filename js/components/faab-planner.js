@@ -188,7 +188,7 @@
                 const unavailable = !!target.playerId && !row;
                 const observed = root.App.FaabPolicy.plannedBid(league,roster,target.cost);
                 const field='bid:'+target.id;
-                const eligible = !locked && !invalidPlan && row && !row.unconfirmed && observed.ok && ledger.bidEligible;
+                const eligible = !locked && !invalidPlan && !notice && row && !row.unconfirmed && observed.ok && ledger.bidEligible;
                 const hasClaim=claimIndex.has(target.playerId);
                 return <li key={target.id} draggable={!locked} onDragStart={e=>{
                     if (e.target.closest('input')) { e.preventDefault(); return; }
@@ -217,7 +217,11 @@
                                 onClick={e=>move(e,i,i+1)}>↓</button>
                         </>}
                         {!invalidPlan && i<targets.length-1 && target.cost!=null && target.after!=null && <span data-over={target.after<0}>{after(target.after)}{target.after>=0 && (plan.startingBudget==null ? ' left' : ' of limit')}</span>}
-                        {eligible && <button type="button" className="fb-review" onClick={()=>onReview(target,row)}>
+                        {eligible && <button type="button" className="fb-review" onClick={()=>{
+                            try { board.unchanged(league,record); }
+                            catch (_) { setNotice('Plan changed. Reload before reviewing.'); return; }
+                            onReview(target,row);
+                        }}>
                             {hasClaim ? 'Review plan' : 'Plan claim'}</button>}
                         <button type="button" aria-label={'Remove '+name} disabled={locked}
                             onClick={e=>{invalidField(field)(null);commit({...plan, targets:plan.targets.filter((_,j)=>j!==i)},false,

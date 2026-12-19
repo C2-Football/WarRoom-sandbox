@@ -872,7 +872,8 @@
         useEffect(() => {
             const receive = event => {
                 const next = window.WR?.PlayerNotebook?.contextFor(event?.detail || window.WR?.acquisitionContext, acquisitionLeagueId);
-                if (!next || (next.source === 'faab-planner' && (!claimScope || next.scope !== claimScope))) {
+                if (!next || (next.plannerId && (!claimScope || next.scope !== claimScope ||
+                    !window.WR.FaabPlanner.matches(claimData.current.currentLeague,next)))) {
                     if (!event) { setAcquisitionContext(null); setPlannedBid(''); }
                     return;
                 }
@@ -881,7 +882,8 @@
                 const draft = window.App.WaiverDropPolicy.planFor(next, saved, latest.playersData, latest.myRoster, latest.currentLeague);
                 window.App.WaiverDropPolicy.draftCurrent(draft,latest.playersData,latest.myRoster,latest.currentLeague);
                 setAcquisitionContext(draft);
-                const maxBid = next.source === 'faab-planner' ? next.bid : saved?.bid;
+                if (next.plannerId) draft.bid=next.bid;
+                const maxBid = next.plannerId ? next.bid : saved?.bid;
                 setPlannedBid(maxBid == null ? '' : String(maxBid));
                 setMissionNotice(draft.reviewSavedDrop ? 'Review the drop before updating your saved plan.' : '');
                 // The acquisition action already selected Claim plans in the router.
@@ -898,6 +900,13 @@
             window.addEventListener('wr:acquisition-context', receive);
             return () => window.removeEventListener('wr:acquisition-context', receive);
         }, [acquisitionLeagueId, claimScope]);
+        // A scenario handoff is a one-way review. Back to the planner expires
+        // it so Forward cannot restore a deleted target or an earlier maximum.
+        useEffect(() => {
+            if (faSection !== 'planner') return;
+            if (window.WR?.acquisitionContext?.plannerId) window.WR.acquisitionContext = null;
+            setAcquisitionContext(draft => draft?.plannerId ? null : draft);
+        }, [faSection,claimScope]);
         // ── Waiver Take (one-shot AI card, no chat) ──────────────────────
         // Ask once → structured take on the already-ranked Priority Moves list.
         // Reuses the orphaned 'waiver-agent' DHQ_PROMPTS type — the deterministic
@@ -1521,6 +1530,7 @@
             const targetPlayer = playersData[acquisitionContext.pid];
             const checkDraft = () => {
                 const active=typeof claimData!=='undefined' && claimData.current;
+                if (acquisitionContext.plannerId && !window.WR.FaabPlanner.matches(active?.currentLeague || currentLeague,acquisitionContext)) return false;
                 return window.App.WaiverDropPolicy.draftCurrent(acquisitionContext,
                     active?.playersData || playersData,active?.myRoster || myRoster,active?.currentLeague || currentLeague);
             };
@@ -1814,8 +1824,9 @@
                 if (!scope || scope !== claimScope || !window.App.FaabPolicy.read(latest.currentLeague,latest.myRoster).bidEligible) return;
                 const saved = claimStore.get(latest.currentLeague,target.playerId);
                 const request = { source:'faab-planner', pid:target.playerId, position:row.pos,
-                    scope, leagueId:acquisitionLeagueId, bid:target.cost, dropPid:null };
-                const draft = window.App.WaiverDropPolicy.planFor(request,saved,latest.playersData,latest.myRoster,latest.currentLeague);
+                    scope, leagueId:acquisitionLeagueId, plannerId:target.id, bid:target.cost, dropPid:null };
+                if (!window.WR.FaabPlanner.matches(latest.currentLeague,request)) return;
+                const draft = { ...window.App.WaiverDropPolicy.planFor(request,saved,latest.playersData,latest.myRoster,latest.currentLeague),bid:target.cost };
                 window.App.WaiverDropPolicy.draftCurrent(draft,latest.playersData,latest.myRoster,latest.currentLeague);
                 window.WR.acquisitionContext = request;
                 setAcquisitionContext(draft); setPlannedBid(target.cost==null ? '' : String(target.cost));
@@ -1827,7 +1838,10 @@
                 candidates={availablePlayers} playerName={playerName} positions={leaguePlayablePositions(currentLeague.roster_positions)}
                 historyFor={historyFor} historyStatus={historyStatus} claims={claimPlans} metric={valueShortLabel}
                 week={marketIsCurrent ? marketWeek : null} onCard={pid=>openFaPlayer(pid)}
-                onReview={review} onBack={()=>setFaSection('market')} onClaims={()=>setFaSection('claims')} /></div>;
+                onReview={review} onBack={()=>setFaSection('market')} onClaims={()=>{
+                    window.WR.acquisitionContext=null; setAcquisitionContext(null); setPlannedBid(''); setMissionNotice('');
+                    setFaSection('claims');
+                }} /></div>;
         }
         if (faSection === 'watchlist') return <div className="fa-page wr-fade-in">
             {renderMissionTabs()}{renderSavedTargets(accountLoading)}

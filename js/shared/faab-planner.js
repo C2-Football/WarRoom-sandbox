@@ -119,18 +119,34 @@
             if (current.revision !== revision && (remote || current.revision)) return { ...device(current,key,'conflict'), other:{revision,plan} };
             return { ...device(current,key,'pending'), revision };
         }
-        const next = {plan, revision, version:current?.version || 0, dirty:false};
-        if (current && current.revision !== revision) next.version++;
+        const changed = !current || current.revision !== revision || JSON.stringify(current.plan)!==JSON.stringify(plan);
+        const next = {plan, revision, version:(current?.version || 0) + Number(changed && !!(current || remote)), dirty:false};
         if (!current && !remote) return device(next,key,'saved');
         return device(store(league,key,next),key,'saved');
     }
+    function unchanged(league,state) {
+        requireScope(league,state.key);
+        const current=read(state.key);
+        if ((current?.version || 0)!==state.version || JSON.stringify(current?.plan || empty())!==JSON.stringify(state.plan))
+            throw new Error('Plan changed in another tab.');
+        return current;
+    }
+    function matches(league,request) {
+        if (!request?.plannerId) return true;
+        try {
+            const key=scope(league);
+            if (!key || request.scope!==WR.WaiverPlans.scope(league)) return false;
+            const row=read(key)?.plan.targets.find(t=>t.id===request.plannerId);
+            return !!row && row.playerId===request.pid && row.cost===request.bid;
+        } catch (_) { return false; }
+    }
+
     // Save only from an explicit edit. Serialize account writes per scope,
     // skipping superseded edits while retaining the latest on-device version.
     function save(league, state, draft) {
         const {key} = state;
         requireScope(league,key);
-        const current = read(key);
-        if ((current?.version || 0) !== state.version) throw new Error('Plan changed in another tab.');
+        const current = unchanged(league,state);
         const plan = parse(draft);
         if (!plan) throw new Error('Invalid plan.');
         const version = state.version + 1;
@@ -142,7 +158,7 @@
         const finish = async () => {
             requireScope(league,key);
             const latest = read(key);
-            if (latest?.version !== version) return null;
+            if (latest?.version !== version || JSON.stringify(latest.plan)!==JSON.stringify(plan)) return null;
             // There is no read receipt after an interrupted first load. Re-read
             // before attempting to write or discard any remote targets.
             if (latest.revision === undefined) return load(league,key);
@@ -151,6 +167,7 @@
                 requireScope(league,key);
                 const active = read(key);
                 if (!saved || !active || active.revision !== latest.revision) return null;
+                if (active.version<version || active.version===version && JSON.stringify(active.plan)!==JSON.stringify(plan)) return null;
                 const dirty = active.version !== version;
                 store(league,key,{...active,revision:saved,dirty});
                 return dirty ? null : device(read(key),key,'saved');
@@ -166,7 +183,7 @@
         done.then(cleanUp,cleanUp);
         return {initial,done};
     }
-    const api = Object.freeze({ scope, syncAvailable, empty, parse, add, move, evaluate, open, save });
+    const api = Object.freeze({ scope, syncAvailable, empty, parse, add, move, evaluate, open, save, matches, unchanged });
     WR.FaabPlanner = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

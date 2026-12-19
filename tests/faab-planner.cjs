@@ -205,3 +205,31 @@ test('History for an earlier season waits for all weeks and does not accept an o
     assert.equal(weeks.length,19);assert(weeks.includes(18));
     weeks.length=0;await c.WrTxns.fetchLeagueTxns('L',{requireComplete:true,season:2026});assert.equal(weeks.length,8);
 });
+
+test('Version zero cannot replace a plan loaded from another device, even before a storage event',async()=>{
+    const {api,league,state,data}=setup();state.loggedIn=true;
+    const unseen=await api.open(league);
+    state.remote={...plan(32),revision:'server'};
+    const current=await api.open(league);
+    assert.equal(unseen.version,0);
+    assert(current.version>0);
+    assert.throws(()=>api.save(league,unseen,plan(9)),/changed/);
+    const key=api.scope(league);
+    data.set(key,JSON.stringify({plan:plan(4),version:current.version,revision:'server2'}));
+    assert.throws(()=>api.save(league,current,plan(9)),/changed/);
+    data.clear();assert.throws(()=>api.save(league,current,plan(9)),/changed/);
+    assert.equal(state.writes,0);
+});
+test('Review retires on replacement, removal, changed bid or account',async()=>{
+    const {c,api,state,league}=setup();
+    const request={pid:'1',plannerId:'1',bid:0,scope:c.WR.WaiverPlans.scope(league)};
+    const valid=()=>api.matches(league,request);
+    let r=await api.open(league);
+    for(const [cost,expected] of [[0,true],[null,false],[12,false],[0,true]]) {
+        r=await api.save(league,r,plan(cost)).done;
+        assert.equal(valid(),expected);
+    }
+    state.user='other';assert(!valid());state.user='me';
+    await api.save(league,r,plan()).done;
+    assert(!valid());
+});

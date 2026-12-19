@@ -98,3 +98,9 @@
 .faab-board :is(.fb-list li,input,button,select,summary) { scroll-margin-block:90px 115px; }
 .fb-lane:has(>button:only-child) { min-height:44px; }
 @media(max-height:515px){.faab-board :is(.fb-list li,input,button,select,summary){scroll-margin-block:60px 70px;}}
+
+.faab-board select {
+    appearance:none; -webkit-appearance:none; height:44px; padding-right:28px!important;
+    background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
+    background-position:right 15px center,right 10px center; background-size:5px 5px; background-repeat:no-repeat;
+}
