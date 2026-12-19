@@ -383,3 +383,18 @@ test('Long legal packages acknowledge the sender, package size and any deferral 
         }
     }
 });
+
+test('Open offers use the requested sender for synonyms, week filters and opposite proposals',()=>{
+    const base=fixture('gambler'),theirs=offer(base);
+    const terms={fromTeamId:'t1',toTeamId:'t2',giveEntryIds:['asset_qu'],receiveEntryIds:['asset_ky']};
+    const mine=E.proposeTrade(base,terms,stamp),both=E.proposeTrade(theirs,terms,stamp);
+    for (const word of ['pending','current','open','outstanding','unanswered','latest','new','newest','Week 4','Week 4 pending']) {
+        for (const noun of ['offer','proposals','trades']) {
+            const my='What about my '+word+' '+noun+'?',your='What about your '+word+' '+noun+'?';
+            assert.match(reply(both,my),/Quinn Green/);
+            assert.match(reply(both,your),/Avery Hill/);
+            assert.doesNotMatch(reply(theirs,my),/Avery Hill|Riley Martin/);
+            assert.doesNotMatch(reply(mine,your),/Quinn Green|Kyle Lane/);
+        }
+    }
+});

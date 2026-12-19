@@ -652,7 +652,7 @@
     // Identify the subject of a direct question only. Words in a freeform
     // message never change the selected tone or the rival's decisions.
     function topicFor(text) {
-        if (/\b(trad(?:e|es|ing)|swap|deal|counter(?:offer)?|offers?|proposals?|price|terms|what do you want|why did you (?:pass|decline|reject|accept))\b/i.test(text)) return 'trade';
+        if (/\b(trad(?:e|es|ing)|swap|deals?|counter(?:offer)?|offers?|proposals?|price|terms|what do you want|why did you (?:pass|decline|reject|accept))\b/i.test(text)) return 'trade';
         if (/\b(claim|wire|waivers?|pickup|bid|faab)\b/i.test(text)) return 'waiver';
         if (/\b(head.to.head|record|series|rivalry|who(?:’s|'s| is) ahead)\b/i.test(text)) return 'series';
         if (/\b(next move|strategy|playoff chances|playoff push|game plan|what(?:’s|'s| is) next)\b/i.test(text)) return 'plan';
@@ -688,20 +688,26 @@
     // The composer may attach yesterday's inbound message to a brand-new
     // question. Scope the list to this pair and visible week before choosing
     // terms. A bare "Why?" can still refer to an explicitly quoted decision.
+    const pendingQuestion=/\b(pending|outstanding|open|unanswered|current|still on the table|still waiting|awaiting (?:an? |your )?(?:answer|response))\b/i;
+    function proposalSender(text) {
+        const reference=text.match(/\b(my|your)\s+(?:(?:open|outstanding|unanswered|pending|new|latest|current|newest|previous|earlier|old|rejected|accepted|week\s*\d{1,2})\s+){0,3}(?:offers?|proposals?|trades?|deals?)\b/i);
+        if (reference) return reference[1].toLowerCase();
+        const sent=text.match(/\b(I|you)\s+(?:sent|offered|proposed)\b/i)?.[1];
+        return sent ? sent.toLowerCase()==='i' ? 'my' : 'your' : null;
+    }
     function referencedTrade(trades, prior, text, human, ai) {
         const linked=trades.find(t=>t.tradeId && t.tradeId===prior?.tradeId);
         const week=Number(text.match(/\bweek\s*(\d{1,2})\b/i)?.[1]);
-        const mine=/\b(my (?:pending |new |latest |current )?(?:offer|proposal|trade)|I (?:sent|offered|proposed))\b/i.test(text);
-        const yours=/\b(your (?:pending |new |latest |current )?(?:offer|proposal|trade)|you (?:sent|offered|proposed))\b/i.test(text);
+        const sender=proposalSender(text);
         const decision=/\b(rejected|declined|turned down|passed on|why did (?:you|I) (?:pass|decline|reject))\b/i.test(text) ? 'rejected'
             : /\b(accepted|completed|closed|went through|why did (?:you|I) accept)\b/i.test(text) ? 'accepted'
             : /\b(withdrawn|withdrew|pulled back)\b/i.test(text) ? 'withdrawn' : null;
-        const pending=!decision && /\b(pending|outstanding|open|unanswered|still on the table|still waiting|awaiting (?:an? |your )?(?:answer|response))\b/i.test(text);
+        const pending=!decision && pendingQuestion.test(text);
         const latest=/\b(new|latest|current|newest|right now|this week)\b/i.test(text);
         let candidates=trades;
         if (week) candidates=candidates.filter(t=>t.week===week || t.respondedWeek===week);
         if (decision || pending) candidates=candidates.filter(t=>t.status===(decision || 'pending'));
-        const from=mine!==yours ? (mine ? human : ai).teamId : null;
+        const from=sender ? (sender==='my' ? human : ai).teamId : null;
         if (from) candidates=candidates.filter(t=>t.fromTeamId===from);
         if (decision && /\bwhy did you\b/i.test(text)) candidates=candidates.filter(t=>t.toTeamId===ai.teamId);
         const liveQuestion=latest || pending || from || !decision && !week && (/\b(terms|price|counteroffer|what do you want)\b/i.test(text)
@@ -741,9 +747,11 @@
         if (topic === 'series' && games.length) facts.push(voice.rivalry.replace('{series}', seriesLine(games)));
         if (game && topic === 'game') facts.push(...gameLines(voice, game, games, tone, text));
         if (topic === 'trade' && trade) facts.push(...tradeLines(state, ai, human, trade, options, voice));
-        else if (topic === 'trade' && /\b(pending|outstanding|unanswered|still on the table)\b/i.test(text))
-            facts.push(/\bmy\b/i.test(text) ? 'I don’t see an open offer from you.'
-                : /\byour\b/i.test(text) ? 'I don’t have an open offer out to you.' : 'I don’t see an open offer between us.');
+        else if (topic === 'trade' && pendingQuestion.test(text)) {
+            const sender=proposalSender(text);
+            facts.push(sender==='my' ? 'I don’t see an open offer from you.'
+                : sender==='your' ? 'I don’t have an open offer out to you.' : 'I don’t see an open offer between us.');
+        }
         else if (topic === 'trade' && /\bwhy did you (?:pass|reject|decline)\b/i.test(text))
             facts.push('I don’t see an offer from you that I turned down.');
         if (topic === 'waiver' && claim) {
