@@ -3739,12 +3739,14 @@
                     <nav aria-label="Specialist tools" style={{display:'flex', justifyContent:'flex-end', columnGap:16, flexWrap:'wrap', paddingInline:12}}>
                         {({
                             fa: [['waivers', 'FAAB planner']],
-                            trades: [['trade', 'Trade calculator']],
+                            trades: [['trade', 'Trade research']],
                             draft: [['draft', 'Draft board'], ['scouting', 'CSV scouting']],
                             compare: [['comparison', 'Weekly projections & history']]
                         })[viewTab].map(([tool, label]) => (
                             <a key={tool} style={{display:'inline-flex', alignItems:'center', minHeight:44, color:'var(--gold)', fontWeight:600, fontSize:15}}
-                                href={(window.location.pathname.includes('/dist-preview/') ? '../' : '') + window.WR.EntryIntent.toolUrl(tool, currentLeague.league_id || currentLeague.id, currentLeague.season)}>
+                                {...(tool === 'trade' ? {target:'_blank', rel:'noopener', 'aria-label':label + ' (opens in a new tab)'} : {})}
+                                href={(window.location.pathname.includes('/dist-preview/') ? '../' : '') + window.WR.EntryIntent.toolUrl(tool, currentLeague.league_id || currentLeague.id, currentLeague.season)
+                                    + (tool === 'trade' ? '&view=audit' : '')}>
                                 {label} <span aria-hidden="true"> ›</span>
                             </a>
                         ))}
