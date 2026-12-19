@@ -47,8 +47,10 @@
         if (typeof root.wrIsPro === 'function' && !root.wrIsPro()) return ['disabled','Roster upgrade recommendations are included with Pro.'];
         const provider=args.provider || App.Platforms?.getForLeague?.(league);
         const caps=provider?.capabilities || {};
-        if (settings.waivers_enabled === false || settings.waivers_enabled === 0 || settings.waiversEnabled === false || settings.disable_waivers === true || number(settings.disable_waivers) === 1
-            || settings.disable_adds === true || number(settings.disable_adds) === 1 || caps.hasWaivers === false || caps.supportsWaivers === false) return ['disabled','Waiver additions are disabled for this league.'];
+        const permitted=App.LeagueSkin?.transactionAccess?.(league,caps)?.waivers ??
+            (![settings.waivers_enabled,settings.waiversEnabled,caps.hasWaivers,caps.supportsWaivers].some(v=>[false,0,'0','false'].includes(v))
+                && Number(settings.disable_waivers)!==1 && Number(settings.disable_adds)!==1);
+        if (!permitted) return ['disabled','Waiver additions are disabled for this league.'];
         if (['complete','pre_draft','drafting'].includes(skin.phase || skin.state?.phase)) return ['disabled','Waiver comparisons resume when this league is in season.'];
         if (['dfs','unknown'].includes(typeOf(args))) return ['disabled','Waiver comparisons are unavailable for this league format.'];
         if (App.Chopped?.isChopped?.(league) && App.Chopped?.isEliminated?.(args.roster)) return ['disabled','You were chopped — your roster was released to waivers.'];

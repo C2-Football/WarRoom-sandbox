@@ -9,7 +9,7 @@ const context = vm.createContext({ setTimeout, clearTimeout, window: { AbortCont
 vm.runInContext(fs.readFileSync('js/utils/team-comparison.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('reconai-shared/pick-value-model.js', 'utf8'), context);
 vm.runInContext(app.slice(app.indexOf('    async function fetchEmpireTradedPicks('), app.indexOf('    // A league list and its hydrated rosters')), context);
-vm.runInContext(view.slice(view.indexOf('function tierColor('), view.indexOf('// Scenario math')), context);
+vm.runInContext(view.slice(view.indexOf('function canOpenEmpireTradeDesk('), view.indexOf('// Scenario math')), context);
 vm.runInContext(view.slice(view.indexOf('function buildCommandBridge('), view.indexOf("if (typeof window !== 'undefined')", view.indexOf('function buildCommandBridge('))), context);
 const load = context.fetchEmpireTradedPicks;
 const league = { id: 'L1', name: 'Alpha', season: '2026', _draftInventory: { draftId: 'fixture', season: '2026', phase: 'pre_draft', rounds: 4, consumed: [] }, _draftInventoryState: 'ready', settings: { type: 2, draft_rounds: 4 }, rosters: [{ roster_id: 1, owner_id: 'me', players: [] }, { roster_id: 2, owner_id: 'them', players: [] }] };

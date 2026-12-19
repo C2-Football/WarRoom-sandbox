@@ -7,7 +7,7 @@ const fs = require('node:fs'),
 const root = path.resolve(__dirname, '../..');
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const babel = require('@babel/standalone');
-const files = ['reconai-shared/trade-engine.js', 'reconai-shared/intelligence-context.js', 'js/shared/owner-scouting.js', 'js/shared/startsit-engine.js', 'js/shared/weekly-proj.js', 'js/shared/playoff-odds.js', 'js/shared/matchup.js', 'js/shared/trade-season-impact.js', 'js/shared/faab-policy.js', 'js/shared/gm-mode.js', 'js/shared/waiver-roster-read.js', 'js/utils/nfl-byes.js', 'js/utils/player-value.js', 'js/shared/roster-trade-lens.js', 'js/shared/empire-lenses.js'];
+const files = ['js/league-skin.js','reconai-shared/trade-engine.js', 'reconai-shared/intelligence-context.js', 'js/shared/owner-scouting.js', 'js/shared/startsit-engine.js', 'js/shared/weekly-proj.js', 'js/shared/playoff-odds.js', 'js/shared/matchup.js', 'js/shared/trade-season-impact.js', 'js/shared/faab-policy.js', 'js/shared/gm-mode.js', 'js/shared/waiver-roster-read.js', 'js/utils/nfl-byes.js', 'js/utils/player-value.js', 'js/shared/roster-trade-lens.js', 'js/shared/empire-lenses.js'];
 const calc = 'js/trade-calc.js',
   globalPath = 'js/tabs/global-view.js';
 const memo = new Map();
@@ -293,6 +293,7 @@ function fixture({
       ensureWeekProjections: async () => next
     },
     LeagueSkin: {
+      ...A.LeagueSkin,
       build: () => skin,
       getCurrent: () => skin,
       resolve: () => skin

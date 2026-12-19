@@ -36,7 +36,7 @@ const WrCalendar = (function () {
         const isChopped = !!window.App?.Chopped?.isChopped?.(currentLeague) || resolvedLeagueSkin?.type === 'chopped' || Number(settings.type) === 3;
         const canTrade = window.App?.Commish?.Calendar?.supportsTrades
             ? window.App.Commish.Calendar.supportsTrades(currentLeague, resolvedLeagueSkin)
-            : !isChopped && resolvedLeagueSkin?.features?.showTrades !== false && Number(settings.disable_trades || 0) !== 1;
+            : !isChopped && resolvedLeagueSkin?.features?.showTrades !== false && (window.App?.LeagueSkin?.transactionAccess?.(currentLeague)?.trades ?? (Number(settings.disable_trades || 0) !== 1));
         const hasPlayoffs = !isChopped && resolvedLeagueSkin?.features?.showPlayoffOdds !== false;
         const isSeasonalLeague = !!resolvedLeagueSkin?.state?.isSeasonal;
         const rosteredPlayerCount = resolvedLeagueSkin?.state?.rosterPlayerCount ?? (currentLeague?.rosters || []).reduce((sum, roster) => {

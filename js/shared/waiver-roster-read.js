@@ -19,9 +19,11 @@
         if (spectator && kind !== 'ownership') return { ok:false, reason:spectator.label };
         const settings = league?.settings || {}, rosters = league?.rosters;
         const caps = root.App?.Platforms?.getForLeague?.(league)?.capabilities || {};
-        const disabled = kind === 'trade'
-            ? settings.disable_trades === true || Number(settings.disable_trades) === 1 || settings.trades_enabled === false || caps.hasTrades === false
-            : settings.waivers_enabled === false || settings.waivers_enabled === 0 || settings.waiversEnabled === false || settings.disable_waivers === true || Number(settings.disable_waivers) === 1 || settings.disable_adds === true || Number(settings.disable_adds) === 1 || caps.hasWaivers === false || caps.supportsWaivers === false;
+        const access = root.App?.LeagueSkin?.transactionAccess?.(league,caps);
+        const disabled = access ? !(kind==='trade' ? access.trades : access.waivers)
+            : kind === 'trade'
+                ? Number(settings.disable_trades)===1 || [settings.trades_enabled,settings.tradesEnabled,settings.allow_trades,caps.hasTrades,caps.supportsTrades,caps.canTrade].some(v=>[false,0,'0','false'].includes(v))
+                : Number(settings.disable_waivers)===1 || Number(settings.disable_adds)===1 || [settings.waivers_enabled,settings.waiversEnabled,caps.hasWaivers,caps.supportsWaivers].some(v=>[false,0,'0','false'].includes(v));
         if (kind !== 'ownership' && disabled) return { ok: false, reason: kind === 'trade' ? 'Trades are disabled for this league.' : 'Waiver additions are disabled for this league.' };
         if (kind !== 'ownership' && league?.status === 'complete') return { ok: false, reason: 'The league season is complete.' };
         if (!Array.isArray(rosters) || !rosters.length || !Number.isInteger(Number(league.total_rosters)) || Number(league.total_rosters) !== rosters.length

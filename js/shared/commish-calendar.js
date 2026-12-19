@@ -41,7 +41,7 @@
         const chopped = !!App.Chopped?.isChopped?.(league) || skin?.type === 'chopped'
             || String(league?.type || league?.league_type || '').toLowerCase() === 'chopped'
             || Number(settings.type) === 3;
-        return !chopped && skin?.features?.showTrades !== false && Number(settings.disable_trades || 0) !== 1;
+        return !chopped && skin?.features?.showTrades !== false && (App?.LeagueSkin?.transactionAccess?.(league)?.trades ?? (Number(settings.disable_trades || 0) !== 1));
     }
 
     // Deterministic seeded copy; plain first-variant fallback keeps Node

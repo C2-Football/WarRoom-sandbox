@@ -49,7 +49,7 @@ function IntelligenceBriefWidget({
     const isChopped = window.App?.Chopped?.isChopped?.(currentLeague) || leagueSkin?.type === 'chopped';
     const canTrade = window.App?.Commish?.Calendar?.supportsTrades
         ? window.App.Commish.Calendar.supportsTrades(currentLeague, leagueSkin)
-        : !isChopped && Number(currentLeague?.settings?.type) !== 3 && leagueSkin?.features?.showTrades !== false && Number(currentLeague?.settings?.disable_trades || 0) !== 1;
+        : !isChopped && Number(currentLeague?.settings?.type) !== 3 && leagueSkin?.features?.showTrades !== false && (window.App?.LeagueSkin?.transactionAccess?.(currentLeague)?.trades ?? (Number(currentLeague?.settings?.disable_trades || 0) !== 1));
     // GM Strategy's Rebuild/Compete/Win-Now modes are a multi-YEAR roster-
     // building framing (timeline, "stockpile picks", sell-high posture) —
     // it doesn't mean anything in a league that resets every season. Same

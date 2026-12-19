@@ -284,6 +284,24 @@
         return 'unknown';
     }
 
+    // Platform payloads can serialize one flag as a boolean, integer or text.
+    // Denials take precedence. Missing flags keep the platform's existing defaults.
+    function transactionAccess(league, capabilities) {
+        const settings=league?.settings || {};
+        const caps=capabilities ?? App.Platforms?.getForLeague?.(league)?.capabilities ?? {};
+        const flag=value=>['boolean','number','string'].includes(typeof value) ? String(value).trim().toLowerCase() : '';
+        const disabled=value=>['false','0'].includes(flag(value));
+        const blocked=value=>['true','1'].includes(flag(value));
+        const trades=![league?.type,league?.league_type,settings.type].some(t=>normalizeType(t)==='chopped')
+            && !blocked(settings.disable_trades)
+            && ![settings.trades_enabled,settings.tradesEnabled,settings.allow_trades,
+                caps.hasTrades,caps.supportsTrades,caps.canTrade].some(disabled);
+        const waivers=![settings.disable_waivers,settings.disable_adds].some(blocked)
+            && ![settings.waivers_enabled,settings.waiversEnabled,settings.allow_waivers,
+                caps.hasWaivers,caps.supportsWaivers,caps.canAdd].some(disabled);
+        return {trades,waivers};
+    }
+
     function buildFeatureFlags(type, phase, profile, league, rosters) {
         const positions = (profile?.roster?.positions || league?.roster_positions || []).map(normalizeSlot);
         const settings = league?.settings || {};
@@ -360,7 +378,7 @@
             // format with no trading, no matchups and no playoffs still
             // rendered all three (and printed 0-0 records for everybody).
             // Default TRUE so every existing format is untouched.
-            showTrades: !chopped && Number(settings.disable_trades || 0) !== 1,
+            showTrades: !chopped && transactionAccess(league).trades,
             showMatchup: !chopped,
             showStandings: !chopped,
             showPlayoffOdds: !chopped && Number(settings.playoff_teams || 0) !== 0,
@@ -527,6 +545,7 @@
         detectPhase,
         resolveDraftRounds,
         normalizeType,
+        transactionAccess,
         supportLevel,
         setCurrent,
         getCurrent,

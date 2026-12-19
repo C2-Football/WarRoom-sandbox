@@ -60,7 +60,7 @@
             week: window.S?.nflState?.display_week ?? window.S?.nflState?.week ?? null,
             rosterPositions: league?.roster_positions || league?.rosterPositions || [],
             scoringSettings: league?.scoring_settings || league?.scoringSettings || {},
-            canTrade: leagueType !== 'chopped' && Number(league?.settings?.disable_trades || 0) !== 1,
+            canTrade: leagueType !== 'chopped' && (window.App?.LeagueSkin?.transactionAccess?.(league)?.trades ?? (Number(league?.settings?.disable_trades || 0) !== 1)),
             keeperRules: leagueType === 'keeper' ? keeperRules(league) : null,
         };
     }

@@ -116,7 +116,7 @@
         const owners = (allRosters || []).filter(owns);
         const mine = owners.some(roster => String(roster.roster_id) === String(myRosterId));
         const owner = (mine ? owners.find(roster => String(roster.roster_id) === String(myRosterId)) : owners[0]);
-        const trades = features.showTrades !== false && Number(league.settings?.type) !== 3 && Number(league.settings?.disable_trades || 0) !== 1;
+        const trades = features.showTrades !== false && Number(league.settings?.type) !== 3 && (window.App?.LeagueSkin?.transactionAccess?.(league)?.trades ?? (Number(league.settings?.disable_trades || 0) !== 1));
         if (source.includes('draft') || String(pid).startsWith('csv_')) return { kind: 'draft', label: 'View on draft board', owner, mine: !!mine };
         const ownershipComplete = Array.isArray(allRosters) && allRosters.length > 0 && allRosters.every(r => Array.isArray(r.players));
         if (!mine && ownershipComplete && owners.length < Math.max(1, Number(league.settings?.player_copies) || 1)) return { kind: 'waiver', label: 'Plan waiver', mine: false };

@@ -227,3 +227,43 @@ test('A league with open trading cannot gain starters after its championship',as
         assert.match(v.warning,/scoring week/);
     }
 });
+
+test('Trading and waiver permissions agree for boolean, numeric and text flags', async()=>{
+    const f=fixture(), {A,league,mine,opts}=f, settings=league.settings;
+    const access=()=>A.LeagueSkin.transactionAccess(league);
+    const check=(kind)=>A.RecommendationEligibility.check(league,mine,kind);
+    const block=()=>A.RosterTradeLens.restriction({...opts,manual:true},f.skin,8);
+    const denied=[false,0,'0',' FALSE '], enabled=[true,1,'1',' TRUE '];
+    assert.equal(access().trades,true);assert.equal(access().waivers,true);assert.equal(block(),null);
+    assert(check('trade').ok);assert(check('waiver').ok);
+    const original={...settings};
+    for (const [kind,positive,negative] of [
+        ['trade',['trades_enabled','tradesEnabled','allow_trades'],['disable_trades']],
+        ['waiver',['waivers_enabled','waiversEnabled','allow_waivers'],['disable_waivers','disable_adds']]
+    ]) {
+        for (const name of [...positive,...negative]) for (const flag of [...denied,...enabled]) {
+            const disabled=(positive.includes(name) ? denied : enabled).includes(flag);
+            settings[name]=flag;
+            assert.equal(check(kind).ok,!disabled,name+' '+flag);
+            assert.equal(access()[kind==='trade'?'waivers':'trades'],true);
+            if (kind==='trade') {
+                assert.equal(!!block(),disabled,name+' '+flag);
+                assert.equal(f.c.canOpenEmpireTradeDesk({league}),!disabled,name+' '+flag);
+                if (disabled) {
+                    assert.equal(moves(f).length,0);
+                    assert.equal((await A.RosterTradeLens.load(opts)).candidates.length,0);
+                }
+            } else assert.equal(A.FaabPolicy.read(league,mine).disabled,disabled,name+' '+flag);
+            if (name in original) settings[name]=original[name]; else delete settings[name];
+        }
+    }
+    for (const flag of denied) for (const sign of ['hasTrades','supportsTrades','canTrade','hasWaivers','supportsWaivers','canAdd']) {
+        A.Platforms={getForLeague:()=>({capabilities:{[sign]:flag}})};
+        const trade=/Trade/.test(sign);
+        assert.equal(!!block(),trade);assert.equal(check('trade').ok,!trade);
+        assert.equal(check('waiver').ok,trade);assert.equal(A.FaabPolicy.read(league,mine).disabled,!trade);
+    }
+    delete A.Platforms;
+    Object.assign(settings,{disable_trades:1,trades_enabled:true,allow_waivers:true,disable_adds:'true'});
+    assert.equal(access().trades,false);assert.equal(access().waivers,false);
+});

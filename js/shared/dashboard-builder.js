@@ -148,7 +148,7 @@
             leagueId, season: league?.season ?? null,
             leagueType: league?.type ?? league?.settings?.type ?? 'unknown',
             scoringSettings: league?.scoring_settings || {},
-            canTrade: Number(league?.settings?.disable_trades || 0) !== 1,
+            canTrade: (root.App?.LeagueSkin?.transactionAccess?.(league)?.trades ?? (Number(league?.settings?.disable_trades || 0) !== 1)),
         };
         const system = [
             'You are Alex, the Dynasty HQ dashboard builder. Infer the information the user wants, choose a truthful view of available data, and suggest a useful visual. Prefer creating a custom-view for a specific data question; you are not limited to existing sections.',

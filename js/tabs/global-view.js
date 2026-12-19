@@ -65,8 +65,9 @@ function canOpenEmpireTradeDesk(province) {
     const normalizedType = empireLeagueFormat(league);
     const rules = league.settings || {};
     if (normalizedType === 'chopped' || Number(rules.type) === 3 || Number(rules.disable_trades) === 1) return false;
+    const access = typeof window !== 'undefined' && window.App?.LeagueSkin?.transactionAccess?.(league);
     return !league._portfolioStale && !['complete','pre_draft','drafting'].includes(league.status)
-        && ![false,0,'0'].includes(rules.trades_enabled) && rules.tradesEnabled !== false && rules.allow_trades !== false;
+        && (access ? access.trades : ![rules.trades_enabled,rules.tradesEnabled,rules.allow_trades].some(v=>[false,0,'0','false'].includes(v)));
 }
 
 // Tier → color. Module-level and shared: this used to be nested inside
@@ -295,7 +296,7 @@ function buildEmpirePortfolioModel(input) {
         // a permanent 0-0 or a garbage health number.
         const Chopped = window.App?.Chopped;
         const isChopped = !!(Chopped && Chopped.isChopped(league));
-        const canTrade = !isChopped && Number(league?.settings?.disable_trades || 0) !== 1;
+        const canTrade = !isChopped && canOpenEmpireTradeDesk({league});
         const isEliminated = isChopped && Chopped.isEliminated(myRoster);
         const chopState = isChopped ? Chopped.state({ league, rosters }) : null;
         const recordLabel = !isChopped ? (window.App?.SportsScore?.record({ wins, losses, ties }) ?? [wins, losses, ...(ties ? [ties] : [])].join('–'))
@@ -1435,7 +1436,6 @@ function buildEmpireMoves(input = {}) {
             || r.co_owners?.some(owner=>String(owner)===String(myUserId))));
         if (!leagueId || !roster?.players?.length || league._portfolioStale || ['complete','pre_draft','drafting'].includes(league.status)
             || !['dynasty','redraft','keeper'].includes(format) || !canOpenEmpireTradeDesk({...province,league})
-            || rules.trades_enabled===false || Number(rules.disable_trades)===1
             || Number(rules.trade_deadline)>0 && week>Number(rules.trade_deadline)
             || locked(roster) || league.total_rosters!=null && Number(league.total_rosters)!==league.rosters.length) continue;
         const gm=typeof window!=='undefined' && window.WR?.GmMode?.effects?.(leagueId);

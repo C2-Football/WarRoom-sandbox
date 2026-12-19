@@ -1291,6 +1291,11 @@
         const [tradePickIds, setTradePickIds] = useState(draft?.tradePickIds ?? { A:[], B:[] });
         const [tradeFaab, setTradeFaab] = useState(draft?.tradeFaab ?? { A:0, B:0 });
         const [tradeOwner, setTradeOwner] = useState(draft?.tradeOwner ?? { A:null, B:null });
+        useEffect(() => {
+            // An invalid team choice leaves both sides intact. Its warning no
+            // longer applies once the user edits the retained package.
+            setDealHqNotice(previous => previous === 'Choose two different teams for a trade.' || previous === 'Already in the live deal' ? null : previous);
+        }, [tradeIds,tradePickIds,tradeOwner,tradeFaab]);
         const [searchText, setSearchText] = useState(draft?.searchText ?? { A:'', B:'' });
         useEffect(() => {
             const entry = journey?.current();
@@ -2936,7 +2941,9 @@
         const effMode = deriveFinderMode(finderQuery, focusR);
         const selectedItem = effPartnerId == null ? partnerBoard[0] || null : partnerBoard.find(p => String(p.assessment.ownerId) === String(effPartnerId)) || null;
         const selectedPartner = selectedItem?.assessment || null;
-        const finderActive = viewMode !== 'command'
+        const tradeBlock = window.App?.RosterTradeLens?.restriction?.(
+            {league:currentLeague,roster:myRoster,manual:true},resolvedLeagueSkin || {},currentScoringWeek)?.[1];
+        const finderActive = !tradeBlock && viewMode !== 'command'
             && tcTab === 'desk'
             && (typeof window.wrIsPro === 'function' ? window.wrIsPro() : true)
             && rosterState.isUsable
@@ -3250,6 +3257,7 @@
         }
 
         function renderDealHQ() {
+            if (tradeBlock) return <div className="tc-dhq-empty" role="status">{tradeBlock}</div>;
             if (!rosterState.isUsable) {
                 return <div className="tc-dhq-shell wr-fade-in">
                     <div className="tc-dhq-hero">
@@ -4876,7 +4884,7 @@
                         {React.createElement(FilterPill, { label: 'Sort', value: sortLabel, onClick: () => setPhFinderPanel(p => p === 'sort' ? null : 'sort') })}
                     </div>
                 ) : null;
-                deskBody = (
+                deskBody = tradeBlock ? <div className="tc-dhq-empty" role="status">{tradeBlock}</div> : (
                     <React.Fragment>
                         {resolvedLeagueSkin?.type === 'redraft' && <TcCbsBasis league={currentLeague} playersData={playersData} controls />}
                         {dealHqNotice && <div className="tc-dhq-notice" role="status">{dealHqNotice}</div>}

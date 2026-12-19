@@ -29,9 +29,10 @@
         const minBid = strategy ? gm : configured;
         const floor = minBid ?? (st.waiver_budget_min == null ? 1 : null);
         const caps = root.App?.Platforms?.getForLeague?.(league)?.capabilities;
-        const disabled = caps?.hasWaivers === false || caps?.supportsWaivers === false ||
-            league?.status === 'complete' || st.waivers_enabled === false || st.waivers_enabled === 0 || st.waivers_enabled === '0' ||
-            st.waiversEnabled === false || Number(st.disable_waivers) === 1 || Number(st.disable_adds) === 1 ||
+        const permitted = root.App?.LeagueSkin?.transactionAccess?.(league,caps)?.waivers ??
+            (![st.waivers_enabled,st.waiversEnabled,caps?.hasWaivers,caps?.supportsWaivers].some(v=>[false,0,'0','false'].includes(v))
+                && Number(st.disable_waivers)!==1 && Number(st.disable_adds)!==1);
+        const disabled = !permitted || league?.status === 'complete' ||
             !!root.App?.Chopped?.spectator?.(league,source);
         const bidEligible = !disabled && budget > 0 && remaining != null && floor != null && remaining >= floor;
         return { leagueId, season:league?.season, rosterId:source?.roster_id, isFAAB, budget, spent, remaining, minBid, floor,

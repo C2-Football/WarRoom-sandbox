@@ -63,9 +63,11 @@
     function restriction(opts, skin, currentWeek) {
         const league = opts.league || {}, settings = league.settings || {}, provider = opts.provider || App.Platforms?.getForLeague?.(league), caps = provider?.capabilities || {};
         if (lockedRoster(opts.roster)) return ['disabled', 'This roster is locked.'];
-        if (skin.features?.showTrades === false || skin.showTrades === false || skin.type === 'chopped' || Number(settings.disable_trades || 0) === 1
-            || settings.trades_enabled === false || settings.trades_enabled === 0 || settings.tradesEnabled === false || settings.allow_trades === false
-            || caps.hasTrades === false || caps.supportsTrades === false || caps.canTrade === false || opts.canTrade === false) return ['disabled', 'Trading is disabled for this league.'];
+        const permitted = App.LeagueSkin?.transactionAccess?.(league,caps)?.trades ??
+            (!['1','true'].includes(str(settings.disable_trades).trim().toLowerCase())
+                && ![settings.trades_enabled,settings.tradesEnabled,settings.allow_trades,caps.hasTrades,caps.supportsTrades,caps.canTrade]
+                    .some(value=>['0','false'].includes(str(value).trim().toLowerCase())));
+        if (!permitted || skin.features?.showTrades === false || skin.showTrades === false || skin.type === 'chopped' || opts.canTrade === false) return ['disabled', 'Trading is disabled for this league.'];
         if (num(settings.trade_deadline) > 0 && currentWeek != null && currentWeek > Number(settings.trade_deadline)) return ['disabled', 'The league trade deadline has passed.'];
         if ([league.status, skin.phase, skin.state?.phase].some(p=>['complete', 'pre_draft', 'drafting'].includes(p))) return ['disabled', 'Trade comparisons resume when this league is in season.'];
         if (!opts.manual && typeof root.wrIsPro === 'function' && !root.wrIsPro()) return ['disabled', 'Roster trade recommendations are included with Pro.'];
@@ -764,7 +766,7 @@
         }
         return { ok: true, myOwnerId: mine.owner_id, partnerOwnerId: other.owner_id, givePlayerIds: give.map(str), receivePlayerIds: receive.map(str) };
     }
-    const api = { VERSION, lockedRoster, tradeInputs, deskKey, tradeSession, load, loadSeason, build, rank, contextFor, scopeFor, validateBuilderContext, createReview, protectedFor,
+    const api = { VERSION, lockedRoster, restriction, tradeInputs, deskKey, tradeSession, load, loadSeason, build, rank, contextFor, scopeFor, validateBuilderContext, createReview, protectedFor,
         toBuilderContext: candidate => candidate?.builderContext ? JSON.parse(JSON.stringify(candidate.builderContext)) : null };
     App.RosterTradeLens = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

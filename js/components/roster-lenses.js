@@ -114,7 +114,7 @@
         const allowSeasonView = scopedUi.mode !== 'lineup' && input.skin?.type !== 'chopped' && (basis === 'projected' || scopedUi.mode === 'trades' && dynastyOf(input));
         const ui = { ...scopedUi, basis, averageWindow: normalizeWindow(scopedUi.averageWindow), week: Math.max(firstWeek, Math.min(18, Number(scopedUi.week) || firstWeek)), horizon: allowSeasonView && (scopedUi.horizon !== 'dynasty' || allowDynasty) ? scopedUi.horizon : 'week' };
         const allowed = !!input.isPro && !!input.roster && !!account(input);
-        const canTrade = input.skin?.features?.showTrades !== false && input.skin?.type !== 'chopped' && Number(input.league?.settings?.disable_trades || 0) !== 1;
+        const canTrade = input.skin?.features?.showTrades !== false && input.skin?.type !== 'chopped' && (root.App?.LeagueSkin?.transactionAccess?.(input.league)?.trades ?? (Number(input.league?.settings?.disable_trades || 0) !== 1));
         const mode = allowed && (ui.mode !== 'trades' || canTrade) ? ui.mode : 'off';
         const key = JSON.stringify([scope, dataSignature, references.current.revision, tick, retry, mode, ui.exploreMode, basis, basis !== 'projected' ? ui.averageWindow : null, mode === 'lineup' ? ui.week : null]);
         const live = React.useRef(null);
