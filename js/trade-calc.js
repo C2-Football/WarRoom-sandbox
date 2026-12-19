@@ -373,8 +373,6 @@
     function TcBuilderSummary({ verdict, season }) {
         const pro = typeof window.wrIsPro === 'function' ? window.wrIsPro() : true;
         if (verdict.incomplete) return <section className="tc-partial-deal" aria-label="Trade summary" aria-live="polite">
-            <span>Send <strong>{verdict.totalA?.toLocaleString() ?? '—'}</strong></span>
-            <span>Receive <strong>{verdict.totalB?.toLocaleString() ?? '—'}</strong></span>
             <p>{verdict.warning}</p>
         </section>;
         const delta = season?.delta;
@@ -382,8 +380,9 @@
         const playoffs = season?.data?.playoffs;
         const playoffDelta = playoffs?.available && playoffs.beforePct != null && playoffs.afterPct != null ? Math.round(playoffs.afterPct) - Math.round(playoffs.beforePct) : null;
         return <section className={'mc-trade-builder-summary' + (season ? ' has-season' : '')} aria-label="Trade summary" aria-live="polite">
-            <div className="mc-trade-summary-grade"><span>Value grade</span><div className="mc-trade-summary-value"><strong style={{ color: verdict.grade?.color || verdict.verdictColor }}>{verdict.grade?.grade || '--'}</strong><small><span className="mc-trade-sr-only">{verdict.valueUnit || 'Value'} difference </span>{verdict.diffDisplay}</small></div></div>
-            <div className="mc-trade-summary-acceptance" aria-label="Comparative negotiation score"><span>{verdict.userSide===false ? 'Side B interest' : 'Partner interest'}</span><div className="mc-trade-summary-value"><strong style={{ color: pro ? verdict.likelihoodColor : undefined }}>{pro ? (verdict.likelihood == null ? '—' : verdict.likelihood + '/100') : 'Pro'}</strong></div></div>
+            <div className="mc-trade-summary-grade"><span>Value grade</span><strong style={{ color: verdict.grade?.color || verdict.grade?.col || 'var(--gold)' }}>{verdict.grade?.grade || '—'}</strong></div>
+            <div className="mc-trade-summary-price"><span>{verdict.valueUnit || 'Value'} Δ</span><strong style={{ color:verdict.priceColor }}>{verdict.diffDisplay}</strong></div>
+            <div className="mc-trade-summary-acceptance"><span>{verdict.userSide===false ? 'Side B interest' : 'Partner interest'}</span><strong style={{ color: pro ? verdict.likelihoodColor : undefined }}>{pro ? (verdict.likelihood == null ? '—' : verdict.likelihood + '/100') : 'Pro'}</strong></div>
             {season && <div className={'mc-trade-summary-season is-' + season.tone}><span>Season outlook</span><strong>{season.ready ? season.headline : season.message?.startsWith('Calculating') ? 'Calculating…' : 'Unavailable'}</strong><small>{season.ready ? wins || 'Impact incomplete' : null}</small>{playoffDelta != null && <small>{playoffDelta > 0 ? '+' : ''}{playoffDelta} pp playoff chance</small>}</div>}
             {season && <p>{season.data?.status === 'limited' ? 'Partial model estimate' : 'Model estimate'}{season.effectiveWeek ? ' · Starts Week ' + season.effectiveWeek : ''}</p>}
         </section>;
@@ -415,6 +414,7 @@
         const knownValue = value => value != null && String(value).trim() !== '' && Number.isFinite(Number(value));
         const valueChange = (value, suffix = '') => knownValue(value) ? (Number(value) > 0 ? '+' : '') + Math.round(Number(value)).toLocaleString() + suffix : '—';
         const nonzero = value => knownValue(value) && Number(value) !== 0;
+        const netValue = knownValue(totalA) && knownValue(totalB) ? totalB - totalA : null;
         const changeColor = value => !knownValue(value) || Number(value) === 0 ? 'var(--cx-ink,var(--white))' : Number(value) > 0 ? 'var(--good)' : 'var(--bad)';
         const valueTrend = value => !knownValue(value) || Number(value) === 0 ? 'neutral' : Number(value) > 0 ? 'positive' : 'negative';
         // Post-review: the 8-factor psych-tax table + approach line live behind a
@@ -434,16 +434,18 @@
                     <div><dt>{userSide===false ? 'Side B' : 'Their lineup'}</dt><dd>{whyPartner}</dd></div>
                 </dl>}
                 {seasonal && (seasonImpactContent || <TcSeasonImpact controller={seasonImpactController} deal={seasonImpactDeal} detailed embedded compact={mobileDetails}>
-                    {!mobileDetails && <div className="tc-season-deal-summary" aria-label="Deal value and negotiation context">
-                        <div><span>Deal value</span><strong style={{ color: verdictColor }}>{grade?.grade || '--'} value grade · {diffDisplay}</strong><small>{userSide===false ? 'Side A sends' : 'You send'} {totalA?.toLocaleString() ?? 'unknown'} / receive {totalB?.toLocaleString() ?? 'unknown'} season value</small>{faabDelta !== 0 && <small>FAAB {faabDelta > 0 ? '+' : ''}${faabDelta}</small>}</div>
-                        <div><span>Negotiation context</span>{_pro ? <><strong style={{ color: likelihoodColor }}>{likelihood == null ? 'Unknown' : likelihood + '/100 score'}</strong><small>Interest index · value, roster fit and manager history</small></> : <><strong>Pro</strong></>}</div>
+                    {!mobileDetails && <div className="tc-season-deal-summary" aria-label="Trade terms">
+                        <div><span>Value grade</span><strong style={{ color: grade?.color || grade?.col || 'var(--gold)' }}>{grade?.grade || '—'}</strong></div>
+                        <div><span>Season value Δ</span><strong style={{color:changeColor(netValue)}}>{diffDisplay}</strong></div>
+                        <div><span>{userSide===false ? 'Side B interest' : 'Partner interest'}</span><strong style={{color:_pro ? likelihoodColor : 'var(--gold)'}}>{_pro ? likelihood == null ? '—' : likelihood + '/100' : 'Pro'}</strong></div>
+                        {nonzero(faabDelta) && <p>FAAB {faabDelta > 0 ? '+' : '−'}${Math.abs(faabDelta)}</p>}
                     </div>}
                 </TcSeasonImpact>)}
                 {!seasonal && <>
                 {!mobileDetails && <div style={{ display:'flex', alignItems:'baseline', gap:'0.6rem', flexWrap:'wrap' }}>
                     <span className="tc-verdict-diff" style={{ color: verdictColor }}>{grade?.grade || '--'}</span>
                     <span style={{ fontFamily:'var(--font-title)', fontSize:'1.1rem', color: verdictColor }}>{(grade?.label || '').toUpperCase()}</span>
-                    <span style={{ fontFamily:'var(--font-mono)', fontSize:'1.05rem', fontWeight:600, color: verdictColor }}>{diffDisplay}</span>
+                    <span style={{ fontFamily:'var(--font-mono)', fontSize:'1.05rem', fontWeight:600, color: changeColor(netValue) }}>{diffDisplay} {valueUnit}</span>
                     <span style={{ fontSize:'0.74rem', color:'var(--silver)', opacity:0.655 }}>(gave {totalA?.toLocaleString() ?? 'unknown'} / received {totalB?.toLocaleString() ?? 'unknown'})</span>
                 </div>}
                 {mobileDetails ? <dl className="tc-trade-value-rows">
@@ -494,10 +496,10 @@
                     React.createElement(window.WrGatedMoreRow, { title: 'Negotiation context & trade psychology', sub: 'Negotiation score, the 8-factor psych-tax breakdown, and posture, DNA, and behavior reads are Pro.', feature: 'trade-psychology' })
                 )}
                 {_pro && <div>
-                    {!mobileDetails && <button type="button" className="tc-dhq-detail-toggle" onClick={() => setWhyOpen(v => !v)}>
+                    {!mobileDetails && <button type="button" className="tc-dhq-detail-toggle" aria-expanded={whyOpen} aria-controls={whyOpen ? 'tc-verdict-why' : undefined} onClick={() => setWhyOpen(v => !v)}>
                         {whyOpen ? 'Hide why ▴' : seasonal ? 'Negotiation factors ▾' : 'Why? ▾'}
                     </button>}
-                    {(mobileDetails || whyOpen) && <div style={{ marginTop:'0.45rem', display:'flex', flexDirection:'column', gap:'0.5rem' }}>
+                    {(mobileDetails || whyOpen) && <div id={mobileDetails ? undefined : 'tc-verdict-why'} style={{ marginTop:'0.45rem', display:'flex', flexDirection:'column', gap:'0.5rem' }}>
                     <div>
                     <div style={{ fontSize:'0.72rem', color:'var(--silver)', opacity:0.65, textTransform:'uppercase', letterSpacing:'0.06em', marginBottom:'0.35rem' }}>Psychological Tax Breakdown {React.createElement(Tip, null, 'Each owner\'s DNA type creates comparative score adjustments beyond pure value. Taxes reduce the comparison score, bonuses increase it. Factors: endowment effect, panic premium, status tax, loss aversion, rebuilding discount, need fulfillment, window alignment, and posture.')}</div>
                     <div className="tc-tax-table">
@@ -536,7 +538,7 @@
                 </div>}
                 {_pro && <div>
                     <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:'0.3rem' }}>
-                        <span style={{ fontSize:'0.76rem', color:'var(--silver)', opacity:0.7, textTransform:'uppercase', letterSpacing:'0.06em' }}>Negotiation score {React.createElement(Tip, null, 'Hand-set comparison of price, positional fit and owner context. This score is not a calibrated acceptance probability or a measure of data quality.')}</span>
+                        <span style={{ fontSize:'0.76rem', color:'var(--silver)', opacity:0.7, textTransform:'uppercase', letterSpacing:'0.06em' }}>{userSide===false ? 'Side B interest' : 'Partner interest'} {React.createElement(Tip, null, 'Price, position fit and manager history contribute to the score. It does not predict acceptance odds.')}</span>
                         <span style={{ fontFamily:'var(--font-mono)', fontSize:'1.4rem', fontWeight:600, color: likelihoodColor }}>{likelihood == null ? '—' : likelihood + '/100'}</span>
                     </div>
                     <div className="tc-likelihood-bar-wrap" style={{ position:'relative' }}>
@@ -579,7 +581,7 @@
     // One generated deal package: send/receive summary, decision strip (grade/accept/Δ), and an
     // expandable why-drawer. Closures it used (sideSummary, loadDealIntoBuilder, saveDeal) are props.
     function TcDealCard({ deal, idx, actionFloor, expandedDealId, setExpandedDealId, loadDealIntoBuilder, saveDeal, sideSummary, seasonImpactController, marketEvidencePanel = null }) {
-                const deltaColor = deal.userGain >= 0 ? 'var(--good)' : 'var(--bad)';
+                const deltaColor = deal.userGain > 0 ? 'var(--good)' : deal.userGain < 0 ? 'var(--bad)' : 'var(--silver)';
                 const likelihoodColor2 = deal.likelihood >= actionFloor ? 'var(--good)' : deal.likelihood >= Math.max(55, actionFloor - 15) ? 'var(--warn)' : 'var(--bad)';
                 const expanded = expandedDealId === deal.id;
                 const whyView = typeof window.App?.Intelligence?.buildWhyView === 'function'
@@ -617,13 +619,15 @@
                         </div>
                         <div className="tc-dhq-decision">
                             <span>{deal.valueUnit || 'Value'} Δ</span>
-                            <strong style={{ color:deltaColor }}>{deal.userGain >= 0 ? '+' : ''}{Math.round(deal.userGain).toLocaleString()}</strong>
+                            <strong style={{ color:deltaColor }}>{deal.userGain > 0 ? '+' : ''}{Math.round(deal.userGain).toLocaleString()}</strong>
                         </div>
+                        <button className="tc-dhq-detail-toggle" type="button" aria-expanded={expanded}
+                            aria-controls={expanded ? 'tc-deal-why-'+encodeURIComponent(deal.id) : undefined}
+                            onClick={() => setExpandedDealId(expanded ? null : deal.id)}>
+                            {expanded ? 'Hide why ▴' : 'Why ▾'}
+                        </button>
                     </div>
-                    <button className="tc-dhq-detail-toggle" onClick={() => setExpandedDealId(expanded ? null : deal.id)}>
-                        {expanded ? 'Hide why ▴' : 'Why ▾'}
-                    </button>
-                    {expanded && <div className="tc-dhq-detail-drawer">
+                    {expanded && <div className="tc-dhq-detail-drawer" id={'tc-deal-why-'+encodeURIComponent(deal.id)}>
                         {seasonImpactController?.enabled && <TcSeasonImpact controller={seasonImpactController} deal={deal} detailed />}
                         {marketEvidencePanel}
                         <div className="tc-dhq-stat-bar">
@@ -700,7 +704,7 @@
                             if (!p) return null;
                             return (
                                 <div key={pid} className="tc-ta-player-row">
-                                    <button aria-label={'Remove ' + (p.full_name || p.first_name + ' ' + p.last_name)} className="tc-ta-remove" onClick={() => removePlayer(side, pid)}>X</button>
+                                    <button aria-label={'Remove ' + (p.full_name || p.first_name + ' ' + p.last_name)} className="tc-ta-remove" type="button" onClick={() => removePlayer(side, pid)}>×</button>
                                     <span className="tc-ta-pos-dot" style={{ background: posColor(normPos(p.position)) }} />
                                     <span style={{ flex:1, fontSize:'0.82rem', fontWeight:600, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{p.first_name} {p.last_name}</span>
                                     <div className="tc-ta-val-col" style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', gap:2 }}>
@@ -1823,7 +1827,7 @@
             return playerIds
                 .filter(pid => !exclude.has(pid))
                 .map(playerAsset)
-                .filter(a => a && a.value > 0 && (!opts.positions || opts.positions.includes(a.pos)))
+                .filter(a => a && (a.value > 0 || opts.includeUnpriced) && (!opts.positions || opts.positions.includes(a.pos)))
                 .sort((a, b) => b.value - a.value);
         }
 
@@ -2055,6 +2059,7 @@
             const dealFormatReasons = formatReasonsForAssets(receivePlayers).concat(formatReasonsForAssets(givePlayers)).slice(0, 3);
             const userContext = teamContextByRosterId?.[String(myRosterId)] || null;
             const partnerContext = teamContextByRosterId?.[String(partner.rosterId)] || null;
+            const valueUnit=resolvedLeagueSkin?.type==='redraft'?'Season value':resolvedLeagueSkin?.type==='keeper'?'Keeper value':'DHQ';
             const intelligence = typeof window.App?.Intelligence?.buildTradeRecommendation === 'function'
                 ? window.App.Intelligence.buildTradeRecommendation({
                     id: dealId,
@@ -2064,7 +2069,7 @@
                     givePlayers, receivePlayers, givePicks, receivePicks, giveFaab, receiveFaab,
                     weekly,partnerWeekly,rosterBenefit,mutual,conditionalParticipation,
                     tradeEvidence:offer.evidenceFor?.(partnerRoster),
-                    valueLabel: resolvedLeagueSkin?.vocabulary?.valueShortLabel,
+                    valueLabel: valueUnit,
                     userGain,
                     likelihood,
                     fit,
@@ -2121,7 +2126,7 @@
                 userContext,
                 partnerContext,
                 impact,
-                valueUnit:resolvedLeagueSkin?.type==='redraft'?'Season value':resolvedLeagueSkin?.type==='keeper'?'Keeper value':'DHQ',
+                valueUnit,
                 formatReadout,
                 behaviorReadout,
                 windowImpact,
@@ -2184,6 +2189,7 @@
                 ...focus,
                 label: focus.label || asset?.name || String(focus.id),
                 pos: focus.pos || asset?.pos || null,
+                unavailable:!(asset?.value>0) ? 'Price unavailable' : null,
                 ownerId: roster ? roster.owner_id : (focus.ownerId ?? null),
                 rosterId: roster ? roster.roster_id : (focus.rosterId ?? null),
             };
@@ -2936,7 +2942,7 @@
         // A retired pick or unowned player must never open unrelated offers.
         const focusPickR = focusR?.kind === 'pick' ? focusR : null;
         const focusError = focusPickR && !focusPickR.pickAsset ? 'Pick unavailable'
-            : focusR?.kind === 'player' && !allRosters.some(r=>r.players?.some(pid=>String(pid)===String(focusR.id))) ? 'Player unavailable' : null;
+            : focusR?.kind === 'player' && !allRosters.some(r=>r.players?.some(pid=>String(pid)===String(focusR.id))) ? 'Player unavailable' : focusR?.unavailable || null;
         const effPartnerId = finderEffectivePartnerId(focusR);
         const effMode = deriveFinderMode(finderQuery, focusR);
         const selectedItem = effPartnerId == null ? partnerBoard[0] || null : partnerBoard.find(p => String(p.assessment.ownerId) === String(effPartnerId)) || null;
@@ -3256,6 +3262,57 @@
                 totals: { give: { total: verdict.totalA }, receive: { total: verdict.totalB } }, marketBasis: window.App?.PlayerValue?.marketEvidence?.([...tradeIds.A, ...tradeIds.B]) || null, grade: verdict.grade?.grade, likelihood: verdict.likelihood, userGain: verdict.userGain });
         }
 
+        // Every device searches the same roster, including rostered players
+        // whose league price is missing. Search hits are not offers.
+        function finderSearchGroups(typeQ,rosterLabel) {
+            const typeaheadGroups = [];
+            if (typeQ.length >= 2) {
+                const matches = s => String(s || '').toLowerCase().includes(typeQ);
+                const ownerRows = assessments
+                    .filter(a => String(a.rosterId) !== String(myRosterId) && (matches(a.ownerName) || matches(a.teamName)))
+                    .slice(0, 3)
+                    .map(a => ({ kind: 'owner', key: `own-${a.ownerId}`, id: a.ownerId, label: a.ownerName || a.teamName || `Team ${a.rosterId}`, sub: a.teamName || 'League owner', value: null, ownerId: a.ownerId, rosterId: a.rosterId }));
+                const myPlayerRows = [];
+                const leaguePlayerRows = [];
+                for (const roster of allRosters) {
+                    const mine = String(roster.roster_id) === String(myRosterId);
+                    for (const asset of assetsForRoster(roster,{includeUnpriced:true})) {
+                        if (!matches(asset.name)) continue;
+                        (mine ? myPlayerRows : leaguePlayerRows).push({
+                            kind: 'player', key: `pl-${roster.roster_id}-${asset.pid}`, id: asset.pid,
+                            label: asset.name, pos: asset.pos, unavailable:!(asset.value>0) ? 'Price unavailable' : null,
+                            sub: `${asset.pos} ${asset.team} · ${mine ? 'your roster' : rosterLabel(roster)}`,
+                            value: asset.value, ownerId: roster.owner_id, rosterId: roster.roster_id,
+                        });
+                    }
+                }
+                const byMatch=(a,b)=>Number(b.label.toLowerCase()===typeQ)-Number(a.label.toLowerCase()===typeQ)
+                    || b.value-a.value || a.label.localeCompare(b.label) || String(a.id).localeCompare(String(b.id));
+                myPlayerRows.sort(byMatch);
+                leaguePlayerRows.sort(byMatch);
+                const ordinal = r => ['', '1st', '2nd', '3rd'][r] || `${r}th`;
+                const pickRows = [];
+                for (const a of assessments) {
+                    const mine = String(a.rosterId) === String(myRosterId);
+                    for (const pk of pickAssetsForOwner(a.ownerId)) {
+                        const haystack = `${pk.label} ${pk.year} round ${pk.round} ${ordinal(pk.round)} ${pk.via || ''} ${a.ownerName || ''} pick`;
+                        if (!matches(haystack)) continue;
+                        pickRows.push({
+                            kind: 'pick', key: `pk-${a.rosterId}-${pk.id}`, id: pk.id,
+                            label: pk.label, sub: `${mine ? 'your pick' : a.ownerName}${pk.via ? ` · via ${pk.via}` : ''}`,
+                            value: pk.value, ownerId: a.ownerId, rosterId: a.rosterId,
+                        });
+                    }
+                }
+                pickRows.sort((a, b) => b.value - a.value);
+                if (ownerRows.length) typeaheadGroups.push({ label: 'Owners', rows: ownerRows });
+                if (myPlayerRows.length) typeaheadGroups.push({ label: 'My players', rows: myPlayerRows.slice(0, 5) });
+                if (leaguePlayerRows.length) typeaheadGroups.push({ label: 'League players', rows: leaguePlayerRows.slice(0, 6) });
+                if (pickRows.length) typeaheadGroups.push({ label: 'Picks', rows: pickRows.slice(0, 5) });
+            }
+            return typeaheadGroups;
+        }
+
         function renderDealHQ() {
             if (tradeBlock) return <div className="tc-dhq-empty" role="status">{tradeBlock}</div>;
             if (!rosterState.isUsable) {
@@ -3375,53 +3432,13 @@
             // Built inline per keystroke (only when 2+ chars typed); no memo needed at
             // this scale (~300 assets). Groups cap so the dropdown stays one glance.
             const typeQ = finderSearch.trim().toLowerCase();
-            const typeaheadGroups = [];
-            if (typeQ.length >= 2) {
-                const matches = s => String(s || '').toLowerCase().includes(typeQ);
-                const ownerRows = assessments
-                    .filter(a => String(a.rosterId) !== String(myRosterId) && (matches(a.ownerName) || matches(a.teamName)))
-                    .slice(0, 3)
-                    .map(a => ({ kind: 'owner', key: `own-${a.ownerId}`, id: a.ownerId, label: a.ownerName || a.teamName || `Team ${a.rosterId}`, sub: a.teamName || 'League owner', value: null, ownerId: a.ownerId, rosterId: a.rosterId }));
-                const myPlayerRows = [];
-                const leaguePlayerRows = [];
-                for (const roster of allRosters) {
-                    const mine = String(roster.roster_id) === String(myRosterId);
-                    for (const asset of assetsForRoster(roster)) {
-                        if (!matches(asset.name)) continue;
-                        (mine ? myPlayerRows : leaguePlayerRows).push({
-                            kind: 'player', key: `pl-${roster.roster_id}-${asset.pid}`, id: asset.pid,
-                            label: asset.name, pos: asset.pos,
-                            sub: `${asset.pos} ${asset.team} · ${mine ? 'your roster' : rosterLabel(roster)}`,
-                            value: asset.value, ownerId: roster.owner_id, rosterId: roster.roster_id,
-                        });
-                    }
-                }
-                myPlayerRows.sort((a, b) => b.value - a.value);
-                leaguePlayerRows.sort((a, b) => b.value - a.value);
-                const ordinal = r => ['', '1st', '2nd', '3rd'][r] || `${r}th`;
-                const pickRows = [];
-                for (const a of assessments) {
-                    const mine = String(a.rosterId) === String(myRosterId);
-                    for (const pk of pickAssetsForOwner(a.ownerId)) {
-                        const haystack = `${pk.label} ${pk.year} round ${pk.round} ${ordinal(pk.round)} ${pk.via || ''} ${a.ownerName || ''} pick`;
-                        if (!matches(haystack)) continue;
-                        pickRows.push({
-                            kind: 'pick', key: `pk-${a.rosterId}-${pk.id}`, id: pk.id,
-                            label: pk.label, sub: `${mine ? 'your pick' : a.ownerName}${pk.via ? ` · via ${pk.via}` : ''}`,
-                            value: pk.value, ownerId: a.ownerId, rosterId: a.rosterId,
-                        });
-                    }
-                }
-                pickRows.sort((a, b) => b.value - a.value);
-                if (ownerRows.length) typeaheadGroups.push({ label: 'Owners', rows: ownerRows });
-                if (myPlayerRows.length) typeaheadGroups.push({ label: 'My players', rows: myPlayerRows.slice(0, 5) });
-                if (leaguePlayerRows.length) typeaheadGroups.push({ label: 'League players', rows: leaguePlayerRows.slice(0, 6) });
-                if (pickRows.length) typeaheadGroups.push({ label: 'Picks', rows: pickRows.slice(0, 5) });
-            }
-            const typeaheadFlat = typeaheadGroups.flatMap(g => g.rows);
+            const typeaheadGroups = finderSearchGroups(typeQ,rosterLabel);
+            const typeaheadFlat = typeaheadGroups.flatMap(group=>group.rows).filter(row=>!row.unavailable);
+            const selectedMatch = typeaheadFlat[finderTypeaheadIdx] || typeaheadFlat[0];
+            const matchId = row=>'tc-finder-match-'+encodeURIComponent(row.key);
 
             function selectFinderFocus(item) {
-                if (!item) return;
+                if (!item || item.unavailable) return;
                 setFinderQuery(qr => item.kind === 'owner'
                     ? { ...qr, focus: { kind: 'owner', id: item.ownerId, label: item.label }, partnerFilter: item.ownerId }
                     : { ...qr, focus: { kind: item.kind, id: item.id, label: item.label, pos: item.pos || null, ownerId: item.ownerId, rosterId: item.rosterId } });
@@ -3534,12 +3551,14 @@
                                 placeholder="Search by name…"
                                 aria-label="Finder focus search"
                                 role="combobox"
-                                aria-expanded={typeaheadFlat.length > 0}
+                                aria-expanded={typeQ.length>=2}
+                                aria-controls={typeQ.length>=2 ? 'tc-finder-matches' : undefined}
+                                aria-activedescendant={selectedMatch ? matchId(selectedMatch) : undefined}
                                 aria-autocomplete="list"
                                 style={{ width: '100%', minHeight: '44px', border: '1px solid rgba(212,175,55,0.22)', borderRadius: 'var(--card-radius-xs, 5px)', background: 'rgba(255,255,255,0.045)', color: 'var(--white)', fontFamily: 'var(--font-body)', fontSize: '0.76rem', padding: '6px 10px' }}
                             />
-                            {typeaheadFlat.length > 0 && (
-                                <div role="listbox" aria-label="Focus matches" ref={node => {
+                            {typeQ.length>=2 && (
+                                <div id="tc-finder-matches" role="listbox" aria-label="Focus matches" ref={node => {
                                     // Phone (D5): fit the dropdown to the VISIBLE viewport — the iOS
                                     // keyboard eats ~300px of a 667px screen and env(safe-area) can't
                                     // see it. kbHeight already includes the visual-viewport pan, so
@@ -3559,15 +3578,16 @@
                                     const maxH = Math.max(140, Math.min(320, visibleBottom - node.getBoundingClientRect().top - 8));
                                     node.style.maxHeight = maxH + 'px';
                                 }} style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 40, marginTop: '4px', background: 'var(--off-black, #10141b)', border: '1px solid rgba(212,175,55,0.3)', borderRadius: 'var(--card-radius-sm, 8px)', maxHeight: '320px', overflowY: 'auto', WebkitOverflowScrolling: 'touch', overscrollBehavior: 'contain', boxShadow: '0 12px 26px rgba(0,0,0,0.6)' }}>
+                                    {!typeaheadGroups.length && <div role="option" aria-disabled="true" className="tc-no-match">No matches</div>}
                                     {typeaheadGroups.map(group => (
                                         <div key={group.label}>
                                             <div style={{ padding: '6px 10px 3px', fontSize: '0.6rem', letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--silver)', opacity: 0.6 }}>{group.label}</div>
                                             {group.rows.map(row => {
-                                                const active = typeaheadFlat.indexOf(row) === finderTypeaheadIdx;
-                                                return <button key={row.key} type="button" role="option" aria-selected={active} onMouseDown={e => e.preventDefault()} onClick={() => selectFinderFocus(row)} style={{ width: '100%', display: 'flex', alignItems: _vp.isPhone ? 'center' : 'baseline', gap: '8px', minHeight: _vp.isPhone ? '44px' : undefined, border: 'none', borderBottom: '1px solid rgba(255,255,255,0.04)', background: active ? 'rgba(212,175,55,0.12)' : 'transparent', color: active ? 'var(--white)' : 'var(--silver)', textAlign: 'left', padding: '7px 10px', cursor: 'pointer', fontFamily: 'var(--font-body)', fontSize: '0.78rem' }}>
+                                                const active = row===selectedMatch;
+                                                return <button key={row.key} type="button" id={matchId(row)} role="option" aria-selected={active} disabled={!!row.unavailable} tabIndex={-1} onMouseDown={e => e.preventDefault()} onClick={() => selectFinderFocus(row)} style={{ width: '100%', display: 'flex', alignItems: _vp.isPhone ? 'center' : 'baseline', gap: '8px', minHeight: _vp.isPhone ? '44px' : undefined, border: 'none', borderBottom: '1px solid rgba(255,255,255,0.04)', background: active ? 'rgba(212,175,55,0.12)' : 'transparent', color: active ? 'var(--white)' : 'var(--silver)', textAlign: 'left', padding: '7px 10px', cursor: 'pointer', fontFamily: 'var(--font-body)', fontSize: '0.78rem' }}>
                                                     <strong style={{ color: 'var(--white)', fontWeight: 600, whiteSpace: 'nowrap' }}>{row.label}</strong>
                                                     <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.68rem', opacity: 0.7 }}>{row.sub}</span>
-                                                    {row.value != null && <span style={{ marginLeft: 'auto', fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>{row.value.toLocaleString()}</span>}
+                                                    {row.unavailable ? <b className="tc-price-missing">{row.unavailable}</b> : row.value != null && <span style={{ marginLeft: 'auto', fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>{row.value.toLocaleString()}</span>}
                                                 </button>;
                                             })}
                                         </div>
@@ -3789,7 +3809,7 @@
                 <aside className="tc-context-rail">
                     {_verdict.hasTrade && <div className="tc-dhq-panel tc-rail-card">
                         <div className="tc-dhq-panel-head">
-                            <span>Live Verdict</span>
+                            <span>{_verdict.incomplete ? 'Draft' : _verdict.userSide===false ? 'Side A' : 'Your side'}</span>
                             <button type="button" className="tc-rail-hide" onClick={() => setRailHidden(true)} aria-label="Hide deal intel">×</button>
                         </div>
                         <div className="tc-dhq-panel-body tc-dhq-dossier-body">
@@ -3847,9 +3867,10 @@
                                 <span style={{ fontFamily: 'var(--font-body)', fontSize: '0.62rem', fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#35d0d6' }}>{_verdict.hasTrade ? 'Live deal' : resolvedLeagueSkin?.type === 'keeper' ? valueSourceLabel : skinVocabulary.valueLabel || 'Dynasty DHQ'}</span>
                                 {_verdict.hasTrade ? (
                                     <>
-                                        <strong style={{ fontFamily: 'var(--font-title)', fontSize: '0.95rem', color: _verdict.verdictColor }}>{_verdict.verdictText} {_verdict.diffDisplay}</strong>
-                                        <span style={{ fontSize: '0.74rem', color: 'var(--silver)' }}>Sending {(_verdict.totalA == null ? 'unknown' : _verdict.totalA.toLocaleString())} / receiving {(_verdict.totalB == null ? 'unknown' : _verdict.totalB.toLocaleString())}</span>
-                                        {_pro && _verdict.likelihood!=null && <span style={{ marginLeft: 'auto', fontFamily: 'var(--font-mono)', fontSize: '0.82rem', fontWeight: 700, color: _verdict.likelihoodColor }}>{_verdict.likelihood}/100 negotiation</span>}
+                                        <strong className="tc-live-impact" style={{color:_verdict.verdictColor}}>{_verdict.verdictText}</strong>
+                                        {!_verdict.incomplete && <span className="tc-live-price">{_verdict.valueUnit} Δ <strong style={{color:_verdict.priceColor}}>{_verdict.diffDisplay}</strong></span>}
+                                        {!builderExpanded && <span className="tc-live-terms">Send {_verdict.totalA?.toLocaleString() ?? '—'} · Receive {_verdict.totalB?.toLocaleString() ?? '—'}</span>}
+                                        {_pro && _verdict.likelihood!=null && <span className="tc-live-interest">{_verdict.userSide===false ? 'Side B interest' : 'Partner interest'} <strong style={{color:_verdict.likelihoodColor}}>{_verdict.likelihood}/100</strong></span>}
                                     </>
                                 ) : null}
                                 <span style={{ marginLeft: _verdict.hasTrade && _pro ? '0' : 'auto', fontSize: '0.74rem', color: 'var(--gold)', fontWeight: 700 }}>{builderExpanded ? 'Collapse ▴' : (_verdict.hasTrade ? 'Edit ▾' : 'Open ▾')}</span>
@@ -3987,7 +4008,8 @@
             }
             return { totalA,totalB,hasTrade,incomplete,warning,grade,userGain,otherOwnerId,otherDnaKey,otherDna,
                 selectedAssessment:a.assessment || null,userSide,theirPosture:interest?.posture,
-                valueUnit:resolvedLeagueSkin?.type==='keeper' ? 'keeper value' : seasonalEnabled ? 'season value' : 'DHQ',
+                valueUnit:resolvedLeagueSkin?.type==='keeper' ? 'Keeper value' : seasonalEnabled ? 'Season value' : 'DHQ',
+                priceColor:userGain>0 ? 'var(--good)' : userGain<0 ? 'var(--bad)' : 'var(--silver)',
                 weekly:decision?.weekly,partnerWeekly:decision?.partnerWeekly,whyYou:decision?.whyYou,whyPartner:decision?.whyPartner,
                 psychTaxes,grudgeTax,netTaxTotal,likelihood,manualBehaviorProfile:interest?.behaviorProfile,
                 manualBehaviorFit:interest?.behaviorFit,likelihoodColor,verdictColor,verdictText,diffDisplay,rosterImpactLabel,
@@ -4298,17 +4320,14 @@
                     if (!rows.length) return null;
                     return (
                         <div key={lane.key} style={{ marginBottom: '10px' }}>
-                            <div style={{ fontFamily: 'var(--font-body)', fontSize: '0.62rem', fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--silver)', opacity: 0.7, margin: '0 0 4px' }}>{lane.label} · {rows.length}</div>
+                            {(lane.key!=='saved' || rows.length!==savedDeals.length) && <h3 className="tc-saved-lane">{lane.label}{rows.length!==savedDeals.length ? ' · '+rows.length : ''}</h3>}
                             {rows.map(renderPipelineRow)}
                         </div>
                     );
                 });
             }
             return (
-                <section className="tc-dhq-panel" style={{ marginBottom: '12px' }}>
-                    <div className="tc-dhq-panel-head">
-                        <span>Saved deals{savedDeals.length ? ' · ' + savedDeals.length : ''}</span>
-                    </div>
+                <section className="tc-dhq-panel" aria-label="Saved deals" style={{ marginBottom: '12px' }}>
                     {body}
                 </section>
             );
@@ -4494,7 +4513,7 @@
                 ? ((assessments.find(a => String(a.ownerId) === String(effPartnerId)) || {}).ownerName || 'Pinned')
                 : 'All teams';
             function phSelectFocus(item) {
-                if (!item) return;
+                if (!item || item.unavailable) return;
                 setFinderQuery(qr => item.kind === 'owner'
                     ? { ...qr, focus: { kind: 'owner', id: item.ownerId, label: item.label }, partnerFilter: item.ownerId }
                     : { ...qr, focus: { kind: item.kind, id: item.id, label: item.label, pos: item.pos || null, ownerId: item.ownerId, rosterId: item.rosterId } });
@@ -4525,54 +4544,16 @@
             // ── Focus typeahead (sheet-inline list, not a dropdown) — same sources
             // and caps as the desktop typeahead: owners, my/league players, picks.
             const phTypeQ = phFinderPanel === 'search' ? finderSearch.trim().toLowerCase() : '';
-            const phTypeGroups = [];
-            if (phTypeQ.length >= 2) {
-                const matches = s => String(s || '').toLowerCase().includes(phTypeQ);
-                const ownerRows = assessments
-                    .filter(a => String(a.rosterId) !== String(myRosterId) && (matches(a.ownerName) || matches(a.teamName)))
-                    .slice(0, 3)
-                    .map(a => ({ kind: 'owner', key: `own-${a.ownerId}`, id: a.ownerId, label: a.ownerName || a.teamName || `Team ${a.rosterId}`, sub: a.teamName || 'League owner', value: null, ownerId: a.ownerId, rosterId: a.rosterId }));
-                const myPlayerRows = [];
-                const leaguePlayerRows = [];
-                for (const roster of allRosters) {
-                    const mine = String(roster.roster_id) === String(myRosterId);
-                    for (const asset of assetsForRoster(roster)) {
-                        if (!matches(asset.name)) continue;
-                        (mine ? myPlayerRows : leaguePlayerRows).push({
-                            kind: 'player', key: `pl-${roster.roster_id}-${asset.pid}`, id: asset.pid,
-                            label: asset.name, pos: asset.pos,
-                            sub: `${asset.pos} ${asset.team} · ${mine ? 'your roster' : phRosterLabel(roster)}`,
-                            value: asset.value, ownerId: roster.owner_id, rosterId: roster.roster_id,
-                        });
-                    }
-                }
-                myPlayerRows.sort((a, b) => b.value - a.value);
-                leaguePlayerRows.sort((a, b) => b.value - a.value);
-                const ordinal = r => ['', '1st', '2nd', '3rd'][r] || `${r}th`;
-                const pickRows = [];
-                for (const a of assessments) {
-                    const mine = String(a.rosterId) === String(myRosterId);
-                    for (const pk of pickAssetsForOwner(a.ownerId)) {
-                        const haystack = `${pk.label} ${pk.year} round ${pk.round} ${ordinal(pk.round)} ${pk.via || ''} ${a.ownerName || ''} pick`;
-                        if (!matches(haystack)) continue;
-                        pickRows.push({ kind: 'pick', key: `pk-${a.rosterId}-${pk.id}`, id: pk.id, label: pk.label, sub: `${mine ? 'your pick' : a.ownerName}${pk.via ? ` · via ${pk.via}` : ''}`, value: pk.value, ownerId: a.ownerId, rosterId: a.rosterId });
-                    }
-                }
-                pickRows.sort((a, b) => b.value - a.value);
-                if (ownerRows.length) phTypeGroups.push({ label: 'Owners', rows: ownerRows });
-                if (myPlayerRows.length) phTypeGroups.push({ label: 'My players', rows: myPlayerRows.slice(0, 5) });
-                if (leaguePlayerRows.length) phTypeGroups.push({ label: 'League players', rows: leaguePlayerRows.slice(0, 6) });
-                if (pickRows.length) phTypeGroups.push({ label: 'Picks', rows: pickRows.slice(0, 5) });
-            }
+            const phTypeGroups = finderSearchGroups(phTypeQ,phRosterLabel);
             const phSearchResults = phTypeQ.length >= 2 && (
                 <div className="mc-trade-search-results" aria-label="Trade focus results">
                     {phTypeGroups.length ? phTypeGroups.map(group => (
                         <section key={group.label} aria-label={group.label}>
                             <h3>{group.label}</h3>
                             {group.rows.map(row => (
-                                <button key={row.key} type="button" onClick={() => phSelectFocus(row)}>
+                                <button key={row.key} type="button" disabled={!!row.unavailable} onClick={() => phSelectFocus(row)}>
                                     <span><strong>{row.label}</strong><small>{row.sub}</small></span>
-                                    {row.value != null && <b>{row.value.toLocaleString()}</b>}
+                                    {row.unavailable ? <b className="tc-price-missing">{row.unavailable}</b> : row.value != null && <b>{row.value.toLocaleString()}</b>}
                                 </button>
                             ))}
                         </section>
@@ -4708,7 +4689,7 @@
             ].join(' + ');
             const phDealCard = (deal) => {
                 const likeColor = deal.likelihood >= finderActionFloor ? 'var(--good)' : deal.likelihood >= Math.max(55, finderActionFloor - 15) ? 'var(--warn)' : 'var(--bad)';
-                const deltaColor = deal.userGain >= 0 ? 'var(--good)' : 'var(--bad)';
+                const deltaColor = deal.userGain > 0 ? 'var(--good)' : deal.userGain < 0 ? 'var(--bad)' : 'var(--silver)';
                 const expanded = expandedDealId === deal.id;
                 const receiveLabel = phPackageNames(deal.receivePlayers, deal.receivePicks, deal.receiveFaab);
                 const detailId = 'mc-trade-why-' + encodeURIComponent(deal.id);
@@ -4722,7 +4703,7 @@
                             </div>
                             <b className="mc-trade-grade" style={{ color: deal.gradeColor || 'var(--gold)' }}><span className="mc-trade-sr-only">{seasonalEnabled ? 'Value grade ' : 'Grade '}</span>{deal.grade}</b>
                             <b style={{ color: likeColor }}><span className="mc-trade-sr-only">Partner interest </span>{deal.likelihood}/100</b>
-                            <b style={{ color: deltaColor }}><span className="mc-trade-sr-only">Value change </span>{(deal.userGain >= 0 ? '+' : '') + Math.round(deal.userGain).toLocaleString()}<span className="mc-trade-sr-only"> {deal.valueUnit || 'value'}</span></b>
+                            <b style={{ color: deltaColor }}><span className="mc-trade-sr-only">Value change </span>{(deal.userGain > 0 ? '+' : '') + Math.round(deal.userGain).toLocaleString()}<span className="mc-trade-sr-only"> {deal.valueUnit || 'value'}</span></b>
                         </div>
                         {deal.participationNotice && <p className="tc-availability-notice">{deal.participationNotice}</p>}
                         {deal.impact && <div className="tc-lineup-gain">
@@ -4913,8 +4894,8 @@
                         </div>
                         {_pro && rosterState.isUsable && phSearchResults}
                         {_pro && rosterState.isUsable && phFiltersOpen && <div id="mc-trade-filters" className="mc-trade-filter-panel">{pillsEl}{finderPanelEl}</div>}
-                        {_pro && rosterState.isUsable && (focusR || effPartnerId != null || phActiveIntent !== 'help') && <div className="mc-trade-scope"><span>{intentLabel} · <b>{pinnedPartnerName}</b>{focusR && focusR.kind !== 'owner' ? ' · ' + focusR.label : ''}</span>{focusR && <button type="button" onClick={phClearFocus} aria-label="Clear trade focus">Clear ×</button>}</div>}
-                        {_pro && rosterState.isUsable && (
+                        {_pro && rosterState.isUsable && !phSearchResults && (focusR || effPartnerId != null || phActiveIntent !== 'help') && <div className="mc-trade-scope"><span>{intentLabel} · <b>{pinnedPartnerName}</b>{focusR && focusR.kind !== 'owner' ? ' · ' + focusR.label : ''}</span>{focusR && <button type="button" onClick={phClearFocus} aria-label="Clear trade focus">Clear ×</button>}</div>}
+                        {_pro && rosterState.isUsable && !phSearchResults && (
                             focusError ? <div className="tc-dhq-empty" role="status">{focusError}</div>
                             : (finderPoolOn && !scanArmed)
                                 ? <div className="mc-trade-scan-action">
@@ -4932,16 +4913,16 @@
                                     ? <div className="tc-finder-status" role="status">Searching teams {finderPool.scanned}/{finderPool.total}…</div>
                                     : <div className="tc-dhq-empty" role="status">{seasonImpactController.reason || 'No qualifying trades'}</div>)
                         )}
-                        {_pro && rosterState.isUsable && finderVisibleDeals.length > 0 && <div className="mc-trade-board" aria-label="Trade ideas">
+                        {_pro && rosterState.isUsable && !phSearchResults && finderVisibleDeals.length > 0 && <div className="mc-trade-board" aria-label="Trade ideas">
                             <div className="mc-trade-target-grid mc-trade-board-head" aria-hidden="true"><span>You receive</span><span>Grade</span><span>Interest</span><span>{resolvedLeagueSkin?.type==='dynasty' ? 'Δ DHQ' : 'Δ value'}</span></div>
                             {finderVisibleDeals.map(phDealCard)}
                         </div>}
-                        {_pro && rosterState.isUsable && (finderDeals.length > finderVisibleDeals.length || showAllDeals) && (
+                        {_pro && rosterState.isUsable && !phSearchResults && (finderDeals.length > finderVisibleDeals.length || showAllDeals) && (
                             <button type="button" style={{ ...actBtn(false), width: '100%' }} onClick={() => setShowAllDeals(!showAllDeals)}>{showAllDeals ? 'Show recommended' : `Show all ${finderDeals.length} offers`}</button>
                         )}
                         {!_pro && React.createElement(TcProTeaser, { label: 'Trade Finder', feature: 'trade-finder', sub: 'Compare trades using projected roster benefit, package price, and clearly labeled negotiation context.' })}
                         {/* Intent=Picks → a draft-pick board with an Owned/League scope toggle. */}
-                        {_pro && rosterState.isUsable && phPicksMode && (
+                        {_pro && rosterState.isUsable && !phSearchResults && phPicksMode && (
                             <React.Fragment>
                                 {goldDiv('Add picks', phPicksScopeMine ? 'Your picks' : 'League picks')}
                                 <div className="wr-seg">
@@ -4958,7 +4939,7 @@
                                     : <div className="tc-dhq-empty">No {phPicksScopeMine ? 'owned' : 'league'} picks to browse.</div>}
                             </React.Fragment>
                         )}
-                        {_pro && rosterState.isUsable && !phPicksMode && phAssetRowsAll.length > 0 && (
+                        {_pro && rosterState.isUsable && !phSearchResults && !phPicksMode && phAssetRowsAll.length > 0 && (
                             <React.Fragment>
                                 {goldDiv('Add assets', browsingMyRoster ? 'Your roster' : (effPartnerId != null ? pinnedPartnerName : 'League board'))}
                                 {/* Position filter lives in the top "Pos" pill chooser now

@@ -180,7 +180,7 @@ const controller = data => ({ enabled: true, key: '2026-league-a', status: 'read
   };
   ui = harness({ root: 'TcVerdictPanel' });
   tree = ui.render(verdictProps); text = copy(tree);
-  assert.match(text, /Calculating/); assert.match(text, /Deal value/); assert.match(text, /67\s*\/100 score/, 'The deal price and acceptance remain available while season data loads');
+  assert.match(text, /Calculating/); assert.match(text, /Season value Δ/); assert.match(text, /67\s*\/100/, 'The deal price and acceptance remain available while season data loads');
   await turn(); tree = ui.render(verdictProps); text = copy(tree);
   assert.equal(tree.props.id, 'wr-export-trade');
   assert.equal(tree.children[0].props.className, 'tc-section-hdr', 'Trade Analysis is the first content in the unified card');
@@ -190,21 +190,32 @@ const controller = data => ({ enabled: true, key: '2026-league-a', status: 'read
   assert.equal(walk(tree).filter(node => node.props.className === 'tc-ta-impact-grid').length, 0, 'No redundant legacy grid in seasonal analysis');
   assert(!text.includes('Pick Capital')); assert(!text.includes('Roster Impact'));
   assert(text.indexOf('TRADE ANALYSIS') < text.indexOf('Helps your season'));
-  assert(text.indexOf('Deal value') < text.indexOf('Remaining games'));
-  assert(text.indexOf('Negotiation context') < text.indexOf('Remaining games'));
+  assert(text.indexOf('Season value Δ') < text.indexOf('Remaining games'));
+  assert(text.indexOf('Partner interest') >= 0 && text.indexOf('Partner interest') < text.indexOf('Remaining games'));
+  const terms=walk(tree).find(node=>node.props.className==='tc-season-deal-summary');
+  assert(terms);
+  const values=walk(terms).filter(n=>n.type==='strong');
+  assert.deepEqual(values.map(n=>copy(n)),['B','+100','67/100']);
+  assert.equal(values[0].props.style.color,'var(--gold)');
+  assert.equal(values[1].props.style.color,'var(--good)');
+  const discount=ui.render({...verdictProps,totalA:2176,totalB:1100,diffDisplay:'-1,076',
+    grade:{grade:'C',color:'amber'},verdictColor:'green'});
+  const readout=walk(discount).find(n=>n.props.className==='tc-season-deal-summary');
+  const split=walk(readout).filter(n=>n.type==='strong');
+  assert.deepEqual(split.map(n=>[copy(n),n.props.style.color]),[['C','amber'],['-1,076','var(--bad)'],['67/100','green']]);
   assert.match(text, /Review your untouchable player/);
   assert.equal(walk(tree).filter(node => node.props.className === 'tc-trade-second-opinion').length, 1);
   assert.match(copy(walk(tree).find(node => node.props.className === 'tc-trade-second-opinion')), /Alex second opinion fixture/); ui.dispose();
 
   ui = harness({ root: 'TcVerdictPanel', pro: false });
   tree = ui.render(verdictProps); text = copy(tree);
-  assert.match(text, /Deal value/); assert.match(text, /B value grade/); assert.match(text, /Negotiation context Pro/);
+  assert.match(text, /Season value Δ/); assert.match(text, /Value grade B/); assert.match(text, /Partner interest Pro/);
   assert(!/67\s*\/100/.test(text), 'Negotiation context stays gated on the free seasonal card');
   assert.match(text, /Review your untouchable player/, 'Free strategy warnings remain visible'); ui.dispose();
 
   ui = harness({ root: 'TcVerdictPanel' });
   tree = ui.render({ ...verdictProps, seasonImpactController: { enabled: true, key: 'missing', status: 'unavailable', reason: 'Season data unavailable.' } });
-  text = copy(tree); assert.match(text, /Season data unavailable/); assert.match(text, /B value grade/); assert.match(text, /67\s*\/100 score/); assert(!text.includes('Remaining games')); ui.dispose();
+  text = copy(tree); assert.match(text, /Season data unavailable/); assert.match(text, /Value grade B/); assert.match(text, /67\s*\/100/); assert(!text.includes('Remaining games')); ui.dispose();
 
   for (const pro of [false, true]) {
     ui = harness({ root: 'TcVerdictPanel', pro });

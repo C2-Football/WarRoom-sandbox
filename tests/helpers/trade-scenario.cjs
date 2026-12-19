@@ -42,7 +42,7 @@ require(path.join(root, 'tests/helpers/production-scorer.cjs'))(scorer);
 const codes = files.map(file => new vm.Script(read(file), {
   filename: file
 }));
-const fnNames = ['getPlayerValue', 'formatReasonsForAssets', 'formatReadoutForDeal', 'playerAsset', 'assetsForRoster', 'pickAsset', 'pickAssetsForOwner', 'clampNum', 'getDealHqTuning', 'dealActionableAcceptanceFloor', 'isUntouchableAsset', 'scoreDealRecommendation', 'dealViability', 'sideBreakdown', 'dealWindowImpact', 'buildDeal', 'maybeBalanceFaab', 'addCandidate', 'generateDealsForPartner', 'computePartnerBoard', 'tcSeasonVerdictEvidence', 'computeManualVerdict', 'buildTradeVerdictContext'];
+const fnNames = ['getPlayerValue', 'formatReasonsForAssets', 'formatReadoutForDeal', 'playerAsset', 'assetsForRoster', 'finderSearchGroups','resolveFinderFocus', 'pickAsset', 'pickAssetsForOwner', 'clampNum', 'getDealHqTuning', 'dealActionableAcceptanceFloor', 'isUntouchableAsset', 'scoreDealRecommendation', 'dealViability', 'sideBreakdown', 'dealWindowImpact', 'buildDeal', 'maybeBalanceFaab', 'addCandidate', 'generateDealsForPartner', 'computePartnerBoard', 'tcSeasonVerdictEvidence', 'computeManualVerdict', 'buildTradeVerdictContext'];
 function install(ctx) {
   const {
     functions

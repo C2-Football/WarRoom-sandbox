@@ -486,3 +486,65 @@
 @media(max-width:359px) {
  .mc-trade-saved-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+/* Prices, interest and season gains represent different decisions. */
+.tc-trade-root .tc-live-impact { font:650 15px/1.35 var(--font-body); font-variant-numeric:tabular-nums; }
+.tc-trade-root :is(.tc-live-price,.tc-live-interest,.tc-live-terms) {
+    font:500 13px/1.4 var(--font-body); font-variant-numeric:tabular-nums; color:var(--cx-muted,var(--silver));
+}
+.tc-live-price,.tc-live-interest { border-left:1px solid var(--gx-edge); padding-left:10px; }
+.tc-live-interest { margin-inline-start:auto; }
+.tc-live-price strong,.tc-live-interest strong { font:650 15px/1.4 var(--font-body); }
+.tc-saved-lane { margin:0 0 6px; font:650 14px/1.3 var(--font-body); color:var(--cx-ink,var(--white)); }
+.tc-trade-root .tc-season-deal-summary { grid-template-columns:.85fr 1fr 1fr; gap:8px; }
+.tc-trade-root .tc-season-deal-summary>div { display:grid; grid-template-rows:1fr auto; }
+.tc-trade-root .tc-season-deal-summary>div>span { font-size:12px; }
+.tc-trade-root .tc-season-deal-summary strong { font-size:16px; overflow-wrap:anywhere; }
+.tc-trade-root .mc-trade-builder-summary { grid-template-columns:.85fr 1fr 1fr; align-items:stretch; gap:6px; }
+.mc-trade-builder-summary > :is(.mc-trade-summary-price,.mc-trade-summary-grade,.mc-trade-summary-acceptance) {
+    display:grid; grid-template-rows:1fr auto; gap:3px;
+}
+.tc-trade-root .mc-trade-builder-summary > div + div:not(.mc-trade-summary-season) { padding-left:6px; }
+.tc-trade-root .mc-trade-builder-summary > div:not(.mc-trade-summary-season) > span { font-size:12px; line-height:1.25; }
+.tc-trade-root .mc-trade-builder-summary > div:not(.mc-trade-summary-season) > strong { font-size:clamp(16px,5vw,21px); overflow-wrap:anywhere; }
+.tc-trade-root .tc-dhq-deal-card { container:offer / inline-size; }
+.tc-trade-root .tc-dhq-decision-strip { grid-template-columns:.8fr 1fr 1fr auto; align-items:center; gap:8px; }
+.tc-trade-root .tc-dhq-decision-strip .tc-dhq-detail-toggle { align-self:center; }
+.tc-trade-root .tc-dhq-decision-strip strong { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+@container offer (max-width:355px) {
+    .tc-trade-root .tc-dhq-decision-strip { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .tc-trade-root .tc-dhq-decision-strip .tc-dhq-detail-toggle { grid-column:1/-1; }
+    .tc-trade-root .tc-dhq-deal-top { flex-wrap:wrap; }
+}
+.tc-trade-root :is(.tc-ta-remove,.tc-rail-hide,.tc-dhq-detail-toggle,.tc-rail-dna-link,.tc-ta-owner-select,
+    .tc-ta-roster-filter,.tc-ta-roster-item,.tc-dna-select,.tc-section-hdr button) {
+    box-sizing:border-box; min-width:44px; min-height:44px;
+}
+.tc-trade-root :is(.tc-ta-remove,.tc-rail-hide) {
+    display:inline-grid; place-items:center; flex:0 0 44px; min-width:44px; min-height:44px;
+    margin:0; padding:0; color:var(--cx-ink,var(--white)); background:none; border:0; border-radius:8px;
+    font:500 21px/1 var(--font-body); cursor:pointer;
+}
+.tc-trade-root .tc-ta-player-row { min-width:0; padding:0 10px 0 0; }
+.tc-trade-root .tc-rail-card .tc-dhq-panel-head { min-height:44px; padding-block:0; }
+.tc-trade-root .tc-dhq-detail-toggle,.tc-trade-root .tc-dhq-actions button {
+    min-height:44px; min-width:44px; font:600 14px/1.3 var(--font-body); text-transform:none; letter-spacing:normal;
+}
+.tc-trade-root :is(.tc-ta-remove,.tc-rail-hide):hover { color:var(--bad); background:rgba(255,129,126,.09); }
+.tc-trade-root :is(.tc-rail-hide,.tc-ta-remove,.tc-dhq-detail-toggle,.tc-ta-roster-item,.tc-ta-owner-select,.tc-dhq-actions button):focus-visible {
+    outline:2px solid var(--cx-accent,var(--gold)); outline-offset:-2px;
+}
+#tc-finder-matches [role=option] { min-height:44px; font-size:14px; }
+#tc-finder-matches .tc-no-match { display:flex; align-items:center; padding:0 10px; }
+.tc-trade-root :is(#tc-finder-matches,.mc-trade-search-results) button:disabled { cursor:default; opacity:1; }
+.tc-trade-root .tc-price-missing { color:var(--warn); font:600 12px/1.35 var(--font-body); max-width:9em; white-space:normal; text-align:end; }
+@media (min-width:768px) {
+    .tc-trade-root .tc-dhq-deal-stage,.tc-trade-root .tc-rail-card { background:none; box-shadow:none; border:0; padding-inline:0; }
+    .tc-trade-root :is(.tc-dhq-deal-card,.tc-ta-side,.tc-ta-sticky-summary) { background:var(--cx-paper,#172438); border:1px solid var(--gx-edge); box-shadow:none; border-radius:14px; }
+    .tc-trade-root .tc-dhq-deal-card .tc-dhq-side { border:0; border-radius:0; background:none; padding:5px 0; }
+    .tc-trade-root .tc-dhq-deal-card .tc-dhq-side + .tc-dhq-side { border-left:1px solid var(--gx-edge); padding-left:10px; }
+    .tc-trade-root .tc-dhq-deal-top h3 { font:650 16px/1.3 var(--font-body); overflow-wrap:anywhere; }
+    .tc-trade-root .tc-dhq-deal-top .tc-dhq-actions { flex-wrap:wrap; }
+    .tc-trade-root .tc-ta-roster-item { font-size:14px; }
+    .tc-trade-root .tc-ta-roster-filter::placeholder { color:var(--cx-muted,var(--silver)); opacity:1; }
+}

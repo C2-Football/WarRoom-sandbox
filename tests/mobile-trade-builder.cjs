@@ -176,7 +176,9 @@ function assertBuilderOrder(rendered){
     rendered=ui.render({...baseVerdict,incomplete:true,warning:'Add assets to both sides.',totalB:0,
         seasonImpactController:readyController(()=>{throw Error('No simulation for incomplete terms');})});
     assert.match(copy(rendered),/Add assets to both sides/);
-    assert.equal(walk(rendered).filter(n=>n.props.className==='tc-partial-deal').length,1);
+    const partials=walk(rendered).filter(n=>n.props.className==='tc-partial-deal');
+    assert.equal(partials.length,1);
+    assert.equal(copy(partials[0]).trim(),'Add assets to both sides.');
     assert(!byClass(rendered,'mc-trade-impact'));
     assert(!/67\s*\/100|Save trade idea|Value grade/.test(copy(rendered)));
     ui.dispose();

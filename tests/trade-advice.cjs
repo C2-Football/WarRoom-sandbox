@@ -267,3 +267,24 @@ test('Trading and waiver permissions agree for boolean, numeric and text flags',
     Object.assign(settings,{disable_trades:1,trades_enabled:true,allow_waivers:true,disable_adds:'true'});
     assert.equal(access().trades,false);assert.equal(access().waivers,false);
 });
+
+test('Search shows an unavailable quote without treating the player as a priced trade asset',()=>{
+    for (const format of formats) {
+        const f=fixture({format}),{c}=f,pid='2_RB2';
+        const current=c.getPlayerValue;
+        const original=Number(current(pid).value);
+        assert(original>0);
+        f.players[pid].full_name='River Stone';
+        const results=()=>c.finderSearchGroups('river stone',()=> 'Second team').flatMap(group=>group.rows);
+        assert.equal(results().length,1);assert.equal(results()[0].value,original);
+        c.getPlayerValue=id=>id===pid ? {value:null} : current(id);
+        assert.equal(results().length,1);
+        assert.equal(results()[0].label,'River Stone');
+        assert.equal(results()[0].unavailable,'Price unavailable');
+        assert.equal(c.resolveFinderFocus({kind:'player',id:pid}).unavailable,'Price unavailable');
+        assert(!c.assetsForRoster(f.rosters[1]).some(p=>p.pid===pid));
+        assert.equal(c.finderSearchGroups('not on this roster',()=> 'Second team').length,0);
+        c.getPlayerValue=current;
+        assert.equal(c.resolveFinderFocus({kind:'player',id:pid}).unavailable,null);
+    }
+});

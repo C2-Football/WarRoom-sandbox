@@ -406,11 +406,11 @@
             {!trade && lens.ui.horizon === 'dynasty' && candidate.weekly?.delta < 0 && <p className="wr-lens-other-horizon is-loss">This week: {signed(candidate.weekly.delta)} lineup pts</p>}
             {!trade && lens.input.skin?.type !== 'chopped' && otherDelta < 0 && <p className="wr-lens-other-horizon is-loss">{lens.ui.horizon === 'season' ? 'This week' : 'Rest of season'}: {signed(otherDelta)} lineup pts</p>}
             {!futureView(lens) && (!finite(metric?.before) || !finite(metric?.after)) && <p className="wr-lens-note">{metric?.reason || 'Projection unavailable.'}</p>}
-            {trade && <div className="wr-lens-trade-facts" aria-label="Trade value and negotiation score">
+            {trade && <div className="wr-lens-trade-facts" aria-label="Trade value and partner interest">
                 <p><strong>Trade with {partner?.name || 'Unknown manager'}</strong></p>
                 <p>You send <strong>{finite(candidate.price?.give) ? candidate.price.give.toLocaleString() : 'Unavailable'} {candidate.price?.unit || 'value'}</strong> · You get <strong>{finite(candidate.price?.receive) ? candidate.price.receive.toLocaleString() : 'Unavailable'} {candidate.price?.unit || 'value'}</strong></p>
                 {finite(candidate.price?.give) && finite(candidate.price?.receive) && <p>Total exchanged: <strong>{(candidate.price.give + candidate.price.receive).toLocaleString()} {candidate.price.unit || 'value'}</strong></p>}
-                <p>Negotiation score <strong>{finite(candidate.acceptance?.likelihood) ? candidate.acceptance.likelihood + '/100' : 'Unavailable'}</strong>{finite(lens.result?.strategy?.acceptanceFloor) && <span> · Minimum {lens.result.strategy.acceptanceFloor}/100</span>}</p>
+                <p>Partner interest <strong>{finite(candidate.acceptance?.likelihood) ? candidate.acceptance.likelihood + '/100' : 'Unavailable'}</strong>{finite(lens.result?.strategy?.acceptanceFloor) && <span> · Minimum {lens.result.strategy.acceptanceFloor}/100</span>}</p>
             </div>}
             <div className="wr-lens-actions"><button type="button" className="wr-lens-primary" onClick={() => lens.openReview(candidate)} aria-expanded={lens.ui.review}>{trade ? 'Review trade' : 'Review claim'}</button><button type="button" onClick={lens.clear}>Close</button></div>
             {lens.ui.review && <section className="wr-lens-review" aria-label={trade ? 'Review trade package' : 'Review waiver claim plan'}>
