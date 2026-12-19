@@ -1358,7 +1358,22 @@
                     !inlineAssessment && assessment,
                     counterparty?.manager === 'ai' && h('section', { className: 'tl-trade-owner-panel', 'aria-label': 'Owner DNA' },
                         h('details', { className: 'tl-trade-gm', open: !inlineAssessment }, h('summary', null, `Scout ${counterparty.name}`), h(GmProfile, { team: counterparty }))))),
-            h('div', { className: 'tl-trade-records', hidden: deskView === 'builder' },
+            h('div', { className: 'tl-trade-records', hidden: deskView === 'builder',
+                onFocusCapture(event) {
+                    // The lineup warning can occupy half a landscape phone. Use
+                    // its actual bounds after the browser's native Tab scroll.
+                    const control=event.target;
+                    if (!control.matches?.('summary,button')) return;
+                    window.requestAnimationFrame(()=>{
+                        if (control!==document.activeElement || !control.matches(':focus-visible')) return;
+                        const bar=control.closest('.tl-root')?.querySelector('.tl-week-action-row');
+                        if (!bar?.getClientRects().length) return;
+                        const bottom=bar.getBoundingClientRect().top;
+                        const rect=control.getBoundingClientRect();
+                        if (bottom>rect.height && rect.bottom>bottom-6)
+                            window.scrollBy({top:rect.top+(rect.height-bottom)/2,behavior:'instant'});
+                    });
+                } },
                 h('div', { className: 'tl-card', hidden: deskView !== 'inbox' },
                     deskOpen && pending.some(trade => !(trade.deferredUntilWeek > league.currentWeek))
                         && h('p', { className:'tl-trade-stage' }, 'Responses open after waivers settle.'),
