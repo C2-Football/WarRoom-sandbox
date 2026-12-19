@@ -28,10 +28,10 @@
         })).sort((a, b) => String(a.roster_id).localeCompare(String(b.roster_id)));
         const pids = [...new Set(rosters.flatMap(roster => roster.players))].sort();
         const select = map => Object.fromEntries(pids.filter(pid => map?.[pid] !== undefined).map(pid => [pid, map[pid]]));
-        const playerFields = ['position', 'fantasy_positions', 'team', 'injury_status', 'status', 'active', 'bye_week', 'full_name', 'name'];
+        const playerFields = ['position', 'fantasy_positions', 'team', 'injury_status', 'status', 'active', 'bye_week', 'bye_season', 'age', 'full_name', 'name'];
         const players = Object.fromEntries(pids.map(pid => [pid, Object.fromEntries(playerFields.filter(field => playersData[pid]?.[field] !== undefined).map(field => [field, playersData[pid][field]]))]));
         const teams = [...new Set(pids.map(pid => String(playersData[pid]?.team || '').toUpperCase()).filter(Boolean))].sort();
-        const from = Number(currentWeek) || 1, last = Math.min(18, (Number(league.settings?.playoff_week_start) || 19) - 1);
+        const from = Number(currentWeek) || 1, last = 18;
         const context = {}, schedule = {}, opponents = new Set();
         for (let week = from; week <= last; week++) {
             const weekSchedule = {};
@@ -602,7 +602,8 @@
                         {sideSummary('You Send', deal, 'give')}
                         {sideSummary('You Get', deal, 'receive')}
                     </div>
-                    {deal.impact && <div className="tc-lineup-gain">
+                    {deal.participationNotice && <p className="tc-availability-notice">{deal.participationNotice}</p>}
+                        {deal.impact && <div className="tc-lineup-gain">
                         <span>{deal.impact.label}</span><span>You <b>{deal.impact.mine}</b></span><span>Partner <b>{deal.impact.theirs}</b></span>
                     </div>}
                     {seasonImpactController?.enabled && <TcSeasonImpact controller={seasonImpactController} deal={deal} detailed={expanded} />}
@@ -646,7 +647,7 @@
                             {deal.behaviorReadout && <div><b>Behavior:</b><span>{deal.behaviorReadout}</span></div>}
                         </div>
                         {whyLines.length > 0 && <div className="tc-dhq-evidence">{whyLines.slice(0, 4).map(line => <span key={line}>{line}</span>)}</div>}
-                        {deal.caution.length > 0 && <div className="tc-dhq-cautions">{deal.caution.slice(0, 3).map(c => <span key={c}>{c}</span>)}</div>}
+                        {deal.caution.some(c=>c!==deal.participationNotice) && <div className="tc-dhq-cautions">{deal.caution.filter(c=>c!==deal.participationNotice).slice(0, 3).map(c => <span key={c}>{c}</span>)}</div>}
                     </div>}
                 </div>;
     }
@@ -1486,6 +1487,7 @@
         }, [seasonalPrepared, seasonalScope, seasonalEnabled, seasonalActive, myRoster?.roster_id]);
         const offerDataKey = JSON.stringify([leagueId,currentLeague.season,sleeperUserId,currentScoringWeek,seasonalRefreshTick,seasonalProjectionTick,marketEpoch,
             window.App?.RosterTradeLens?.contextFor?.({league:currentLeague,roster:myRoster,rosters:currentLeague?.rosters})?.revision,
+            window.App?.RosterTradeLens?.deskKey?.(currentLeague,playersData),
             window.App?.LI?.builtAt,window.App?.LI?._projectedYear,window.App?.LI?.sourceLeagueId,window.App?.LI_LOADED]);
         activeTradeVerdictKeyRef.current = tcTradeVerdictKey({ leagueId, season: currentLeague.season, owners: tradeOwner,
             tradeIds, tradePickIds, tradeFaab, marketKey: resolvedLeagueSkin?.type === 'redraft' ? JSON.stringify([window.App?.CbsMarket?.identity?.(currentLeague, window.App?.WeeklyProj?.currentWeek?.()), window.App?.PlayerValue?.rosState?.()?.marketFetchedAt]) : null, seasonKey: offerDataKey+(seasonalEnabled ? seasonalScope + ':' + seasonImpactController.status : '') });
@@ -2020,7 +2022,8 @@
             const windowImpact = dealWindowImpact(givePlayers,receivePlayers);
             const formatReadout = formatReadoutForDeal(givePlayers, receivePlayers);
             const behaviorReadout = behaviorFit?.framing || behaviorProfile?.observedFacts?.[0]?.detail || '';
-            const caution=[];
+            const {conditionalParticipation,participationNotice}=decision;
+            const caution=participationNotice ? [participationNotice] : [];
             if (givePlayers.length>receivePlayers.length) caution.push('You lose active depth.');
             const signed=n=>(n>0?'+':'')+n.toLocaleString(undefined,{maximumFractionDigits:2});
             const impact=rosterBenefit ? {label:'ROS pts',mine:signed(rosterBenefit.delta),theirs:signed(rosterBenefit.partnerDelta)}
@@ -2047,7 +2050,8 @@
                     partnerOwnerId: partner.ownerId,
                     partnerRosterId: partner.rosterId,
                     givePlayers, receivePlayers, givePicks, receivePicks, giveFaab, receiveFaab,
-                    weekly,partnerWeekly,rosterBenefit,mutual,
+                    weekly,partnerWeekly,rosterBenefit,mutual,conditionalParticipation,
+                    tradeEvidence:offer.evidenceFor?.(partnerRoster),
                     valueLabel: resolvedLeagueSkin?.vocabulary?.valueShortLabel,
                     userGain,
                     likelihood,
@@ -2076,7 +2080,7 @@
                 partnerRosterId: partner.rosterId,
                 partnerName: partner.ownerName,
                 partnerTeam: partner.teamName,
-                weekly,partnerWeekly,mutual,rosterBenefit,whyPartner:whyAccept,
+                weekly,partnerWeekly,mutual,rosterBenefit,whyPartner:whyAccept,conditionalParticipation,participationNotice,
                 dnaKey,
                 posture,
                 givePlayers,
@@ -2274,7 +2278,7 @@
                     }
                 }
             }
-            if (!focused && mode!=='picks' && !candidates.some(d=>d.mutual && d.likelihood>=tuning.minAcceptance)) {
+            if (!focused && mode!=='picks' && !candidates.some(d=>!d.conditionalParticipation && d.mutual && d.likelihood>=tuning.minAcceptance)) {
                 const anchorIds=new Set(anchors.map(p=>String(p.pid)));
                 const filter={ [shop?'give':'receive']:anchorIds, overpay:tuning.maxOverpayPct };
                 for (const pair of exchange.pairs(theirRosterObj,ours,theirs,filter)) {
@@ -2287,7 +2291,8 @@
                 return {...deal,rank,recommendationScore:rank,viability:impact?'Projected lineup gain':dealViability(deal,tuning),
                     ...(impact ? {marketVersion:window.App?.PlayerValue?.rosState?.()?.marketBasis?.cbs?.version || 'none',
                         caution:[...deal.caution,...impact.warnings,...(impact.weeks.some(w=>w.pointsDelta<0) ? ['Some weeks lose projected points.']:[])]} : {})};
-            }).sort((a,b)=>Number(b.likelihood>=tuning.minAcceptance)-Number(a.likelihood>=tuning.minAcceptance)
+            }).sort((a,b)=>Number(!!a.conditionalParticipation)-Number(!!b.conditionalParticipation)
+                || Number(b.likelihood>=tuning.minAcceptance)-Number(a.likelihood>=tuning.minAcceptance)
                 || b.rank-a.rank || b.likelihood-a.likelihood || a._sig.localeCompare(b._sig)).slice(0,8);
             return opts.keepSig ? ranked : ranked.map(({ _sig, ...deal }) => deal);
         }
@@ -2895,7 +2900,7 @@
         const finderDealsCacheRef = useRef({ version: '', map: new Map() });
         function evalPartnerDeals(partner, mode, focusPid, focusPick) {
             const cache = finderDealsCacheRef.current;
-            const version = `${finderDataEpoch}|${finderTuningHash}|${seasonImpactController.key}|${seasonImpactController.status}`;
+            const version = `${offerDataKey}|${finderDataEpoch}|${finderTuningHash}|${seasonImpactController.key}|${seasonImpactController.status}`;
             if (cache.version !== version) {
                 cache.version = version; cache.map.clear();
                 cache.exchange=window.App?.RosterTradeLens?.createReview?.({
@@ -2917,7 +2922,7 @@
         const focusPlayerPid = focusR?.kind === 'player' ? focusR.id : null;
         // Resolved pick focus (carries .pickAsset) — only routed when the pick still
         // exists in the pool; a stale seed degrades to the plain mode branches.
-        const focusPickR = focusR?.kind === 'pick' && focusR.pickAsset ? focusR : null;
+        const focusPickR = focusR?.kind === 'pick' ? focusR : null;
         const effPartnerId = finderEffectivePartnerId(focusR);
         const effMode = deriveFinderMode(finderQuery, focusR);
         const selectedItem = effPartnerId == null ? partnerBoard[0] || null : partnerBoard.find(p => String(p.assessment.ownerId) === String(effPartnerId)) || null;
@@ -3016,7 +3021,8 @@
                 if (finderPool.key !== finderLoopKey) return [];
                 return finderPool.deals
                     .map(({ _sig, ...deal }) => deal)
-                    .sort((a, b) => Number(b.likelihood>=finderActionFloor)-Number(a.likelihood>=finderActionFloor)
+                    .sort((a, b) => Number(!!a.conditionalParticipation)-Number(!!b.conditionalParticipation)
+                        || Number(b.likelihood>=finderActionFloor)-Number(a.likelihood>=finderActionFloor)
                         || (b.rank + (seasonalEnabled ? 0 : (b.partnerScore || 0) * 0.2)) - (a.rank + (seasonalEnabled ? 0 : (a.partnerScore || 0) * 0.2))
                         || (FINDER_GRADE_RANK[b.grade] || 0) - (FINDER_GRADE_RANK[a.grade] || 0)
                         || b.likelihood - a.likelihood)
@@ -3024,14 +3030,16 @@
             }
             if (!selectedPartner) return [];
             return evalPartnerDeals(selectedPartner, effMode, focusPlayerPid, focusPickR).map(({ _sig, ...deal }) => deal);
-        }, [finderActive, finderPoolOn, finderPool, finderLoopKey, selectedPartner, effMode, focusPlayerPid, focusPickR?.id, finderDataEpoch, finderTuningHash, seasonImpactController.key, seasonImpactController.status]);
-        const finderActionable = finderDeals.filter(deal => deal.likelihood >= finderActionFloor && (!seasonalEnabled || deal.rosterBenefit?.delta > 0));
+        }, [finderActive, finderPoolOn, finderPool, finderLoopKey, selectedPartner, effMode, focusPlayerPid, focusPickR?.id, focusPickR?.pickAsset?.value, focusPickR?.ownerId, offerDataKey, finderDataEpoch, finderTuningHash, seasonImpactController.key, seasonImpactController.status]);
+        const finderActionable = finderDeals.filter(deal => !deal.conditionalParticipation && deal.likelihood >= finderActionFloor && (!seasonalEnabled || deal.rosterBenefit?.delta > 0));
         const finderMoonshotCount = Math.max(0, finderDeals.length - finderActionable.length);
         const finderVisibleDeals = showAllDeals ? finderDeals : finderActionable.slice(0, finderPoolOn ? 8 : 6);
         // Alex rec feed — once per finder-result change (pooled scans publish on
         // completion with partner:null), never as a render side effect.
         const finderPublishKey = finderActive && (!finderPoolOn || finderPool.done)
-            ? JSON.stringify([finderPoolOn ? null : (selectedPartner?.ownerName || null), finderActionable.map(d => d.id), finderMoonshotCount])
+            ? JSON.stringify([finderPoolOn ? null : (selectedPartner?.ownerName || null), typeof offerDataKey==='undefined' ? null : offerDataKey,
+                finderActionable.map(d => [d.id,d.partnerRosterId,d.partnerOwnerId,d.likelihood,d.weekly?.week,d.whyYou,d.whyAccept,d.totals,
+                    d.intelligence?.context?.terms]), finderMoonshotCount])
             : null;
         useEffect(() => {
             if (!finderPublishKey) return;
@@ -3922,14 +3930,15 @@
                     assessments,grudges,ownerIntel,useLiveProjections:true,projectionsByPid:seasonImpactController?.nextWeekForecast,
                     savedOwnerDna:typeof savedOwnerDna==='undefined'?null:savedOwnerDna,
                     ownerScoutingScope:typeof ownerScoutingScope==='undefined'?null:ownerScoutingScope,
-                    ...(!userSide ? {gm:{},playerTags:{}} : {}),
+                    personalRosterId:myAssessment?.rosterId ?? (typeof myRoster!=='undefined' ? myRoster?.roster_id : null) ?? '',
                 });
                 decision=review?.compare({partnerRoster:b.roster,givePlayers:a.players,receivePlayers:b.players,
                     givePicks:a.picks,receivePicks:b.picks,giveFaab:a.faab,receiveFaab:b.faab,giveValue:totalA,receiveValue:totalB});
                 if (!decision?.ok) warning=decision?.reason || 'Roster comparison unavailable.';
+                else if (decision.conditionalParticipation) warning=decision.participationNotice;
             }
             const incomplete=!!warning;
-            const interest=decision?.interest;
+            const interest=incomplete ? null : decision?.interest;
             const otherDnaKey=interest?.dna || 'NONE', otherDna=DNA_TYPES[otherDnaKey] || DNA_TYPES.NONE;
             const psychTaxes=interest?.credits || [], grudgeTax=interest?.grudge || {total:0,entries:[]};
             const netTaxTotal=psychTaxes.reduce((n,t)=>n+t.impact,0)+grudgeTax.total;
@@ -4035,19 +4044,25 @@
             };
         }
 
-        async function requestAlexVerdict(v, dealKey) {
+        async function requestAlexVerdict(v, dealKey, verified = () => true) {
+            if (activeTradeVerdictKeyRef.current !== dealKey || !verified()) {
+                setAlexVerdict(null);
+                return;
+            }
             const request = ++alexVerdictRequestRef.current;
             setAlexVerdict({ loading: true, dealKey });
             try {
                 const result = await window.OD.callAI({ type: 'trade_verdict', context: buildTradeVerdictContext(v) });
                 if (activeTradeVerdictKeyRef.current !== dealKey || alexVerdictRequestRef.current !== request) return;
-                setAlexVerdict({ text: result.analysis, dealKey });
+                if (!verified()) { setAlexVerdict(null); return; }
+                setAlexVerdict({ text: result.analysis, dealKey, verified });
                 const partnerName = (assessments.find(a => a.ownerId === v.otherOwnerId) || {}).ownerName;
                 if (typeof window.OD?.saveAIAnalysis === 'function') {
                     window.OD.saveAIAnalysis(leagueId, 'trade_verdict', partnerName ? `Trade Verdict vs ${partnerName}` : 'Trade Verdict', result.analysis).catch?.(() => {});
                 }
             } catch (e) {
                 if (activeTradeVerdictKeyRef.current !== dealKey || alexVerdictRequestRef.current !== request) return;
+                if (!verified()) { setAlexVerdict(null); return; }
                 setAlexVerdict({ error: e.message || 'Second opinion failed. Try again in a moment.', dealKey });
             }
         }
@@ -4068,7 +4083,31 @@
             // even when the selected player IDs happen to be unchanged.
             const dealKey = activeTradeVerdictKeyRef.current;
             const waitingForSeason = v.seasonImpactController?.enabled && v.seasonImpactController.status === 'loading';
-            const current = alexVerdict && alexVerdict.dealKey === dealKey ? alexVerdict : null;
+            // Re-read both rosters at tap time and when the response returns.
+            // A silent change must not be shown or written to analysis history.
+            const snapshot = () => {
+                const app=window.App, state=window.S, league=currentLeague;
+                const lens=app?.RosterTradeLens, rosters=league.rosters || [];
+                if (String(state?.currentLeagueId)!==String(leagueId) || !lens?.tradeInputs || !canAccess('trade-quick-check')) return null;
+                try {
+                    const sides=['A','B'].map(side=>{
+                        const team=rosters.find(r=>String(r.owner_id)===String(tradeOwner[side]));
+                        if (!team || lens.lockedRoster(team)) throw new Error('Team unavailable');
+                        return [lens.tradeInputs(league,team,v.weekly.week,resolvedLeagueSkin.type),
+                            tradeIds[side].map(id=>playerAsset(id)?.value),window.App.FaabPolicy?.read?.(league,team)?.remaining];
+                    });
+                    const gm=window.WR?.GmMode?.effects?.(leagueId);
+                    const revision=teams=>lens.contextFor({league,roster:myRoster,rosters:teams}).revision;
+                    return JSON.stringify([state.user?.user_id,state.myUserId,state.myRosterId,state.nflState?.season,app.WeeklyProj?.currentWeek?.(),
+                        revision(rosters),revision(state.rosters || rosters),gm?.mode,[...(gm?.untouchable || [])].sort(),
+                        lens.deskKey(league,playersData),sides]);
+                } catch (_) { return null; }
+            };
+            const evidence = snapshot();
+            if (!evidence) return null;
+            const verified = () => snapshot() === evidence;
+            const current = alexVerdict && alexVerdict.dealKey === dealKey
+                && (!alexVerdict.verified || alexVerdict.verified()) ? alexVerdict : null;
             const ClampedRead = window.WR?.ClampedRead; // guarded — shared primitive, script-order safe
             const verdictHtml = current?.text ? current.text
                 .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -4079,7 +4118,7 @@
             return (
                 <div style={{ marginTop: '10px' }}>
                     {!current && (
-                        <button type="button" disabled={waitingForSeason} onClick={() => requestAlexVerdict(v, dealKey)}
+                        <button type="button" disabled={waitingForSeason} onClick={() => requestAlexVerdict(v, dealKey, verified)}
                             style={{ width:'100%', background:'var(--acc-fill2, rgba(212,175,55,0.08))', border:'1px solid var(--acc-line1, rgba(212,175,55,0.25))', borderRadius:'var(--card-radius-sm, 8px)', color:'var(--gold)', cursor:'pointer', fontFamily:'var(--font-body)', fontSize:'0.8rem', fontWeight:700, letterSpacing:'0.05em', padding:'9px 12px', minHeight:'44px' }}>
                             {waitingForSeason ? 'Loading season evidence for Alex…' : '✨ Ask Alex for a second opinion'}
                         </button>
@@ -4088,7 +4127,7 @@
                     {current?.error && (
                         <div style={{ fontSize:'0.78rem', color:'var(--loss-red)', padding:'6px 2px' }}>
                             {current.error}{' '}
-                            <button type="button" onClick={() => requestAlexVerdict(v, dealKey)} style={{ background:'none', border:'none', color:'var(--gold)', cursor:'pointer', fontSize:'0.78rem', textDecoration:'underline', padding:0 }}>Retry</button>
+                            <button type="button" onClick={() => requestAlexVerdict(v, dealKey, verified)} style={{ background:'none', border:'none', color:'var(--gold)', cursor:'pointer', fontSize:'0.78rem', textDecoration:'underline', padding:0 }}>Retry</button>
                         </div>
                     )}
                     {current?.text && (
@@ -4669,6 +4708,7 @@
                             <b style={{ color: likeColor }}><span className="mc-trade-sr-only">Negotiation score </span>{deal.likelihood}/100</b>
                             <b style={{ color: deltaColor }}><span className="mc-trade-sr-only">Value change </span>{(deal.userGain >= 0 ? '+' : '') + Math.round(deal.userGain).toLocaleString()}<span className="mc-trade-sr-only"> DHQ</span></b>
                         </div>
+                        {deal.participationNotice && <p className="tc-availability-notice">{deal.participationNotice}</p>}
                         {deal.impact && <div className="tc-lineup-gain">
                             <span>{deal.impact.label}</span><span>You <b>{deal.impact.mine}</b></span><span>Partner <b>{deal.impact.theirs}</b></span>
                         </div>}

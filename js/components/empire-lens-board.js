@@ -15,6 +15,8 @@ function EmpireLensLeagueMark({ league }) {
 
 function EmpireLensPlayer({ player, open, onToggle, onOpenLeague, mode, tab }) {
     const { pid, name, position, team, leagues, bestDelta } = player;
+    const best = mode === 'trades' && leagues.flatMap(item => item.candidates).find(c => c.weekly?.delta === bestDelta);
+    const gainNote = best?.conditionalParticipation ? 'If active' : best?.incoming?.length > 1 ? 'Package' : leagues.length > 1 ? 'Best league' : '';
     const posColor = window.App.positionColor?.(position);
     const detailId = 'empire-lens-player-' + encodeURIComponent(pid);
     return <li className="wr-roster-mobile-player empire-lens-player" data-wr-lens-state={open ? 'active' : undefined}>
@@ -28,7 +30,7 @@ function EmpireLensPlayer({ player, open, onToggle, onOpenLeague, mode, tab }) {
                 <small>{leagues.length} {leagues.length === 1 ? 'league' : 'leagues'}</small>
             </span>
             <span className="wr-roster-mobile-player-value empire-lens-row-gain" data-positive={bestDelta > 0}>
-                {Number.isFinite(bestDelta) ? <><strong>{empireLensGain.format(bestDelta)} pts</strong>{leagues.length > 1 && <small>Best league</small>}</> : <strong>—</strong>}
+                {Number.isFinite(bestDelta) ? <><strong>{empireLensGain.format(bestDelta)} pts</strong>{gainNote && <small>{gainNote}</small>}</> : <strong>—</strong>}
             </span>
             <span className="wr-roster-mobile-player-chevron" aria-hidden="true">{open ? '⌄' : '›'}</span>
         </button>
@@ -41,16 +43,17 @@ function EmpireLensPlayer({ player, open, onToggle, onOpenLeague, mode, tab }) {
                 </button>
                 {candidates.map(candidate => {
                     const incoming = candidate.incoming?.find(asset => String(asset.pid ?? asset.id) === pid);
+                    const withPlayer = (candidate.incoming || []).filter(asset=>String(asset.pid ?? asset.id)!==pid).map(empireLensName).join(' + ');
                     const outgoing = (candidate.outgoing || []).map(empireLensName).join(' + ');
                     const move = mode === 'lineup' ? [candidate.slotName, outgoing ? 'Replace ' + outgoing : 'Fill open slot'].filter(Boolean).join(' · ')
                         : mode === 'waivers' ? (outgoing ? 'Drop ' + outgoing : 'Open roster spot')
-                            : [outgoing ? 'Send ' + outgoing : null, candidate.partner?.name || candidate.partner?.ownerName].filter(Boolean).join(' · ');
+                            : [withPlayer ? 'With ' + withPlayer : null, outgoing ? 'Send ' + outgoing : null, candidate.partner?.name || candidate.partner?.ownerName].filter(Boolean).join(' · ');
                     const delta = candidate.weekly?.delta;
                     return <div className="empire-lens-scenario" key={candidate.id}>
                         <span>{move || (mode === 'trades' ? 'Trade proposal' : 'Lineup upgrade')}
                             {Number.isFinite(incoming?.projection) && <small>{incoming.comparisonBasis === 'average' ? 'Avg' : 'Proj'} {empireLensPoints.format(incoming.projection)}</small>}
                         </span>
-                        {Number.isFinite(delta) && <span><b data-positive={delta > 0}>{empireLensGain.format(delta)} pts</b>{candidate.weekly?.partial && <small>Compared slots</small>}</span>}
+                        {Number.isFinite(delta) && <span><b data-positive={delta > 0}>{empireLensGain.format(delta)} pts</b>{candidate.conditionalParticipation ? <small>If active</small> : candidate.weekly?.partial && <small>Compared slots</small>}</span>}
                     </div>;
                 })}
             </section>)}

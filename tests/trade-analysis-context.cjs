@@ -67,5 +67,14 @@ for (const override of [{ leagueId: 'two' }, { season: '2027' }, { owners: { A: 
   const staleFailure = context.requestAlexVerdict(verdict, 'new');
   context.activeTradeVerdictKeyRef.current = 'refreshed'; pending[3].reject(Error('Old failure')); await staleFailure;
   assert(!updates.some(update => update.error), 'A stale failure cannot replace refreshed evidence');
+  await context.requestAlexVerdict(verdict,'refreshed',()=>false);
+  assert.equal(pending.length,4,'A silent injury before a click must prevent a new request');
+  let current=true;
+  const silent=context.requestAlexVerdict(verdict,'refreshed',()=>current);
+  current=false;
+  pending[4].resolve({analysis:'Obsolete player evidence'});
+  await silent;
+  assert.equal(saved.length,1,'Silent change mid-answer must not be archived');
+  assert.equal(updates.at(-1),null);
   console.log('PASS unified trade-analysis context: shared season evidence, unavailable/zero values, changed starters and opponent, refreshed keys, and stale request/save isolation');
 })().catch(error => { console.error(error); process.exitCode = 1; });

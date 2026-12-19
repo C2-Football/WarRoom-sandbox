@@ -11,6 +11,7 @@
     const num = x => x == null || typeof x === 'string' && !x.trim() || typeof x === 'boolean' || !Number.isFinite(Number(x)) ? null : Number(x);
     const round = x => Number.isFinite(x) ? Math.round(x * 10) / 10 : null;
     const ids = r => (Array.isArray(r?.players) ? r.players : []).map(str);
+    const lockedRoster = r => [r?.locked, r?.settings?.locked].some(value=>value===true || value===1 || value==='1' || str(value).toLowerCase()==='true');
     const active = r => { const excluded = new Set([...(r?.reserve || []), ...(r?.ir || []), ...(r?.taxi || [])].map(str)); return ids(r).filter(id => !excluded.has(id)); };
     const set = x => new Set(x && typeof x !== 'string' && typeof x[Symbol.iterator] === 'function' ? Array.from(x, str) : []);
     const unavailable = reason => ({ status: 'unavailable', reason, before: null, after: null, delta: null });
@@ -26,7 +27,7 @@
     function contextFor(opts) {
         const league = opts.league || {}, rosters = opts.rosters || league.rosters || [];
         const revision = hash(JSON.stringify([league.scoring_settings,league.roster_positions,league.settings,league.locked_players,
-            league.protected_players,league.status,rosters.map(r => [str(r.roster_id), str(r.owner_id), ids(r).sort(),
+            league.protected_players,league.status,rosters.map(r => [str(r.roster_id), str(r.owner_id), ids(r).sort(), lockedRoster(r), r.settings?.waiver_budget, r.settings?.waiver_budget_used,
             (r.reserve || []).map(str).sort(), (r.ir || []).map(str).sort(), (r.taxi || []).map(str).sort(), (r.keepers || []).map(str).sort(),
             (r.locked_players || []).map(str).sort(), (r.protected_players || []).map(str).sort()]).sort((a, b) => a[0].localeCompare(b[0]))]));
         return { accountKey: str(opts.accountKey || opts.userId), platform: str(opts.platform || league._platform ||
@@ -51,7 +52,7 @@
             maxOverpayPct: num(fx.maxOverpayPct) ?? (mode === 'win_now' ? 0.20 : mode === 'rebuild' ? 0.07 : 0.12) };
     }
     function protectedFor(roster, opts, strategy) {
-        const own = str(roster.roster_id) === str(opts.roster?.roster_id);
+        const own = str(roster.roster_id) === str(opts.personalRosterId ?? opts.roster?.roster_id);
         const protectedIds = set([...(opts.league?.locked_players || []), ...(opts.league?.protected_players || []), ...(roster.keepers || []), ...(roster.locked_players || []), ...(roster.protected_players || []),
             ...(roster.reserve || []), ...(roster.ir || []), ...(roster.taxi || []), ...(opts.protectedByRosterId?.[str(roster.roster_id)] || []),
             ...(own ? [...(strategy?.untouchable || []), ...(opts.protectedPids || [])] : [])]);
@@ -61,11 +62,12 @@
     }
     function restriction(opts, skin, currentWeek) {
         const league = opts.league || {}, settings = league.settings || {}, provider = opts.provider || App.Platforms?.getForLeague?.(league), caps = provider?.capabilities || {};
+        if (lockedRoster(opts.roster)) return ['disabled', 'This roster is locked.'];
         if (skin.features?.showTrades === false || skin.showTrades === false || skin.type === 'chopped' || Number(settings.disable_trades || 0) === 1
             || settings.trades_enabled === false || settings.trades_enabled === 0 || settings.tradesEnabled === false || settings.allow_trades === false
             || caps.hasTrades === false || caps.supportsTrades === false || caps.canTrade === false || opts.canTrade === false) return ['disabled', 'Trading is disabled for this league.'];
         if (num(settings.trade_deadline) > 0 && currentWeek != null && currentWeek > Number(settings.trade_deadline)) return ['disabled', 'The league trade deadline has passed.'];
-        if (['complete', 'pre_draft', 'drafting'].includes(skin.phase || skin.state?.phase)) return ['disabled', 'Trade comparisons resume when this league is in season.'];
+        if ([league.status, skin.phase, skin.state?.phase].some(p=>['complete', 'pre_draft', 'drafting'].includes(p))) return ['disabled', 'Trade comparisons resume when this league is in season.'];
         if (!opts.manual && typeof root.wrIsPro === 'function' && !root.wrIsPro()) return ['disabled', 'Roster trade recommendations are included with Pro.'];
         const user = str(opts.userId), roster = opts.roster || {};
         if (user && roster.owner_id != null && user !== str(roster.owner_id) && !(roster.co_owners || []).map(str).includes(user)
@@ -169,6 +171,16 @@
             return 'Current league, season and a full future scoring week are required.';
         if (league.status === 'complete' || root.S?.nflState?.season && str(root.S.nflState.season)!==season)
             return 'Trade forecasts are unavailable for this season.';
+        if (league._portfolioStale) return 'Refresh this league before comparing offers.';
+        const scope=opts.valueScope;
+        if (scope && (str(scope.leagueId)!==id || str(scope.season)!==season || scope.projectedYear || scope._projectedYear
+            || scope.stale || scope.week!=null && num(scope.week)!==currentWeek)) return 'Check league, season and week for these values.';
+        const snapshots=[league.rosters, ...(str(root.S?.currentLeagueId)===id ? [root.S?.rosters] : [])];
+        for (const teams of snapshots) {
+            if (!Array.isArray(teams) || teams===rosters) continue;
+            if (contextFor({...opts,rosters:teams}).revision!==contextFor({...opts,rosters}).revision)
+                return 'Roster snapshots disagree. Refresh the league.';
+        }
         if (league.total_rosters != null && num(league.total_rosters)!==rosters.length) return 'Some league rosters are still loading.';
         if (!league.scoring_settings || !Object.keys(league.scoring_settings).length || Object.values(league.scoring_settings).some(v=>num(v)==null))
             return 'Complete scoring settings are required.';
@@ -206,11 +218,51 @@
             if (!opts.projectionsByPid && opts.useLiveProjections) {
                 try { raw=App.WeeklyProj?.projectPlayer?.(pid,ctx); } catch (_) { raw=null; }
             }
-            if (raw && (raw.week != null && num(raw.week)!==week || raw.season && str(raw.season)!==str(league.season)
-                || raw.scoringSupport?.supported === false)) continue;
+            const p=players[pid];
+            if (raw && (raw.leagueId!=null && str(raw.leagueId)!==str(ctx.leagueId) || raw.stale || raw.expired
+                || raw.week != null && num(raw.week)!==week || raw.season && str(raw.season)!==str(league.season)
+                || raw.scoringSupport?.supported === false
+                || raw.available && !raw.conditionalParticipation && (p?.active===false || ['INACTIVE','RETIRED'].includes(str(p?.status).toUpperCase())
+                    || OUT.has(str(p?.injury_status).toUpperCase()) && !raw.verifiedAvailability))) continue;
             pool[pid]=App.RosterForecastScenario?.adapt?.(raw) || raw;
         }
         return pool;
+    }
+    // The desk may outlive a player update. Record the *inputs* used for both
+    // lineups, including bench replacements. This stays in memory only. The
+    // check never requests a feed, persists the roster or touches the cache.
+    function tradeInputs(league, roster, week, type) {
+        const s=root.S || {}, wp=App.WeeklyProj, players=s.players || {};
+        const end=type==='redraft' ? Math.max(week,wp?.decisionHorizon?.(league)?.endWeek || 17) : week;
+        const ctx={playersData:players,statsData:s.statsData || {},priorData:s.priorData || {},
+            projectionsData:s.projectionsData || {},scoring:league.scoring_settings || {},week,season:league.season,
+            leagueId:league.league_id || league.id};
+        const lines=active(roster).sort().map(pid=>{
+            const p=players[pid] || {};
+            const inputs=[];
+            for (let w=week;w<=Math.min(18,end);w++) inputs.push(wp?.comparisonInputs?.(pid,p,w,league.season));
+            // Pass an explicit provider map. The normal projection path can
+            // initiate a fetch when a provider projection has expired.
+            const raw=wp?.projectPlayer?.(pid,{...ctx,providerProjections:{[pid]:inputs[0]?.[0]}});
+            return [pid,p.position,p.fantasy_positions,p.age,p.team,p.injury_status,p.status,p.active,p.bye_week,p.bye_season,
+                p.full_name,p.first_name,p.last_name,ctx.statsData[pid],ctx.priorData[pid],ctx.projectionsData[pid],inputs,
+                raw?.available,raw?.availabilityUnknown,raw?.injuryStatus,raw?.points?.median,raw?.conditionalPoints?.median,
+                raw?.scoringSupport?.supported,raw?.statLine?.median,raw?.week,raw?.season];
+        });
+        return JSON.stringify([str(roster.roster_id),str(roster.owner_id),week,type,lines],(_key,value)=>
+            value && typeof value==='object' && !Array.isArray(value)
+                ? Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])) : value);
+    }
+    // A compact render key makes silent feed mutations visible to the Finder
+    // even when the provider has retained its existing player map.
+    function deskKey(league, players) {
+        const snapshot=(league.rosters || []).map(r=>active(r).sort().map(pid=>{
+            const p=players?.[pid] || {};
+            return [pid,p.team,p.active,p.status,p.position,p.fantasy_positions,p.age,p.injury_status,p.bye_week,p.bye_season,
+                root._playerTags?.[pid], App.LI?.playerScores?.[pid]];
+        }));
+        return hash(JSON.stringify([snapshot,league._portfolioStale,league._draftInventoryState,league._draftInventory,
+            root.S?.tradedPicks,root.S?._mflFuturePicks]));
     }
     function atRisk(players, league, roster, removed, added) {
         const before=active(roster), after=before.filter(pid=>!removed.includes(pid)).concat(added);
@@ -293,7 +345,15 @@
         if (restrictionReason) return {reason:restrictionReason,compare:()=>reject(restrictionReason)};
         const projections=options.forecasts || forecast(opts,week);
         const includeScouting=typeof root.wrIsPro!=='function' || root.wrIsPro();
-        const books=new Map();
+        const books=new Map(), evidenceByRoster=new Map();
+        function evidenceFor(partner) {
+            const record=r=>{
+                if (!evidenceByRoster.has(r)) evidenceByRoster.set(r,tradeInputs(league,r,week,type));
+                return evidenceByRoster.get(r);
+            };
+            try { return {week,mine:record(roster),partner:record(partner)}; }
+            catch (_) { return null; }
+        }
         function book(r) {
             if (books.has(r)) return books.get(r);
             const owner=assessmentFor(r,opts);
@@ -314,7 +374,7 @@
         // First prove each pair can help even with no release. A replacement
         // cannot beat that bound on a full lineup, including FLEX and IDP.
         function pairs(partner, ourAssets, theirAssets, filter={}) {
-            if (!App.StartSit.swapTotals || !partner || !rosters.includes(partner)) return [];
+            if (!App.StartSit.swapTotals || !partner || lockedRoster(partner) || !rosters.includes(partner)) return [];
             const other=book(partner);
             if (![mine,other].every(b=>b.before.status==='ready')) return [];
             for (const b of [mine,other]) {
@@ -363,8 +423,16 @@
             const partner=input.partnerRoster;
             if (!partner?.owner_id || !rosters.includes(partner) || str(partner.roster_id)===str(roster.roster_id)
                 || str(partner.owner_id)===str(roster.owner_id)) return reject('Choose two different teams.');
+            if (lockedRoster(partner) || lockedRoster(roster)) return reject('This roster is locked.');
             const theirs=book(partner);
             const {givePlayers=[],receivePlayers=[],givePicks=[],receivePicks=[],giveFaab=0,receiveFaab=0}=input;
+            const policy=App.FaabPolicy;
+            for (const [r,cash] of [[roster,giveFaab],[partner,receiveFaab]]) {
+                if (cash===0) continue;
+                const balance=policy?.read?.(league,r);
+                if (giveFaab && receiveFaab || !balance || balance.disabled || policy.amount(cash)==null ||
+                    balance.remaining==null || cash>balance.remaining) return reject('Check FAAB balances.');
+            }
             const give=num(input.giveValue), receive=num(input.receiveValue);
             if (!(give>0 && receive>0)) return reject('Add priced assets to both sides.');
             const send=givePlayers.map(a=>str(a.pid)), get=receivePlayers.map(a=>str(a.pid));
@@ -406,13 +474,23 @@
             const verified=type==='redraft' && input.season?.delta>0 && input.season?.partnerDelta>=0 && input.season?.partnerDelta!=null;
             const recommended=includeScouting && close && !(weekly.delta<0 && partnerWeekly.delta<0) &&
                 (verified || (ownGoal && (partnerGoal || basis!=='projected')));
-            const measured={weekly,partnerWeekly,interest,ageDifference,agesA,agesB,direction,partnerName:theirs.name,scouting:theirs.scouting,
+            // Terms, starters and their replacements may be priced only if
+            // active. A questionable reserve outside both plans has no effect.
+            const contingent=new Set(ids.filter(id=>projections[id]?.conditionalParticipation || projections[id]?.availabilityUnknown));
+            for (const impact of [weekly, partnerWeekly]) {
+                for (const row of [...impact.beforeStarters,...impact.afterStarters]) {
+                    const p=projections[row.pid];
+                    if (p?.conditionalParticipation || p?.availabilityUnknown) contingent.add(str(row.pid));
+                }
+            }
+            const participationNotice=contingent.size ? 'Availability unconfirmed: '+[...contingent].map(id=>name(players[id])).join(', ')+'.' : null;
+            const measured={conditionalParticipation:!!participationNotice,participationNotice,weekly,partnerWeekly,interest,ageDifference,agesA,agesB,direction,partnerName:theirs.name,scouting:theirs.scouting,
                 myFuture,theirFuture,mutual:oursNow && theirsNow,close,partnerGoal,ownGoal};
             return {...measured,ok:true,recommended,reason:recommended ? null : !close ? 'Outside the allowed price range.'
                 : !ownGoal ? 'No verified gain for your strategy.' : 'No verified return for the other team.',
                 whyYou:lineupReason(weekly,players,basis),whyPartner:lineupReason(partnerWeekly,players,basis)};
         }
-        return {compare,pairs,book,projections,strategy,before:mine.before};
+        return {compare,pairs,book,evidenceFor,projections,strategy,before:mine.before};
     }
     function rank(candidates, opts) {
         const mode = opts?.mode || 'compete';
@@ -468,7 +546,7 @@
         if (!owned.length) return { ...no('unavailable', 'No tradable, priced players are available outside your protected core.'), before };
         const suggestions = [];
         let pricedTargets = 0;
-        rosters.filter(r => str(r.roster_id) !== context.myRosterId && r.owner_id != null).forEach(partnerRoster => {
+        rosters.filter(r => str(r.roster_id) !== context.myRosterId && r.owner_id != null && !lockedRoster(r)).forEach(partnerRoster => {
             const protectedIds = protectedFor(partnerRoster, opts, strategy);
             const targets = active(partnerRoster).map(asset).filter(a => a.value > 0 && !protectedIds.has(a.pid))
                 .sort((a, b) => Number(strategy.targetPositions.has(b.pos)) - Number(strategy.targetPositions.has(a.pos)) || b.value - a.value);
@@ -496,7 +574,7 @@
                 const reason = basis === 'average' ? 'Compares legal lineups using current-season average points. Historical production is not a forecast.'
                     : basis === 'idp-average' ? 'Uses current-season averages for IDPs and weekly projections for other players.' : timelineFit.matched ? timelineFit.reason : strategy.mode === 'rebuild' ? 'A younger asset fits your rebuild; the current lineup cost is shown explicitly.'
                     : type === 'redraft' ? 'Improves your next full-week lineup under this league’s scoring.' : 'Adds immediate starting-lineup help while showing the dynasty value you give up.';
-                const caution = [];
+                const caution = decision.participationNotice ? [decision.participationNotice] : [];
                 if (weekly.delta < 0) caution.push(basis === 'projected' ? 'You give up projected production now.' : 'This comparison lowers your lineup benchmark.');
                 if (outgoing.length > incoming.length) caution.push('Consolidating two players reduces your depth.');
                 if (give > receive) caution.push('You send more ' + (type === 'redraft' ? 'season value' : type==='keeper' ? 'keeper value' : 'DHQ value') + ' than you receive.');
@@ -508,7 +586,7 @@
                 if (acceptance && acceptance.likelihood < strategy.acceptanceFloor) return;
                 if (!acceptance && strategy.source === 'saved' && (num(opts.gm?.acceptanceFloor) != null || num(opts.gm?.strategy?.acceptanceFloor) != null)) return;
                 const id = [context.myRosterId, str(partnerRoster.roster_id), giveIds.slice().sort().join(','), receiveIds.slice().sort().join(',')].join(':');
-                const c = { id, kind: 'trade', mutual:decision.mutual,whyYou:decision.whyYou,whyPartner:decision.whyPartner, anchorPlayerId: outgoing[0].pid, incoming, outgoing, partner: { rosterId: partnerRoster.roster_id, ownerId: partnerRoster.owner_id,
+                const c = { id, kind: 'trade', conditionalParticipation:decision.conditionalParticipation, mutual:decision.mutual,whyYou:decision.whyYou,whyPartner:decision.whyPartner, anchorPlayerId: outgoing[0].pid, incoming, outgoing, partner: { rosterId: partnerRoster.roster_id, ownerId: partnerRoster.owner_id,
                     name: partnerName, direction, scouting: scouting || null }, basis, basisLabel, averageWindow: windowOf(opts), weekly, partnerWeekly,
                 season: unavailable(basis !== 'projected' ? 'Current-season averages are historical benchmarks, not rest-of-season forecasts. Choose Projected for a season comparison.' : type === 'redraft' ? 'Remaining-season evidence has not been loaded.' : 'Multi-year outcomes are not simulated.'),
                 price: { give, receive, delta: receive - give, unit: type === 'redraft' ? 'season value' : type==='keeper' ? 'keeper value' : 'DHQ' }, futureFit: { ageDifference, outgoingAverageAge: avgAge, incomingAge: decision.agesB,
@@ -554,11 +632,7 @@
         // The selected preserved package opts into loadSeason explicitly.
         const evaluated=build(args);
         const participationNotice=App.RosterForecastScenario?.notice(args.projectionsByPid,players,args.roster);
-        const answer = { ...evaluated, participationNotice, candidates:evaluated.candidates.map(c => {
-            const partner=rosters.find(r => str(r.roster_id) === str(c.partner.rosterId));
-            const partnerNotice=App.RosterForecastScenario?.notice(args.projectionsByPid,players,partner);
-            return {...c,conditionalParticipation:!!(participationNotice || partnerNotice),cautions:[...(c.cautions || []),...new Set([participationNotice,partnerNotice].filter(Boolean))]};
-        }) };
+        const answer = { ...evaluated, participationNotice };
         if (typeof inspectInputs === 'function') inspectInputs(args);
         return answer;
     }
@@ -589,7 +663,7 @@
         let seasonContext = opts.seasonContext;
         try {
             if (!seasonContext) seasonContext = await App.TradeSeasonImpact.prepare({ league: { ...league, rosters }, playersData: players, statsData: opts.statsData || {},
-                priorData: opts.priorData || opts.priorStatsData || {}, projectionsData: opts.projectionsData || {}, fromWeek: result.week });
+                priorData: opts.priorData || opts.priorStatsData || {}, projectionsData: opts.projectionsData || {}, horizon: 'season', fromWeek: result.week });
             const changed = valid();
             if (changed) return no(changed);
             if (seasonContext?.status !== 'ready') return no(seasonContext?.reason || 'Remaining-season evidence is unavailable.');
@@ -615,6 +689,7 @@
         if (invalid) return bad(invalid);
         const mine = rosters.find(r => str(r.roster_id) === current.myRosterId), other = rosters.find(r => str(r.roster_id) === str(target.partnerRosterId));
         if (!mine || !other || mine === other || !other.owner_id) return bad('This trade partner is no longer available.');
+        if (lockedRoster(mine) || lockedRoster(other)) return bad('This roster is locked.');
         const give = target.givePlayerIds, receive = target.receivePlayerIds;
         if (!Array.isArray(give) || !Array.isArray(receive) || !give.length || !receive.length || new Set([...give, ...receive].map(str)).size !== give.length + receive.length) return bad('The package contains missing or duplicate players.');
         if (give.some(pid => !ids(mine).includes(str(pid))) || receive.some(pid => !ids(other).includes(str(pid)))) return bad('A proposed player is no longer owned by these teams.');
@@ -640,7 +715,7 @@
         }
         return { ok: true, myOwnerId: mine.owner_id, partnerOwnerId: other.owner_id, givePlayerIds: give.map(str), receivePlayerIds: receive.map(str) };
     }
-    const api = { VERSION, load, loadSeason, build, rank, contextFor, scopeFor, validateBuilderContext, createReview, protectedFor,
+    const api = { VERSION, lockedRoster, tradeInputs, deskKey, load, loadSeason, build, rank, contextFor, scopeFor, validateBuilderContext, createReview, protectedFor,
         toBuilderContext: candidate => candidate?.builderContext ? JSON.parse(JSON.stringify(candidate.builderContext)) : null };
     App.RosterTradeLens = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

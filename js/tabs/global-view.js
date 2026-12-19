@@ -62,9 +62,11 @@ function setEmpireLeagueOn(leagueId, on) {
 function canOpenEmpireTradeDesk(province) {
     if (!province || province.preDraftEmpty || province.isChopped || province.canTrade === false) return false;
     const league = province.league || {};
-    const type = String(league.type || league.league_type || '').toLowerCase();
-    return Number(league.settings?.type) !== 3 && type !== 'chopped'
-        && Number(league.settings?.disable_trades || 0) !== 1;
+    const normalizedType = empireLeagueFormat(league);
+    const rules = league.settings || {};
+    if (normalizedType === 'chopped' || Number(rules.type) === 3 || Number(rules.disable_trades) === 1) return false;
+    return !league._portfolioStale && !['complete','pre_draft','drafting'].includes(league.status)
+        && ![false,0,'0'].includes(rules.trades_enabled) && rules.tradesEnabled !== false && rules.allow_trades !== false;
 }
 
 // Tier → color. Module-level and shared: this used to be nested inside
@@ -1390,7 +1392,7 @@ function buildEmpireRolodex(leagues, myUserId, calcPosture) {
         const leagueName = league.name || 'League';
         const leagueId = league.id || league.league_id || '';
         const normalizedType = empireLeagueFormat(league);
-        const canTrade = normalizedType !== 'chopped' && Number(league?.settings?.disable_trades || 0) !== 1;
+        const canTrade = canOpenEmpireTradeDesk({league});
         assessments.forEach(a => {
             if (sameId(a.ownerId, myUserId)) return;
             const dnaKey = dnaMap[a.ownerId] || null;
@@ -1422,6 +1424,7 @@ function buildEmpireMoves(input = {}) {
     const { leagues=[], model={}, myUserId }=input;
     const app=typeof window==='undefined' ? {} : window.App || {};
     const week=Number(input.week || app.WeeklyProj?.currentWeek?.() || (typeof window!=='undefined' && window.S?.nflState?.week));
+    const locked = app.RosterTradeLens?.lockedRoster || (r=>[r.locked,r.settings?.locked].some(v=>v===true || Number(v)===1));
     const exposureCut=Math.max(2,Math.ceil((model.provinces?.length || leagues.length)*.6));
     const moves=[];
     for (const league of leagues) {
@@ -1434,7 +1437,7 @@ function buildEmpireMoves(input = {}) {
             || !['dynasty','redraft','keeper'].includes(format) || !canOpenEmpireTradeDesk({...province,league})
             || rules.trades_enabled===false || Number(rules.disable_trades)===1
             || Number(rules.trade_deadline)>0 && week>Number(rules.trade_deadline)
-            || roster.locked || roster.settings?.locked || league.total_rosters!=null && Number(league.total_rosters)!==league.rosters.length) continue;
+            || locked(roster) || league.total_rosters!=null && Number(league.total_rosters)!==league.rosters.length) continue;
         const gm=typeof window!=='undefined' && window.WR?.GmMode?.effects?.(leagueId);
         const excludes=r=>new Set([...(r.reserve || []),...(r.ir || []),...(r.taxi || []),...(r.keepers || []),
             ...(r.locked_players || []),...(r.protected_players || []),...(league.protected_players || []),...(league.locked_players || [])].map(String));
@@ -1449,7 +1452,7 @@ function buildEmpireMoves(input = {}) {
             && (asset.exposureCount>=exposureCut || format==='dynasty' && asset.agePhase==='post'));
         for (const asset of assets.sort((a,b)=>b.exposureCount-a.exposureCount || b.value-a.value).slice(0,2)) {
             const rivals=assessments.filter(a=>needs(a,asset.pos) && a.ownerId && String(a.ownerId)!==String(roster.owner_id)
-                && league.rosters.some(r=>String(r.owner_id)===String(a.ownerId) && !r.locked && !r.settings?.locked));
+                && league.rosters.some(r=>String(r.owner_id)===String(a.ownerId) && !locked(r)));
             const rival=rivals.length===1 ? rivals[0] : null;
             const need=rival?.ownerName ? rival.ownerName+' needs '+asset.pos : rivals.length ? rivals.length+' teams need '+asset.pos : null;
             const flags=[asset.exposureCount>=exposureCut ? 'Held in '+asset.exposureCount+' leagues' : null,
@@ -1467,7 +1470,7 @@ function buildEmpireMoves(input = {}) {
         const need=mine.needs[0]?.pos || mine.needs[0];
         const targets=[];
         for (const other of league.rosters) {
-            if (!other.owner_id || other===roster || other.locked || other.settings?.locked) continue;
+            if (!other.owner_id || other===roster || locked(other)) continue;
             const team=assessments.find(a=>String(a.ownerId)===String(other.owner_id));
             if (!team?.strengths?.some(s=>(s?.pos || s)===need)) continue;
             const removed=excludes(other);

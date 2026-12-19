@@ -16,9 +16,9 @@ const text = node => Array.isArray(node) ? node.map(text).join('') : node?.child
     : typeof node === 'string' || typeof node === 'number' ? String(node) : '';
 const cls = name => node => (node.props.className || '').split(' ').includes(name);
 
-function fixture() {
+function fixture(mode='waivers') {
     const account = 'sleeper:mine';
-    const context = JSON.stringify([account, 'waivers', 'projected']);
+    const context = JSON.stringify([account, mode, 'projected']);
     const leagues = ['League A', 'League B', 'League C'].map((name, index) => ({
         id: String(index + 1), name, season: '2026', rosters: [{ owner_id: 'mine', roster_id: 1 }],
     }));
@@ -33,6 +33,9 @@ function fixture() {
         result: { status: index === 2 ? 'eliminated' : 'ready', elimination: index === 2 ? 'Eliminated in the playoffs' : null,
             candidates: [move('move-' + index, index === 2 ? 'two' : 'one', index + 2, index === 1 ? 'Bench B' : 'Bench A')] },
     }]));
+    if (mode==='trades') {
+        for (const {result} of Object.values(rows)) result.candidates[0].incoming.push({pid:'two',name:'Taylor Runner'});
+    }
     const cache = { current: { context, rows } };
     const React = {
         Fragment: Symbol('Fragment'),
@@ -47,7 +50,7 @@ function fixture() {
     };
     const sandbox = vm.createContext({ React, window: { App: { EmpireLenses: lenses } } });
     vm.runInContext(compiled, sandbox);
-    let view = { mode: 'waivers', basis: 'projected', scroll: 0 };
+    let view = { mode, basis: 'projected', scroll: 0 };
     const open = [];
     return { open, render: (sleeperUserId = 'mine') => sandbox.window.EmpireLensBoard({
         leagues, players, playersLoaded: true, sleeperUserId, view, cache,
@@ -88,4 +91,13 @@ test('eliminated leagues are unchecked by default and manual filters stay accoun
     tree = render('another-owner');
     assert.deepEqual(checks().map(node => node.props.checked), [true, true, true]);
     assert.equal(walk(tree).filter(cls('empire-lens-player')).length, 0);
+});
+
+test('A two-player return labels the gain as a package and names the second incoming player',()=>{
+    const {render}=fixture('trades');
+    const row=walk(render()).find(node=>cls('empire-lens-player')(node) && text(node).includes('Jamie Receiver'));
+    assert.match(text(row),/\+3 ptsPackage/);
+    walk(row).find(cls('wr-roster-mobile-player-trigger')).props.onClick();
+    const detail=walk(render()).find(cls('empire-lens-player-detail'));
+    assert.match(text(detail),/With Taylor Runner · Send Bench A/);
 });

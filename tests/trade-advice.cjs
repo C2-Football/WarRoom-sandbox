@@ -98,3 +98,114 @@ test('Portfolio displays only verified research without hypothetical premiums or
     f.league.settings.trade_deadline=6;
     assert.equal(moves(f).length,0);
 });
+
+test('Finder, Builder and Alex retire an offer on either team lock or changed roster evidence',()=>{
+    const f=fixture(), {Intelligence:I}=f.A;
+    const offer=f.scan().find(f.actionable);
+    f.c.tradeIds={A:ids(offer.givePlayers),B:ids(offer.receivePlayers)};
+    const published=()=>I.publishRecommendations('trade',[offer.intelligence]);
+    for (const r of f.rosters.slice(0,2)) for (const source of [r,r.settings]) {
+        assert.equal(published().length,1);
+        source.locked=source===r ? true : 1;
+        assert.equal(f.scan().length,0);
+        assert.equal(f.c.computeManualVerdict().incomplete,true);
+        assert(!f.lens().candidates.some(c=>String(c.partner.rosterId)==='2'));
+        assert.equal(I.getRecommendations('trade').length,0);
+        delete source.locked;
+    }
+    f.c._playerTags[offer.givePlayers[0].pid]='untouchable';
+    f.c.tradeOwner={A:'o2',B:'o1'};
+    f.c.tradeIds={A:ids(offer.receivePlayers),B:ids(offer.givePlayers)};
+    assert.match(f.c.computeManualVerdict().warning,/protected/);
+    f.c._playerTags={};
+    assert.equal(f.c.computeManualVerdict().incomplete,false);
+    assert.equal(f.scan('acquire',null,{focusPick:{kind:'pick',id:'expired',pickAsset:null}}).length,0);
+});
+
+test('A trade digest retains both lineup outcomes and expires on any relevant forecast or injury change',()=>{
+    const f=fixture(), I=f.A.Intelligence;
+    const best=()=>f.scan('acquire','2_RB2').find(f.actionable);
+    const proposal=best();
+    const publish=d=>I.publishRecommendations('trade',[d.intelligence]).length;
+    const digest=()=>I.buildAlexRecommendationDigest({scope:'trade'});
+    assert.equal(publish(proposal),1);
+    const line=digest()[0].terms.lineups;
+    assert.equal(line.week,9);
+    assert.equal(line.mine,proposal.weekly.delta);
+    assert.equal(line.partner,proposal.partnerWeekly.delta);
+    assert(!JSON.stringify(digest()).includes('tradeEvidence'));
+    f.players['3_RB1'].injury_status='Out';
+    assert.equal(digest().length,1,'unrelated team injury');
+    f.players['1_WR5'].injury_status='Out';
+    assert.equal(digest().length,0,'replacement player injury');
+    delete f.players['1_WR5'].injury_status;
+    assert.equal(publish(proposal),1);
+    f.projections['2_RB2'].points.median+=1;
+    assert.equal(digest().length,0);
+    assert.equal(publish(proposal),0,'reposting the original offer cannot renew expired proof');
+    const refreshed=best();
+    assert.equal(refreshed.id,proposal.id);
+    assert.equal(publish(refreshed),1);
+    assert.equal(digest()[0].terms.lineups.mine,line.mine+1);
+    f.players['2_RB2'].injury_status='Out';
+    assert.equal(digest().length,0);
+    assert.equal(best(),undefined,'old healthy projection');
+});
+
+test('Questionable trade terms and replacement starters remain conditional until cleared',()=>{
+    for (const pid of ['2_RB2','1_WR2','1_WR5','2_RB4']) {
+        const f=fixture(), ss=f.A.StartSit;
+        const raw=ss.projectPlayerWeek({pid,week:9,position:f.players[pid].position,baseline:f.projections[pid].statLine.median,injuryStatus:'Questionable'});
+        f.players[pid].injury_status='Questionable';
+        f.projections[pid]=ss.scoreProjection(raw,f.league.scoring_settings);
+        f.c.tradeIds={A:['1_WR2'],B:['2_RB2']};
+        const verdict=f.c.computeManualVerdict();
+        assert.match(verdict.warning,/unconfirmed/);
+        assert.equal(verdict.likelihood,null);
+        const offers=f.scan('acquire','2_RB2');
+        for (const d of offers.filter(f.actionable)) {
+            const affected=[...d.givePlayers,...d.receivePlayers,...[d.weekly,d.partnerWeekly].flatMap(w=>[...w.beforeStarters,...w.afterStarters])];
+            assert(!ids(affected).includes(pid),'a different exchange may remove this lineup dependency');
+        }
+        const deal=offers.find(d=>d.conditionalParticipation);
+        assert(deal);
+        assert.match(deal.caution[0],/unconfirmed/);
+        assert.equal(f.actionable(deal),false);
+        assert.equal(f.A.Intelligence.publishRecommendations('trade',[deal.intelligence]).length,0);
+    }
+});
+
+test('Roster preview and Finder cover the same remaining weeks through the league championship',async()=>{
+    const f=fixture({format:'redraft'});
+    await prepareSeason(f);
+    const result=await f.A.RosterTradeLens.load(f.opts);
+    const selected=result.candidates[0];
+    assert(selected);
+    const {season}=await f.A.RosterTradeLens.loadSeason({...f.opts,result,candidateId:selected.id});
+    const desk=f.c.seasonImpactController.analyze({partnerRosterId:selected.partner.rosterId,givePlayers:selected.outgoing,receivePlayers:selected.incoming},true);
+    assert(season.weeks.length>1);
+    assert.equal(season.weeks.length,desk.weeks.length);
+    assert.equal(season.delta,desk.delta);
+    assert.equal(season.partnerDelta,desk.partnerDelta);
+});
+
+test('Projected comparisons reject foreign inputs, stale portfolios and conflicting membership',()=>{
+    const f=fixture();
+    const options={valuesByPid:f.values,valueScope:{leagueId:'sample',season:'2026'}};
+    assert(f.lens(options).candidates.length);
+    for (const change of [{leagueId:'elsewhere'},{season:'2025'},{projectedYear:true},{week:7}]) {
+        assert.equal(f.lens({...options,valueScope:{...options.valueScope,...change}}).candidates.length,0);
+    }
+    const scan=()=>f.scan('acquire','2_RB2').length;
+    for (const [target,key,value] of [[f.projections['2_RB2'],'leagueId','elsewhere'],[f.projections['2_RB2'],'stale',true],
+        [f.league,'status','drafting'],[f.league,'_portfolioStale',true]]) {
+        const previous=target[key];
+        target[key]=value;
+        assert.equal(scan(),0);
+        target[key]=previous;
+    }
+    assert(scan());
+    f.league.rosters=JSON.parse(JSON.stringify(f.rosters));
+    f.league.rosters[1].players.pop();
+    assert.equal(scan(),0);
+});
