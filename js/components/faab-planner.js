@@ -285,15 +285,7 @@
         </div>;
         const prices = historyStatus!=='off' && <details className="fb-evidence">
             <summary>League bid history · {league.season}</summary>
-            {historyStatus==='ready' ? <table>
-                <thead><tr><th scope="col">Pos</th><th scope="col">Wins</th><th scope="col">Median</th><th scope="col">Middle 50%</th></tr></thead>
-                <tbody>{positions.map(pos=>{
-                    const h=historyFor(pos);
-                    return <tr key={pos}><th scope="row">{pos}</th><td>{h.sampleSize}</td><td>{cash(h.median)}</td>
-                        <td>{h.low==null ? '—' : cash(h.low)+'–'+cash(h.high)}</td></tr>;
-                })}</tbody></table>
-                : <span role="status">{historyStatus==='loading' ? 'Loading bids…' : 'Complete history unavailable'}</span>}
-            {historyStatus==='ready' && <p>Five completed winning bids per position required. Historical prices only.</p>}
+            <root.WR.WinningBids positions={positions} historyFor={historyFor} status={historyStatus} season={league.season} />
         </details>;
         return <section className="faab-board" ref={host} aria-label="FAAB planner">
             {heading}{metrics}{limitBar}{notes}{conflict}

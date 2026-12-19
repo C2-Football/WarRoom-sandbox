@@ -61,18 +61,18 @@ const WR_SHARED_FILES = [
   'storage.js',
   'event-bus.js',
   ['platform-provider.js', 'gm1677316947'],
-  ['sleeper-api.js', 'gmb9b8afbfb0'],
+  ['sleeper-api.js', 'gm72c2fb3ca6'],
   'value-history.js',
   ['supabase-client.js', 'gm0e059d97f2'],
   'tier.js',
   'pick-value-model.js',
-  ['dhq-providers.js', 'gma90d00b8be'],
+  ['dhq-providers.js', 'gm52e39afac0'],
   ['dhq-core.js', 'gm38139ca219'],
   ['intelligence-context.js', 'gm406d3c8410'],
-  ['dhq-engine.js', 'gm19d8b2dde1'],
+  ['dhq-engine.js', 'gmd078bb6fd5'],
   ['nfl-fit.js', '20261214gmx2'],
-  ['team-assess.js', 'gm1570575b0e'],
-  'analytics-engine.js',
+  ['team-assess.js', 'gm8bd5525c96'],
+  ['analytics-engine.js', 'gmeb58907a98'],
   ['dhq-ai.js', 'gm5fde626fae'],
   ['assistant-tutorial.js', '20261216gmy5'],
   'ai-dispatch.js',
@@ -2878,7 +2878,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <link rel="stylesheet" href="stats-mobile.css?v=20261214gmd1">
 <link rel="stylesheet" href="league-live-standings.css?v=20261216hqs1">
 <link rel="stylesheet" href="trade-center.css?v=20260910clear1">
-<link rel="stylesheet" href="faab-planner.css?v=gmdf54871e0d">
+<link rel="stylesheet" href="faab-planner.css?v=gm9baac3e78d">
 <link rel="stylesheet" href="free-agency-market.css?v=gmd2f758a685">
 <link rel="stylesheet" href="time-league-play.css?v=gmd02c45d819" data-wr-styles="timeleague">
 <link rel="stylesheet" href="time-league-helmet-studio.css?v=20260910release1" data-wr-styles="timeleague">
@@ -2931,7 +2931,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
         </div>
     </div>
 
-<script src="js/shared/faab-policy.js?v=gm38684b4695"></script>
+<script src="js/shared/faab-policy.js?v=gm75972687f6"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.101.1/dist/umd/supabase.min.js"></script>
 <!-- Shared module list + WRShared live in <head> (preloaded there); this
      document.write chain just executes them, in order, from the warm cache. -->
@@ -2974,7 +2974,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <script src="js/shared/league-workspaces.js?v=20261216gmy10"></script>
 <script src="js/shared/player-metrics.js?v=gm481a15f9b1"></script>
 <script src="js/shared/player-notebook.js?v=gm734b8f20af"></script>
-<script src="js/shared/waiver-plans.js?v=gm7e913e100d"></script>
+<script src="js/shared/waiver-plans.js?v=gmd7d9f2129c"></script>
 <!-- 1c. Trend-badge classifier — window.App.classifyTrend — single source of truth for the upside/downside read on player card + draft board -->
 <script src="js/shared/trend-badge.js?v=20260829tb1"></script>
 <!-- 2. Shared components: UpgradeGate, GMMessage, PlayerInlineCard -->
@@ -2982,7 +2982,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <script type="text/babel" src="js/components.js?v=20261213gma1"></script>
 <!-- 2b. Unified Player Card (SI-2) — window.WR.openPlayerCard — replaces CDN modal -->
 <!-- Shared visual primitives (WR.Card / Badge / Chip / ConfChip / DeltaLine / Kpi / InsightCard) -->
-<script type="text/babel" src="js/components/wr-primitives.js?v=gm1c148c1ad6"></script>
+<script type="text/babel" src="js/components/wr-primitives.js?v=gm88b46a8a97"></script>
     <script type="text/babel" src="js/components/manual-seasons-editor.js?v=20260906manual1"></script>
     <script src="js/utils/nfl-byes.js?v=20260908bye1"></script>
     <script src="js/components/value-monitor.js?v=20261028history1"></script>
@@ -2997,7 +2997,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
      Office or GM's Office; consumed by Calendar + My Roster's drop-alert engine -->
 <script src="js/shared/roster-cutdown.js?v=20260810rc1"></script>
 <script src="js/shared/roster-review.js?v=20261012rosterreview1"></script>
-<script src="js/shared/waiver-roster-read.js?v=gm4d37702902"></script>
+<script src="js/shared/waiver-roster-read.js?v=gmd8e2021ac9"></script>
 <script src="js/shared/owner-scouting.js?v=gmaeb5f0e7a2"></script>
 <script src="js/shared/startsit-engine.js?v=gm6dea72dce3"></script>
 <script src="js/shared/weekly-proj.js?v=gm837536d16f"></script>
@@ -3125,7 +3125,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <link rel="stylesheet" href="mission-control.css?v=gm59be75adf3">
 <link rel="stylesheet" href="mission-market.css?v=gm643c6eb8f5">
 <link rel="stylesheet" href="mission-alex.css?v=gm7509f3cb2e">
-<link rel="stylesheet" href="mission-trades.css?v=gmfdbbfb0bb5">
+<link rel="stylesheet" href="mission-trades.css?v=gm163e9cae6c">
 <link rel="stylesheet" href="mission-league-draft.css?v=20261216hqs1">
 <link rel="stylesheet" href="mission-v8-port.css?v=20261212wirecontrast">
 <link rel="stylesheet" href="player-metrics-mobile.css?v=20261025rosterorder1">
@@ -3218,11 +3218,11 @@ WRShared.preloadMany(WR_SHARED_FILES);
      Regenerate with scripts/build-draft-profile.cjs. -->
 <script src="js/shared/draft-profile-data.js?v=20260712draft1"></script>
 
-<script src="js/shared/wr-ai-context.js?v=gm471c2ecf02"></script>
+<script src="js/shared/wr-ai-context.js?v=gmd2b91fee8c"></script>
 <!-- 2h2. Feedback hub — floating launcher, bug reports + crash capture, feature voting board -->
 <script src="js/shared/feedback-hub.js?v=20260711fb2"></script>
 <!-- 2i. Per-league transaction cache — window.WrTxns — cross-league activity + DNA substrate -->
-<script src="js/shared/txn-store.js?v=gmd42b10457d"></script>
+<script src="js/shared/txn-store.js?v=gme3cbb63630"></script>
 <!-- 3. Shared utilities: player valuation constants + projection engine -->
 <script type="text/babel" src="js/utils/sos-engine.js?v=20260823pre1"></script>
 <script src="js/shared/redraft-market.js"></script>
@@ -3238,12 +3238,12 @@ WRShared.preloadMany(WR_SHARED_FILES);
      group, when the owning surface first calls wrLoadModuleGroup('<group>'). -->
 <script src="js/module-loader.js?v=20261214gme1"></script>
 <script type="text/babel" src="js/settings.js?v=20261216gmy8"></script>
-<script type="text/babel" data-wr-defer="trade" src="js/trade-calc.js?v=gmc69b1d3794"></script>
+<script type="text/babel" data-wr-defer="trade" src="js/trade-calc.js?v=gm8585f9ede7"></script>
 <script type="text/babel" src="js/post-draft.js?v=20260609postdraft1"></script>
 <script type="text/babel" data-wr-defer="fa" src="js/shared/fa-market-data.js?v=20261213gma1"></script>
 <script type="text/babel" data-wr-defer="fa" src="js/shared/faab-planner.js?v=gmc12051017f"></script>
-<script type="text/babel" data-wr-defer="fa" src="js/components/faab-planner.js?v=gm2fd8bc33bd"></script>
-<script type="text/babel" data-wr-defer="fa" src="js/free-agency.js?v=gmf5d2bb7a4f"></script>
+<script type="text/babel" data-wr-defer="fa" src="js/components/faab-planner.js?v=gma50b01dbc3"></script>
+<script type="text/babel" data-wr-defer="fa" src="js/free-agency.js?v=gm15a1dee796"></script>
 <!-- League mobile and Game Day desktop share this deferred group. Load
      the odds panel before lineup.js so it is ready when either surface opens. -->
 <script type="text/babel" data-wr-defer="lineup" src="js/components/season-odds-panel.js?v=20261216hqs1"></script>
@@ -3338,7 +3338,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <script type="text/babel" src="js/widgets/gap-plan.js?v=gma024b241ff"></script>
 <script type="text/babel" src="js/widgets/league-landscape.js?v=20260613gm1"></script>
 <script type="text/babel" src="js/widgets/market-radar.js?v=gm2b56358e8a"></script>
-<script type="text/babel" src="js/widgets/faab-command.js?v=gm014222ea40"></script>
+<script type="text/babel" src="js/widgets/faab-command.js?v=gm3eb840b076"></script>
 <script type="text/babel" src="js/widgets/draft-capital.js?v=20260613gm1"></script>
 <script type="text/babel" src="js/widgets/analyst-mock.js?v=20260822am1"></script>
 <!-- SI-3: Tag-driven widgets (Trade Block / Cut Candidates / Waiver Targets) -->
@@ -3362,7 +3362,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <script type="text/babel" src="js/tabs/flash-brief.js?v=gme947b1ea67"></script>
 <!-- Group "analysis": analytics.js embeds LeagueMapTab, so both defer together
      (league-map.js first — DOM order is execution order within a group). -->
-<script type="text/babel" data-wr-defer="analysis" src="js/tabs/league-map.js?v=gm718e3fd228"></script>
+<script type="text/babel" data-wr-defer="analysis" src="js/tabs/league-map.js?v=gm77f47f83fe"></script>
 <script type="text/babel" data-wr-defer="myteam" src="js/components/roster-lenses.js?v=gma2f129c2b1"></script>
 <script type="text/babel" data-wr-defer="myteam" src="js/tabs/my-team.js?v=gma902792f44"></script>
 <!-- Compare: extracted from My Roster's former sub-view, now a top-level ROSTER-group tab. -->
@@ -3373,12 +3373,12 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <script type="text/babel" data-wr-defer="central" src="js/components/league-live-scoreboard.js?v=gmd6dbdbc603"></script>
 <script type="text/babel" data-wr-defer="central" src="js/tabs/league-central.js?v=gm4173507dd6"></script>
 <script type="text/babel" data-wr-defer="stats" src="js/tabs/stats.js?v=20261216gmy7"></script>
-<script type="text/babel" data-wr-defer="analysis" src="js/tabs/analytics.js?v=gmbaae807930"></script>
+<script type="text/babel" data-wr-defer="analysis" src="js/tabs/analytics.js?v=gm269a884b2f"></script>
 <script type="text/babel" data-wr-defer="trophies" src="js/components/cup-honours.js?v=1"></script>
 <script type="text/babel" data-wr-defer="trophies" src="js/tabs/trophy-room.js?v=20261216gmy10"></script>
 <script type="text/babel" src="js/tabs/calendar.js?v=gm139b2cca06"></script>
 <!-- Alex Insights (Option A): top-level tab for behavioral analysis + AI settings -->
-<script type="text/babel" data-wr-defer="alex" src="js/tabs/alex-insights.js?v=gme78bc2ba2f"></script>
+<script type="text/babel" data-wr-defer="alex" src="js/tabs/alex-insights.js?v=gm553acb995b"></script>
 <!-- Group "empire": hub-level Empire Dashboard (Pro mode), loaded by app.js when
      Pro mode activates — also provides window.App.buildEmpireDna etc. -->
 <script type="text/babel" data-wr-defer="empire" src="js/components/empire-lens-board.js?v=gm8d5530be64"></script>
@@ -3424,9 +3424,9 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <script type="text/babel" data-wr-defer="alex" src="js/tabs/strategy-editor.js?v=20261216gmy8"></script>
 <!-- 7. League detail: coordinator shell, depends on all above -->
     <script type="text/babel" src="js/components/mission-alex.js?v=gmda8d1f21c1"></script>
-    <script type="text/babel" src="js/league-detail.js?v=gm245aa17926"></script>
+    <script type="text/babel" src="js/league-detail.js?v=gme0abbd004a"></script>
 <!-- 8. App: OwnerDashboard + ReactDOM.render (loads last) -->
-<script type="text/babel" src="js/app.js?v=gm4ab3f45460"></script>
+<script type="text/babel" src="js/app.js?v=gm4e6b3f459e"></script>
 
 <!-- All JSX code extracted to js/ modules. Only bootstrap remains. -->
 <script>

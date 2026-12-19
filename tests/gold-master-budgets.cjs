@@ -157,16 +157,15 @@ test('GM09 historical FAAB bridge uses verified claims, including zero, with no 
     const txns=[0,4,6,30,40].map(bid).concat({...bid(80),status:'pending'},bid(40),{...bid(90),season:2025});
     c.fetch=async()=>({ok:true,json:async()=>txns});
     const providers=source('reconai-shared/dhq-providers.js');
-    const read=providers.slice(providers.indexOf('async getTransactions(chainEntry, currentSeason)'),providers.indexOf('async getBracket(chainEntry)'));
+    const read=providers.slice(providers.indexOf('async getTransactions(chainEntry, currentSeason'),providers.indexOf('async getBracket(chainEntry)'));
     const provider=vm.runInContext('const SLEEPER_BASE_OFFLINE=""; ({'+read.replaceAll('SLEEPER_BASE','SLEEPER_BASE_OFFLINE')+'})',c);
     assert.equal((await provider.getTransactions({id:'L',season:'2025'},2026)).faab.length,0);
     const {faab}=await provider.getTransactions({id:'L',season:'2026'},2026);
     assert.equal(faab.length,5);
     assert.equal(faab.filter(r=>r.bid===0).length,1);
     const engine=source('reconai-shared/dhq-engine.js');
-    const posStats=engine.slice(engine.indexOf('const faabByPos={};'),engine.indexOf('delete d.bids;')+'delete d.bids;'.length);
     const history=engine.slice(engine.indexOf('function livFAABRange('),engine.indexOf('// Get draft ADP'));
-    const result=vm.runInContext('(function(faabTxns, league){ const curSeason=2026; '+posStats+'});const LI={faabByPos,sourceLeagueId:"L",season:2026},leagueIntelReady=()=>true;'+history+'return livFAABRange("QB",league);})',c);
+    const result=vm.runInContext('(function(faabTxns, league){ const LI={faabByPos:window.App.FaabPolicy.summarizeByPosition(faabTxns),sourceLeagueId:"L",season:2026},leagueIntelReady=()=>true;'+history+'return livFAABRange("QB",league);})',c);
     const range=result(faab,league);
     assert.equal(range.count,5);
     assert.equal(range.low,4);

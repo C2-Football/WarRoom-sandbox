@@ -224,11 +224,21 @@
         const add = players?.[request.pid]?.position || request.position || saved?.position;
         const conflict = plan => !!plan?.dropPid && (replacementConflict(add, players?.[plan.dropPid])
             || dropRestriction(plan.dropPid,roster,league));
-        if (request.dropSource === 'edited' || request.dropSource === 'saved') return request;
-        const current = conflict(request) ? { ...request, dropPid:null, reason:'' } : request;
-        if (!saved) return current;
-        const changed = String(saved.dropPid || '') !== String(current.dropPid || '');
-        return { ...current, bid:saved.bid, reviewSavedDrop:changed };
+        const expected=request.claimRevision===undefined ? root.WR?.WaiverPlans?.revision?.(saved) : request.claimRevision;
+        if (request.dropSource==='edited' || request.dropSource==='saved') return {...request,claimRevision:expected};
+        const current=conflict(request) ? {...request,dropPid:null,reason:''} : request;
+        if (!saved) return expected===undefined ? current : {...current,claimRevision:expected};
+        // A scenario changes only the bid. Restore a deliberate, legal
+        // same-position drop without borrowing yesterday's recommendation.
+        if (current.plannerId && saved.dropPid && !current.dropPid) {
+            const held=players?.[saved.dropPid];
+            const safe=held?.position && positionOf(held)===positionOf(add) && !conflict(saved)
+                && roster?.players?.some(pid=>String(pid)===String(saved.dropPid));
+            return {...current,claimRevision:expected,bid:current.bid,dropPid:safe ? String(saved.dropPid) : null,
+                dropSource:safe ? 'saved' : null,reason:'',reviewSavedDrop:!safe,requireDropReview:!safe};
+        }
+        const changed=String(saved.dropPid || '')!==String(current.dropPid || '');
+        return {...current,claimRevision:expected,bid:current.plannerId ? current.bid : saved.bid,reviewSavedDrop:changed};
     }
     // Keep the comparison's inputs in memory. Only opaque handles travel with
     // an Alex question, never account, roster or scoring snapshots.

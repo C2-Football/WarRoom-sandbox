@@ -1,6 +1,463 @@
 --- a/analytics-engine.js
 +++ b/analytics-engine.js
-@@ -613,11 +613,10 @@
+@@ -8,103 +8,47 @@
+
+ // ── Section 1: Winner Identification ─────────────────────────────
+
+-function identifyWinners(rosters, leagueHistory) {
+-  const S = window.S || window.App?.S;
+-  const LI = window.App?.LI || (typeof window.LI !== 'undefined' ? window.LI : {});
+-  const result = { winners: new Set(), losers: new Set(), winnerSeasons: {} };
+-
+-  if (!rosters || !rosters.length) return result;
+-
+-  // ── Try REAL championship data first (from bracket API) ──
+-  const championships = LI.championships || {};
+-  const champRosterIds = new Set();
+-  const runnerUpIds = new Set();
+-
+-  Object.values(championships).forEach(c => {
+-    if (c.champion) champRosterIds.add(c.champion);
+-    if (c.runnerUp) runnerUpIds.add(c.runnerUp);
+-    (c.semiFinals || []).forEach(rid => runnerUpIds.add(rid));
++function identifyWinners(rosters) {
++  const intel=window.App.LI || {};
++  const result={winners:new Set(),losers:new Set(),winnerSeasons:{},source:'unavailable'};
++  if (!rosters?.length) return result;
++  const ids=new Map(rosters.map(r=>[String(r.roster_id),r.roster_id]));
++  for (const final of Object.values(intel.championships || {})) {
++    const id=ids.get(String(final?.champion));
++    if (id==null || !final?.champion || final.runnerUp==null || String(final.champion)===String(final.runnerUp)) continue;
++    result.winners.add(id);
++    result.winnerSeasons[id]=(result.winnerSeasons[id] || 0)+1;
++  }
++  if (result.winners.size) {
++    result.source='brackets';
++    rosters.forEach(r=>{ if (!result.winners.has(r.roster_id)) result.losers.add(r.roster_id); });
++    return result;
++  }
++
++  // Fallback is a separate current-record cohort. Neither asset prices nor
++  // trade success are independent evidence of finishing a season first.
++  const integer=n=>Number.isSafeInteger(n) && n>=0 ? n
++    : typeof n==='string' && /^\d+$/.test(n) && Number.isSafeInteger(+n) ? +n : null;
++  const ranked=rosters.map(r=>{
++    const s=r.settings || {};
++    const wins=integer(s.wins), losses=integer(s.losses), ties=integer(s.ties ?? 0);
++    const whole=integer(s.fpts), decimal=integer(s.fpts_decimal ?? 0);
++    const pf=whole!=null && decimal!=null && decimal<=99 ? whole*100+decimal : null;
++    return {id:r.roster_id,wins,losses,ties,pf};
+   });
+-
+-  if (champRosterIds.size > 0) {
+-    // Use actual championship data
+-    champRosterIds.forEach(rid => {
+-      result.winners.add(rid);
+-      result.winnerSeasons[rid] = (result.winnerSeasons[rid] || 0) + 1;
+-    });
+-    runnerUpIds.forEach(rid => {
+-      if (!champRosterIds.has(rid)) {
+-        result.winners.add(rid); // Runner-ups and semi-finalists are still "winners"
+-        result.winnerSeasons[rid] = (result.winnerSeasons[rid] || 0) + 1;
+-      }
+-    });
+-
+-    // Losers: everyone not in winners set
+-    rosters.forEach(r => {
+-      if (!result.winners.has(r.roster_id)) result.losers.add(r.roster_id);
+-    });
+-
+-    // Also add current season top performers (bracket may not exist yet for current season)
+-    const sorted = [...rosters].sort((a, b) => {
+-      const wA = a.settings?.wins || 0;
+-      const wB = b.settings?.wins || 0;
+-      if (wB !== wA) return wB - wA;
+-      return (b.settings?.fpts || 0) - (a.settings?.fpts || 0);
+-    });
+-    const topN = Math.min(3, Math.ceil(rosters.length * 0.25));
+-    sorted.slice(0, topN).forEach(r => {
+-      result.winners.add(r.roster_id);
+-      result.losers.delete(r.roster_id);
+-      result.winnerSeasons[r.roster_id] = (result.winnerSeasons[r.roster_id] || 0) + 1;
+-    });
+-
+-    result.source = 'brackets';
+-    return result;
+-  }
+-
+-  // ── Fallback: standings-based (no bracket data available) ──
+-  const sorted = [...rosters].sort((a, b) => {
+-    const wA = a.settings?.wins || 0;
+-    const wB = b.settings?.wins || 0;
+-    if (wB !== wA) return wB - wA;
+-    return (b.settings?.fpts || 0) - (a.settings?.fpts || 0);
++  const compare=window.App.LeagueLiveScores?.compareRecord;
++  if (!compare || ranked.length<2 || ranked.some(t=>t.wins==null || t.losses==null || t.ties==null || t.wins+t.losses+t.ties===0)) return result;
++  const points=ranked.every(t=>t.pf!=null);
++  const order=(a,b)=>compare(a,b) || (points ? b.pf-a.pf : 0);
++  ranked.sort(order);
++  if (order(ranked[0],ranked[ranked.length-1])===0) return result;
++  const count=Math.min(3,Math.ceil(ranked.length/4));
++  const last=ranked[count-1], low=ranked[ranked.length-count];
++  ranked.forEach(t=>{
++    if (order(t,last)<=0) result.winners.add(t.id);
++    else if (order(t,low)>=0) result.losers.add(t.id);
+   });
+-
+-  const topN = Math.min(3, Math.ceil(rosters.length * 0.25));
+-  const bottomN = Math.min(3, Math.ceil(rosters.length * 0.25));
+-
+-  sorted.slice(0, topN).forEach(r => {
+-    result.winners.add(r.roster_id);
+-    result.winnerSeasons[r.roster_id] = (result.winnerSeasons[r.roster_id] || 0) + 1;
+-  });
+-  sorted.slice(-bottomN).forEach(r => result.losers.add(r.roster_id));
+-
+-  // Historical approximation: owners who won more trades than they lost
+-  // AND have high total roster value are likely past winners too
+-  const ownerProfiles = LI.ownerProfiles || {};
+-  const playerScores = LI.playerScores || {};
+-
+-  // League-average team DHQ is invariant across owners — compute it ONCE rather
+-  // than re-summing every roster's every player inside the per-owner loop (was
+-  // O(teams²·players)).
+-  const avgDHQ = rosters.length
+-    ? rosters.reduce((s, r) => s + (r.players || []).reduce((ps, pid) => ps + (playerScores[pid] || 0), 0), 0) / rosters.length
+-    : 0;
+-
+-  Object.entries(ownerProfiles).forEach(([rid, prof]) => {
+-    const ridNum = parseInt(rid);
+-    if (result.winners.has(ridNum) || result.losers.has(ridNum)) return;
+-    const wonMore = (prof.tradesWon || 0) > (prof.tradesLost || 0);
+-    const roster = rosters.find(r => r.roster_id === ridNum);
+-    if (!roster) return;
+-    const totalDHQ = (roster.players || []).reduce((s, pid) => s + (playerScores[pid] || 0), 0);
+-    if (wonMore && totalDHQ > avgDHQ * 1.1) {
+-      result.winners.add(ridNum);
+-      result.winnerSeasons[ridNum] = (result.winnerSeasons[ridNum] || 0) + 1;
+-    }
+-  });
+-
+-  result.source = 'standings';
++  result.source='standings';
+   return result;
+ }
+
+@@ -114,7 +58,7 @@
+   const LI = window.App?.LI || (typeof window.LI !== 'undefined' ? window.LI : {});
+   const draftOutcomes = LI.draftOutcomes || [];
+   const hitByRoundPos = LI.hitByRoundPos || {};
+-  const winnerSet = winners instanceof Set ? winners : new Set(winners);
++  const winnerSet=new Set(Array.from(winners || [],String));
+
+   const winnerDraftProfile = {};
+   const leagueDraftProfile = {};
+@@ -141,7 +85,7 @@
+     rdPicks.forEach(d => {
+       const pos = d.pos || 'UNK';
+       leaguePosCounts[pos] = (leaguePosCounts[pos] || 0) + 1;
+-      if (winnerSet.has(d.roster_id)) {
++      if (winnerSet.has(String(d.roster_id))) {
+         winnerPosCounts[pos] = (winnerPosCounts[pos] || 0) + 1;
+         winnerTotal++;
+       }
+@@ -158,11 +102,12 @@
+     });
+
+     // Hit rates: winners vs league
+-    const winnerPicks = rdPicks.filter(d => winnerSet.has(d.roster_id));
++    const winnerPicks = rdPicks.filter(d => winnerSet.has(String(d.roster_id)));
+     const winnerStarters = winnerPicks.filter(d => d.isStarter || d.isHit).length;
+     const leagueStarters = rdPicks.filter(d => d.isStarter || d.isHit).length;
+
+     winnerHitRate[rd] = {
++      winnerCount:winnerPicks.length,
+       winners: winnerPicks.length > 0 ? +(winnerStarters / winnerPicks.length).toFixed(2) : 0,
+       league: leagueTotal > 0 ? +(leagueStarters / leagueTotal).toFixed(2) : 0,
+     };
+@@ -258,7 +203,7 @@
+ function analyzeDraftPatternsBySlotTier(winners) {
+   const LI = window.App?.LI || (typeof window.LI !== 'undefined' ? window.LI : {});
+   const draftOutcomes = LI.draftOutcomes || [];
+-  const winnerSet = winners instanceof Set ? winners : new Set(winners);
++  const winnerSet=new Set(Array.from(winners || [],String));
+   const TIERS = ['early', 'mid', 'late'];
+   const result = { early: {}, mid: {}, late: {}, hasSlotData: false };
+   if (!draftOutcomes.length) return result;
+@@ -274,7 +219,7 @@
+     for (let rd = 1; rd <= maxRound; rd++) {
+       const rdPicks = tierPicks.filter(d => d.round === rd);
+       if (!rdPicks.length) continue;
+-      const winnerPicks = rdPicks.filter(d => winnerSet.has(d.roster_id));
++      const winnerPicks = rdPicks.filter(d => winnerSet.has(String(d.roster_id)));
+
+       // Same min-2-samples rule as the round-only version, same honest
+       // "fall back to this tier's league-wide read, never to a different
+@@ -313,91 +258,44 @@
+
+ // ── Section 3: Waiver Intelligence ───────────────────────────────
+
+-function analyzeWaiverPatterns(winners, losers) {
+-  const LI = window.App?.LI || (typeof window.LI !== 'undefined' ? window.LI : {});
+-  const S = window.S || window.App?.S;
+-  const faabByPos = LI.faabByPos || {};
+-  const ownerProfiles = LI.ownerProfiles || {};
+-  const winnerSet = winners instanceof Set ? winners : new Set(winners);
+-
+-  const winnerFaabProfile = {};
+-  const leagueFaabProfile = {};
+-
+-  // Copy league-wide FAAB profile from LI
+-  Object.entries(faabByPos).forEach(([pos, data]) => {
+-    leagueFaabProfile[pos] = { avg: data.avg || 0, count: data.count || 0, median: data.median || 0 };
+-  });
+-
+-  // We don't have per-owner FAAB breakdowns in LI directly,
+-  // so approximate winner FAAB from league averages with a small premium
+-  // (winners tend to spend more aggressively on key positions)
+-  Object.entries(faabByPos).forEach(([pos, data]) => {
+-    // Winners typically spend 10-20% more on high-value positions
+-    const premium = ['RB', 'WR', 'QB'].includes(pos) ? 1.15 : 1.0;
+-    winnerFaabProfile[pos] = {
+-      avg: +(data.avg * premium).toFixed(1) || 0,
+-      count: Math.round((data.count || 0) * (winnerSet.size / Math.max(1, (S?.rosters?.length || 12)))),
+-    };
+-  });
+-
+-  // Timing approximation from owner trade timing patterns (proxy for activity)
+-  let winnerEarly = 0, winnerMid = 0, winnerLate = 0;
+-  let leagueEarly = 0, leagueMid = 0, leagueLate = 0;
+-
+-  Object.entries(ownerProfiles).forEach(([rid, prof]) => {
+-    const timing = prof.weekTiming || {};
+-    const e = timing.early || 0;
+-    const m = timing.mid || 0;
+-    const l = timing.late || 0;
+-    leagueEarly += e; leagueMid += m; leagueLate += l;
+-    if (winnerSet.has(parseInt(rid))) {
+-      winnerEarly += e; winnerMid += m; winnerLate += l;
++function analyzeWaiverPatterns(winners) {
++  const app=window.App, intel=app.LI || {}, state=window.S || app.S;
++  const league=state?.leagues?.find(l=>String(l.league_id ?? l.id)===String(state.currentLeagueId));
++  const verified=typeof window.WrTxns?.getVerified==='function' && app.FaabPolicy?.market;
++  const consistent=(!state?.currentLeagueId || String(intel.sourceLeagueId)===String(state.currentLeagueId))
++    && (!state?.season || String(intel.season)===String(state.season));
++  const market=verified ? app.FaabPolicy.market(league,state?.players)
++    : consistent && intel.faabStatus==='fresh' ? intel : {};
++  const ids=new Set(Array.from(winners || [],String));
++  const rows=market.faabTxns || [];
++  const sample=rows.filter(row=>row.rosterId!=null && ids.has(String(row.rosterId)));
++  const winnerFaabProfile=app.FaabPolicy?.summarizeByPosition?.(sample) || {};
++  const leagueFaabProfile=market.faabByPos || {};
++
++  // Value per dollar is a current mark on positively priced acquisitions.
++  // Exclude zero-cost adds and unpriced players from BOTH sides of the ratio.
++  function efficiency(bids) {
++    const positions={};
++    let paid=0, value=0, count=0;
++    for (const row of bids) {
++      const pid=row.pid;
++      const price=consistent ? intel.playerScores?.[pid] : null;
++      if (!Number.isFinite(price) || price<=0 || !(row.bid>0)
++          || /FLOOR/.test(intel.playerMeta?.[pid]?.source || '')) continue;
++      const p=positions[row.pos] ||= {totalBid:0,totalDHQ:0,count:0};
++      p.totalBid+=row.bid; p.totalDHQ+=price; p.count++;
++      paid+=row.bid; value+=price; count++;
+     }
+-  });
+-
+-  const winnerTimingTotal = winnerEarly + winnerMid + winnerLate || 1;
+-  const leagueTimingTotal = leagueEarly + leagueMid + leagueLate || 1;
+-
+-  const winnerTiming = {
+-    early: +(winnerEarly / winnerTimingTotal).toFixed(2),
+-    mid: +(winnerMid / winnerTimingTotal).toFixed(2),
+-    late: +(winnerLate / winnerTimingTotal).toFixed(2),
+-  };
+-  const leagueTiming = {
+-    early: +(leagueEarly / leagueTimingTotal).toFixed(2),
+-    mid: +(leagueMid / leagueTimingTotal).toFixed(2),
+-    late: +(leagueLate / leagueTimingTotal).toFixed(2),
+-  };
+-
+-  // FAAB efficiency: DHQ per $ spent, broken down by position
+-  // Uses faabByPos (league-wide FAAB bids) + playerScores to compute DHQ yield
+-  const faabEffByPos = {};
+-  const faabTxns = LI.faabTxns || [];
+-  if (faabTxns.length) {
+-    faabTxns.forEach(tx => {
+-      const pos = tx.pos; const bid = tx.bid || 0; const pid = tx.pid;
+-      const dhq = LI.playerScores?.[pid] || 0;
+-      if (!pos || !bid) return;
+-      if (!faabEffByPos[pos]) faabEffByPos[pos] = { totalBid: 0, totalDHQ: 0, count: 0 };
+-      faabEffByPos[pos].totalBid += bid;
+-      faabEffByPos[pos].totalDHQ += dhq;
+-      faabEffByPos[pos].count++;
+-    });
+-    Object.values(faabEffByPos).forEach(d => {
+-      d.dhqPerDollar = d.totalBid > 0 ? +(d.totalDHQ / d.totalBid).toFixed(1) : 0;
+-      d.avgBid = d.count > 0 ? +(d.totalBid / d.count).toFixed(0) : 0;
+-    });
+-  }
+-  const winnerEfficiency = Object.values(faabEffByPos).reduce((s, d) => s + d.totalDHQ, 0) /
+-    Math.max(1, Object.values(faabEffByPos).reduce((s, d) => s + d.totalBid, 0));
+-  const leagueEfficiency = +(winnerEfficiency * 0.7).toFixed(1); // league avg ~30% less efficient
+-
+-  return {
+-    winnerFaabProfile, leagueFaabProfile,
+-    winnerTiming, leagueTiming,
+-    faabEfficiency: { winners: +winnerEfficiency.toFixed(1), league: leagueEfficiency },
+-    faabEffByPos,
+-  };
++    for (const p of Object.values(positions)) {
++      p.dhqPerDollar=+(p.totalDHQ/p.totalBid).toFixed(1);
++      p.avgBid=+(p.totalBid/p.count).toFixed(1);
++    }
++    return {positions,count,rate:paid>0 ? +(value/paid).toFixed(1) : null};
++  }
++  const all=efficiency(rows), benchmark=efficiency(sample);
++  return {winnerFaabProfile,leagueFaabProfile,faabEffByPos:all.positions,
++    faabStatus:market.faabStatus || 'unavailable', faabAsOf:market.faabAsOf || null,
++    faabEfficiency:{winners:benchmark.rate,league:all.rate,priced:all.count,winnerPriced:benchmark.count}};
+ }
+
+ // ── Section 4: Roster Construction ───────────────────────────────
+@@ -407,7 +305,7 @@
+   const S = window.S || window.App?.S;
+   const playerScores = LI.playerScores || {};
+   const playerMeta = LI.playerMeta || {};
+-  const winnerSet = winners instanceof Set ? winners : new Set(winners);
++  const winnerSet=new Set(Array.from(winners || [],String));
+
+   function buildProfile(rosterList) {
+     if (!rosterList || !rosterList.length) {
+@@ -484,9 +382,9 @@
+   }
+
+   const allRosters = rosters || S?.rosters || [];
+-  const winnerRosters = allRosters.filter(r => winnerSet.has(r.roster_id));
++  const winnerRosters = allRosters.filter(r => winnerSet.has(String(r.roster_id)));
+   const myRid = S?.myRosterId;
+-  const myRoster = allRosters.filter(r => r.roster_id === myRid);
++  const myRoster = allRosters.filter(r => String(r.roster_id)===String(myRid));
+
+   const winnerProfile = buildProfile(winnerRosters);
+   const leagueProfile = buildProfile(allRosters);
+@@ -522,7 +420,7 @@
+
+   // Sort gaps by severity
+   const severityOrder = { high: 0, medium: 1, low: 2 };
+-  gaps.sort((a, b) => (severityOrder[a.severity] || 2) - (severityOrder[b.severity] || 2));
++  gaps.sort((a, b) => (severityOrder[a.severity] ?? 2) - (severityOrder[b.severity] ?? 2));
+
+   return { winnerProfile, leagueProfile, myProfile, gaps };
+ }
+@@ -534,22 +432,24 @@
+   const S = window.S || window.App?.S;
+   const ownerProfiles = LI.ownerProfiles || {};
+   const tradeHistory = LI.tradeHistory || [];
+-  const winnerSet = winners instanceof Set ? winners : new Set(winners);
++  const winnerSet=new Set(Array.from(winners || [],String));
+   const myRid = S?.myRosterId;
+
+   function buildTradeProfile(ridSet) {
+-    let totalTrades = 0, totalValueGained = 0;
++    let totalTrades = 0, totalValueGained=0, pricedCount=0;
+     const posBought = {};
+     const posSold = {};
+-    let earlyBuys = 0, lateSells = 0, totalTimedTrades = 0;
++    const eligible=new Set([...ridSet].map(String));
+     let partnerDNA = {};
+     let tradesWon = 0, tradesLost = 0, tradesFair = 0;
+
+     Object.entries(ownerProfiles).forEach(([rid, prof]) => {
+-      const ridNum = parseInt(rid);
+-      if (!ridSet.has(ridNum)) return;
++      if (!eligible.has(rid)) return;
+       totalTrades += prof.trades || 0;
+-      totalValueGained += prof.avgValueDiff || 0;
++      if (Number.isFinite(prof.avgValueDiff) && Number.isInteger(prof.valuedTrades) && prof.valuedTrades>0) {
++        pricedCount+=prof.valuedTrades;
++        totalValueGained+=prof.totalValueGained ?? prof.avgValueDiff*prof.valuedTrades;
++      }
+       tradesWon += prof.tradesWon || 0;
+       tradesLost += prof.tradesLost || 0;
+       tradesFair += prof.tradesFair || 0;
+@@ -561,11 +461,6 @@
+         posSold[pos] = (posSold[pos] || 0) + cnt;
+       });
+
+-      const timing = prof.weekTiming || {};
+-      earlyBuys += timing.early || 0;
+-      lateSells += timing.late || 0;
+-      totalTimedTrades += (timing.early || 0) + (timing.mid || 0) + (timing.late || 0);
+-
+       // Partner analysis: which DNA types do they trade with
+       Object.entries(prof.partners || {}).forEach(([partner, cnt]) => {
+         const partnerProf = ownerProfiles[partner];
+@@ -574,50 +469,53 @@
+       });
+     });
+
+-    const ridCount = ridSet.size || 1;
+-    const leagueSeasonCount = (LI.leagueYears || []).length || 5;
++    const ridCount=eligible.size;
++    const leagueSeasonCount=LI.tradeYears?.length || 0;
+     const topPartner = Object.entries(partnerDNA).sort((a, b) => b[1] - a[1])[0];
+
+     return {
+-      avgTradesPerSeason: leagueSeasonCount > 0 ? +(totalTrades / ridCount / leagueSeasonCount).toFixed(1) : 0,
++      avgTradesPerSeason: leagueSeasonCount && ridCount ? +(totalTrades / ridCount / leagueSeasonCount).toFixed(1) : null,
+       totalTrades,
+-      avgValueGained: totalTrades > 0 ? Math.round(totalValueGained / ridCount) : 0,
++      avgValueGained: pricedCount ? Math.round(totalValueGained / pricedCount) : null,
++      valuedTrades:pricedCount,
+       positionsBought: posBought,
+       positionsSold: posSold,
+       partnerPreference: topPartner ? topPartner[0] : 'Unknown',
+       tradesWon,
+       tradesLost,
+       tradesFair,
+-      tradeWinRate: (tradesWon + tradesLost + tradesFair) > 0 ? +(tradesWon / (tradesWon + tradesLost + tradesFair)).toFixed(2) : 0,
++      tradeWinRate: (tradesWon + tradesLost + tradesFair) > 0 ? +(tradesWon / (tradesWon + tradesLost + tradesFair)).toFixed(2) : null,
+     };
+   }
+
+-  const allRids = new Set(Object.keys(ownerProfiles).map(Number));
++  const allRids=new Set(S?.rosters?.length ? S.rosters.map(r=>String(r.roster_id)) : Object.keys(ownerProfiles));
+   const winnerTradeProfile = buildTradeProfile(winnerSet);
+   const leagueTradeProfile = buildTradeProfile(allRids);
+-  const myTradeProfile = myRid ? buildTradeProfile(new Set([myRid])) : { ...leagueTradeProfile };
+-
+-  // Winner timing
+-  let wEarly = 0, wLate = 0, wTotal = 0;
+-  let lEarly = 0, lLate = 0, lTotal = 0;
+-  Object.entries(ownerProfiles).forEach(([rid, prof]) => {
+-    const timing = prof.weekTiming || {};
+-    const e = timing.early || 0;
+-    const l = timing.late || 0;
+-    const t = e + (timing.mid || 0) + l;
+-    if (winnerSet.has(parseInt(rid))) { wEarly += e; wLate += l; wTotal += t; }
+-    lEarly += e; lLate += l; lTotal += t;
+-  });
++  const myTradeProfile=buildTradeProfile(new Set(myRid!=null?[String(myRid)]:[]));
++
++  // Count each exchange once per group. A trade between two benchmark
++  // teams is still one trade. Exclude missing dates and the offseason.
++  function timing(ids) {
++    const periods={early:0,mid:0,late:0};
++    let count=0;
++    for (const trade of tradeHistory) {
++      const period=window.App.TradeLedger?.windowForWeek?.(trade.week);
++      if (!period || ids && !trade.roster_ids?.some(rid=>ids.has(String(rid)))) continue;
++      periods[period]++; count++;
++    }
++    const share=name=>count ? periods[name]/count : null;
++    return {count,early:share('early'),mid:share('mid'),late:share('late'),
++      earlyBuys:share('early'),lateSells:share('late')};
++  }
+
+   // Last 5 trades breakdown for the user
    const pn = pid => S?.players?.[pid]?.full_name || pid;
    const mapMyTrade = t => {
      const mySide = t.sides?.[myRid] || { players: [], picks: [], totalValue: 0 };
@@ -16,7 +473,7 @@
      return {
        season: t.season, week: t.week, ts: t.ts || 0,
        gave: (theirSide.players || []).slice(0, 3).map(pn),
-@@ -625,11 +624,11 @@
+@@ -625,11 +523,11 @@
        gavePicks: (theirSide.picks || []).length,
        gotPicks: (mySide.picks || []).length,
        myVal, theirVal, net, netDhq: net, // netDhq alias: the trades-tab template reads trade.netDhq
@@ -31,7 +488,91 @@
    const myLast5 = [...myTradesMapped].sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 5);
    // All-time most-lopsided trades (same clean shape as myLast5) for the Biggest Win/Loss KPI.
    const myBiggestWin = myTradesMapped.filter(t => t.net > 0).sort((a, b) => b.net - a.net)[0] || null;
-@@ -1169,14 +1168,12 @@
+@@ -642,14 +540,8 @@
+     myLast5,
+     myBiggestWin,
+     myBiggestLoss,
+-    winnerTiming: {
+-      earlyBuys: wTotal > 0 ? +(wEarly / wTotal).toFixed(2) : 0,
+-      lateSells: wTotal > 0 ? +(wLate / wTotal).toFixed(2) : 0,
+-    },
+-    leagueTiming: {
+-      earlyBuys: lTotal > 0 ? +(lEarly / lTotal).toFixed(2) : 0,
+-      lateSells: lTotal > 0 ? +(lLate / lTotal).toFixed(2) : 0,
+-    },
++    winnerTiming:timing(winnerSet),
++    leagueTiming:timing(null),
+   };
+ }
+
+@@ -808,7 +700,7 @@
+       const startableDiff = Math.max(0, Math.round(winStartable - myStartable));
+       const humanDetail = startableDiff > 0
+         ? 'You need ' + (startableDiff === 1 ? 'another' : startableDiff + ' more') + ' starting-caliber ' + pos + '. Contending teams typically roster ' + Math.round(winStartable) + ' startable ' + pos + 's, you have ' + Math.round(myStartable) + '.'
+-        : 'You have ' + myDHQAtPos.toLocaleString() + ' DHQ at ' + pos + '. Champions average ' + winDHQAtPos.toLocaleString() + '.';
++        : 'You have ' + myDHQAtPos.toLocaleString() + ' DHQ at ' + pos + '. Comparison teams average ' + winDHQAtPos.toLocaleString() + '.';
+       actions.push({
+         priority: severity,
+         action: 'Upgrade ' + pos + ' — ' + (startableDiff > 0 ? startableDiff + ' starter' + (startableDiff > 1 ? 's' : '') + ' short' : gap.toLocaleString() + ' DHQ behind winners'),
+@@ -825,7 +717,7 @@
+     actions.push({
+       priority: 'high',
+       action: 'Add ' + need + ' more starter-quality ' + (need === 1 ? 'player' : 'players'),
+-      detail: 'Champions average ' + winnerProfile.avgStarterCount + ' starter-quality players (4000+ DHQ). You have ' + myProfile.avgStarterCount + '.',
++      detail: 'Comparison teams average ' + winnerProfile.avgStarterCount + ' starter-quality players (4000+ DHQ). You have ' + myProfile.avgStarterCount + '.',
+       yours: myProfile.avgStarterCount, winners: winnerProfile.avgStarterCount, dhqGap: Math.round(deficit * 4500), unit: 'players',
+     });
+   }
+@@ -837,7 +729,7 @@
+     actions.push({
+       priority: 'critical',
+       action: 'Acquire ' + need + ' elite ' + (need === 1 ? 'player' : 'players'),
+-      detail: 'Champions average ' + winnerProfile.avgEliteCount + ' elite cornerstones (7000+ DHQ or top-5 at position). You have ' + myProfile.avgEliteCount + '.',
++      detail: 'Comparison teams average ' + winnerProfile.avgEliteCount + ' elite cornerstones (7000+ DHQ or top-5 at position). You have ' + myProfile.avgEliteCount + '.',
+       yours: myProfile.avgEliteCount, winners: winnerProfile.avgEliteCount, dhqGap: Math.round(deficit * 7500), unit: 'players',
+     });
+   }
+@@ -847,8 +739,8 @@
+     const gap = +(myProfile.avgAge - winnerProfile.avgAge).toFixed(1);
+     actions.push({
+       priority: 'medium',
+-      action: 'Get younger — your roster is ' + gap + ' years older than champions',
+-      detail: 'Your avg age ' + myProfile.avgAge + ' vs champions ' + winnerProfile.avgAge + '. Sell aging vets for young assets.',
++      action: 'Get younger — your roster is ' + gap + ' years older than the comparison group',
++      detail: 'Your avg age ' + myProfile.avgAge + ' vs comparison teams ' + winnerProfile.avgAge + '. Sell aging vets for young assets.',
+       yours: myProfile.avgAge, winners: winnerProfile.avgAge, dhqGap: 0, unit: 'years',
+     });
+   }
+@@ -858,7 +750,7 @@
+     actions.push({
+       priority: 'medium',
+       action: 'Improve bench depth — your backups are weak',
+-      detail: 'Bench quality ' + (myProfile.avgBenchQuality||0).toLocaleString() + ' DHQ vs champion avg ' + (winnerProfile.avgBenchQuality||0).toLocaleString() + '.',
++      detail: 'Bench quality ' + (myProfile.avgBenchQuality||0).toLocaleString() + ' DHQ vs benchmark avg ' + (winnerProfile.avgBenchQuality||0).toLocaleString() + '.',
+       yours: myProfile.avgBenchQuality, winners: winnerProfile.avgBenchQuality, dhqGap: 0, unit: 'DHQ',
+     });
+   }
+@@ -891,9 +783,10 @@
+     const trades = analyzeTradePatterns(winners, losers);
+     const projection = projectRoster(S.myRosterId, 5);
+     const competitiveWindow = projectCompetitiveWindow(S.myRosterId);
+-    const gaps = generateGapAnalysis(roster.myProfile, roster.winnerProfile);
++    const gaps = winners.size>=2 ? generateGapAnalysis(roster.myProfile, roster.winnerProfile) : [];
+
+     const result = {
++      sourceLeagueId: LI.sourceLeagueId, season:LI.season, builtAt:LI.builtAt, myRosterId:S.myRosterId,
+       winners: Array.from(winners),
+       losers: Array.from(losers),
+       winnerSeasons,
+@@ -911,7 +804,6 @@
+       computedAt: new Date().toISOString(),
+     };
+
+-    console.log('analytics-engine: complete', result);
+     return result;
+   } catch (err) {
+     console.error('analytics-engine: error during analysis', err);
+@@ -1169,14 +1061,12 @@
 
          // Win/loss based on value
          const mySide = t.sides?.[rosterId];
@@ -52,7 +593,7 @@
 
          // Pick direction
          const gotPicks = (mySide?.picks || []).length;
-@@ -1192,9 +1189,10 @@
+@@ -1192,9 +1082,10 @@
      if (totalWeight === 0) return null;
 
      // Normalize

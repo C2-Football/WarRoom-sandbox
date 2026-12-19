@@ -140,7 +140,7 @@
     // calibrated so the alert-threshold slider reads intuitively.
     function computeInsights(props, kpis) {
         const { myRoster, currentLeague, playersData } = props;
-        const decision = window.WR?.AIContext?.decisionContext?.(currentLeague);
+        const decision = window.WR?.AIContext?.decisionContext?.(currentLeague, myRoster);
         const dynasty = decision?.leagueType === 'dynasty';
         const LI = window.App?.LI || {};
         const myRid = myRoster?.roster_id;
@@ -534,7 +534,7 @@
     const AI_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
     function getLeagueId(props) {
-        return props?.currentLeague?.id || props?.currentLeague?.league_id || window.S?.currentLeagueId || window.S?.currentLeague?.league_id || window.S?.currentLeague?.id || 'global';
+        return props?.currentLeague?.league_id || props?.currentLeague?.id || window.S?.currentLeagueId || window.S?.currentLeague?.league_id || window.S?.currentLeague?.id || 'global';
     }
 
     function getAiCacheKey(props) {
@@ -543,16 +543,32 @@
         return AI_CACHE_KEY + ':' + user + ':' + leagueId;
     }
 
-    function loadCachedAiInsights(props) {
+    // Mirror buildStructuredBase for both cached and in-flight advice. Never
+    // reuse an older response after changing leagues, managers or restrictions.
+    function currentAdviceHash(props) {
+        const league = props?.currentLeague;
+        let strategy = '';
+        try { strategy = window.WR?.GmMode?.promptBlock?.(getLeagueId(props)) || ''; } catch (_) {}
+        return window.WR?.AIContext?.stateHashFor?.(league, props?.myRoster, strategy) || '';
+    }
+    function currentAssessment(league, roster) {
+        const state = window.S || {};
+        if (roster?.roster_id == null
+            || state.currentLeagueId != null && String(state.currentLeagueId) !== String(league?.league_id ?? league?.id)
+            || state.season && league?.season && String(state.season) !== String(league.season)) return null;
+        const team = window.assessTeamFromGlobal?.(roster.roster_id);
+        return team && (team.ownerId == null || roster.owner_id == null || String(team.ownerId) === String(roster.owner_id)) ? team : null;
+    }
+    function loadCachedAiInsights(props, stateHash) {
         try {
             const raw = JSON.parse(localStorage.getItem(getAiCacheKey(props)) || 'null');
-            if (!raw || !raw.ts) return { insights: [], ts: 0 };
+            if (!raw?.ts || !stateHash || raw.stateHash !== stateHash) return { insights: [], ts: 0 };
             if (Date.now() - raw.ts > AI_CACHE_TTL_MS) return { insights: [], ts: 0 };
             return raw;
         } catch (_) { return { insights: [], ts: 0 }; }
     }
-    function saveCachedAiInsights(props, insights) {
-        try { localStorage.setItem(getAiCacheKey(props), JSON.stringify({ insights, ts: Date.now() })); } catch (_) {}
+    function saveCachedAiInsights(props, insights, stateHash) {
+        try { localStorage.setItem(getAiCacheKey(props), JSON.stringify({ insights, stateHash, ts: Date.now() })); } catch (_) {}
     }
     function clearCachedAiInsights(props) { try { localStorage.removeItem(getAiCacheKey(props)); } catch (_) {} }
 
@@ -564,10 +580,10 @@
         const user = window.OD?.getCurrentUsername?.() || window.S?.user?.username || window.S?.user?.display_name || 'anon';
         return TEAM_DIAG_CACHE_KEY + ':' + user + ':' + leagueId;
     }
-    function loadCachedTeamDiagnosis(props) {
+    function loadCachedTeamDiagnosis(props, stateHash) {
         try {
             const raw = JSON.parse(localStorage.getItem(getTeamDiagCacheKey(props)) || 'null');
-            return raw && raw.ts ? raw : { text: '', stateHash: '', ts: 0 };
+            return raw?.ts && stateHash && raw.stateHash === stateHash ? raw : { text: '', stateHash: '', ts: 0 };
         } catch (_) { return { text: '', stateHash: '', ts: 0 }; }
     }
     function saveCachedTeamDiagnosis(props, text, stateHash) {
@@ -580,7 +596,7 @@
     async function generateTeamDiagnosis({ myRoster, currentLeague, playersData }) {
         if (!window.OD?.callAI || !window.WR?.AIContext) return { error: 'AI not loaded' };
         try {
-            const assessment = typeof window.assessTeamFromGlobal === 'function' ? window.assessTeamFromGlobal(myRoster?.roster_id) : null;
+            const assessment = currentAssessment(currentLeague, myRoster);
             const base = window.WR.AIContext.buildStructuredBase(currentLeague, assessment, myRoster);
             const diagRoster = (myRoster?.players || []).map(pid => {
                 const p = playersData?.[pid];
@@ -589,15 +605,17 @@
                     name: p.full_name || `${p.first_name || ''} ${p.last_name || ''}`.trim(),
                     pos: window.App?.normPos?.(p.position) || p.position,
                     age: p.age || null,
-                    value: window.App?.LI?.playerScores?.[pid] || 0,
-                    isStarter: (myRoster?.starters || []).includes(pid),
+                    value: window.App?.LI?.playerScores?.[pid] ?? null,
+                    isStarter: myRoster?.starters?.map(String).includes(String(pid)) ?? null,
+                    isTaxi: myRoster?.taxi?.map(String).includes(String(pid)) ?? null,
+                    isReserve: [...(myRoster?.reserve || []), ...(myRoster?.ir || [])].map(String).includes(String(pid)),
+                    locked: [...(myRoster?.locked_players || []), ...(currentLeague?.locked_players || [])].map(String).includes(String(pid)),
                 };
             }).filter(Boolean).sort((a, b) => b.value - a.value);
             const context = {
                 ...base,
                 myOwner: window.S?.user?.display_name || window.S?.user?.username || '',
-                record: myRoster?.settings ? `${myRoster.settings.wins}-${myRoster.settings.losses}` : '',
-                needs: (assessment?.needs || []).map(n => n.urgency === 'deficit' ? `${n.pos}*` : n.pos),
+                needs: (assessment?.needs || []).map(n => n.pos),
                 strengths: assessment?.strengths || [],
                 myRoster: diagRoster,
             };
@@ -653,7 +671,7 @@
         // against the plan's request allowance).
         if (structuredFn) {
             try {
-                const assessment = typeof window.assessTeamFromGlobal === 'function' ? window.assessTeamFromGlobal(myRoster?.roster_id) : null;
+                const assessment = currentAssessment(currentLeague, myRoster);
                 const context = {
                     ...window.WR.AIContext.buildStructuredBase(currentLeague, assessment, myRoster),
                     kpis: {
@@ -678,7 +696,7 @@
         try { gmBlock = window.WR?.GmMode?.promptBlock?.(currentLeague?.league_id || currentLeague?.id) || ''; } catch (_) {}
 
         const contextLines = [
-            (window.WR?.AIContext?.buildFormatPreamble?.(currentLeague) || ''),
+            (window.WR?.AIContext?.buildFormatPreamble?.(currentLeague, myRoster) || ''),
             gmBlock ? 'GM STRATEGY (the owner’s committed plan — frame insights against it):\n' + gmBlock : '',
             'LEAGUE: ' + (currentLeague?.name || 'Dynasty') + ', ' + (currentLeague?.rosters?.length || 12) + ' teams',
             'TRADES: ' + tradeSummary,
@@ -776,7 +794,7 @@
     }
 
     // ── Overview sub-tab ──────────────────────────────────────────
-    function OverviewView({ kpis, insights, props, settings, isPro = true, lockedInsightCount = 0 }) {
+    function OverviewView({ kpis, insights, props, settings, isPro = true, lockedInsightCount = 0, stateHash, accountKey }) {
         // Phone (≤767): layout-only re-pours — the KPI grid becomes a P4
         // snap strip and InsightCards go compact w/ full-width CTA (scoped
         // CSS at the bottom of this file). Hook is unconditional (order-safe).
@@ -790,7 +808,13 @@
         // for 24h, tagged with isAi so the card badge can distinguish them.
         // Free never loads (or decorates) the AI cache: the whole read layer
         // is Pro (gate-map row 10) and no AI may fire for a free user.
-        const [aiState, setAiState] = useState(() => isPro ? loadCachedAiInsights(props) : { insights: [], ts: 0 });
+        const mounted = React.useRef(true);
+        useEffect(() => {
+            mounted.current = true;
+            return () => { mounted.current = false; };
+        }, []);
+        const stillCurrent = () => mounted.current && accountKey === getAiCacheKey(props) && stateHash === currentAdviceHash(props);
+        const [aiState, setAiState] = useState(() => isPro ? loadCachedAiInsights(props, stateHash) : { insights: [], ts: 0 });
         const [aiLoading, setAiLoading] = useState(false);
         const [aiError, setAiError] = useState(null);
         const decoratedAiInsights = React.useMemo(
@@ -801,8 +825,13 @@
             () => decoratedAiInsights.filter(x => !window.WR?.AlexSettings || window.WR.AlexSettings.shouldShow(x)),
             [decoratedAiInsights, settings]
         );
-        const merged = React.useMemo(() => [...insights, ...aiInsights], [insights, aiInsights]);
-        const canOpenTrades = window.WR?.AIContext?.decisionContext?.(props.currentLeague)?.canTrade !== false;
+        const access = window.WR?.AIContext?.decisionContext?.(props.currentLeague, props.myRoster);
+        const canOpenTrades = access?.canTrade !== false;
+        const canAdd = access?.canAdd !== false;
+        const merged = React.useMemo(() => [...insights, ...aiInsights].filter(item =>
+            (canOpenTrades || item.focus !== 'trades' && item.ctaTab !== 'trades') &&
+            (canAdd || !['waivers','streaming'].includes(item.focus) && item.ctaTab !== 'fa')
+        ), [insights, aiInsights, canOpenTrades, canAdd]);
         const destinations = {
             trades: ['trades', 'Open Trade Desk'], waivers: ['fa', 'Open waivers'],
             draft: ['draft', 'Review draft board'], startSit: ['lineup', 'Review lineup'],
@@ -816,29 +845,10 @@
             publishInsightRecommendations(merged, 'gm-office-overview');
         }, [merged, isPro]);
 
-        useEffect(() => {
-            setAiState(isPro ? loadCachedAiInsights(props) : { insights: [], ts: 0 });
-            setAiError(null);
-        }, [props?.currentLeague?.id, props?.currentLeague?.league_id, isPro]);
-
-        // Team Diagnosis — one-shot, keyed to a hash of the current roster +
-        // league + GM strategy (same idiom as trade_verdict's dealKey). A
-        // strategy edit changes the hash, so the stale read is never shown
-        // as current — no event listener needed, just re-derive on render.
-        const [teamDiag, setTeamDiag] = useState(() => isPro ? loadCachedTeamDiagnosis(props) : { text: '', stateHash: '', ts: 0 });
+        const [teamDiag, setTeamDiag] = useState(() => isPro ? loadCachedTeamDiagnosis(props, stateHash) : { text: '', stateHash: '', ts: 0 });
         const [teamDiagLoading, setTeamDiagLoading] = useState(false);
         const [teamDiagError, setTeamDiagError] = useState(null);
         const [teamDiagFeedback, setTeamDiagFeedback] = useState(null);
-        useEffect(() => {
-            setTeamDiag(isPro ? loadCachedTeamDiagnosis(props) : { text: '', stateHash: '', ts: 0 });
-            setTeamDiagError(null); setTeamDiagFeedback(null);
-        }, [props?.currentLeague?.id, props?.currentLeague?.league_id, isPro]);
-        const currentStateHash = React.useMemo(() => {
-            if (!window.WR?.AIContext) return '';
-            const { myRoster, currentLeague } = props || {};
-            return window.WR.AIContext.stateHashFor(currentLeague, myRoster, window.WR?.GmMode?.promptBlock?.(getLeagueId(props)) || '');
-        }, [props, kpis]);
-        const teamDiagStale = teamDiag.text && teamDiag.stateHash !== currentStateHash;
         const doGenerateTeamDiag = async () => {
             if (!isPro) {
                 if (window.showProLaunchPage) window.showProLaunchPage();
@@ -848,6 +858,7 @@
             setTeamDiagLoading(true); setTeamDiagError(null);
             const r = await generateTeamDiagnosis(props);
             setTeamDiagLoading(false);
+            if (!stillCurrent() || r.stateHash && r.stateHash !== stateHash) return;
             if (r.error) { setTeamDiagError(r.error); return; }
             setTeamDiag({ text: r.text, stateHash: r.stateHash, ts: Date.now() });
             setTeamDiagFeedback(null);
@@ -870,9 +881,10 @@
             const titles = insights.map(i => i.title);
             const r = await generateAiInsights(props, kpis, titles);
             setAiLoading(false);
+            if (!stillCurrent()) return;
             if (r.error) { setAiError(r.error); return; }
             setAiState({ insights: r.insights, ts: Date.now() });
-            saveCachedAiInsights(props, r.insights);
+            if (stateHash) saveCachedAiInsights(props, r.insights, stateHash);
         };
         const doClear = () => { clearCachedAiInsights(props); setAiState({ insights: [], ts: 0 }); };
 
@@ -913,13 +925,11 @@
                     window.WR?.ClampedRead
                         ? h(window.WR.ClampedRead, { maxHeight: 104 }, h('div', { dangerouslySetInnerHTML: { __html: teamDiagnosisHtml(teamDiag.text) } }))
                         : h('div', { dangerouslySetInnerHTML: { __html: teamDiagnosisHtml(teamDiag.text) } }),
-                    teamDiagStale && h('div', { style: { fontSize: '0.72rem', color: 'var(--silver)', opacity: 0.6, margin: '8px 0' } },
-                        'Your strategy or roster changed since this read.'),
                     h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px', flexWrap: 'wrap' } },
                         h('button', {
                             onClick: doGenerateTeamDiag, disabled: teamDiagLoading,
                             style: { background: 'none', border: '1px solid rgba(124,107,248,0.35)', borderRadius: 'var(--card-radius-xs, 5px)', color: 'var(--purple)', cursor: 'pointer', fontSize: '0.78rem', padding: '2px 9px', minHeight: '32px' },
-                        }, teamDiagLoading ? 'Reading…' : (teamDiagStale ? 'Regenerate' : 'Refresh')),
+                        }, teamDiagLoading ? 'Reading…' : 'Refresh'),
                         teamDiagFeedback
                             ? h('span', { style: { fontSize: '0.72rem', color: 'var(--silver)', opacity: 0.6 } }, teamDiagFeedback === 'up' ? 'Glad it helped.' : 'Noted — Alex learns from this.')
                             : h(React.Fragment, null,
@@ -1018,7 +1028,7 @@
                 : merged.length === 0
                 ? h(window.WR.Card, { padding: '24px' },
                     h('div', { style: { fontSize: 'var(--text-body, 1rem)', color: 'var(--silver)', opacity: 0.7, lineHeight: 1.55, textAlign: 'center' } },
-                        'No behavioral patterns detected yet. Alex needs a bit of trade / waiver / draft history before it can speak confidently.')
+                        'No patterns yet.')
                 )
                 : h('div', { className: 'gm-office-insight-grid' },
                     merged.map((ins, i) => {
@@ -1950,8 +1960,12 @@
         // AI insights) is Pro. wrIsPro only — never canAccess/getTier.
         const isPro = typeof window.wrIsPro === 'function' ? window.wrIsPro() : true;
 
+        // Reset the view atomically with its account and decision evidence.
+        const activeAdvice = isPro && activeSubTab === 'overview';
+        const stateHash = activeAdvice ? currentAdviceHash(props) : '';
+        const accountKey = activeAdvice ? getAiCacheKey(props) : '';
         // Safe read of derived data — handle mid-load states
-        const kpis = React.useMemo(() => computeKpis(props), [props.myRoster, props.currentLeague, props.timeRecomputeTs]);
+        const kpis = React.useMemo(() => computeKpis(props), [props.myRoster, props.currentLeague, props.timeRecomputeTs, stateHash]);
         const rawInsightBase = React.useMemo(() => computeInsights(props, kpis), [kpis, props.myRoster, props.playersData, props.currentLeague]);
         // Free: never decorate (Intelligence.buildBehavioralRecommendation is
         // the rec engine) — the raw count alone feeds the locked teaser row.
@@ -1976,7 +1990,9 @@
                 onChange: setSubTab,
                 tabs: alexTabs
             }),
-            activeSubTab === 'overview' && h(OverviewView, { kpis, insights, props, settings, isPro, lockedInsightCount: rawInsightBase.length }),
+            activeSubTab === 'overview' && h(OverviewView, {
+                key: accountKey + ':' + stateHash, accountKey, stateHash, kpis, insights, props, settings, isPro, lockedInsightCount: rawInsightBase.length,
+            }),
             !hideStrategyTab && activeSubTab === 'strategy' && h(StrategySubview, { props }),
             ((combinePatterns && activeSubTab === 'overview') || (!combinePatterns && activeSubTab === 'patterns')) && h(PatternsView, { props, isPro }),
             activeSubTab === 'history' && h(HistoryView, { props }),
@@ -1991,7 +2007,7 @@
             || ({ 0: 'redraft', 1: 'keeper', 2: 'dynasty', 3: 'chopped' })[props.currentLeague?.settings?.type];
         const showDirection = !phone || ['dynasty', 'empire'].includes(leagueType);
         const gm = window.WR.GmMode.useGmEffects(props.currentLeague);
-        const assessment = typeof window.assessTeamFromGlobal === 'function' ? window.assessTeamFromGlobal(props.myRoster?.roster_id) : null;
+        const assessment = currentAssessment(props.currentLeague, props.myRoster);
         if (typeof window.StrategyEditorTab !== 'function') {
             return h('div', { style: { padding: '40px', textAlign: 'center', color: 'var(--silver)' } }, 'Strategy editor module not loaded.');
         }

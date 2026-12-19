@@ -6,7 +6,7 @@
     },
     "dhq-engine.js": {
       "source": "de7949563f73dff15f0fdbf68d7a289e1eef8550993623d12bb64d5965019f75",
-      "result": "19d8b2dde1dc11ecdc746c3eac57e0ae5a78122b14fc56f73f10b0c70e0b819c"
+      "result": "d078bb6fd5957cd96cafc5524f61a15a14ec375e161cd8c8ea23949a42027481"
     },
     "player-modal.js": {
       "source": "e55220d27d7af83f914b1c7aaa533800ada7de7805c64460ec2befb2109c0876",
@@ -14,11 +14,11 @@
     },
     "sleeper-api.js": {
       "source": "e8f1d0ee58b9c13c981a4027fe775629704daa8afd5575e21cda5746d4274cde",
-      "result": "b9b8afbfb076f9a04e775b5aea3ac6aedcda81017b1d5e84bd0fe91f7fcc57f1"
+      "result": "72c2fb3ca682397c1ab61cb403568647763cfaac29560ff6d379166750abd2e7"
     },
     "team-assess.js": {
       "source": "2d995ee723d9958888a3c3c47f7d6b5428f035d4a6599018c5a31fe2d4777f35",
-      "result": "1570575b0e40b38de491cb3b199d27ac9da1e047c8bb86f152ab2c7531fb7f58"
+      "result": "8bd5525c9671ae9f5245a8e5cce1385ad93f5673cb9ed62490873800b8a1cd97"
     },
     "utils.js": {
       "source": "d53aafce2e6150f5d4343f47557e6e385cf802e034f7baca7ca69b043501e353",
@@ -26,11 +26,11 @@
     },
     "analytics-engine.js": {
       "source": "e0aad56be83b5b253e67207b0edab5db9e452c42f7a3800bb18657091b77d21f",
-      "result": "2066b54025906942e57ddee815bd9dd7648706f5ab20a39bd4a547d704dd3bf2"
+      "result": "eb58907a989956f4a122f0e19a1c3f6100149414e5e7b37eaf3325befe4930a4"
     },
     "dhq-providers.js": {
       "source": "34f7123df6862be5ef10855fdad387f0a946976400e8723c2fae0f2dbe5e817f",
-      "result": "a90d00b8be5fc44196267be81cd44ad3ec002579d2df2defe83672c45563e9a5"
+      "result": "52e39afac07a09b46afdc0ccb390ef4243c1fca645147126c624ebf984701f40"
     },
     "espn-api.js": {
       "source": "b8797e4368adc085862407e9911f22badb5fc01e3c5de82137bf8ab791713274",
@@ -104,7 +104,7 @@
     "startsit-engine.js": "6dea72dce3a8046eeeaf27a35e0a4c4876aad53e470d8ad41d5f9b199fedcef1",
     "weekly-proj.js": "837536d16f4c0b2c89cddb6ba4079f52623c822d9eb3240876d5fbf3e6db64f4",
     "roster-trade-lens.js": "d6cc55958944745b5002c7e11ab3b10e16786c9909ea5b88321a6110a0854705",
-    "waiver-roster-read.js": "4d37702902b32c24acdb49719733626e45f83d04cd6665a3f1adb5a654203467",
+    "waiver-roster-read.js": "d8e2021ac955fa8d6dd4a205c7ccfc56f8205f350cbf41eb3ab827096f297475",
     "roster-lens-basis.js": "17d992d6dd08ddfa3c0c0ddd69f68b7c3b93d8ff0d25e5f9bd0a791f82f3464b"
   }
 }

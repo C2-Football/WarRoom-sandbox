@@ -1205,7 +1205,16 @@
             setTimeYear(year);
             setActiveYear(String(year));
         }
-        const [analyticsData, setAnalyticsData] = useState(null);
+        const [analysisSnapshot, setAnalyticsData] = useState(null);
+        const analysisIntel=window.App?.LI;
+        const analysisReady=window.App?.LI_LOADED &&
+            String(analysisIntel?.sourceLeagueId)===String(currentLeague?.league_id ?? currentLeague?.id) &&
+            String(analysisIntel?.season)===String(currentLeague?.season ?? activeYear);
+        const analysisKey=JSON.stringify([gameDayScope,sleeperUserId,timeRecomputeTs,analysisIntel?.builtAt,
+            (currentLeague.rosters || []).map(r=>[r.roster_id,r.owner_id,r.players,r.taxi,r.reserve,
+                r.settings?.wins,r.settings?.losses,r.settings?.ties,r.settings?.fpts,r.settings?.fpts_decimal])]);
+        const analyticsData=analysisReady && analysisSnapshot?.key===analysisKey && analysisSnapshot.intel===analysisIntel
+            ? analysisSnapshot.data : null;
         const [analyticsTab, setAnalyticsTab] = useState('roster');
         const rosterHistory = window.WR.Journey?.read('roster', comparisonScope);
         const [rosterFilter, setRosterFilter] = useState(rosterHistory?.rosterFilter || 'All');
@@ -1852,11 +1861,11 @@
         }, [playersData, myRoster]);
 
         useEffect(() => {
-            if (workspaceRoute.analysis && !analyticsData && window.App?.LI_LOADED) {
+            if (workspaceRoute.analysis && !analyticsData && analysisReady) {
                 const data = typeof runLeagueAnalytics === 'function' ? runLeagueAnalytics() : null;
-                setAnalyticsData(data);
+                if (data) setAnalyticsData({key:analysisKey,intel:analysisIntel,data});
             }
-        }, [workspaceRoute.analysis, analyticsData, timeRecomputeTs]);
+        }, [workspaceRoute.analysis, analyticsData, analysisReady, analysisKey, analysisIntel]);
 
 
         useEffect(() => {
@@ -2010,7 +2019,8 @@
 
                 const myRosterData = currentLeague._mfl && currentLeague._mflFranchiseId
                     ? currentLeague.rosters.find(r => r.roster_id === currentLeague._mflFranchiseId)
-                    : currentLeague.rosters.find(r => r.owner_id === sleeperUserId);
+                    : currentLeague.rosters.find(r => sleeperUserId!=null && String(r.owner_id) === String(sleeperUserId))
+                        || currentLeague.rosters.find(r=>sleeperUserId!=null && r.co_owners?.map?.(String).includes(String(sleeperUserId)));
                 setMyRoster(myRosterData);
 
                 // Compute standings immediately (no fetch needed)
@@ -2102,6 +2112,7 @@
                             currentSeason: currentLeague.season || activeYear,
                             prevSeason: STATS_YEAR,
                             nflState: bgNfl,
+                            forceActivity:true,
                         });
                         if (!currentLoad()) return;
                         if (window.S?.currentLeagueId && String(window.S.currentLeagueId) !== String(bgLeagueId)) return;
@@ -2229,6 +2240,12 @@
             // won't re-render from this mutation, but setStatsData /
             // setSeasonCtxData below trigger re-renders anyway.
             currentLeague.rosters = rosters;
+            // Apply only explicitly supplied provider restrictions. A missing
+            // field in a partial response cannot silently clear a known lock.
+            for (const key of ['locked_players','protected_players']) {
+                const value=hydrated.league?.[key];
+                if (value!=null) currentLeague[key]=value;
+            }
             // Retry verified ownership and consumption together. The hydrate
             // fallback [] is not proof that no transfers took place.
             if (provider.id === 'mfl') {
@@ -2257,7 +2274,8 @@
             // hydration. Never carry the previous manager into the bracket.
             const freshMyRoster = provider.id === 'mfl' && currentLeague._mflFranchiseId
                 ? rosters.find(r => r.roster_id === currentLeague._mflFranchiseId)
-                : rosters.find(r => sleeperUserId != null && r.owner_id === sleeperUserId);
+                : rosters.find(r => sleeperUserId != null && String(r.owner_id) === String(sleeperUserId))
+                    || rosters.find(r=>sleeperUserId!=null && r.co_owners?.map?.(String).includes(String(sleeperUserId)));
             const myRoster = freshMyRoster || (provider.id === 'sleeper' ? null : myRosterData);
             setMyRoster(myRoster);
 
@@ -2483,8 +2501,7 @@
             }
             setLoading(true);
             setError(null);
-            setActiveYear(year);
-            setTimeYear(parseInt(year));
+
             try {
                 const targetYear = parseInt(year);
                 const currentYear = parseInt(activeYear);
@@ -2515,11 +2532,6 @@
                             break;
                         }
                     }
-                    // Fallback: match by name if chain doesn't connect
-                    if (!targetLeagueId) {
-                        const nameMatch = userLeagues.find(l => l.name === currentLeague.name);
-                        targetLeagueId = nameMatch ? nameMatch.league_id : (userLeagues[0] ? userLeagues[0].league_id : null);
-                    }
                 }
 
                 if (!targetLeagueId) {
@@ -2533,9 +2545,14 @@
                     fetchLeagueRosters(targetLeagueId),
                     fetchLeagueUsers(targetLeagueId)
                 ]);
+                if (String(leagueInfo?.league_id)!==String(targetLeagueId) || String(leagueInfo?.season)!==String(year))
+                    throw new Error('Mismatched season');
+                setActiveYear(year);
+                setTimeYear(targetYear);
                 setViewingOwnerId(sleeperUserId);
                 setCurrentLeague({
                     id: targetLeagueId,
+                    locked_players: leagueInfo.locked_players, protected_players: leagueInfo.protected_players,
                     total_rosters: leagueInfo.total_rosters,
                     status: leagueInfo.status,
                     name: leagueInfo.name,

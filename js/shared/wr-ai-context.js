@@ -19,10 +19,11 @@
     window.WR = window.WR || {};
 
     function detectFormat(league) {
-        const rp = league?.roster_positions || league?.rosterPositions || [];
+        const positions = league?.roster_positions || league?.rosterPositions || [];
+        const rp = positions.map(slot => window.App?.StartSit?.normSlot?.(slot) || String(slot || '').trim().toUpperCase());
         const scoring = league?.scoring_settings || league?.scoringSettings || {};
-        const sfSlots = rp.filter(s => s === 'SUPER_FLEX').length;
-        const idpSlots = rp.filter(s => ['IDP_FLEX', 'DL', 'LB', 'DB', 'DE', 'CB', 'S'].includes(s)).length;
+        const sfSlots = rp.filter(s => ['SUPER_FLEX', 'SUPERFLEX', 'OP', 'SFLEX', 'WRTQ', 'Q/W/R/T', 'QB_FLEX'].includes(s)).length;
+        const idpSlots = rp.filter(s => ['IDP', 'IDP_FLEX', 'DL', 'LB', 'DB', 'DE', 'DT', 'NT', 'IDL', 'EDGE', 'CB', 'S', 'SS', 'FS', 'OLB', 'ILB', 'MLB'].includes(s)).length;
         const recBonus = scoring.rec || 0;
         const teBonus = scoring.bonus_rec_te || scoring.rec_te || 0;
         return {
@@ -47,18 +48,19 @@
             valuationBasis: 'Uncalibrated 60% dynasty / 40% rest-of-season blend; not keeper surplus or next-season projection' };
     }
 
-    function decisionContext(league) {
+    function decisionContext(league, roster) {
         const override = window.App?.Intelligence?.getLeagueTypeOverride?.(league);
         const resolved = window.App?.LeagueSkin?.build?.({ league });
         const raw = league?.type ?? league?.league_type ?? league?.settings?.type ?? league?.metadata?.type;
         const normalized = ({ 0: 'redraft', 1: 'keeper', 2: 'dynasty', 3: 'chopped' })[raw] || String(raw || '').toLowerCase();
         const detected = override || resolved?.type || normalized;
-        const access=window.App?.LeagueSkin?.decisionAccess?.(league);
+        const week = window.App?.WeeklyProj?.currentWeek?.() ?? window.S?.nflState?.week ?? window.S?.currentWeek ?? window.S?.nflState?.display_week ?? null;
+        const access = window.App?.LeagueSkin?.decisionAccess?.(league, roster, week);
         const leagueType = ['redraft', 'keeper', 'dynasty', 'chopped', 'best_ball'].includes(detected) ? detected : 'unknown';
         return {
             version: 2, leagueId: league?.league_id || league?.id || null,
             leagueType, season: league?.season || null,
-            week: window.S?.nflState?.display_week ?? window.S?.nflState?.week ?? null,
+            week, phase: resolved?.phase || league?.status || null,
             rosterPositions: league?.roster_positions || league?.rosterPositions || [],
             scoringSettings: league?.scoring_settings || league?.scoringSettings || {},
             canTrade: leagueType !== 'chopped' && (access?.canTrade ?? Number(league?.settings?.disable_trades || 0) !== 1),
@@ -67,9 +69,9 @@
         };
     }
 
-    function buildFormatPreamble(league) {
+    function buildFormatPreamble(league, roster) {
         const fmt = detectFormat(league);
-        const context = decisionContext(league);
+        const context = decisionContext(league, roster);
         const lines = ['Decision context: ' + JSON.stringify(context)];
         if (context.leagueType === 'redraft') lines.push('REDRAFT: optimize this week and the remaining fantasy season. Do not recommend multi-year rebuilds, youth stashes for future seasons, or future rookie picks. Separate immediate lineup benefit from rest-of-season value.');
         else if (context.leagueType === 'keeper') lines.push('KEEPER: separate winning this season from next-season retention. Keeper decisions need slot count, player eligibility, round/salary cost, escalation and alternatives. Unknown costs are not free. A blended player score is only a shortlist signal, not a final keep/cut verdict.');
@@ -94,19 +96,47 @@
         return h.toString(36);
     }
 
-    function stateHashFor(league, roster, extra) {
-        const parts = [
-            league?.league_id || league?.id || '',
-            (roster?.players || []).slice().sort().join(','),
-            roster?.settings ? `${roster.settings.wins}-${roster.settings.losses}` : '',
-            window.S?.nflState?.week || '',
-            JSON.stringify(decisionContext(league)),
-            JSON.stringify(roster?.starters || []),
-            JSON.stringify(roster?.reserve || []),
-            JSON.stringify(roster?.waiver_budget_used ?? roster?.settings?.waiver_budget_used ?? null),
-            extra || '',
+    // Sort set-like memberships, never the lineup or its slot order. Keep
+    // missing feeds distinct from a confirmed empty list. Only the local
+    // fingerprint sees other rosters and viewer IDs, never the AI prompt.
+    const membership = value => Array.isArray(value) ? value.map(String).sort() : value;
+    function rosterState(team) {
+        if (!team) return null;
+        return [
+            team.roster_id, team.owner_id, membership(team.co_owners), team.season,
+            team.settings, team.locked, team.waiver_budget_used, team.starters,
+            ...['players','taxi','reserve','ir','keepers','locked_players','protected_players'].map(key => membership(team[key])),
         ];
-        return hashString(parts.join('|'));
+    }
+    function rosterStates(teams) {
+        return Array.isArray(teams)
+            ? teams.map(rosterState).sort((a, b) => String(a?.[0]).localeCompare(String(b?.[0]))) : null;
+    }
+    function sortedKeys(_key, value) {
+        return value && typeof value === 'object' && !Array.isArray(value)
+            ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value;
+    }
+    function stateHashFor(league, roster, extra) {
+        const state = window.S || {};
+        const id = league?.league_id ?? league?.id;
+        const active = id != null && String(state.currentLeagueId) === String(id);
+        const parts = [
+            decisionContext(league, roster), league?.platform, league?.settings, league?.status, league?._portfolioStale,
+            membership(league?.locked_players), membership(league?.protected_players), league?.tradedPicks,
+            state.user?.user_id, active ? state.myRosterId : null, state.nflState?.season, state.nflState?.week, state.nflState?.display_week,
+            rosterState(roster), rosterStates(league?.rosters), active ? rosterStates(state.rosters) : null,
+            extra ?? '',
+        ];
+        return hashString(JSON.stringify(parts, sortedKeys));
+    }
+
+    function teamRecord(assessment, roster) {
+        if (assessment?.recordLabel) return assessment.recordLabel;
+        const stats = roster?.settings || assessment;
+        const parts = [stats?.wins, stats?.losses, stats?.ties ?? 0];
+        if (!parts.every(n => (typeof n === 'number' || typeof n === 'string' && n.trim()) && Number.isSafeInteger(Number(n)) && Number(n) >= 0)) return '—';
+        const [wins, losses, ties] = parts.map(Number);
+        return window.App?.SportsScore?.record?.({ wins, losses, ties }) || [wins, losses, ...(ties ? [ties] : [])].join('–');
     }
 
     // Base payload for structured OD.callAI types. The edge function's
@@ -121,18 +151,25 @@
         try {
             gmStrategy = window.WR?.GmMode?.promptBlock?.(league?.league_id || league?.id) || '';
         } catch (e) { /* gm-mode optional */ }
+        const context = decisionContext(league, roster);
+        const healthBasis = assessment?.healthBasis || 'unavailable';
+        const rated = healthBasis === 'scoring-and-depth' && Number.isFinite(assessment?.healthScore);
+        const record = teamRecord(assessment, roster);
         return {
-            leagueId: league?.league_id || league?.id || null,
+            leagueId: context.leagueId,
             leagueName: league?.name || '',
-            decisionContext: decisionContext(league),
-            leagueType: decisionContext(league).leagueType,
-            rosterPositions: league?.roster_positions || [],
-            roster_positions: league?.roster_positions || [],
-            scoringSettings: league?.scoring_settings || {},
-            scoring_settings: league?.scoring_settings || {},
-            teamTier: assessment?.tier || '',
-            teamWindow: assessment?.window || assessment?.tradeWindow || '',
-            healthScore: assessment?.healthScore || 0,
+            decisionContext: context,
+            leagueType: context.leagueType,
+            rosterPositions: context.rosterPositions,
+            roster_positions: context.rosterPositions,
+            scoringSettings: context.scoringSettings,
+            scoring_settings: context.scoringSettings,
+            record,
+            healthBasis,
+            depthScore: assessment?.depthScore ?? null,
+            teamTier: rated ? assessment.tier ?? null : null,
+            teamWindow: rated && record !== '—' && record !== '0–0' ? assessment.tradeWindow || assessment.window || null : null,
+            healthScore: rated ? assessment.healthScore : null,
             gmStrategy,
             stateHash: stateHashFor(league, roster, gmStrategy),
         };

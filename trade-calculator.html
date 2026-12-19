@@ -381,28 +381,28 @@ WRShared.loadMany([
   ['constants.js', 'gm25ebae8926'],
   ['utils.js', 'gm1bf796148d'],
   'storage.js',
-  ['sleeper-api.js', 'gmb9b8afbfb0'],
+  ['sleeper-api.js', 'gm72c2fb3ca6'],
   'value-history.js',
   ['supabase-client.js', 'gm0e059d97f2'],
   'tier.js',
   'pick-value-model.js',
-  ['dhq-providers.js', 'gma90d00b8be'],
+  ['dhq-providers.js', 'gm52e39afac0'],
   ['dhq-core.js', 'gm38139ca219'],
   ['intelligence-context.js', 'gm406d3c8410'],
-  ['dhq-engine.js', 'gm19d8b2dde1'],
+  ['dhq-engine.js', 'gmd078bb6fd5'],
   'nfl-fit.js',
   'trade-engine.js',
   'dhq-ai.js',
   'ai-dispatch.js',
   'player-modal.js',
-  ['team-assess.js', 'gm1570575b0e'],
+  ['team-assess.js', 'gm8bd5525c96'],
   'rookie-data.js',
 ]);
 </script>
 <!-- Scout-free vs Pro gate: wrIsPro() + chrome + lock card; boots loadUserTier().
      Must come after the tier chain above (storage.js → tier.js) and also arms the
      OD.callAI free-type tripwire, which is inert when window.isScoutPro is absent. -->
-<script src="js/shared/faab-policy.js?v=gm38684b4695"></script>
+<script src="js/shared/faab-policy.js?v=gm75972687f6"></script>
 <script src="js/utils/team-comparison.js?v=gm6241e0c993"></script>
 <script src="js/league-skin.js?v=gm4e9bd20f94"></script>
 <script src="js/utils/nfl-byes.js?v=20261213gmb1"></script>
@@ -412,7 +412,7 @@ WRShared.loadMany([
 <script src="js/shared/cbs-market-store.js?v=20261213gmb1"></script>
 <script src="js/utils/player-value.js?v=gme0c5eeb787"></script>
 <script src="js/shared/startsit-engine.js?v=gm6dea72dce3"></script>
-<script src="js/shared/waiver-roster-read.js?v=gm4d37702902"></script>
+<script src="js/shared/waiver-roster-read.js?v=gmd8e2021ac9"></script>
 <script src="js/shared/league-live-scores.js?v=gm7bd0010d87"></script>
 <script src="js/shared/chopped.js?v=20261213gma1"></script>
 <script src="js/shared/career-presentation.js?v=20261213gma1"></script>
@@ -420,7 +420,7 @@ WRShared.loadMany([
 <script src="js/shared/pro-gate.js?v=20260909free1"></script>
     <script src="js/shared/ai-access.js?v=20260909free1"></script>
 <script src="js/shared/owner-scouting.js?v=gmaeb5f0e7a2"></script>
-<script src="js/shared/wr-ai-context.js?v=gm471c2ecf02"></script>
+<script src="js/shared/wr-ai-context.js?v=gmd2b91fee8c"></script>
 <script src="draft-history.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
@@ -464,16 +464,13 @@ async function fetchPlayers() {
     _tcPlayersCacheTime = now;
     return _playersCacheData;
 }
-let _wrStatsCache = {};
 async function fetchSeasonStats(year) {
-    if (_wrStatsCache[year]) return _wrStatsCache[year];
     try {
-        _wrStatsCache[year] = await apiFetch(`${TC_SLEEPER}/stats/nfl/regular/${year}`);
+        return await apiFetch(`${TC_SLEEPER}/stats/nfl/regular/${year}`);
     } catch(e) {
         console.warn('Stats fetch failed:', e);
-        _wrStatsCache[year] = {};
+        return {};
     }
-    return _wrStatsCache[year];
 }
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
@@ -543,23 +540,36 @@ function posColor(pos) {
 
 // Top 5 players per position across all rosters = "elite"
 // FB is excluded — fullbacks don't constitute a meaningful starter position
-function calcElitePlayers(assessments, statsData) {
-    const byPos = {};
-    for (const a of assessments) {
-        for (const [pos, ids] of Object.entries(a.posGroups || {})) {
-            if (pos === 'FB') continue;
-            if (!byPos[pos]) byPos[pos] = new Map();
-            for (const id of ids) {
-                const pts = statsData[id]?.seasonTotal;
-                if (Number.isFinite(pts)) byPos[pos].set(String(id), {id,pts});
-            }
+function elitePlayers(assessments, statsData, playersData) {
+    const byId = new Map();
+    for (const team of assessments) {
+        for (const id of Object.values(team.posGroups || {}).flat()) {
+            const player = playersData[id], pts = statsData[id]?.seasonTotal;
+            const pos = normPos(player?.position);
+            if (!pos || pos === 'FB' || !Number.isFinite(pts)) continue;
+            if (!byId.has(id)) byId.set(id, {
+                id, pos, pts, owners:new Map(),
+                name:player.full_name || [player.first_name,player.last_name].filter(Boolean).join(' ') || player.team || id,
+            });
+            byId.get(id).owners.set(team.rosterId,team.ownerName);
         }
     }
-    const eliteSet = new Set();
-    for (const players of Object.values(byPos)) {
-        [...players.values()].sort((a,b) => b.pts - a.pts || String(a.id).localeCompare(String(b.id))).slice(0,5).forEach(p => eliteSet.add(p.id));
-    }
-    return eliteSet;
+    const byPos = {};
+    for (const player of byId.values()) (byPos[player.pos] ||= []).push(player);
+    return Object.keys(byPos).sort((a,b) => (TC_POS_ORDER[a]??9)-(TC_POS_ORDER[b]??9))
+        .flatMap(pos => byPos[pos].sort((a,b) => b.pts-a.pts || String(a.id).localeCompare(String(b.id))).slice(0,5));
+}
+
+function assessmentLabel(row) {
+    if (row.tier) return row.tier;
+    if (row.healthBasis === 'depth-only') return 'Depth only';
+    if (row.healthBasis === 'scoring-only') return 'Scoring only';
+    return 'Ungraded';
+}
+
+function byObserved(field) {
+    return (a,b) => Number(Number.isFinite(b[field]))-Number(Number.isFinite(a[field]))
+        || (Number.isFinite(a[field]) ? b[field]-a[field] : 0);
 }
 
 function countElite(assessment, eliteSet) {
@@ -568,8 +578,9 @@ function countElite(assessment, eliteSet) {
 
 function teamCommentary(assessment) {
     const { strengths, needs, picksAssessment: picks, faabRemaining, waiverBudget } = assessment;
-    const strengthText = strengths.join(' · ') || 'None';
-    const needsText = needs.map(n => n.pos + (n.urgency === 'deficit' ? ' deficit' : ' thin')).join(' · ') || 'None';
+    const empty = assessment.depthScore == null ? '—' : 'None';
+    const strengthText = strengths.join(' · ') || empty;
+    const needsText = needs.map(n => n.pos + (n.urgency === 'deficit' ? ' deficit' : ' thin')).join(' · ') || empty;
     const picksText = !picks ? 'Draft picks unavailable' :
         picks.totalPicks + (picks.totalPicks === 1 ? ' pick' : ' picks')
         + (picks.idealTotal == null ? ' · Partial inventory' : ' · Baseline ' + picks.idealTotal);
@@ -583,37 +594,51 @@ function avatarUrl(id) {
 }
 
 // ─── SUB-COMPONENTS ──────────────────────────────────────────────────────────
-function PosRow({ pos, assessment }) {
-    const { actual, ideal, status, nflStarters = actual, startingReq = 1 } = assessment;
-    const statusIcon  = { surplus:'↑', ok:'✓', thin:'~', deficit:'✗' }[status];
-    const statusColor = { surplus:'var(--gold)', ok:'var(--win-green)', thin:'var(--amber)', deficit:'var(--loss-red)' }[status];
-    const dots = [];
-    // Starter zone: solid = NFL-starter quality, empty = starting slot unfilled
-    for (let i = 0; i < startingReq; i++) {
-        dots.push(<span key={`s${i}`} className={`dot ${i < nflStarters ? 'dot-filled' : 'dot-empty'}`}
-            title={i < nflStarters ? 'NFL-starter quality' : 'Starting slot unfilled'} />);
-    }
-    // Depth zone: dim = depth player, empty = depth slot open
-    for (let i = startingReq; i < ideal; i++) {
-        dots.push(<span key={`d${i}`} className={`dot ${i < actual ? 'dot-depth' : 'dot-empty'}`}
-            title={i < actual ? 'Depth player' : 'Depth needed'} />);
-    }
-    // Surplus beyond ideal
-    for (let i = ideal; i < actual; i++) {
-        dots.push(<span key={`x${i}`} className="dot dot-surplus" title="Surplus" />);
-    }
-    return (
-        <div className="pos-row">
-            <span className="pos-label" style={{ color: posColor(pos) }}>{pos}</span>
-            <span className="pos-dots">{dots}</span>
-            <span className="pos-count" style={{ color: statusColor }}>{nflStarters}/{startingReq}</span>
-            <span className="pos-status-icon" style={{ color: statusColor }}>{statusIcon}</span>
+function DepthRow({ pos, assessment, players }) {
+    const { status, measured, nflStarters, minQuality, required, dedicated, sortedIds, nflStarterIds } = assessment;
+    if (!minQuality) return null;
+    const color = { surplus:'var(--gold)', ok:'var(--win-green)', thin:'var(--amber)', deficit:'var(--loss-red)' }[status] || 'var(--silver)';
+    const marker = { surplus:'↑', ok:'✓', thin:'~', deficit:'✗' }[status];
+    const slots = [dedicated && dedicated+' fixed',required>dedicated && (required-dedicated)+' flex'].filter(Boolean).join(' + ');
+    const description = pos + ' · ' + slots + ' · ' + (measured ? nflStarters + ' qualifying · depth target ' + minQuality : 'Depth unavailable');
+    return <div>
+        <div className="pos-row" role="group" title={description} aria-label={description}>
+            <span className="pos-label" style={{color:posColor(pos)}}>{pos}</span>
+            <span className="pos-dots" aria-hidden="true">
+                {measured && Array.from({length:Math.max(nflStarters,minQuality)},(_,i) =>
+                    <span key={i} className={'dot ' + (i>=nflStarters?'dot-deficit':i>=minQuality?'dot-surplus':'dot-filled')} />)}
+            </span>
+            <span className="pos-count" style={{color}}>{measured ? nflStarters+'/'+minQuality : '—'}</span>
+            <span className="pos-status-icon" style={{color}} aria-hidden="true">{marker}</span>
         </div>
-    );
+        {players && sortedIds.length>0 && <div style={{paddingLeft:'24px',lineHeight:1.5,overflowWrap:'anywhere'}}>
+            {sortedIds.map((id,i) => {
+                const p=players[id], rank=nflStarterIds.indexOf(id);
+                const name=p?.last_name ? [p.first_name?.[0] && p.first_name[0]+'.',p.last_name].filter(Boolean).join(' ') : p?.full_name || p?.team || id;
+                return <span key={id} style={{fontSize:'.75rem',marginRight:'.4rem',
+                    color:!measured || rank<0 ? 'var(--silver)' : rank>=minQuality ? 'var(--gold)' : 'var(--win-green)'}}>
+                    {i+1}. {name}
+                </span>;
+            })}
+        </div>}
+    </div>;
 }
 
+function WeeklyScore({ assessment }) {
+    const { weeklyPts, weeklyTarget } = assessment;
+    const comparable = Number.isFinite(weeklyPts) && weeklyTarget > 0;
+    const color = !comparable ? 'var(--silver)' : weeklyPts>=weeklyTarget ? 'var(--win-green)' : 'var(--loss-red)';
+    return <div className="score-row">
+        <span className="score-label">WEEKLY</span>
+        {comparable && <div className="score-bar-wrap">
+            <div className="score-bar-fill" style={{width:Math.max(0,Math.min(100,Math.round(weeklyPts/weeklyTarget*100)))+'%',background:color}} />
+        </div>}
+        <span className="score-val" style={{color,marginLeft:'auto'}}>{weeklyPts??'—'}</span>
+    </div>;
+}
 
 function PanicMeter({ level }) {
+    if (!Number.isFinite(level)) return null;
     return (
         <div className="panic-row">
             <span className="panic-label">PANIC</span>
@@ -626,13 +651,11 @@ function PanicMeter({ level }) {
 }
 
 function TeamCard({ assessment, isMyTeam, ownerDna, weeklyTarget }) {
-    const { teamName, ownerName, pf, weeklyPts, healthScore, tier, tierColor, tierBg,
+    const { teamName, ownerName, pf, weeklyPts, healthScore, tierColor, tierBg,
             posAssessment, picksAssessment, panic, window: tradeWindow, needs, strengths,
             faabRemaining = null, waiverBudget = null } = assessment;
 
     const dna   = DNA_TYPES[ownerDna] || DNA_TYPES.NONE;
-    const pct = weeklyTarget ? Math.round((weeklyPts / weeklyTarget) * 100) : 0;
-    const scoreBarColor = healthScore >= 85 ? '#D4AF37' : healthScore >= 70 ? '#2ECC71' : healthScore >= 55 ? '#F0A500' : '#E74C3C';
     const projClass = !weeklyTarget || weeklyPts == null ? '' : weeklyPts >= weeklyTarget ? 'proj-above' : weeklyPts >= weeklyTarget * 0.9 ? 'proj-close' : 'proj-below';
 
     return (
@@ -644,13 +667,13 @@ function TeamCard({ assessment, isMyTeam, ownerDna, weeklyTarget }) {
                 </div>
                 <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', gap:'0.2rem', flexShrink:0 }}>
                     {isMyTeam && <span className="my-team-badge">MY TEAM</span>}
-                    <span className="tier-badge" style={{ color:tierColor, borderColor:tierColor, background:tierBg }}>{tier}</span>
+                    <span className="tier-badge" style={{ color:tierColor, borderColor:tierColor, background:tierBg }}>{assessmentLabel(assessment)}</span>
                 </div>
             </div>
             <div className="card-body">
                 {/* Health score + record */}
                 <div className="record-row">
-                    <span style={{ fontFamily:'Inter,sans-serif', fontSize:'1.5rem', color:scoreBarColor, lineHeight:1 }}>{healthScore}</span>
+                    <span style={{ fontFamily:'Inter,sans-serif', fontSize:'1.5rem', color:tierColor, lineHeight:1 }}>{healthScore??'—'}</span>
                     <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end' }}>
                         <span className="record-text">{assessment.recordLabel}</span>
                         <span className="pts-text">{pf > 0 ? `${pf.toFixed(2)} PF` : ''}</span>
@@ -658,19 +681,12 @@ function TeamCard({ assessment, isMyTeam, ownerDna, weeklyTarget }) {
                 </div>
 
                 {/* Weekly scoring potential bar */}
-                <div className="score-row">
-                    <span className="score-label">WEEKLY</span>
-                    <div className="score-bar-wrap">
-                        <div className="score-bar-fill" style={{ width:`${Math.min(100,pct)}%`, background:scoreBarColor }} />
-                    </div>
-                    <span className={`score-val ${projClass}`}>{weeklyPts != null ? weeklyPts : '—'}</span>
-                </div>
+                <WeeklyScore assessment={assessment} />
                 {weeklyPts!=null && weeklyTarget!=null && (
                     <div className={`proj-target ${projClass}`} style={{ fontSize:'.75rem', marginTop:'-0.3rem' }}>
                         {weeklyPts >= weeklyTarget ? `+${(weeklyPts-weeklyTarget).toFixed(1)} vs ${weeklyTarget} target` : `-${(weeklyTarget-weeklyPts).toFixed(1)} below ${weeklyTarget} target`}
                     </div>
                 )}
-                {assessment.healthBasis==='depth-only' && <div style={{fontSize:'.8125rem',color:'var(--silver)'}}>Depth only</div>}
 
                 <div className="divider" />
 
@@ -678,7 +694,7 @@ function TeamCard({ assessment, isMyTeam, ownerDna, weeklyTarget }) {
                 <div className="pos-grid">
                     {Object.entries(posAssessment)
                         .sort((a,b) => (TC_POS_ORDER[a[0]]??9) - (TC_POS_ORDER[b[0]]??9))
-                        .map(([pos, data]) => <PosRow key={pos} pos={pos} assessment={data} />)
+                        .map(([pos, data]) => <DepthRow key={pos} pos={pos} assessment={data} />)
                     }
                 </div>
 
@@ -687,7 +703,7 @@ function TeamCard({ assessment, isMyTeam, ownerDna, weeklyTarget }) {
                 {/* Panic + window */}
                 <PanicMeter level={panic} />
                 <div className="chip-row">
-                    <span className="chip chip-window">{tradeWindow}</span>
+                    {tradeWindow && <span className="chip chip-window">{tradeWindow}</span>}
                     {ownerDna && ownerDna !== 'NONE' && <span className="chip chip-dna">{dna.label}</span>}
                 </div>
 
@@ -1003,6 +1019,7 @@ function TradeResearch() {
 
     // The shared assessment owns starter quality, needs, health and tier. Keep
     // unavailable pick feeds distinct from a roster with zero remaining rights.
+    const assessmentRevision = leagueInfo && window.App.assessmentKey(leagueInfo,allRosters,playersData,statsData,leagueUsers,tradedPicks);
     const assessments = useMemo(() => {
         if (!allRosters.length || !leagueInfo || String(leagueInfo.league_id) !== String(leagueId)
             || String(leagueInfo.season) !== String(selectedYear) || window.App.Chopped.isChopped(leagueInfo)) return [];
@@ -1017,7 +1034,7 @@ function TradeResearch() {
             }
             return team;
         });
-    }, [allRosters, playersData, statsData, leagueInfo, leagueUsers, tradedPicks, leagueId, selectedYear]);
+    }, [allRosters, playersData, statsData, leagueInfo, leagueUsers, tradedPicks, leagueId, selectedYear, assessmentRevision]);
 
     // Show the assessment's weekly benchmark only with a verified scoring sample.
     const weeklyTarget = assessments[0]?.weeklyTarget ?? null;
@@ -1028,17 +1045,15 @@ function TradeResearch() {
     );
 
     // Elite player set — top 5 per position across all rosters
-    const elitePlayerSet = useMemo(() => {
-        if (!assessments.length || !Object.keys(statsData).length) return new Set();
-        return calcElitePlayers(assessments, statsData);
-    }, [assessments, statsData, leagueInfo]);
+    const eliteList = useMemo(() => elitePlayers(assessments,statsData,playersData),[assessments,statsData,playersData]);
+    const elitePlayerSet = useMemo(() => new Set(eliteList.map(p=>p.id)),[eliteList]);
 
     // Sorted + filtered assessments for audit tab
     const sortedAssessments = useMemo(() => {
         let list = [...assessments];
         if (tierFilter !== 'ALL') list = list.filter(a => a.tier === tierFilter);
-        if (sortMode === 'health') list.sort((a,b) => b.healthScore - a.healthScore);
-        else if (sortMode === 'panic') list.sort((a,b) => b.panic - a.panic);
+        if (sortMode === 'health') list.sort(byObserved('healthScore'));
+        else if (sortMode === 'panic') list.sort(byObserved('panic'));
         else if (sortMode === 'record') list.sort((a,b) => Number(a.recordLabel==='—')-Number(b.recordLabel==='—')
             || window.App.LeagueLiveScores.compareRecord(a,b) || b.pf-a.pf);
         return list;
@@ -1052,11 +1067,11 @@ function TradeResearch() {
     }
 
     // Summary stats
-    const avgHealth = assessments.length
-        ? Math.round(assessments.reduce((s,a) => s + a.healthScore, 0) / assessments.length)
-        : 0;
-    const eliteCount = assessments.filter(a => a.tier === 'ELITE').length;
-    const highPanic  = assessments.filter(a => a.panic >= 3).length;
+    const graded = assessments.filter(a => Number.isFinite(a.healthScore));
+    const avgHealth = graded.length ? Math.round(graded.reduce((s,a) => s + a.healthScore,0) / graded.length) : '—';
+    const eliteCount = graded.length ? graded.filter(a => a.tier === 'ELITE').length : '—';
+    const measuredPanic = assessments.filter(a => Number.isFinite(a.panic));
+    const highPanic = measuredPanic.length ? measuredPanic.filter(a => a.panic >= 3).length : '—';
 
     // ── RENDER ────────────────────────────────────────────────────────────────
 
@@ -1109,17 +1124,17 @@ function TradeResearch() {
     }
 
     function tradePosture(assessment) {
-        return canTradeWith(assessment) ? calcOwnerPosture(assessment, ownerDna[assessment.ownerId] || 'NONE') : null;
+        return assessment.window && canTradeWith(assessment) ? calcOwnerPosture(assessment, ownerDna[assessment.ownerId] || 'NONE') : null;
     }
 
     // Roster audit metrics
     function renderGuide() {
         return <dl className="trade-key">
-            <dt>Health</dt><dd>Scoring contributes up to 60 points and depth up to 40. Meeting the weekly target adds 1 point. Beating it by more than 10 adds 3 instead. Without a complete lineup, health uses depth alone.</dd>
-            <dt>Weekly target</dt><dd>{weeklyTarget == null ? 'No verified lineups' : weeklyTarget + ' points · 105% of the league’s median optimal scoring average'}</dd>
+            <dt>Health</dt><dd>Scoring contributes up to 60 points and depth up to 40. Meeting the weekly target adds 1 point. Beating it by more than 10 adds 3 instead. Grading requires verified depth and a complete lineup against a league benchmark.</dd>
+            <dt>Weekly target</dt><dd>{weeklyTarget == null ? 'Insufficient comparable lineups' : weeklyTarget + ' points · 105% of the league’s median optimal scoring average'}</dd>
             <dt>Tier by health</dt><dd>Elite 90–100 · Contender 80–89 · Crossroads 70–79 · Rebuilding below 70</dd>
-            <dt>Position depth</dt><dd>Qualifying players / depth target. Rankings use league values, then season points. Kickers and defenses count by availability.</dd>
-            <dt>Depth markers</dt><dd>Green · qualifies, gray · depth, gold · above roster target. Amber · thin, red · short.</dd>
+            <dt>Position depth</dt><dd>Qualifying players / depth target, including supported backups. Rankings use league values, then season points. Kickers and defenses count by availability.</dd>
+            <dt>Depth markers</dt><dd>Green · qualifies, gold · above target, red · short. Gray names are outside measured depth.</dd>
             <dt>★ Elite players</dt><dd>Top five rostered players per position by season points</dd>
             <dt>Panic meter</dt><dd>Below-target scoring and position deficits each add up to 2 points. Losing over 60% of games adds 1.</dd>
         </dl>;
@@ -1141,7 +1156,7 @@ function TradeResearch() {
                 <div className="commentary-panel">
                     <div style={{ display:'flex', alignItems:'center', gap:'0.5rem', flexWrap:'wrap' }}>
                         <span className="identity-badge" style={{ color:assessment.tierColor, borderColor:assessment.tierColor, background:assessment.tierBg }}>
-                            {assessment.tier}
+                            {assessmentLabel(assessment)}
                         </span>
                     </div>
                     {!!eliteNames.length && <div className="commentary-card">
@@ -1214,55 +1229,6 @@ function TradeResearch() {
             );
         }
 
-        // Enhanced TeamCard with elite markers in pos rows
-        function AuditPosRow({ pos, assessment }) {
-            const { actual, ideal, status, nflStarters = actual, nflStarterIds = [], sortedIds = [], startingReq = 1 } = assessment;
-            const statusIcon  = { surplus:'↑', ok:'✓', thin:'~', deficit:'✗' }[status];
-            const statusColor = { surplus:'var(--gold)', ok:'var(--win-green)', thin:'var(--amber)', deficit:'var(--loss-red)' }[status];
-
-            // One dot per player in rank order, plus red dots for missing ideal slots
-            const starterSet = new Set(nflStarterIds);
-            const rankedNames = sortedIds.map((id, i) => {
-                const p = playersData[id];
-                const name = p ? `${p.first_name?.[0]||''}. ${p.last_name||''}`.trim() : id;
-                return { id, name, isStarter: starterSet.has(id), isSurplus: i >= ideal };
-            });
-            const dots = [
-                ...rankedNames.map(({ id, isStarter, isSurplus }) => (
-                    <span key={id} className={`dot ${isSurplus ? 'dot-surplus' : isStarter ? 'dot-filled' : 'dot-depth'}`} />
-                )),
-                // Red dots for unfilled ideal slots
-                ...Array.from({ length: Math.max(0, ideal - actual) }, (_, i) => (
-                    <span key={`deficit-${i}`} className="dot dot-deficit" />
-                )),
-            ];
-
-            return (
-                <div style={{ marginBottom:'0.1rem' }}>
-                    <div className="pos-row">
-                        <span className="pos-label" style={{ color:posColor(pos) }}>{pos}</span>
-                        <span className="pos-dots">{dots}</span>
-                        <span className="pos-count" style={{ color:statusColor }}>{nflStarters}/{startingReq}</span>
-                        <span className="pos-status-icon" style={{ color:statusColor }}>{statusIcon}</span>
-                    </div>
-                    {rankedNames.length > 0 && (
-                        <div style={{ paddingLeft:'24px', marginTop:'0.05rem', lineHeight:1.5 }}>
-                            {rankedNames.map(({ name, isStarter, isSurplus }, i) => (
-                                <span key={i} style={{
-                                    fontSize:'.75rem',
-                                    color: isSurplus ? 'var(--gold)' : isStarter ? 'var(--win-green)' : 'var(--silver)',
-                                    opacity:1,
-                                    marginRight:'0.4rem',
-                                }}>
-                                    {i + 1}. {name}
-                                </span>
-                            ))}
-                        </div>
-                    )}
-                </div>
-            );
-        }
-
         const selectedDetail = selectedAuditTeam ? assessments.find(a => a.rosterId === selectedAuditTeam) : null;
 
         return (
@@ -1279,24 +1245,6 @@ function TradeResearch() {
 
                 {/* ── Elite Players Modal ── */}
                 {showEliteModal && (() => {
-                    // Build list: [{name, pos, ownerName}] sorted by position then name
-                    const eliteList = [];
-                    for (const a of assessments) {
-                        for (const [pos, ids] of Object.entries(a.posGroups || {})) {
-                            for (const id of ids) {
-                                if (elitePlayerSet.has(id)) {
-                                    const p = playersData[id];
-                                    if (p) eliteList.push({
-                                        name: `${p.first_name||''} ${p.last_name||''}`.trim(),
-                                        pos: normPos(p.position) || pos,
-                                        ownerName: a.ownerName,
-                                        teamName: a.teamName,
-                                    });
-                                }
-                            }
-                        }
-                    }
-                    eliteList.sort((a,b) => (TC_POS_ORDER[a.pos]??9)-(TC_POS_ORDER[b.pos]??9) || a.name.localeCompare(b.name));
                     // Group by position
                     const byPos = {};
                     for (const p of eliteList) { (byPos[p.pos] = byPos[p.pos]||[]).push(p); }
@@ -1313,10 +1261,10 @@ function TradeResearch() {
                                 {Object.entries(byPos).map(([pos, players]) => (
                                     <div key={pos} style={{ marginBottom:'0.6rem' }}>
                                         <div style={{ fontSize:'.75rem', fontWeight:700, color:'var(--silver)', opacity:.85, letterSpacing:'0.1em', marginBottom:'0.3rem' }}>{pos}</div>
-                                        {players.map((p, i) => (
-                                            <div key={i} style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'0.3rem 0.4rem', marginBottom:'0.2rem', background:'rgba(212,175,55,0.06)', border:'1px solid rgba(212,175,55,0.18)', borderRadius:4 }}>
-                                                <span style={{ fontSize:'0.72rem', fontWeight:700, color:'var(--gold)' }}>★ {p.name}</span>
-                                                <span style={{ fontSize:'.75rem', color:'var(--silver)', opacity:0.6, textAlign:'right' }}>{p.ownerName}</span>
+                                        {players.map(p => (
+                                            <div key={p.id} style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'0.3rem 0.4rem', marginBottom:'0.2rem', background:'rgba(212,175,55,0.06)', border:'1px solid rgba(212,175,55,0.18)', borderRadius:4 }}>
+                                                <span style={{ fontSize:'.8125rem', fontWeight:700, color:'var(--gold)',overflowWrap:'anywhere' }}>★ {p.name}</span>
+                                                <span style={{ fontSize:'.75rem', color:'var(--silver)', textAlign:'right', overflowWrap:'anywhere' }}>{[...p.owners.values()].join(' · ')}</span>
                                             </div>
                                         ))}
                                     </div>
@@ -1344,27 +1292,21 @@ function TradeResearch() {
                                         <div style={{ fontSize:'0.65rem', color:'var(--silver)', opacity:0.6 }}>{myAssessment.recordLabel}{myAssessment.pf>0 && ` · ${myAssessment.pf.toFixed(2)} PF`}</div>
                                     </div>
                                     <div style={{ textAlign:'right' }}>
-                                        <div style={{ fontFamily:'Inter,sans-serif', fontSize:'2.2rem', lineHeight:1, color: myAssessment.healthScore>=85?'#D4AF37':myAssessment.healthScore>=70?'#2ECC71':myAssessment.healthScore>=55?'#F0A500':'#E74C3C' }}>
-                                            {myAssessment.healthScore}
+                                        <div style={{ fontFamily:'Inter,sans-serif', fontSize:'2.2rem', lineHeight:1, color:myAssessment.tierColor }}>
+                                            {myAssessment.healthScore??'—'}
                                         </div>
                                         <div style={{ fontSize:'.75rem', color:'var(--silver)', opacity:.85 }}>HEALTH SCORE</div>
                                     </div>
                                 </div>
 
                                 {/* Weekly scoring */}
-                                <div className="score-row" style={{ marginBottom:'0.25rem' }}>
-                                    <span className="score-label">WEEKLY</span>
-                                    <div className="score-bar-wrap">
-                                        <div className="score-bar-fill" style={{ width:`${Math.min(100,weeklyTarget ? Math.round((myAssessment.weeklyPts/weeklyTarget)*100) : 0)}%`, background: myAssessment.weeklyPts>=weeklyTarget?'var(--win-green)':'var(--loss-red)' }} />
-                                    </div>
-                                    <span className="score-val" style={{ color: myAssessment.weeklyPts>=weeklyTarget?'var(--win-green)':'var(--loss-red)' }}>{myAssessment.weeklyPts??'—'}</span>
-                                </div>
+                                <WeeklyScore assessment={myAssessment} />
 
                                 <div className="divider" style={{ marginBottom:'0.5rem' }} />
 
                                 {/* Position depth */}
                                 <div className="pos-grid">
-                                    {Object.entries(myAssessment.posAssessment)
+                                    {Object.entries(myAssessment.posAssessment).filter(([,data])=>data.minQuality>0)
                                         .sort((a,b)=>(TC_POS_ORDER[a[0]]??9)-(TC_POS_ORDER[b[0]]??9))
                                         .map(([pos, data]) => {
                                             // Count elite players for this position on my team
@@ -1372,7 +1314,7 @@ function TradeResearch() {
                                             const eliteHere = posIds.filter(id => elitePlayerSet.has(id)).length;
                                             return (
                                                 <div key={pos} style={{ display:'flex', alignItems:'center', gap:'0.3rem' }}>
-                                                    <div style={{ flex:1 }}><AuditPosRow pos={pos} assessment={data} /></div>
+                                                    <div style={{ flex:1 }}><DepthRow pos={pos} assessment={data} players={playersData} /></div>
                                                     {eliteHere > 0 && <span title={`${eliteHere} elite player(s)`} style={{ fontSize:'0.65rem', color:'var(--gold)' }}>{'★'.repeat(eliteHere)}</span>}
                                                 </div>
                                             );
@@ -1407,22 +1349,18 @@ function TradeResearch() {
                         <div>
                             <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:'0.5rem' }}>
                                 <div style={{ fontSize:'0.65rem', color:'var(--silver)', opacity:0.6 }}>{selectedDetail.recordLabel}{selectedDetail.pf>0 && ` · ${selectedDetail.pf.toFixed(2)} PF`}</div>
-                                <div style={{ fontFamily:'Inter,sans-serif', fontSize:'1.8rem', lineHeight:1, color:selectedDetail.tierColor }}>{selectedDetail.healthScore}</div>
+                                <div style={{ fontFamily:'Inter,sans-serif', fontSize:'1.8rem', lineHeight:1, color:selectedDetail.tierColor }}>{selectedDetail.healthScore??'—'}</div>
                             </div>
-                            <div className="score-row" style={{ marginBottom:'0.4rem' }}>
-                                <span className="score-label">WEEKLY</span>
-                                <div className="score-bar-wrap"><div className="score-bar-fill" style={{ width:`${Math.min(100,weeklyTarget ? Math.round((selectedDetail.weeklyPts/weeklyTarget)*100) : 0)}%`, background:selectedDetail.tierColor }} /></div>
-                                <span className="score-val" style={{ color:selectedDetail.tierColor }}>{selectedDetail.weeklyPts??'—'}</span>
-                            </div>
+                            <WeeklyScore assessment={selectedDetail} />
                             <div className="pos-grid">
-                                {Object.entries(selectedDetail.posAssessment)
+                                {Object.entries(selectedDetail.posAssessment).filter(([,data])=>data.minQuality>0)
                                     .sort((a,b)=>(TC_POS_ORDER[a[0]]??9)-(TC_POS_ORDER[b[0]]??9))
                                     .map(([pos,data]) => {
                                         const posIds = selectedDetail.posGroups[pos] || [];
                                         const eliteHere = posIds.filter(id => elitePlayerSet.has(id)).length;
                                         return (
                                             <div key={pos} style={{ display:'flex', alignItems:'center', gap:'0.3rem' }}>
-                                                <div style={{ flex:1 }}><AuditPosRow pos={pos} assessment={data} /></div>
+                                                <div style={{ flex:1 }}><DepthRow pos={pos} assessment={data} players={playersData} /></div>
                                                 {eliteHere > 0 && <span style={{ fontSize:'0.65rem', color:'var(--gold)' }}>{'★'.repeat(eliteHere)}</span>}
                                             </div>
                                         );
@@ -1546,7 +1484,7 @@ function TradeResearch() {
                                         </div>
                                         <div style={{ fontSize:'.75rem', color:'var(--silver)', opacity:0.6, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{a.teamName}</div>
                                     </div>
-                                    <span className="tier-badge" style={{ marginLeft:'auto', flexShrink:0, color:a.tierColor, borderColor:a.tierColor, background:a.tierBg }}>{a.tier}</span>
+                                    <span className="tier-badge" style={{ marginLeft:'auto', flexShrink:0, color:a.tierColor, borderColor:a.tierColor, background:a.tierBg }}>{assessmentLabel(a)}</span>
                                 </div>
 
                                 {/* Posture */}
@@ -1618,11 +1556,11 @@ function TradeResearch() {
                                 {/* Roster quick-stats */}
                                 <div style={{ display:'flex', gap:'0.75rem', paddingTop:'0.25rem' }}>
                                     <div style={{ textAlign:'center' }}>
-                                        <div style={{ fontFamily:'Inter,sans-serif', fontSize:'1rem', color:a.tierColor }}>{a.healthScore}</div>
+                                        <div style={{ fontFamily:'Inter,sans-serif', fontSize:'1rem', color:a.tierColor }}>{a.healthScore??'—'}</div>
                                         <div style={{ fontSize:'.75rem', color:'var(--silver)', opacity:.85 }}>HEALTH</div>
                                     </div>
                                     <div style={{ textAlign:'center' }}>
-                                        <div style={{ fontFamily:'Inter,sans-serif', fontSize:'1rem', color: a.panic>=3?'var(--loss-red)':'var(--silver)' }}>{a.panic}/5</div>
+                                        <div style={{ fontFamily:'Inter,sans-serif', fontSize:'1rem', color: a.panic>=3?'var(--loss-red)':'var(--silver)' }}>{a.panic==null?'—':a.panic+'/5'}</div>
                                         <div style={{ fontSize:'.75rem', color:'var(--silver)', opacity:.85 }}>PANIC</div>
                                     </div>
                                     <div style={{ textAlign:'center' }}>
@@ -1676,6 +1614,10 @@ function TradeResearch() {
                 weeklyPts:   a.weeklyPts,
                 tier:        a.tier,
                 healthScore: a.healthScore,
+                healthBasis: a.healthBasis,
+                depthScore:  a.depthScore,
+                weeklyTarget:a.weeklyTarget,
+                window:      a.window,
                 panic:       a.panic,
                 posture:     tradePosture(a)?.label || null,
                 needs:       needsToStrings(a.needs).slice(0, 5),
@@ -1695,9 +1637,10 @@ function TradeResearch() {
                     canAdd: !!ownerAccess?.canAdd,
                 },
                 researchOnly: true,
+                healthBasis: myAssessment?.healthBasis ?? 'unavailable',
                 _dhqContext: [
                     window.WR.AIContext.buildFormatPreamble(leagueInfo),
-                    'Roster research only. Describe strengths and risks. Leave offers, partner rankings and acceptance estimates to Trade Builder and Trade Finder.'
+                    'Roster research only. Leave ungraded health, strategy and urgency unknown. Describe verified strengths and risks. Leave offers, partner rankings and acceptance estimates to Trade Builder and Trade Finder.'
                 ].join('\n'),
             };
 

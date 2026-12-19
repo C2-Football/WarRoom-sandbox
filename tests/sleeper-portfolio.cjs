@@ -158,7 +158,7 @@ test('late completion from an old season cannot overwrite or finish a newer refr
 test('shared player context and Empire mark partial coverage without counting failed rosters as empty', () => {
     vm.runInContext(source.slice(source.indexOf('    function buildPortfolioPlayerContext('), source.indexOf('    window.App.PortfolioContext =')), context);
     const globals = fs.readFileSync(path.join(__dirname, '../js/tabs/global-view.js'), 'utf8');
-    vm.runInContext(globals.slice(globals.indexOf('function tierColor('), globals.indexOf('// Scenario math')), context);
+    vm.runInContext(globals.slice(globals.indexOf('function canOpenEmpireTradeDesk('), globals.indexOf('// Scenario math')), context);
     const loaded = [{ id: 'alpha', name: 'Alpha', settings: { type: 2 }, rosters: rows }];
     const coverage = { status: 'partial', knownCount: 2, loadedCount: 1, staleCount: 0 };
     const ownership = context.buildPortfolioPlayerContext(loaded, 'me', 'p1', coverage);
@@ -171,4 +171,15 @@ test('shared player context and Empire mark partial coverage without counting fa
     const bridge = context.buildCommandBridge({ model });
     assert.match(bridge.kpis.find(item => item.key === 'value').sub, /loaded leagues/);
     assert.match(bridge.kpis.find(item => item.key === 'exposure').sub, /loaded leagues|incomplete/);
+});
+
+test('cold portfolios retain roster protections and identify co-owners',async()=>{
+    const result=await load(options({fetcher:fixture({
+        'user/me/leagues/nfl/2026':[{...leagues[0],locked_players:['p1'],protected_players:['p2']}],
+        'league/alpha/rosters':[{...rows[0],owner_id:'other',co_owners:['me']}],
+    })}));
+    const [team]=result.leagues;
+    assert.deepEqual(team.locked_players,['p1']);
+    assert.deepEqual(team.protected_players,['p2']);
+    assert.equal(team.wins,1);
 });

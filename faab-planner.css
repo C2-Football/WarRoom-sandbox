@@ -106,3 +106,34 @@
     background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
     background-position:right 15px center,right 10px center; background-size:5px 5px; background-repeat:no-repeat;
 }
+
+/* One price table for the planner and league research. */
+.analytics-lab-card .fb-evidence,.la-trade-time {
+    --fb-rule:var(--cx-line,rgba(166,193,235,.18));
+    --fb-dim:var(--cx-muted,var(--silver));
+}
+.fb-evidence .fb-prices,.la-trade-time { font-variant-numeric:tabular-nums; color:var(--white); }
+.fb-evidence .fb-prices th,.fb-evidence .fb-prices td,.la-trade-time :is(th,td) { vertical-align:middle; overflow-wrap:anywhere; }
+.fb-evidence .fb-prices th:last-child { max-width:6em; }
+.fb-evidence .fb-prices select,.faab-board .fb-prices select {
+    width:auto; min-width:0; max-width:100%; min-height:44px; margin:0;
+    padding:4px 22px 4px 4px !important; border:0; border-radius:6px; cursor:pointer;
+    color:var(--gold); background-color:transparent; font:inherit; font-size:.875rem; font-weight:650;
+    text-align:right; text-align-last:right;
+}
+.fb-evidence .fb-prices option { color:var(--white); background:var(--surf-solid,#111820); }
+.fb-prices select:focus-visible { outline:2px solid var(--gold); outline-offset:-2px; }
+.fb-evidence>[role=status],.la-timing-gap { display:block; margin-top:12px; font-size:.9rem; color:var(--silver); }
+.la-trade-time { width:100%; margin-top:12px; border-collapse:collapse; text-align:right; font-size:.9375rem; }
+.la-trade-time :is(td,th) { padding:11px 4px; border-bottom:1px solid var(--fb-rule); }
+.la-trade-time thead th,.la-trade-time small { font-size:.875rem; font-weight:500; color:var(--fb-dim); }
+.la-trade-time th:first-child { width:36%; text-align:left; padding-left:0; }
+.la-trade-time small { display:block; margin-top:2px; }
+.la-trade-time td { width:21%; }
+.la-trade-time td span { display:block; width:100%; margin-top:5px; height:4px; border-radius:4px; background:var(--fb-rule); }
+.la-trade-time td i { display:block; border-radius:inherit; height:100%; background:var(--gold); }
+@media(max-width:420px){
+    .fb-evidence .fb-prices,.la-trade-time thead th,.la-trade-time small { font-size:.8125rem; }
+    .fb-evidence .fb-prices :is(td,th),.la-trade-time :is(td,th) { padding-inline:2px; }
+    .fb-evidence .fb-prices select { font-size:.8125rem; }
+}

@@ -788,22 +788,18 @@
         const [historyState, setBidHistory] = useState(null);
         const faabPolicy = window.App.FaabPolicy;
         const hasHistory = faabPolicy.supportsHistory(currentLeague) && faabPolicy.read(currentLeague,myRoster).isFAAB;
-        const historyScope = [claimAccount, faabPolicy.platform(currentLeague), acquisitionLeagueId, currentLeague?.season, hasHistory].join(':');
+        const historyScope = [claimAccount, faabPolicy.platform(currentLeague), acquisitionLeagueId, currentLeague?.season, hasHistory,
+            window.S?.nflState?.display_week,window.S?.nflState?.week,window.S?.currentWeek].join(':');
         const bidHistory = historyState?.scope === historyScope ? historyState : null;
         useEffect(() => {
-            let alive = true;
             setBidHistory(null);
-            const publish = (txns,error=false) => {
-                if (alive) setBidHistory({ scope:historyScope, leagueId:acquisitionLeagueId, txns, error });
-            };
-            if (!hasHistory) setBidHistory({scope:historyScope,leagueId:acquisitionLeagueId,txns:[],unavailable:true});
-            else if (!window.WrTxns?.fetchLeagueTxns || !acquisitionLeagueId) publish([],true);
-            else {
-                Promise.resolve().then(() => alive && window.WrTxns.fetchLeagueTxns(acquisitionLeagueId,
-                    {requireComplete:true,season:currentLeague.season,league:currentLeague,faab:true}))
-                    .then(txns => publish(txns || [])).catch(() => publish([],true));
+            if (!hasHistory) {
+                setBidHistory({scope:historyScope,leagueId:acquisitionLeagueId,txns:[],unavailable:true});
+                return;
             }
-            return () => { alive = false; };
+            return faabPolicy.observeHistory(currentLeague,txns=>setBidHistory({
+                scope:historyScope,leagueId:acquisitionLeagueId,txns:txns || [],error:txns==null,
+            }));
         }, [historyScope, acquisitionLeagueId]);
         const historyFor = useMemo(() => window.App.FaabPolicy.history(bidHistory?.txns || [],currentLeague,myRoster,playersData),
             [bidHistory,currentLeague,myRoster,playersData]);
@@ -1534,6 +1530,9 @@
             const targetPlayer = playersData[acquisitionContext.pid];
             const checkDraft = () => {
                 const active=typeof claimData!=='undefined' && claimData.current;
+                const store=window.WR?.WaiverPlans;
+                if (acquisitionContext.claimRevision!==undefined &&
+                    store?.revision?.(store.get(active?.currentLeague || currentLeague,acquisitionContext.pid))!==acquisitionContext.claimRevision) return false;
                 if (acquisitionContext.plannerId && !window.WR.FaabPlanner.matches(active?.currentLeague || currentLeague,acquisitionContext)) return false;
                 return window.App.WaiverDropPolicy.draftCurrent(acquisitionContext,
                     active?.playersData || playersData,active?.myRoster || myRoster,active?.currentLeague || currentLeague);
@@ -1546,7 +1545,7 @@
             const dropId = ownedIds.includes(acquisitionContext.dropPid) && (!conflict || chosen) ? acquisitionContext.dropPid : '';
             const protectedDrop = window.App.WaiverDropPolicy.dropRestriction(dropId, myRoster, currentLeague);
             const setDrop = value => {
-                const next = { ...acquisitionContext, dropPid: value || null, reason: '', dropSource:'edited', reviewSavedDrop:false };
+                const next = { ...acquisitionContext, dropPid: value || null, reason: '', dropSource:'edited', reviewSavedDrop:false, requireDropReview:false };
                 setMissionNotice('');
                 window.WR.acquisitionContext = next;
                 setAcquisitionContext(next);
@@ -1559,7 +1558,7 @@
                 {acquisitionContext.pid && !target && <p role="status" style={{ color: 'var(--warn)', fontSize: '.8rem' }}>{name || 'This target'} is not in the current available-player pool. Choose an available player from Market.</p>}
                 {_faPhone && !target && <button type="button" onClick={() => setFaSection('market')}>Choose player from Market</button>}
                 {(!_faPhone || target) && <div className="mc-claim-editor-fields" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 }}>
-                    <label className="mc-claim-drop-field" style={{ color: 'var(--silver)', fontSize: '.8rem' }}>Possible drop <select value={dropId} onChange={e => setDrop(e.target.value)} style={{ marginLeft: 7, maxWidth: '100%', minHeight: 36 }}><option value="">Keep open / no drop selected</option>{ownedIds.map(id => <option key={id} value={id}>{playerName(playersData[id] || {}, id)}{playersData[id]?.position ? ' · ' + window.App.WaiverDropPolicy.positionOf(playersData[id]) : ''}{window._playerTags?.[id] === 'untouchable' ? ' · Untouchable' : ''}</option>)}</select></label>
+                    <label className="mc-claim-drop-field" style={{ color: 'var(--silver)', fontSize: '.8rem' }}>Possible drop <select value={dropId} onChange={e => setDrop(e.target.value==='__keep' ? '' : e.target.value)} style={{ marginLeft: 7, maxWidth: '100%', minHeight: 44 }}>{acquisitionContext.requireDropReview && <option value="" disabled>Choose a drop</option>}<option value={acquisitionContext.requireDropReview ? '__keep' : ''}>No drop</option>{ownedIds.map(id => <option key={id} value={id}>{playerName(playersData[id] || {}, id)}{playersData[id]?.position ? ' · ' + window.App.WaiverDropPolicy.positionOf(playersData[id]) : ''}{window._playerTags?.[id] === 'untouchable' ? ' · Untouchable' : ''}</option>)}</select></label>
                     {target && hasFAAB && <label>Maximum bid <input type="number" min={minBid ?? 0} max={balance == null ? undefined : balance} step="1" value={plannedBid} onChange={e => setPlannedBid(e.target.value)} aria-label="Planned maximum waiver bid" />{_faPhone && <small>{balance == null ? 'Remaining budget unavailable' : '$' + balance + ' remaining'}</small>}</label>}
                     {target && <button type="button" onClick={() => openFaPlayer(target.pid)}>{_faPhone ? 'Player details' : 'Player details & notebook'}</button>}
                 </div>}
@@ -1567,7 +1566,8 @@
                 {conflict && dropId && <p role="status" style={{ color: 'var(--warn)' }}>Manual choice · {window.App.WaiverDropPolicy.positionOf(playersData[dropId]) || 'Unknown'} for {window.App.WaiverDropPolicy.positionOf(role)}. Check your depth before releasing {playerName(playersData[dropId] || {}, dropId)}.</p>}
                 {acquisitionContext.dropPid && !ownedIds.includes(acquisitionContext.dropPid) && <p role="status" style={{ color: 'var(--warn)', fontSize: '.8rem' }}>The earlier drop candidate is no longer on your roster. No drop is selected.</p>}
                 {target && isPro && !_faPhone && <FaabCommandCard historyFor={historyFor} history={bidHistory} targets={[{ pid: target.pid, name, pos: target.pos || normPos(target.p.position) }]} />}
-                {target && <button type="button" className="mc-claim-save" disabled={!validDraft || !!protectedDrop} onClick={() => {
+                {target && <button type="button" className="mc-claim-save" disabled={!validDraft || !!protectedDrop || !!acquisitionContext.requireDropReview} onClick={() => {
+                    if (acquisitionContext.requireDropReview) return;
                     if (!validDraft || !checkDraft()) { setMissionNotice('Claim changed. Reopen the player in Market.'); return; }
                     const latest=typeof claimData!=='undefined' && claimData.current;
                     const checked = window.App.FaabPolicy.plannedBid(latest?.currentLeague || currentLeague,latest?.myRoster || myRoster,plannedBid);
@@ -1580,13 +1580,14 @@
                         || !chosen && acquisitionContext.dropPid && dropId!==acquisitionContext.dropPid) {
                         setMissionNotice('Availability changed. Review the claim.'); return;
                     }
-                    const saved = window.WR?.WaiverPlans?.save(currentLeague, { pid: target.pid, dropPid: dropId || null, bid, position: target.pos || normPos(target.p.position), reason: acquisitionContext.reason, source: acquisitionContext.source }, latest?.myRoster || myRoster);
+                    const saved = window.WR?.WaiverPlans?.save(currentLeague, { pid: target.pid, dropPid: dropId || null, bid, position: target.pos || normPos(target.p.position), reason: acquisitionContext.reason, source: acquisitionContext.source }, latest?.myRoster || myRoster, acquisitionContext.claimRevision);
                     if (saved) {
                         if (_faPhone) { window.WR.acquisitionContext = null; setAcquisitionContext(null); setPlannedBid(''); }
                         else {
                             // Saving commits an independent claim. Never compare a later edit
                             // against the scenario bid that opened this one-way review.
-                            const next={...saved,leagueId:currentLeague.league_id || currentLeague.id,dropSource:'saved'};
+                            const next={...saved,leagueId:currentLeague.league_id || currentLeague.id,dropSource:'saved',
+                                claimRevision:window.WR.WaiverPlans.revision(saved)};
                             window.WR.acquisitionContext=next;
                             setAcquisitionContext(next);
                             setPlannedBid(saved.bid == null ? '' : String(saved.bid));
@@ -1776,7 +1777,7 @@
                 : rawBudget === 0 ? 'Priority order' : 'Budget unknown';
             const ownedIds = new Set([...(myRoster?.players || []), ...(myRoster?.taxi || []), ...(myRoster?.reserve || [])].map(String));
             const edit = plan => {
-                const next = { ...plan, leagueId: acquisitionLeagueId, dropSource:'saved' };
+                const next = { ...plan, leagueId: acquisitionLeagueId, dropSource:'saved',claimRevision:window.WR.WaiverPlans.revision(plan) };
                 window.WR.acquisitionContext = next;
                 setAcquisitionContext(next); setPlannedBid(plan.bid == null ? '' : String(plan.bid)); setMissionNotice('');
             };

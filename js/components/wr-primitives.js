@@ -265,6 +265,27 @@
         );
     }
 
+    // One price table for Analytics and the waiver planner.
+    function WinningBids({ positions, historyFor, status='ready', season }) {
+        const [metric, setMetric] = React.useState('median');
+        if (status!=='ready') return h('span',{role:'status'},status==='loading' ? 'Loading bids…'
+            : status==='off' ? 'No FAAB in this league' : 'Complete history unavailable');
+        const cash=value=>Number.isFinite(value) ? '$'+value.toLocaleString('en-US',{maximumFractionDigits:1}) : '—';
+        const rows=[...new Set((positions || []).map(window.App.FaabPolicy.position))].map(pos=>[pos,historyFor(pos)]);
+        if (!rows.length) return h('span',{role:'status'},'No winning bids this season');
+        const heading=h('select',{value:metric,'aria-label':'Winning bid statistic',onChange:e=>setMetric(e.target.value)},
+            h('option',{value:'median'},'Median'),h('option',{value:'avg'},'Average'));
+        return h(React.Fragment,null,
+            h('table',{className:'fb-prices','aria-label':'Winning bids' + (season ? ' · '+season : '')},
+                h('thead',null,h('tr',null,...['Pos','Wins',heading,'Middle 50%'].map((item,i)=>h('th',{key:i,scope:'col'},item)))),
+                h('tbody',null,rows.map(([pos,row])=>h('tr',{key:pos},
+                    h('th',{scope:'row'},window.App.posLabel?.(pos) || pos),
+                    h('td',null,row.sampleSize),
+                    h('td',null,cash(row[metric])),
+                    h('td',null,row.low==null ? '—' : cash(row.low)+'–'+cash(row.high)))))),
+            rows.some(([,row])=>row.sampleSize<5) && h('p',null,'Medians and ranges require five wins at the position.'));
+    }
+
     // ── TradeIdeaCard ─────────────────────────────────────────────
     // Renders a TRADE_CARD block (yourSide/theirSide/target/sleeperDM) —
     // the structured trade proposal 'trade-chat' emits. Extracted from the
@@ -1274,6 +1295,7 @@
     window.WR.Chip = Chip;
     window.WR.ConfChip = ConfChip;
     window.WR.DeltaLine = DeltaLine;
+    window.WR.WinningBids = WinningBids;
     window.WR.readTradeIdea = readTradeIdea;
     window.WR.openQuoteKey = openQuoteKey;
     window.WR.TradeIdeaCard = TradeIdeaCard;

@@ -77,3 +77,18 @@ assert.deepEqual(comparisonPlayers.map(player => player.pid),['positive','zero',
   assert(!text(render()).includes('0.0–0.0'), 'Missing projections are never coerced to a zero record');
   console.log('PASS mission league team: source-scoped scouting, schedule projection, unavailable/zero fields and selected-owner navigation');
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+{
+  const rows=[{rosterId:1,ownerId:'a',healthScore:null},{rosterId:2,ownerId:'b',healthScore:0},{rosterId:3,ownerId:'c',healthScore:90}];
+  let reads=0;
+  root.assessAllTeamsFromGlobal=()=>{reads++;return rows;};
+  const league={league_id:root.S.currentLeagueId,rosters:rows.map(t=>({roster_id:t.rosterId,owner_id:t.ownerId}))};
+  const index=context.leagueMapAssessmentIndex(league);
+  assert.deepEqual([...index.values()].sort(context.leagueMapHealthOrder).map(t=>t.rosterId),[3,2,1]);
+  assert.equal(reads,1);
+  assert.equal(context.leagueMapAssessmentIndex({...league,league_id:'other'}).size,0);
+  assert.equal(context.leagueMapHealthLabel(rows[1]),0);
+  assert.equal(context.leagueMapHealthLabel({healthBasis:'depth-only'}),'Depth only');
+  assert.equal(context.leagueMapRecord({recordLabel:'—'},{settings:{losses:7}},{wins:0}),'—');
+  delete root.assessAllTeamsFromGlobal;
+}

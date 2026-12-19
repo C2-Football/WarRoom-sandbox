@@ -158,7 +158,8 @@
             user = await read('user/' + encodeURIComponent(username));
             if (!user?.user_id) throw new Error('SLEEPER_USER_NOT_FOUND');
             listed = await read('user/' + encodeURIComponent(user.user_id) + '/leagues/nfl/' + encodeURIComponent(season));
-            if (!Array.isArray(listed) || listed.some(league => !league?.league_id)) throw new Error('Invalid league list');
+            if (!Array.isArray(listed) || listed.some(league=>!league?.league_id ||
+                league.season!=null && String(league.season)!==String(season))) throw new Error('Invalid league list');
         } catch (err) {
             const leagues = (previous.leagues || []).map(league => ({ ...league, _portfolioStale: true }));
             const coverage = { ...(previous.coverage || {}), status: leagues.length ? 'stale' : 'error', listVerified: false, pendingCount: 0, freshCount: 0, staleCount: leagues.length, loadedCount: leagues.length,
@@ -191,11 +192,13 @@
             try {
                 const [rosters, users] = await Promise.all([read('league/' + encodeURIComponent(id) + '/rosters'), read('league/' + encodeURIComponent(id) + '/users')]);
                 if (!Array.isArray(rosters) || !Array.isArray(users) || rosters.some(roster => !roster || roster.roster_id == null || (roster.players != null && !Array.isArray(roster.players)))) throw new Error('Invalid league details');
-                const mine = rosters.find(roster => String(roster.owner_id) === String(user.user_id));
+                const mine = rosters.find(roster => String(roster.owner_id) === String(user.user_id))
+                    || rosters.find(roster=>roster.co_owners?.map?.(String).includes(String(user.user_id)));
                 fresh.set(id, { id, total_rosters: league.total_rosters, name: league.name, status: league.status || '', season: String(season),
                     wins: mine?.settings?.wins || 0, losses: mine?.settings?.losses || 0, ties: mine?.settings?.ties || 0,
                     scoring_settings: league.scoring_settings || {}, roster_positions: league.roster_positions || [],
                     settings: league.settings || {}, metadata: league.metadata || {}, previous_league_id: league.previous_league_id,
+                    locked_players: league.locked_players, protected_players: league.protected_players,
                     ...(Object.prototype.hasOwnProperty.call(league, 'bracket_overrides_id') && { bracket_overrides_id: league.bracket_overrides_id }),
                     rosters, users, _portfolioStale: false });
             } catch (_) { failed.add(id); }
@@ -833,6 +836,7 @@
                 // rookie-waiver lock + live-draft tool engage; was dropped before.
                 status: lg.status || 'in_season',
                 total_rosters: lg.total_rosters,
+                locked_players: lg.locked_players, protected_players: lg.protected_players,
                 wins: 0, losses: 0, ties: 0,
                 rosters: result.rosters,
                 scoring_settings: lg.scoring_settings,
@@ -1874,6 +1878,9 @@
                     scoring_settings: result.league.scoring_settings,
                     roster_positions: result.league.roster_positions,
                     settings:         result.league.settings || {},
+                    total_rosters:    result.league.total_rosters,
+                    status:           result.league.status,
+                    locked_players:   result.league.locked_players, protected_players: result.league.protected_players,
                     _espn:            true,
                     _espnLeagueId:    numericId,
                 };

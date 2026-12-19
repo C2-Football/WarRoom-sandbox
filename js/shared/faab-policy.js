@@ -107,7 +107,8 @@
             const x=(bids.length-1)*q, i=Math.floor(x);
             return bids[i]+(bids[Math.ceil(x)]-bids[i])*(x-i);
         };
-        return { sampleSize:bids.length, low:bids.length>=5 ? Math.floor(quantile(.25)) : null,
+        const avg=bids.length ? +(bids.reduce((sum,value)=>sum+value,0)/bids.length).toFixed(1) : null;
+        return { sampleSize:bids.length, avg, low:bids.length>=5 ? Math.floor(quantile(.25)) : null,
             median:bids.length>=5 ? Math.round(quantile(.5)) : null, high:bids.length>=5 ? Math.ceil(quantile(.75)) : null };
     }
     function position(raw) {
@@ -130,6 +131,88 @@
         }
         return byPosition;
     }
+    function winningBids(txns,league,players) {
+        const result=[];
+        for (const row of completed(txns,league,read(league).budget)) {
+            const pos=position(players?.[row.pid]?.position);
+            if (!['QB','RB','WR','TE','K','DEF','DL','LB','DB'].includes(pos)) continue;
+            result.push({season:league.season,pid:row.pid,pos,bid:row.bid,rosterId:row.rosterId,week:row.week});
+        }
+        return result;
+    }
+    function summarizeByPosition(rows) {
+        const groups=new Map();
+        for (const row of rows) {
+            const pos=position(row.pos), cost=amount(row.bid);
+            if (!pos || cost==null) continue;
+            if (!groups.has(pos)) groups.set(pos,[]);
+            groups.get(pos).push(cost);
+        }
+        return Object.fromEntries([...groups].map(([pos,bids])=>{
+            const total=bids.reduce((sum,bid)=>sum+bid,0);
+            const range=summarize(bids);
+            return [pos,{...range,total,count:bids.length,p75:range.high}];
+        }));
+    }
+    // The only current-season price map. Missing activity is different from a
+    // verified empty market, and neither can produce a numerical bid range.
+    function market(league,players,activity) {
+        const supported=!!league && supportsHistory(league) && read(league).budget>0;
+        if (supported && activity===undefined) activity=root.WrTxns?.getVerified?.(league.league_id ?? league.id,
+            {league,season:league.season,faab:true});
+        const fresh=supported && activity?.status==='fresh' && Array.isArray(activity?.txns);
+        const faabTxns=fresh ? winningBids(activity.txns,league,players) : [];
+        return {faabStatus:!supported ? 'off' : fresh ? 'fresh' : 'unavailable',
+            faabAsOf:fresh ? activity.fetchedAt || null : null,
+            faabTxns,faabByPos:summarizeByPosition(faabTxns),totalFAABTxns:faabTxns.length};
+    }
+    // One complete read per active period, including while another tab updates
+    // the same league. This subscription is owned by the mounted view.
+    function observeHistory(league, publish) {
+        const id=league?.league_id ?? league?.id, season=league?.season;
+        const feed=root.WrTxns, options={league,season,faab:true,requireComplete:true};
+        if (!id || !supportsHistory(league) || !feed?.fetchLeagueTxns) {
+            publish(null);
+            return ()=>{};
+        }
+        let alive=true, revision=0, timer;
+        const update=(rows,at)=>{
+            if (!alive) return;
+            revision++;
+            root.clearTimeout?.(timer);
+            const ok=Array.isArray(rows) && supportsHistory(league) && String(league.season)===String(season)
+                && String(league.league_id ?? league.id)===String(id);
+            publish(ok ? rows : null,ok ? at : null);
+            if (ok && at>0 && feed.ttl && root.document) {
+                timer=root.setTimeout?.(()=>{ update(null); if(!root.document.hidden)refresh(); },
+                    Math.max(100,at+feed.ttl-Date.now()+1));
+            }
+        };
+        const refresh=()=>{
+            const current=revision;
+            if (!alive || !supportsHistory(league)) return;
+            Promise.resolve().then(()=>alive && feed.fetchLeagueTxns(id,options)).then(rows=>{
+                // The subscription delivers network updates first. A slower
+                // initial read may not overwrite that update.
+                if (alive && revision===current) update(rows,feed.getVerified?.(id,options)?.fetchedAt);
+            }).catch(()=>{ if (revision===current) update(null); });
+        };
+        const unsubscribe=feed.subscribe?.((lid,year,activity)=>{
+            if (String(id)===lid && String(season)===year)
+                update(activity.status==='fresh' ? activity.txns : null,activity.fetchedAt);
+        });
+        const resume=()=>{ if(!root.document?.hidden)refresh(); };
+        root.document?.addEventListener?.('visibilitychange',resume);
+        root.addEventListener?.('pageshow',resume);
+        refresh();
+        return ()=>{
+            alive=false;
+            root.clearTimeout?.(timer);
+            root.document?.removeEventListener?.('visibilitychange',resume);
+            root.removeEventListener?.('pageshow',resume);
+            unsubscribe?.();
+        };
+    }
     function history(txns, league, roster, players) {
         const { budget, remaining, minBid, minimumSource } = read(league, roster);
         const samples = groups(completed(txns, league, budget), players);
@@ -145,7 +228,7 @@
         };
     }
     const api = Object.freeze({ platform, supportsFaab, supportsHistory, amount, read, rate, toDhq, plannedBid, transfer, isComplete, completed, summarize,
-        position, groups, history });
+        position, groups, history, observeHistory, winningBids, summarizeByPosition, market });
     (root.App = root.App || {}).FaabPolicy = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

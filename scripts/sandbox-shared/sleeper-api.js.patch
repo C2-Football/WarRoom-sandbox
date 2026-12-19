@@ -129,3 +129,62 @@
 
  // ── Normalize traded picks: owner_id can be roster_id OR user_id ─
  // Sleeper's /traded_picks API is ambiguous — detect which type and
+@@ -326,6 +382,7 @@
+   fetchSeasonStats,
+   fetchSeasonProjections,
+   fetchRosters,
++  fetchLeagueInfo,
+   fetchLeagueUsers,
+   fetchTradedPicks,
+   fetchMatchups,
+@@ -334,7 +391,13 @@
+   fetchTrending,
+ };
+
+-async function _sleeperFetchAllWeeklyTransactions(leagueId, nflState, currentWeek) {
++async function _sleeperFetchAllWeeklyTransactions(leagueId, nflState, currentWeek, league, force) {
++  // Hydration and all recommendation views share the same checked feed.
++  if (window.WrTxns?.fetchLeagueActivity) {
++    const result=await window.WrTxns.fetchLeagueActivity(leagueId,
++      {league,platform:'sleeper',season:league.season,nflState,force});
++    return result.status==='fresh' ? [...result.txns] : [];
++  }
+   // Sleeper splits transactions into per-week endpoints. During the
+   // offseason we fetch all 18 weeks to pick up offseason trades; in
+   // season we fetch up to the current week.
+@@ -418,6 +481,7 @@
+       tradedPicks,
+       matchups,
+       rawTxns,
++      info,
+       trendingAdds,
+       trendingDrops,
+     ] = await Promise.all([
+@@ -428,7 +492,8 @@
+       _SP.fetchLeagueUsers(leagueId).catch(() => []),
+       _SP.fetchTradedPicks(leagueId).catch(() => []),
+       _SP.fetchMatchups(leagueId, currentWeek).catch(() => []),
+-      _sleeperFetchAllWeeklyTransactions(leagueId, nflState, currentWeek),
++      _sleeperFetchAllWeeklyTransactions(leagueId, nflState, currentWeek, league, context.forceActivity),
++      _SP.fetchLeagueInfo(leagueId).catch(()=>null),
+       _SP.fetchTrending('add', 24, 15).catch(() => []),
+       _SP.fetchTrending('drop', 24, 15).catch(() => []),
+     ]);
+@@ -448,11 +513,13 @@
+         transactionsByWeek[wkKey].push(t);
+       });
+
+-    // The league object passed in is already Sleeper-shaped — pass it
+-    // through unchanged so LeagueDetail sees the same shape it used to
+-    // get from its hand-rolled pipeline.
++    const scoped=String(info?.league_id)===String(leagueId) && String(info?.season)===String(currentSeason);
++    const restrictions={};
++    if (scoped) for (const key of ['protected_players','locked_players']) {
++      if (info[key]!=null) restrictions[key]=info[key];
++    }
+     return {
+-      league,
++      league: {...league,...restrictions},
+       rosters,
+       leagueUsers,
+       players: {},                 // Sleeper DB is loaded separately by the caller

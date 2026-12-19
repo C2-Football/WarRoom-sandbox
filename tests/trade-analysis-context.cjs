@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const Babel = require('@babel/standalone');
 const source = fs.readFileSync('js/trade-calc.js', 'utf8');
-const names = ['tcTradeVerdictKey', 'tcSeasonVerdictEvidence', 'buildTradeVerdictContext', 'requestAlexVerdict'];
+const names = ['tcOwnerBlock', 'tcOwnerRead', 'tcTradeVerdictKey', 'tcSeasonVerdictEvidence', 'buildTradeVerdictContext', 'requestAlexVerdict'];
 const functions = new Map();
 Babel.packages.traverse.default(Babel.packages.parser.parse(source, { plugins: ['jsx'] }), {
   FunctionDeclaration(path) { if (names.includes(path.node.id?.name)) functions.set(path.node.id.name, source.slice(path.node.start, path.node.end)); },

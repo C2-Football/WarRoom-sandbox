@@ -16,11 +16,28 @@
     const KEY = (lid, season) => 'dhq_txns_' + lid + '_' + season;
     const TTL_MS = 6 * 60 * 60 * 1000;  // 6h — transactions are append-only within a week
     const failedRefreshes = new Set();
+    // Share in-flight network reads between Waivers, Analytics and trade history.
+    const pending = new Map(), unpersisted = new Map(), observers = new Set();
+    function subscribe(listener) {
+        observers.add(listener);
+        return () => observers.delete(listener);
+    }
+    function notify(lid, season, activity) {
+        const app=window.App, intel=app?.LI, state=window.S || app?.S;
+        const league=state?.leagues?.find?.(l=>String(l.league_id ?? l.id)===String(lid) && String(l.season)===String(season));
+        if (league && app.FaabPolicy?.market && String(state?.currentLeagueId)===String(lid)
+            && String(intel?.sourceLeagueId)===String(lid) && String(intel?.season)===String(season)
+            && Object.isExtensible(intel)) Object.assign(intel,app.FaabPolicy.market(league,state.players,activity));
+        for (const observer of observers) {
+            try { observer(String(lid), String(season), activity); }
+            catch (error) { window.dhqLog?.('txns.observer',error); }
+        }
+    }
 
     function store() { return window.App && window.App.DhqStorage; }
 
-    function ctx() {
-        const ns = (window.S && window.S.nflState) || (window.App && window.App.LI && window.App.LI.nflState) || {};
+    function ctx(nflState) {
+        const ns = nflState || (window.S && window.S.nflState) || (window.App && window.App.LI && window.App.LI.nflState) || {};
         const season = String(ns.season || (window.S && window.S.currentSeason) || new Date().getFullYear());
         const week = Number(ns.display_week || ns.week || 0);
         const offseason = !ns.season_type || ns.season_type === 'off' || week <= 1;
@@ -48,36 +65,72 @@
 
     // Sync read of the cached transaction array for a league (current season by default).
     function getCached(lid, season) {
-        const st = store(); if (!st || !hasFeed(lid)) return [];
-        season = season || ctx().season;
-        const c = st.get(KEY(lid, season), null);
+        if (!hasFeed(lid)) return [];
+        const c = record(KEY(lid,season || ctx().season));
         return (c && Array.isArray(c.txns)) ? c.txns : [];
     }
 
-    // Activity callers need evidence that EVERY requested week was read. Older
-    // cache rows have no such proof (the earlier reader swallowed failures).
-    // Keep those rows as fallback history, but refresh before trusting silence.
-    async function fetchLeagueActivity(lid, opts) {
-        opts = opts || {};
-        const st = store();
-        const c = ctx();
-        const season = opts.season || opts.league?.season || c.season;
-        const key = KEY(lid, season);
-        const maxWeek = c.offseason || String(season)!==c.season ? 18 : Math.min(18, Math.max(0, c.week || 18));
-        const result = (status, row, error = null, failedWeeks = []) => ({
+    function record(key) {
+        const temp=unpersisted.get(key);
+        let saved;
+        try { saved=store()?.get(key,null); } catch (_) { /* use volatile storage */ }
+        if (temp && (!saved || temp.ts>=saved.ts)) return temp;
+        return saved;
+    }
+
+    function scope(lid,opts) {
+        const c=ctx(opts.nflState), season=opts.season || opts.league?.season || c.season;
+        const maxWeek=c.offseason || String(season)!==c.season ? 18 : Math.min(18,Math.max(0,c.week || 18));
+        return {key:KEY(lid, season),season,maxWeek};
+    }
+    function result(status, row, error = null, failedWeeks = []) {
+        return {
             status, txns: Array.isArray(row?.txns) ? row.txns : [],
             failedWaivers: Array.isArray(row?.failedWaivers) ? row.failedWaivers : [],
             fetchedAt: row?.ts || null, error, failedWeeks, hasCache: !!row,
-        });
+        };
+    }
+    // Only complete current reads can establish bid history. The historical
+    // reader may still show a dated list after a failed update.
+    function getVerified(lid,opts={}) {
+        if (!hasFeed(lid,opts)) return null;
+        const {key,season,maxWeek}=scope(lid,opts);
+        if (failedRefreshes.has(key)) return null;
+        const row=record(key);
+        try {
+            if (row?.ts && Number(window.localStorage?.getItem(key+'_failed'))===row.ts) return null;
+        } catch (_) { /* no persistent storage */ }
+        if (String(row?.season)!==String(season) || row?.complete!==true || !Array.isArray(row?.txns)
+            || !Number.isInteger(row.maxWeek) || row.maxWeek<maxWeek || row.maxWeek>18
+            || !Number.isFinite(row.ts) || row.ts<=0 || Date.now()<row.ts || Date.now()-row.ts>=TTL_MS) return null;
+        return result('fresh',row);
+    }
+
+    async function fetchLeagueActivity(lid, opts={}) {
         if (!hasFeed(lid,opts)) return result('unavailable',null,'The league provider does not supply this activity feed.');
-        const cached = st?.get(key, null);
-        const hasCache = !!cached && Array.isArray(cached.txns);
-        if (!opts.force && !failedRefreshes.has(key) && hasCache && cached.complete === true && cached.maxWeek >= maxWeek
-            && cached.ts > 0 && Date.now() >= cached.ts && (Date.now() - cached.ts) < TTL_MS) {
-            return result('fresh', cached);
-        }
+        const {key,season,maxWeek}=scope(lid,opts);
+        const running=pending.get(key);
+        if (running && running.maxWeek===maxWeek) return running.promise;
+        const fresh=!opts.force && getVerified(lid,opts);
+        if (fresh) return fresh;
+        const ticket={maxWeek};
+        pending.set(key,ticket);
+        const active=()=>pending.get(key)===ticket && scope(lid,opts).maxWeek===maxWeek;
+        ticket.promise=readActivity(lid,key,season,maxWeek,active).then(activity=>{
+            if (!active()) return result('unavailable',null,'Activity changed while loading.');
+            pending.delete(key);
+            notify(lid,season,activity);
+            return activity;
+        }).finally(()=>{ if (pending.get(key)===ticket) pending.delete(key); });
+        return ticket.promise;
+    }
+    async function readActivity(lid,key,season,maxWeek,active) {
+        const st=store(), cached=record(key), hasCache=!!cached && Array.isArray(cached.txns);
         const unavailable = (error, failedWeeks = []) => {
             failedRefreshes.add(key);
+            if (hasCache && cached.ts && record(key)?.ts===cached.ts) {
+                try { window.localStorage?.setItem(key+'_failed',String(cached.ts)); } catch (_) { /* memory only */ }
+            }
             return result(hasCache ? 'stale' : 'unavailable', hasCache ? cached : null, error, failedWeeks);
         };
         if (typeof window.fetchTransactions !== 'function') return unavailable('Transaction activity is unavailable. Retry when the league connection is ready.');
@@ -90,21 +143,31 @@
             }).catch(() => ({ rows: null, week: w })));
         }
         const results = await Promise.all(fetches);
+        if (!active()) return result('unavailable',null,'Activity changed while loading.');
         const failedWeeks = results.filter(r => !r.rows).map(r => r.week);
         if (failedWeeks.length) return unavailable('Transaction activity could not be refreshed for every week. Retry to check manager activity.', failedWeeks);
-        const all = results.flatMap(r => r.rows).filter(t => t && t.type);
+        const all = results.flatMap(r=>r.rows.map(t=>t?.type==='trade' && t.leg==null && t.week==null ? {...t,leg:r.week} : t))
+            .filter(t => t && t.type && (t.league_id==null || String(t.league_id)===String(lid))
+                && (t.season==null || String(t.season)===String(season)));
         const txns = all.filter(t => t.status !== 'failed');
         // Failed WAIVER claims are kept separately: a losing FAAB bid is real
         // willingness-to-pay evidence (the FAAB engine's best input), but every
         // existing reader of `txns` assumes completed transactions only — so
         // the main array's contract is unchanged.
         const failedWaivers = all.filter(t => t.status === 'failed' && t.type === 'waiver' && Number(t.settings && t.settings.waiver_bid) > 0);
+        // Another tab may finish the following week's refresh first.
+        const existing=record(key);
+        if (existing?.complete && existing.maxWeek>maxWeek && existing.maxWeek<=18 && Array.isArray(existing.txns)
+            && existing.ts>=Date.now()-TTL_MS && existing.ts<=Date.now() && existing.ts>(cached?.ts || 0))
+            return result('fresh',existing);
         const next = { ts: Date.now(), season, complete: true, maxWeek, txns, failedWaivers };
         failedRefreshes.delete(key);
-        if (st) {
-            try { st.set(key, next); }
-            catch (e) { if (window.dhqLog) window.dhqLog('txns.cache', e); }
-        }
+        let persisted=false;
+        try { persisted=!!st && st.set(key, next)!==false; }
+        catch (e) { window.dhqLog?.('txns.cache', e); }
+        if (persisted) unpersisted.delete(key);
+        else unpersisted.set(key,next);
+        try { window.localStorage?.removeItem(key+'_failed'); } catch (_) { /* memory only */ }
         return result('fresh', next);
     }
 
@@ -120,14 +183,8 @@
         return activity.txns;
     }
 
-    // Failed FAAB claims (losing bids) for a league — [] until a post-change
-    // fetch repopulates the cache (old cache entries predate the field; the
-    // 6h TTL heals them without a version bump).
     function getFailedWaivers(lid, season) {
-        const st = store(); if (!st || !hasFeed(lid,{faab:true})) return [];
-        season = season || ctx().season;
-        const c = st.get(KEY(lid, season), null);
-        return (c && Array.isArray(c.failedWaivers)) ? c.failedWaivers : [];
+        return getVerified(lid,{season,faab:true})?.failedWaivers || [];
     }
 
     // Background-populate every given league's cache (yields between leagues so a heavy
@@ -152,5 +209,16 @@
             .slice(0, limit || 10);
     }
 
-    window.WrTxns = { fetchLeagueTxns, fetchLeagueActivity, hydrateLeagues, getCached, getFailedWaivers, recentTrades };
+    window.addEventListener?.('storage',event=>{
+        const parts=/^dhq_txns_(.+)_(\d{4})(?:_failed)?$/.exec(event.key || '');
+        if (!parts) return;
+        const [,lid,season]=parts, key=KEY(lid,season);
+        if (event.key===key) {
+            unpersisted.delete(key);
+            failedRefreshes.delete(key);
+        }
+        const activity=getVerified(lid,{season});
+        notify(lid,season,activity || result('unavailable',null));
+    });
+    window.WrTxns = { ttl:TTL_MS, fetchLeagueTxns, fetchLeagueActivity, getVerified, subscribe, hydrateLeagues, getCached, getFailedWaivers, recentTrades };
 })();

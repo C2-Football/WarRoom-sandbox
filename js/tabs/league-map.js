@@ -829,9 +829,9 @@ function LeagueTeamMissionSummary({ team, assessment, league, leagueSkin, player
   };
   return <React.Fragment>
     <div className="mc-team-facts">
-      <div><small>{recordLabel}</small><strong>{roster.settings?.wins ?? team.wins ?? '—'}–{roster.settings?.losses ?? team.losses ?? '—'}{roster.settings?.ties > 0 ? '–' + roster.settings.ties : ''}</strong></div>
+      <div><small>{recordLabel}</small><strong>{leagueMapRecord(assessment,roster,team)}</strong></div>
       <div><small>Projected record</small><strong title={window.App?.PlayoffOdds?.load && leagueSkin?.features?.showPlayoffOdds !== false ? 'Standings forecast' : 'Schedule-based estimate'}>{forecast ? Number(forecast.projWins).toFixed(1) + '–' + Number(forecast.projLosses).toFixed(1) : '—'}</strong></div>
-      <div><small>Roster health</small><strong>{assessment?.healthScore ?? '—'}</strong></div>
+      <div><small>Roster health</small><strong>{leagueMapHealthLabel(assessment)}</strong></div>
     </div>
     {isPro && <section className="mc-team-scout" aria-label="Owner scouting">
       <header className="mc-team-scout-heading"><b>Owner DNA</b><span className="mc-team-dna" data-dna={scouting?.key || 'NONE'} style={{ color: scouting?.color }}>{scoutingLoading ? 'Loading scouting…' : scouting?.key && scouting.key !== 'NONE' ? scouting.label : 'No established pattern'}</span></header>
@@ -841,10 +841,48 @@ function LeagueTeamMissionSummary({ team, assessment, league, leagueSkin, player
         {scouting?.approach && scouting.tradeCount >= 2 && <p className="mc-team-scout-approach"><b>Approach</b>{scouting.approach}</p>}
         {intelReady && observedFacts.length > 0 && <ul className="mc-team-scout-evidence">{observedFacts.map(fact => <li key={fact.code}>{fact.detail}</li>)}</ul>}
       </React.Fragment>}
-      {assessment && <dl className="mc-team-scout-fit"><div className="is-window"><dt>Window</dt><dd>{assessment.window || assessment.tier || 'Still evaluating'}</dd></div><div className="is-strengths" data-available={Boolean(posRead(assessment.strengths))}><dt>Strengths</dt><dd>{posRead(assessment.strengths) || 'No clear positional surplus'}</dd></div><div className="is-needs" data-available={Boolean(posRead(assessment.needs))}><dt>Needs</dt><dd>{posRead(assessment.needs) || 'No clear positional gap'}</dd></div></dl>}
+      {assessment && <dl className="mc-team-scout-fit"><div className="is-window"><dt>Window</dt><dd>{assessment.window || '—'}</dd></div><div className="is-strengths" data-available={Boolean(posRead(assessment.strengths))}><dt>Strengths</dt><dd>{posRead(assessment.strengths) || 'No clear positional surplus'}</dd></div><div className="is-needs" data-available={Boolean(posRead(assessment.needs))}><dt>Needs</dt><dd>{posRead(assessment.needs) || 'No clear positional gap'}</dd></div></dl>}
       <button type="button" className="mc-owner-open" onClick={openTradeCenter}>{isMyTeam ? 'Open Trade Center' : 'Trade Center with ' + ownerName} →</button>
     </section>}
   </React.Fragment>;
+}
+
+// Resolve the shared assessment once for this render. A roster ID can
+// belong to another manager in the next league or season.
+function leagueMapAssessmentIndex(league) {
+  const state = window.S || {};
+  const id = league?.league_id ?? league?.id;
+  const result = new Map();
+  if ((state.currentLeagueId != null && id != null && String(state.currentLeagueId) !== String(id))
+    || (state.season != null && league?.season != null && String(state.season) !== String(league.season))) return result;
+  const owners = new Map((league?.rosters || []).map(r => [String(r.roster_id),r.owner_id]));
+  for (const assessment of window.assessAllTeamsFromGlobal?.() || []) {
+    if (assessment?.rosterId == null) continue;
+    const key = String(assessment.rosterId);
+    if (owners.has(key) && String(owners.get(key)) === String(assessment.ownerId)) result.set(key,assessment);
+  }
+  return result;
+}
+
+function leagueMapHealthOrder(a,b) {
+  const left = a?.healthScore, right = b?.healthScore;
+  if (!Number.isFinite(left)) return Number(Number.isFinite(right));
+  return Number.isFinite(right) ? right-left : -1;
+}
+
+function leagueMapRecord(assessment,roster,team) {
+  if (assessment?.recordLabel) return assessment.recordLabel;
+  const settings = roster?.settings || {};
+  const wins = settings.wins ?? team?.wins, losses = settings.losses ?? team?.losses;
+  const ties = settings.ties ?? team?.ties;
+  return wins == null || losses == null ? '—' : [wins,losses,...(ties>0 ? [ties] : [])].join('–');
+}
+
+function leagueMapHealthLabel(assessment) {
+  if (Number.isFinite(assessment?.healthScore)) return assessment.healthScore;
+  if (assessment?.healthBasis === 'depth-only') return 'Depth only';
+  if (assessment?.healthBasis === 'scoring-only') return 'Scoring only';
+  return '—';
 }
 
 function LeagueMapTab({
@@ -887,7 +925,9 @@ function LeagueMapTab({
     : () => ({ method: 'Unknown', date: '\u2014', cost: '', season: '', week: 0 });
 
   const _seasonCtx = React.useContext(window.App.SeasonContext) || {};
-  const _sPlayerStats = _seasonCtx.playerStats || window.S?.playerStats || {};
+  let assessmentIndex;
+  const indexedTeams = () => assessmentIndex ||= leagueMapAssessmentIndex(currentLeague);
+  const assessForRoster = rid => indexedTeams().get(String(rid));
   const resolvedLeagueSkin = leagueSkin || _seasonCtx.leagueSkin || window.App?.LeagueSkin?.getCurrent?.() || null;
   const skinFeatures = resolvedLeagueSkin?.features || {};
   const normPos = window.App.normPos;
@@ -1128,7 +1168,6 @@ function LeagueMapTab({
   }
 
   function runReport(config) {
-    const allAssessments = (typeof window.assessAllTeamsFromGlobal === 'function' ? window.assessAllTeamsFromGlobal() : []).filter(a => a && a.rosterId);
     const scores = window.App?.PlayerValue?.valueMap ? window.App.PlayerValue.valueMap() : (window.App?.LI?.playerScores || {});
     const rosters = currentLeague?.rosters || [];
     const users = currentLeague?.users || [];
@@ -1137,10 +1176,6 @@ function LeagueMapTab({
       const r = rosters.find(ro => ro.roster_id === rid);
       const u = users.find(us => us.user_id === r?.owner_id);
       return u?.display_name || u?.username || 'Unknown';
-    }
-
-    function assessForRoster(rid) {
-      return typeof window.assessTeamFromGlobal === 'function' ? window.assessTeamFromGlobal(rid) : null;
     }
 
     let rows = [];
@@ -1216,7 +1251,7 @@ function LeagueMapTab({
           rows.push({
             name: p.full_name || ((p.first_name || '') + ' ' + (p.last_name || '')).trim(),
             pos, age: p.age || null, team: p.team || 'FA', dhq, ppg, projWk, rosValue,
-            peakYrs, owner: ownerName, tier: assess?.tier || 'N/A',
+            peakYrs, owner: ownerName, tier: assess?.tier ?? null,
             contend: contendByRoster[String(r.roster_id)] || 'N/A',
             acquired: acqLabel, pid, rosterId: r.roster_id,
             targets, snapPct, rzTouches, ypr, airYd, cmpPct,
@@ -1244,9 +1279,9 @@ function LeagueMapTab({
           : playerIds.filter(pid => (scores[pid] || 0) >= 7000).length;
         rows.push({
           teamName: ownerName,
-          record: (st?.wins ?? r.settings?.wins ?? 0) + '-' + (st?.losses ?? r.settings?.losses ?? 0),
-          healthScore: assess?.healthScore || 0,
-          tier: assess?.tier || 'N/A',
+          record: leagueMapRecord(assess,r,st),
+          healthScore: assess?.healthScore ?? null,
+          tier: assess?.tier ?? null,
           totalDHQ, avgAge, eliteCount, rosterId: r.roster_id,
         });
       });
@@ -1257,6 +1292,7 @@ function LeagueMapTab({
       if (!f.field || !f.op || (f.value === '' && f.value !== 0)) return;
       rows = rows.filter(row => {
         const val = row[f.field];
+        if (val == null) return false;
         const cmp = isNaN(Number(f.value)) ? f.value : Number(f.value);
         const numVal = typeof val === 'number' ? val : (isNaN(Number(val)) ? val : Number(val));
         switch (f.op) {
@@ -1323,6 +1359,8 @@ function LeagueMapTab({
     return renderTeamRoster(selectedTeam);
   }
 
+  const rosterByOwner = new Map((currentLeague?.rosters || []).map(r => [String(r.owner_id),r.roster_id]));
+  const teamAssessment = team => assessForRoster(team.rosterId ?? rosterByOwner.get(String(team.userId)));
   const sortedStandings = [...standings].sort((a, b) => {
     if (leagueSort === 'dhq') {
       const rA = currentLeague.rosters.find(r => r.owner_id === a.userId);
@@ -1339,13 +1377,7 @@ function LeagueMapTab({
       const bChamps = Object.values(champs).filter(c => c.champion === rB?.roster_id).length;
       return bChamps - aChamps;
     }
-    if (leagueSort === 'health') {
-      const rA = currentLeague.rosters.find(r => r.owner_id === a.userId);
-      const rB = currentLeague.rosters.find(r => r.owner_id === b.userId);
-      const hsA = (typeof window.assessTeamFromGlobal === 'function' ? window.assessTeamFromGlobal(rA?.roster_id) : null)?.healthScore || 0;
-      const hsB = (typeof window.assessTeamFromGlobal === 'function' ? window.assessTeamFromGlobal(rB?.roster_id) : null)?.healthScore || 0;
-      return hsB - hsA;
-    }
+    if (leagueSort === 'health') return leagueMapHealthOrder(teamAssessment(a),teamAssessment(b));
     // default: wins
     if (b.wins !== a.wins) return b.wins - a.wins;
     return b.losses - a.losses;
@@ -1530,20 +1562,18 @@ function LeagueMapTab({
 
       {/* League Overview */}
       {_activeViewTab === 'overview' && (() => {
-        // Assess all teams
-        const allAssessments = (typeof window.assessAllTeamsFromGlobal === 'function' ? window.assessAllTeamsFromGlobal() : [])
-          .filter(a => a && a.rosterId);
-        if (!allAssessments.length) return <div style={{ padding: '24px', textAlign: 'center', color: 'var(--silver)' }}>Loading league intelligence...</div>;
+        const allAssessments = [...indexedTeams().values()];
+        if (!allAssessments.length) return <div className="no-data-msg">Team assessments unavailable.</div>;
 
         // Group by tier
         const tiers = { ELITE: [], CONTENDER: [], CROSSROADS: [], REBUILDING: [] };
-        allAssessments.forEach(a => { if (tiers[a.tier]) tiers[a.tier].push(a); });
+        allAssessments.forEach(a => { if (Number.isFinite(a.healthScore) && tiers[a.tier]) tiers[a.tier].push(a); });
 
         // Sort by health within each tier
         Object.values(tiers).forEach(arr => arr.sort((a, b) => b.healthScore - a.healthScore));
 
         // Health rankings (all teams sorted)
-        const ranked = [...allAssessments].sort((a, b) => b.healthScore - a.healthScore);
+        const ranked = allAssessments.filter(a => Number.isFinite(a.healthScore)).sort(leagueMapHealthOrder);
 
         // Phase 8 deferred: tradeTargets computation removed along with the Top Trade Targets card.
 
@@ -1556,7 +1586,7 @@ function LeagueMapTab({
             {/* Tier Overview — competitive-tier assessments are Pro (Q7);
                 power rankings below stay free (ranking, not advice). */}
             {!isPro && <ProLock label="Competitive Tiers" sub="Where every team sits — ELITE, CONTENDER, CROSSROADS, REBUILDING — is a Pro read." />}
-            {isPro && <div>
+            {isPro && ranked.length>0 && <div>
               <div style={{ fontFamily: 'var(--font-title)', fontSize: '1.125rem', fontWeight: 600, color: 'var(--gold)', letterSpacing: '0.06em', marginBottom: '10px' }}>COMPETITIVE TIERS</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
                 {Object.entries(tiers).map(([tierName, teams]) => (
@@ -1569,7 +1599,7 @@ function LeagueMapTab({
                       <div key={t.rosterId} className={t.ownerId === sleeperUserId ? 'wr-my-row' : undefined} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 0', borderBottom: '1px solid var(--ov-3, rgba(255,255,255,0.04))', borderRadius: 'var(--card-radius-xs, 5px)' }}>
                         <span style={{ fontSize: '0.82rem', color: 'var(--white)', fontWeight: t.ownerId === sleeperUserId ? 700 : 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{t.ownerName}{t.ownerId === sleeperUserId ? ' (You)' : ''}</span>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span style={{ fontSize: '0.74rem', color: 'var(--silver)' }}>{t.wins}-{t.losses}</span>
+                          <span style={{ fontSize: '0.74rem', color: 'var(--silver)' }}>{t.recordLabel ?? '—'}</span>
                           {typeof MiniDonut !== 'undefined' && React.createElement(MiniDonut, { value: t.healthScore, size: 28, thickness: 3 })}
                           <span style={{ fontSize: '0.78rem', fontWeight: 700, color: tierColors[tierName] }}>{t.healthScore}</span>
                         </div>
@@ -1582,13 +1612,8 @@ function LeagueMapTab({
 
             {/* Power Rankings — 3 views */}
             {(() => {
-              const rp = currentLeague?.roster_positions || [];
-              // Contender: by optimal PPG
-              const contenderRanked = [...allAssessments].map(t => {
-                const r = currentLeague.rosters?.find(r2 => r2.roster_id === t.rosterId);
-                const ppg = typeof window.App?.calcOptimalPPG === 'function' ? window.App.calcOptimalPPG(r?.players || [], playersData, _sPlayerStats, rp, r) : null;
-                return { ...t, ppg };
-              }).filter(t => Number.isFinite(t.ppg)).sort((a, b) => b.ppg - a.ppg);
+              const contenderRanked = allAssessments.filter(t => Number.isFinite(t.weeklyPts))
+                .map(t => ({...t,ppg:t.weeklyPts})).sort((a,b) => b.ppg-a.ppg);
               // Dynasty: by total DHQ
               const dynastyRanked = [...allAssessments].map(t => {
                 const r = currentLeague.rosters?.find(r2 => r2.roster_id === t.rosterId);
@@ -1613,6 +1638,7 @@ function LeagueMapTab({
                 </div>
                 <div style={{ background: 'var(--black)', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', borderRadius: 'var(--card-radius, 10px)', overflow: 'hidden' }}>
                   {(() => {
+                    if (!view.data.length) return <div className="no-data-msg">Ranking unavailable.</div>;
                     const top5 = view.data.slice(0, 5);
                     const myIdx = view.data.findIndex(t => t.ownerId === sleeperUserId);
                     const showMe = myIdx >= 5;
@@ -1714,7 +1740,7 @@ function LeagueMapTab({
                     })()}
                   </div>
                   <div style={{ fontSize: '0.74rem', color: 'var(--silver)', display: 'flex', gap: '4px', alignItems: 'center', flexWrap: 'wrap' }}>
-                    {roster?.settings?.wins ?? team.wins}-{roster?.settings?.losses ?? team.losses}{(roster?.settings?.ties > 0) ? '-' + roster.settings.ties : ''}{roster?.settings?.fpts ? ' (' + roster.settings.fpts + ' PF)' : ''} {'\u00B7'} {totalDHQ > 0 ? (totalDHQ/1000).toFixed(0) + 'k DHQ' : '\u2014'}
+                    {leagueMapRecord(teamAssessment(team),roster,team)}{roster?.settings?.fpts ? ' (' + roster.settings.fpts + ' PF)' : ''} {'\u00B7'} {totalDHQ > 0 ? (totalDHQ/1000).toFixed(0) + 'k DHQ' : '\u2014'}
                     {(() => {
                       const hist = window.App?.LI?.leagueUsersHistory || {};
                       let yrs = 0;
@@ -1744,26 +1770,11 @@ function LeagueMapTab({
                 const eliteCount = typeof window.App?.countElitePlayers === 'function' ? window.App.countElitePlayers(scored.map(x => x.pid)) : scored.filter(x => x.dhq >= 7000).length;
                 const ages = scored.map(x => x.meta?.age).filter(a2 => a2 && a2 > 18 && a2 < 45);
                 const avgAge = ages.length > 0 ? (ages.reduce((s,a2) => s + a2, 0) / ages.length).toFixed(1) : '\u2014';
-                // Positional needs: positions where team is below league avg investment
-                const posNeeds = [];
-                const LIx = window.App?.LI;
-                if (LIx?.playerMeta) {
-                  const posDhq = {};
-                  scored.forEach(x => { const pos2 = x.meta?.pos || 'UNK'; posDhq[pos2] = (posDhq[pos2] || 0) + x.dhq; });
-                  const teamTotal = scored.reduce((s,x) => s + x.dhq, 0) || 1;
-                  const needPositions = typeof window.getLeaguePositions === 'function'
-                    ? window.getLeaguePositions({ league: currentLeague })
-                    : ['QB','RB','WR','TE','K','DEF','DL','LB','DB'];
-                  needPositions.forEach(pos2 => {
-                    const pct = (posDhq[pos2] || 0) / teamTotal;
-                    if (pct < 0.10) posNeeds.push(pos2);
-                  });
-                }
-                // Status tag from assessment
-                const teamAssess = typeof window.assessTeamFromGlobal === 'function' ? window.assessTeamFromGlobal(roster?.roster_id) : null;
+                const teamAssess = assessForRoster(roster?.roster_id);
+                const posNeeds = (teamAssess?.needs || []).map(need => need.pos);
                 const tier2 = (teamAssess?.tier || '').toUpperCase();
                 const tierCol2 = tier2 === 'ELITE' ? 'var(--gold)' : tier2 === 'CONTENDER' ? 'var(--good)' : tier2 === 'CROSSROADS' ? 'var(--warn)' : tier2 === 'REBUILDING' ? 'var(--bad)' : 'var(--silver)';
-                const hs2 = teamAssess?.healthScore || 0;
+                const hs2 = teamAssess?.healthScore;
 
                 return (
                   <div style={{ fontSize: '0.74rem', color: 'var(--silver)', lineHeight: 1.4 }}>
@@ -1771,7 +1782,8 @@ function LeagueMapTab({
                         read (Q7) → Pro; the raw health number stays free. */}
                     <div style={{ display: 'flex', gap: '6px', marginBottom: '6px', alignItems: 'center' }}>
                       {isPro && tier2 && <span style={{ fontSize: '0.7rem', fontWeight: 700, color: tierCol2, background: wrAlpha(tierCol2, '15'), padding: '1px 8px', borderRadius: 'var(--card-radius-xs, 5px)', textTransform: 'uppercase', fontFamily: 'var(--font-body)' }}>{tier2}</span>}
-                      {hs2 > 0 && <span style={{ fontSize: '0.72rem', color: hs2 >= 75 ? 'var(--good)' : hs2 >= 55 ? 'var(--warn)' : 'var(--bad)', fontWeight: 600 }}>{hs2} health</span>}
+                      {Number.isFinite(hs2) ? <span style={{ fontSize: '0.78rem', color:tierCol2, fontWeight:600 }}>{hs2} health</span>
+                        : <span>{leagueMapHealthLabel(teamAssess)}</span>}
                     </div>
                     <div style={{ display: 'flex', gap: '8px', marginBottom: '4px', opacity: 0.7 }}>
                       <span>{rPlayers.length} players</span>
@@ -2068,10 +2080,7 @@ function LeagueMapTab({
                     // so wide column selections scroll horizontally inside the card on iPad instead of crushing the name column.
                     const fixedColPx = activeCols.reduce((sum, c) => sum + (/px$/.test(c.width) ? parseInt(c.width, 10) : 0), 0);
                     const gridMinWidth = (24 + 28 + 140 + fixedColPx + (activeCols.length + 2) * 4) + 'px';
-                    const tierOf = (rid) => {
-                        const h = window.App?.LI?.teamHealth?.[rid];
-                        return h?.tier || '';
-                    };
+                    const tierOf = rid => assessForRoster(rid)?.tier || '';
                     const peakYrsOf = (x) => {
                         const pw = window.App?.peakWindows?.[x.pos];
                         if (!pw || !x.age) return null;
@@ -2434,7 +2443,7 @@ function LeagueMapTab({
       return { pid, p, pos, dhq, acq, ppg, isStarter, posCol: posColors[pos] || 'var(--silver)' };
     }).filter(Boolean);
 
-    const assessment = typeof window.assessTeamFromGlobal === 'function' ? window.assessTeamFromGlobal(roster.roster_id) : null;
+    const assessment = assessForRoster(roster.roster_id);
     const metricValues = new Map(playerRows.map(player => [player.pid, _phone && teamMetricPreference ? leagueTeamPlayerMetricValues(player, { currentLeague, playersData, statsData, stats2025Data, isPro }) : { dhq: player.dhq, age: player.p.age }]));
     const teamSortScope = JSON.stringify([(window.App?.OD || window.OD)?.getCurrentUserId?.() || sleeperUserId || 'local', String(currentLeague?.league_id || currentLeague?.id || ''), String(currentLeague?.season || ''), String(roster.roster_id)]);
     const teamSortKeys = ['name', ...(_phone && teamMetricPreference ? teamMetricPreference.selected : ['pos', 'age', 'dhq', 'tableppg', 'acquired'])];
@@ -2462,7 +2471,7 @@ function LeagueMapTab({
           <button onClick={() => window.wrExport?.capture(document.getElementById('wr-export-team-roster'), 'team-' + (team.displayName || 'roster').replace(/\s+/g, '-').toLowerCase())} style={{ background:'none', border:'1px solid var(--acc-line1, rgba(212,175,55,0.25))', borderRadius:'var(--card-radius-xs, 5px)', padding:'2px 8px', color:'var(--gold)', fontSize:'var(--text-micro, 0.6875rem)', cursor:'pointer', fontFamily: 'var(--font-body)', minWidth: '44px', minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Share</button>
         </div>
         <div style={{ fontSize: '0.78rem', color: 'var(--silver)', marginBottom: '12px' }}>
-          {!_phone && <>{roster?.settings?.wins ?? team.wins}–{roster?.settings?.losses ?? team.losses}{roster?.settings?.ties > 0 ? '–' + roster.settings.ties : ''} {recordLabel} · </>}
+          {!_phone && <>{leagueMapRecord(assessment,roster,team)} {recordLabel} · </>}
           {pointsFor != null && <>{pointsFor.toFixed(2)} PF · </>}
           {players.reduce((s,r) => s + r.dhq, 0).toLocaleString()} Total DHQ {'\u00B7'} {players.length} players
         </div>

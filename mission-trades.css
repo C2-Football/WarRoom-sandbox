@@ -125,14 +125,14 @@
 .mc-trade-row-metrics small { font-size:8px; letter-spacing:.02em; color:var(--silver); opacity:.7; }
 .mc-trade-row-metrics b { font:600 11px var(--font-mono); color:var(--white); }
 .mc-owner-directory-row .mc-owner-record { display:flex; flex-direction:column; flex-shrink:0; align-items:flex-end; min-width:36px; font-variant-numeric:tabular-nums; }
-.mc-owner-record small { font-size:8px; color:var(--silver); opacity:.7; }
+.mc-owner-record small { font-size:11px; color:var(--silver); opacity:.7; }
 .mc-owner-record b { font:600 12px var(--font-mono); }
 .mc-owner-directory-row:focus-visible,.mc-trade-nav button:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
 .mc-owner-directory { overflow:hidden; font-family:var(--font-body,"DM Sans",sans-serif); }
 .mc-owner-directory-title { display:flex; align-items:baseline; justify-content:space-between; gap:8px; padding:12px 11px 10px; }
 .mc-owner-directory-title h2 { margin:0; font-size:14px; font-weight:600; color:var(--cx-ink,var(--white)); }
 .mc-owner-directory-title>span { color:var(--cx-muted,var(--silver)); font-size:11px; line-height:1.4; text-align:right; }
-.mc-owner-directory .mc-owner-directory-grid { display:grid; grid-template-columns:20px minmax(0,1fr) 44px 44px; gap:8px!important; align-items:center; font-variant-numeric:tabular-nums; }
+.mc-owner-directory .mc-owner-directory-grid { display:grid; grid-template-columns:20px minmax(0,1fr) 54px 52px; gap:8px!important; align-items:center; font-variant-numeric:tabular-nums; }
 .mc-owner-directory-head { padding:8px 11px; color:var(--cx-muted,var(--silver)); background:rgba(183,206,255,.07); font-size:11px; }
 .mc-owner-directory-head>span:nth-last-child(-n+2) { text-align:right; }
 .mc-owner-directory .mc-owner-directory-row { width:100%; padding:10px 11px; min-height:64px; margin:0; border:0; border-top:1px solid rgba(183,206,255,.16); border-radius:0; background:transparent; text-align:left; color:var(--cx-ink,var(--white)); font-family:inherit; cursor:pointer; }
@@ -152,7 +152,23 @@
 .mc-owner-directory-row[data-dna=ACCEPTOR] .mc-owner-directory-dna { color:#81d9b1; }
 .mc-owner-directory-row[data-dna=DESPERATE] .mc-owner-directory-dna { color:#cfb4e5; }
 .mc-owner-directory-stat { text-align:right; color:var(--cx-ink,var(--white)); font-size:13px; font-weight:600; white-space:nowrap; }
-.mc-owner-directory-health { color:var(--cx-muted,var(--silver)); }
+.mc-owner-directory-health { color:var(--cx-muted,var(--silver)); white-space:normal; line-height:1.3; font-size:12px; }
+.mc-owner-record b { max-width:64px; text-align:right; }
+.mc-owner-tags { display:flex; align-items:center; flex-wrap:wrap; gap:6px; color:var(--silver); margin-top:6px; font-size:13px; }
+.mc-owner-tags span { font-size:12px!important; }
+.mc-owner-profile .tc-owner-kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(118px,1fr)); gap:6px; }
+.mc-owner-profile .tc-owner-kpi-grid>div { background:var(--black); text-align:center; border-radius:10px; padding:10px 4px; }
+.mc-owner-profile .tc-owner-kpi-grid>div>div:first-child { font-size:15px; color:var(--white); font-weight:600; font-variant-numeric:tabular-nums; }
+.mc-owner-profile .tc-owner-kpi-grid>div>div+div { font-size:12px; color:var(--silver); margin-top:3px; }
+.mc-owner-profile .tc-owner-profile-grid { grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr)); }
+.mc-owner-profile .tc-owner-pos-row { grid-template-columns:1fr 1fr; gap:8px; }
+.mc-owner-profile .tc-owner-pos-count,.mc-owner-profile .tc-owner-pos-leaders { grid-column:1/-1; justify-content:flex-start; }
+.mc-owner-profile .tc-owner-pos-main span,.mc-owner-profile .tc-owner-pos-count,.mc-owner-profile .tc-owner-pos-leaders span { font-size:12px; white-space:normal; overflow-wrap:anywhere; opacity:1; }
+.mc-owner-profile .mc-owner-facts { margin-bottom:12px; }
+.mc-owner-profile .mc-owner-facts small,.mc-owner-profile .mc-owner-needs small { font:500 12px var(--font-body); }
+.mc-owner-profile .mc-owner-facts b,.mc-owner-profile .mc-owner-needs strong { font-size:14px; }
+.mc-owner-profile .mc-owner-behavior p,.mc-owner-profile .mc-owner-settings p { font-size:13px; color:var(--silver); line-height:1.45; margin:6px 0; }
+.mc-partner-record,.mc-partner-health { flex-shrink:0; font-size:12px; font-variant-numeric:tabular-nums; color:var(--silver); }
 .mc-owner-profile { border-top:3px solid var(--owner-color)!important; }
 .mc-owner-hero>div:first-child { border-color:var(--owner-color)!important; }
 .mc-owner-dna-badge { padding:3px 7px; border:1px solid currentColor; border-radius:6px; font-size:10px; font-weight:700; }
@@ -385,10 +401,7 @@
  .mc-owner-hero { gap:9px!important; margin-bottom:9px!important; padding-bottom:9px!important; }
  .mc-owner-hero>div:first-child { width:36px!important; height:36px!important; }
  .mc-owner-hero>div+div>div:first-child { font-size:18px!important; overflow-wrap:anywhere; }
- .mc-owner-profile .tc-owner-kpi-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; }
- .mc-owner-profile .tc-owner-kpi-grid>div { padding:7px 3px!important; }
- .mc-owner-profile .tc-owner-kpi-grid>div>div:first-child { font-size:12px!important; overflow-wrap:anywhere; }
- .mc-owner-profile .tc-owner-kpi-grid>div>div+div { font-size:8px!important; letter-spacing:0!important; }
+ .mc-owner-profile .tc-owner-kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
  .mc-owner-profile .tc-owner-profile-grid { grid-template-columns:minmax(0,1fr)!important; }
  .mc-owner-profile .tc-owner-signal-grid { grid-template-columns:repeat(2,minmax(0,1fr))!important; }
  .mc-owner-scout>div[style*="minmax(260px"] { grid-template-columns:minmax(0,1fr)!important; }
@@ -399,7 +412,7 @@
 }
 @media(max-width:480px) {
  .mc-trade-builder-sides .mc-trade-row-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 7px; }
- .mc-owner-directory .mc-owner-directory-grid { grid-template-columns:18px minmax(0,1fr) 38px 36px; gap:6px!important; }
+ .mc-owner-directory .mc-owner-directory-grid { grid-template-columns:18px minmax(0,1fr) 48px 50px; gap:6px!important; }
  .mc-owner-directory .mc-owner-directory-row { padding:9px 8px; }
  .mc-owner-directory-head { padding:8px; font-size:10px; }
  .mc-owner-directory-name strong { font-size:13px; }

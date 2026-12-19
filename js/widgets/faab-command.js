@@ -28,11 +28,10 @@
             balance?.budget,balance?.remaining,balance?.floor]);
         React.useEffect(()=>{
             if (!request) return;
-            let current = true;
-            const save = value => { if (current) setHistory({request,value}); };
-            Promise.resolve().then(()=>window.WrTxns.fetchLeagueTxns(lid,{season:league.season,requireComplete:true}))
-                .then(txns=>save(app.Faab.analyze({...request,txns}))).catch(()=>save(null));
-            return ()=>{ current=false; };
+            return app.FaabPolicy.observeHistory(league,txns=>{
+                const value=txns ? app.Faab.analyze({...request,txns}) : null;
+                setHistory({request,value});
+            });
         },[request]);
 
         if (!rosterState.isUsable) return app.renderRosterDataBlocker?.(rosterState,{

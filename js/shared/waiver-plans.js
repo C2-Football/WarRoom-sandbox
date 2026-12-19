@@ -46,7 +46,11 @@
         } catch (_) { return false; }
     }
     function get(league, pid) { return list(league).find(plan => plan.pid === String(pid)) || null; }
-    function save(league, input, roster) {
+    function revision(plan) {
+        return plan ? JSON.stringify([plan.id,plan.pid,plan.dropPid,plan.bid,plan.position,plan.source,plan.reason,
+            plan.createdAt,plan.updatedAt]) : null;
+    }
+    function save(league, input, roster, expected) {
         const next = normalize(input);
         if (!next) return null;
         const state = root.S || {};
@@ -62,6 +66,7 @@
         const plans = list(league);
         const index = plans.findIndex(plan => plan.pid === next.pid);
         const previous = index >= 0 ? plans[index] : null;
+        if (expected!==undefined && revision(previous)!==expected) return null;
         const saved = { ...next, id: previous?.id || next.id, createdAt: previous?.createdAt || next.createdAt, updatedAt: Date.now() };
         if (index >= 0) plans[index] = saved; else plans.push(saved);
         return write(league, plans) ? saved : null;
@@ -74,6 +79,6 @@
         return write(league, plans);
     }
     root.WR = root.WR || {};
-    root.WR.WaiverPlans = { account, scope, list, get, save, remove, move };
+    root.WR.WaiverPlans = { account, scope, list, get, revision, save, remove, move };
     if (typeof module !== 'undefined' && module.exports) module.exports = root.WR.WaiverPlans;
 })(typeof window !== 'undefined' ? window : globalThis);

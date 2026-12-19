@@ -1,6 +1,6 @@
 --- a/dhq-engine.js
 +++ b/dhq-engine.js
-@@ -1,6 +1,126 @@
+@@ -1,6 +1,130 @@
  // shared/dhq-engine.js — DHQ Dynasty Valuation Engine
  // Extracted from War Room Scout — shared by War Room Scout + War Room
  window.App = window.App || {};
@@ -121,13 +121,17 @@
 +    const direct=t.legs.filter(l=>l.from===a && l.to===b || l.from===b && l.to===a);
 +    return direct.length ? direct.reduce((s,l)=>s+(l.to===a?1:-1)*l.value,0) : null;
 +  }
-+  return {normalize,value,current,bilateral};
++  function windowForWeek(value) {
++    const w=typeof value==='number' || typeof value==='string' && /^\d+$/.test(value.trim()) ? Number(value) : NaN;
++    return Number.isInteger(w) && w>=1 && w<=18 ? w<=6 ? 'early' : w<=12 ? 'mid' : 'late' : null;
++  }
++  return {normalize,value,current,bilateral,windowForWeek};
 +})();
 +
  const DHQ_CORE=window.App.DhqCore||null;
 
  // Sandbox gate (fix #7): host-based, matching the convention in
-@@ -19,15 +139,15 @@
+@@ -19,15 +143,15 @@
  // Builds IDP value from real scoring data + draft history + FAAB market
  // ══════════════════════════════════════════════════════════════════
 
@@ -146,7 +150,7 @@
    return ns?.season_type==='regular'?LI_TTL_IN_SEASON:LI_TTL;
  }
  let LI={}; // LeagueIntel data object — populated async after connect
-@@ -291,7 +411,7 @@
+@@ -291,7 +415,7 @@
      if(pos==='DE'||pos==='DT'||pos==='NT'||pos==='EDGE')pos='DL';
      if(pos==='CB'||pos==='S'||pos==='SS'||pos==='FS')pos='DB';
      if(pos==='OLB'||pos==='ILB'||pos==='MLB')pos='LB';
@@ -155,7 +159,7 @@
      if(starterCounts[pos]!=null)starterCounts[pos]+=amount;
    };
 
-@@ -477,6 +597,13 @@
+@@ -477,6 +601,13 @@
    return{rank,label,mult:+mult.toFixed(3),source,reason:`NFL depth chart ${label}`};
  }
 
@@ -169,7 +173,7 @@
  function _dhqBuildOpportunityMap(S,playerSeasons,posMapLocal){
    const map={};
    Object.entries(playerSeasons||{}).forEach(([pid,ps])=>{
-@@ -489,7 +616,7 @@
+@@ -489,7 +620,7 @@
      const role=_dhqDepthRole(pid,p,S,posMapLocal);
      if(!map[team])map[team]={byPos:{},targets:[]};
      if(!map[team].byPos[pos])map[team].byPos[pos]=[];
@@ -178,7 +182,7 @@
      map[team].byPos[pos].push(item);
      if(['RB','WR','TE'].includes(pos))map[team].targets.push(item);
    });
-@@ -612,35 +739,97 @@
+@@ -612,35 +743,117 @@
    return{mult:1,cap:null,code:'active',reason:''};
  }
 
@@ -191,7 +195,7 @@
 +  ]).sort(([a],[b])=>a.localeCompare(b));
 +  const ns=state?.nflState;
 +  return JSON.stringify([
-+    'league-intel-v15',window.App?.ValueEngineVersion||'2026-y-age',state?.modelVersion??null,
++    'league-intel-v15-activity',window.App?.ValueEngineVersion||'2026-y-age',state?.modelVersion??null,
 +    _liHistoryScope(state),String(state?.myRosterId??''),String(state?.season??''),String(league?.season??''),
 +    ns?.season_type??null, String(state?.currentWeek??ns?.week??ns?.display_week??''), state?.horizon??'dynasty',
 +    sorted(league?.scoring_settings),league?.roster_positions||[],sorted(league?.settings),rosterIds,
@@ -228,6 +232,25 @@
 +    &&_liFresh(Date.parse(LI.builtAt),state)&&LI.scoringScope===_liScoringScope(state));
 +}
 +
++// Bid evidence has a shorter life than player values and draft history.
++function _bidScope(state) {
++  const league=state?.leagues?.find(l=>String(l.league_id??l.id)===String(state.currentLeagueId));
++  if(!league || String(league.season)!==String(state.season))return null;
++  return league;
++}
++function _currentBids(state) {
++  const league=_bidScope(state);
++  return window.App.FaabPolicy?.market?.(league,state?.players) ||
++    {faabStatus:'unavailable',faabAsOf:null,faabByPos:{},faabTxns:[],totalFAABTxns:0};
++}
++async function _refreshBids(state,data,isCurrent){
++  const policy=window.App.FaabPolicy, league=_bidScope(state);
++  if(!league || !window.WrTxns?.fetchLeagueActivity || !policy?.supportsHistory(league) || !(policy.read(league).budget>0))return data;
++  await window.WrTxns.fetchLeagueActivity(state.currentLeagueId,{league,season:league.season,faab:true});
++  if(!isCurrent())return null;
++  return Object.assign(data,_currentBids(state));
++}
++
 +function _readLeagueIntel(state){
 +  if(!state?.currentLeagueId)return null;
 +  const d=DhqStorage.get(LI_CACHE_KEY+_liSlot(state),null);
@@ -244,7 +267,7 @@
 +     typeof window.App?.DraftRights?.price!=='function')return null;
 +  // Restore the *same* curve from its serializable inputs, including league
 +  // adjustment and the valuation year. Never substitute a round-only table.
-+  return {...data,dhqPickValueFn:(year,round,slot)=>window.App.DraftRights.price({
++  return {...data,..._currentBids(state),dhqPickValueFn:(year,round,slot)=>window.App.DraftRights.price({
 +    ...model,values:data.dhqPickValues,year,round,slot,
 +  })};
 +}
@@ -283,6 +306,7 @@
 +  if(!_liFresh(ts,state))return false;
 +  const cacheable={...data};
 +  delete cacheable.dhqPickValueFn;
++  for(const key of ['faabByPos','faabStatus','faabTxns','faabAsOf','totalFAABTxns'])delete cacheable[key];
 +  return DhqStorage.set(LI_CACHE_KEY+_liSlot(state),{version:15,ts,data:cacheable})!==false;
 +}
 +
@@ -297,7 +321,7 @@
  }
 
  // Get LeagueIntel value for a player (replaces dynastyValue for IDP)
-@@ -649,12 +838,13 @@
+@@ -649,12 +862,14 @@
    return LI.playerScores?.[pid]||null;
  }
 
@@ -311,13 +335,14 @@
 +function livFAABRange(pos,league){
 +  if(!pos || !leagueIntelReady() || (league && (String(league.league_id ?? league.id)!==String(LI.sourceLeagueId)
 +      || String(league.season)!==String(LI.season)))) return null;
-+  const market=LI.faabByPos?.[window.App.FaabPolicy?.position(pos) || pos];
++  const latest=window.WrTxns?.getVerified ? _currentBids(window.App.S||window.S) : LI;
++  const market=latest.faabByPos?.[window.App.FaabPolicy?.position(pos) || pos];
 +  if(!market || market.count < 5 || market.low == null || market.high == null) return null;
 +  return market;
  }
 
  // Get draft ADP for a position in this league
-@@ -663,71 +853,62 @@
+@@ -663,71 +878,65 @@
    return LI.adpByPos?.[pos]||null;
  }
 
@@ -342,7 +367,10 @@
 -  // run's inputs and identity together, and let a new league supersede it.
 +  const state=window.App.S||window.S;
 +  if(!state?.currentLeagueId)return null;
-+  if(leagueIntelReady(state))return LI;
++  if(leagueIntelReady(state)){
++    const current=LI;
++    return _refreshBids(state,current,()=>LI===current&&leagueIntelReady());
++  }
 +  const scope=_liScoringScope(state);
 +  if(window._liLoading&&_liActiveRun?.scoringScope===scope)return _liActiveRun.promise;
 +  const run={sequence:++_liRunSequence,scoringScope:scope};
@@ -374,8 +402,8 @@
 +    : _liActiveRun===run&&_liScoringScope(window.App.S||window.S)===scoringScope;
 +  if(isolated){
 +    const cached=_readLeagueIntel(S);
-+    if(cached)return cached;
-+  }else if(loadLICache())return LI;
++    if(cached)return _refreshBids(S,cached,isCurrentRun);
++  }else if(loadLICache())return _refreshBids(S,LI,isCurrentRun);
 +  const pName=id=>{const p=S.players?.[id];return p?(p.full_name||((p.first_name||'')+' '+(p.last_name||'')).trim()||id):id;};
 +  const pPos=id=>S.players?.[id]?.position||'';
 +  const pAge=id=>_dhqObservedAge(S.players?.[id]?.age);
@@ -429,7 +457,7 @@
    }
 
    try{
-@@ -737,10 +918,15 @@
+@@ -737,10 +946,15 @@
      // STEP 1: Platform-agnostic data loading via DhqProviders
      // Supports Sleeper, MFL, ESPN, Yahoo through unified interface
      // ═══════════════════════════════════════════════════════════════
@@ -448,25 +476,90 @@
 
      // Trades have no provider-issued id — identity is derived from the shape
      // of the transaction itself. Used to (a) tell a genuinely-new trade apart
-@@ -777,7 +963,7 @@
+@@ -752,6 +966,21 @@
+     let chain, allDraftPicks, draftMeta, seasonStatsRaw, faabTxns, tradeTxns, bracketData, leagueUsersHistory;
+     const curSeason = parseInt(S.season) || new Date().getFullYear();
+     const uniqueYears = Array.from({length:5}, (_,i) => curSeason - 4 + i);
++    const completeYears=new Set(histCache?.completeYears || []);
++    const transactions=async c=>{
++      const current=platform==='sleeper' && String(c.id)===sourceLeagueId && Number(c.season)===curSeason;
++      let activity;
++      if(current && window.WrTxns?.fetchLeagueActivity){
++        activity=await window.WrTxns.fetchLeagueActivity(sourceLeagueId,{league,season:league.season});
++      }
++      const records=await provider.getTransactions(c,curSeason,activity);
++      if(current)currentVerified=records.complete!==false;
++      if(records.complete===true)completeYears.add(String(c.season));
++      else completeYears.delete(String(c.season));
++      return records;
++    };
++    let currentVerified=false;
++
+
+     // DIAGNOSTIC (temporary — remove once the empty-draftOutcomes cause is confirmed):
+     // the FAST/COLD path choice and cache contents were unlogged, so a permanently-thin
+@@ -763,24 +992,25 @@
+       chain=histCache.chain;
+       allDraftPicks=histCache.draftPicks;
+       draftMeta=histCache.draftMeta;
+-      faabTxns=histCache.faabTxns||[];
+-      tradeTxns=histCache.tradeTxns||[];
+-      bracketData=histCache.bracketData||{};
+-      leagueUsersHistory=histCache.leagueUsersHistory||{};
+-      // Re-fetch current-season trades if cache is stale (> 6h)
+-      const TRADE_REFRESH_TTL=6*60*60*1000;
+-      if(provider&&(!histCache.ts||Date.now()-histCache.ts>TRADE_REFRESH_TTL)){
+-        const curChain=chain.find(c=>parseInt(c.season)===curSeason);
+-        if(curChain){
+-          try{
+-            const freshTrades=await provider.refreshTrades(curChain);
++      faabTxns=[];
++      tradeTxns=histCache.tradeTxns || [];
++      bracketData=histCache.bracketData || {};
++      leagueUsersHistory=histCache.leagueUsersHistory || {};
++      // Current bids and trades come from one verified activity read. A
++      // partial refresh cannot replace a previously complete trade history.
++      const curChain=chain.find(c=>parseInt(c.season)===curSeason && String(c.id)===sourceLeagueId);
++      if(provider && curChain && (platform==='sleeper' || Date.now()-histCache.ts>6*60*60*1000)){
++        try{
++          const current=platform==='sleeper' ? await transactions(curChain)
++            : {trades:await provider.refreshTrades(curChain),complete:true};
++          if(current.complete!==false && Array.isArray(current.trades)){
++            faabTxns=current.faab || [];
              const previouslyKnownKeys=new Set(tradeTxns.map(tradeKey));
-             freshTrades.forEach(t=>{ if(!previouslyKnownKeys.has(tradeKey(t))) newTradeKeys.add(tradeKey(t)); });
-             tradeTxns=[...tradeTxns.filter(t=>parseInt(t.season)<curSeason),...freshTrades];
+-            freshTrades.forEach(t=>{ if(!previouslyKnownKeys.has(tradeKey(t))) newTradeKeys.add(tradeKey(t)); });
+-            tradeTxns=[...tradeTxns.filter(t=>parseInt(t.season)<curSeason),...freshTrades];
 -            DhqStorage.set(HIST_KEY,{...histCache,tradeTxns,ts:Date.now()});
-+            if(isCurrentRun()&&!isolated)DhqStorage.set(HIST_KEY,{...histCache,tradeTxns,ts:Date.now()});
-             console.log(`[DHQ] Fast-path trade refresh (${platform}): ${freshTrades.length} current-season trades`);
-           }catch(e){console.warn('[DHQ] fast-path trade refresh failed:',e?.message||e);}
-         }
-@@ -866,7 +1052,7 @@
+-            console.log(`[DHQ] Fast-path trade refresh (${platform}): ${freshTrades.length} current-season trades`);
+-          }catch(e){console.warn('[DHQ] fast-path trade refresh failed:',e?.message||e);}
+-        }
++            current.trades.forEach(t=>{if(!previouslyKnownKeys.has(tradeKey(t)))newTradeKeys.add(tradeKey(t));});
++            tradeTxns=[...tradeTxns.filter(t=>parseInt(t.season)<curSeason),...current.trades];
++            if(isCurrentRun()&&!isolated)DhqStorage.set(HIST_KEY,{...histCache,faabTxns:[],completeYears:[...completeYears],tradeTxns,ts:Date.now()});
++          }
++        }catch(e){console.warn('[DHQ] activity refresh failed:',e?.message||e);}
+       }
+       // Stats always fresh (universal — Sleeper stats API works for all platforms)
+       seasonStatsRaw={};
+@@ -835,7 +1065,7 @@
+
+         // Transactions (trades + FAAB via provider)
+         fetchPromises.push((async()=>{
+-          const results=await Promise.all(chain.map(c=>provider.getTransactions(c,curSeason).catch(()=>({trades:[],faab:[]}))));
++          const results=await Promise.all(chain.map(c=>transactions(c).catch(()=>({trades:[],faab:[],complete:false}))));
+           results.forEach(r=>{
+             tradeTxns.push(...(r.trades||[]));
+             faabTxns.push(...(r.faab||[]));
+@@ -866,7 +1096,7 @@
        tradeTxns.forEach(t=>newTradeKeys.add(tradeKey(t)));
 
        // Cache historical data
 -      DhqStorage.set(HIST_KEY,{chain,draftPicks:allDraftPicks,draftMeta,faabTxns,tradeTxns,bracketData,leagueUsersHistory,ts:Date.now()});
-+      if(isCurrentRun()&&!isolated)DhqStorage.set(HIST_KEY,{version:2,scope:historyScope,chain,draftPicks:allDraftPicks,draftMeta,faabTxns,tradeTxns,bracketData,leagueUsersHistory,ts:Date.now()});
++      if(isCurrentRun()&&!isolated)DhqStorage.set(HIST_KEY,{version:2,scope:historyScope,chain,draftPicks:allDraftPicks,draftMeta,faabTxns:[],completeYears:[...completeYears],tradeTxns,bracketData,leagueUsersHistory,ts:Date.now()});
        console.log(`DHQ COLD PATH (${platform}) complete in ${((performance.now()-t0)/1000).toFixed(1)}s: chain(${chain.length}), drafts(${allDraftPicks.length}), faab(${faabTxns.length}), trades(${tradeTxns.length}), brackets(${Object.keys(bracketData).length}), users(${Object.keys(leagueUsersHistory).length})`);
      }
 
-@@ -913,14 +1099,14 @@
+@@ -913,14 +1143,14 @@
      uniqueYears.forEach(yr=>{
        const stats=seasonStatsRaw[yr];if(!stats)return;
        Object.entries(stats).forEach(([pid,s])=>{
@@ -484,7 +577,7 @@
          if(!playerSeasons[pid])playerSeasons[pid]={seasons:{},pos,name:pName(pid)||pid};
          playerSeasons[pid].seasons[yr]={total,avg:+(total/gp).toFixed(1),gp};
        });
-@@ -992,7 +1178,7 @@
+@@ -992,7 +1222,7 @@
        let bestTotal=0,bestAvg=0,bestYr=null,isHit=false,isStarter=false;
        if(ps){
          Object.entries(ps.seasons).forEach(([yr,s])=>{
@@ -493,7 +586,7 @@
            if(s.total>bestTotal){bestTotal=s.total;bestAvg=s.avg;bestYr=yr;}
            if(thresh&&s.total>=thresh.eliteLine)isHit=true;
            if(thresh&&s.total>=thresh.starterLine)isStarter=true;
-@@ -1004,7 +1190,7 @@
+@@ -1004,7 +1234,7 @@
        const seasonsAvailable=curSeason-draftYr;
 
        const outcome={
@@ -502,7 +595,7 @@
          seasonsAvailable,
          // Normalized value: best season as % of avg starter threshold
          normValue:thresh?+(bestTotal/thresh.starterLine*100).toFixed(1):0
-@@ -1072,7 +1258,7 @@
+@@ -1072,7 +1302,7 @@
      const industryWeight = 1 - leagueWeight;
      console.log(`DHQ Pick Blend: ${leagueSeasons} seasons → ${Math.round(leagueWeight*100)}% league / ${Math.round(industryWeight*100)}% industry`);
 
@@ -511,7 +604,7 @@
 
      for(let pick=1;pick<=maxPicks;pick++){
        if(!dhqPickValues[pick])continue;
-@@ -1140,15 +1326,8 @@
+@@ -1140,15 +1370,8 @@
          .filter(p=>p.total>=2).sort((a,b)=>b.rate-a.rate);
      }
 
@@ -529,7 +622,7 @@
 
      // ═══════════════════════════════════════════════════════════════
      // STEP 8: DHQ_PLAYER_VALUE — every player, 0-10000 scale
-@@ -1164,8 +1343,7 @@
+@@ -1164,8 +1387,7 @@
      // Age curves: build-up, elite peak, and still-valuable decline bands.
      const ageCurveWindows=window.App.ageCurveWindows||DHQ_DEFAULT_AGE_CURVES;
      const peakWindows=_dhqPeakWindowsFromCurves(ageCurveWindows);
@@ -539,26 +632,32 @@
 
      // Position-specific decay rates after the valuable decline band.
      const decayRates=window.App.decayRates||DHQ_DEFAULT_DECAY_RATES;
-@@ -1642,25 +1820,46 @@
-     // STEP 9: Aggregate FAAB data (already fetched/cached above)
-     // ═══════════════════════════════════════════════════════════════
-     const faabByPos={};
--    (faabTxns||[]).forEach(({pos,bid})=>{
-+    (faabTxns||[]).forEach(({pos,bid,season})=>{
-+      if (Number(season)!==curSeason || window.App.FaabPolicy?.amount(bid)==null) return;
-       if(!faabByPos[pos])faabByPos[pos]={total:0,count:0,bids:[]};
-       faabByPos[pos].total+=bid;faabByPos[pos].count++;faabByPos[pos].bids.push(bid);
-     });
-     Object.entries(faabByPos).forEach(([pos,d])=>{
-       d.avg=+(d.total/d.count).toFixed(1);
--      d.median=d.bids.sort((a,b)=>a-b)[Math.floor(d.bids.length/2)]||0;
--      d.p75=d.bids[Math.floor(d.bids.length*0.75)]||0;
-+      const range=window.App.FaabPolicy.summarize(d.bids);
-+      Object.assign(d,range,{p75:range.high});
-       delete d.bids;
-     });
+@@ -1639,28 +1861,40 @@
+     console.log('DHQ player values: '+Object.keys(playerScores).length+' players scored');
 
      // ═══════════════════════════════════════════════════════════════
+-    // STEP 9: Aggregate FAAB data (already fetched/cached above)
+-    // ═══════════════════════════════════════════════════════════════
+-    const faabByPos={};
+-    (faabTxns||[]).forEach(({pos,bid})=>{
+-      if(!faabByPos[pos])faabByPos[pos]={total:0,count:0,bids:[]};
+-      faabByPos[pos].total+=bid;faabByPos[pos].count++;faabByPos[pos].bids.push(bid);
+-    });
+-    Object.entries(faabByPos).forEach(([pos,d])=>{
+-      d.avg=+(d.total/d.count).toFixed(1);
+-      d.median=d.bids.sort((a,b)=>a-b)[Math.floor(d.bids.length/2)]||0;
+-      d.p75=d.bids[Math.floor(d.bids.length*0.75)]||0;
+-      delete d.bids;
+-    });
+-
+-    // ═══════════════════════════════════════════════════════════════
++    // STEP 9: Recheck the current league's winning bids after data loading.
++    const bidProfile=window.WrTxns?.getVerified ? _currentBids(S) : {
++      faabByPos:window.App.FaabPolicy?.summarizeByPosition?.(faabTxns) || {},
++      faabTxns,totalFAABTxns:faabTxns.length,
++      faabStatus:currentVerified?'fresh':'unavailable',faabAsOf:currentVerified?Date.now():null,
++    };
++
 +    // All screens use today's mark. Frozen or first-observed values are
 +    // available separately and cannot mix with a current pick price.
 +    const tradeValueSnapshots = {};
@@ -590,7 +689,7 @@
        leagueTradeTendencies.totalTrades++;
        const rids=t.roster_ids||[];
 
-@@ -1670,8 +1869,7 @@
+@@ -1670,8 +1904,7 @@
          profile.trades++;
 
          const got=t.sides[rid]||{players:[],picks:[]};
@@ -600,7 +699,7 @@
 
          // Players acquired
          got.players.forEach(pid=>{
-@@ -1680,7 +1878,7 @@
+@@ -1680,7 +1913,7 @@
            if(pos)profile.posAcquired[pos]=(profile.posAcquired[pos]||0)+1;
          });
 
@@ -609,7 +708,7 @@
          gave.players.forEach(pid=>{
            profile.playersSold.push(pid);
            const pos=posMapLocal(pPos(pid)||S.players?.[pid]?.position||'');
-@@ -1731,69 +1929,10 @@
+@@ -1731,69 +1964,10 @@
      console.log(`Trade analysis: ${leagueTradeTendencies.totalTrades} trades across ${Object.keys(ownerProfiles).length} owners`);
 
      // ═══════════════════════════════════════════════════════════════
@@ -680,7 +779,7 @@
        p.biggestWin=null;p.biggestLoss=null;
        p.seasonActivity={};p.weekTiming={early:0,mid:0,late:0};
      });
-@@ -1801,20 +1940,16 @@
+@@ -1801,20 +1975,16 @@
        const rids=t.roster_ids||[];
        rids.forEach(rid=>{
          const p=ownerProfiles[rid];if(!p)return;
@@ -711,16 +810,27 @@
 
          // Biggest win/loss
          if(net>0&&(!p.biggestWin||net>(p.biggestWin._net||0)))p.biggestWin={...t,_net:net};
-@@ -1832,7 +1967,7 @@
+@@ -1824,15 +1994,14 @@
+         p.seasonActivity[t.season]=(p.seasonActivity[t.season]||0)+1;
+
+         // Week timing
+-        const w=t.week;
+-        if(w>=1&&w<=6)p.weekTiming.early++;
+-        else if(w>=7&&w<=12)p.weekTiming.mid++;
+-        else p.weekTiming.late++;
++        const timing=window.App.TradeLedger.windowForWeek(t.week);
++        if(timing)p.weekTiming[timing]++;
+       });
      });
      // Finalize averages and clean up temp fields
      Object.values(ownerProfiles).forEach(p=>{
 -      if(p.trades>0)p.avgValueDiff=Math.round(p.avgValueDiff/p.trades);
++      p.totalValueGained=p.valuedTrades ? p.avgValueDiff : null;
 +      p.avgValueDiff=p.valuedTrades ? Math.round(p.avgValueDiff/p.valuedTrades) : null;
        if(p.biggestWin)delete p.biggestWin._net;
        if(p.biggestLoss)delete p.biggestLoss._net;
      });
-@@ -1973,6 +2108,8 @@
+@@ -1973,6 +2142,8 @@
              const blended=Math.round(dhqVal*(1-fcWt)+fcScaled*fcWt);
              playerScores[sid]=Math.min(10000,Math.max(0,blended));
              if(playerMeta[sid]){
@@ -729,7 +839,7 @@
                playerMeta[sid].fcValue=val;
                playerMeta[sid].fcScaled=fcScaled;
                playerMeta[sid].dhqRaw=dhqVal;
-@@ -2046,7 +2183,7 @@
+@@ -2046,7 +2217,7 @@
            rookieDHQ=clamp(rookieDHQ,marketFloor,marketCeil);
 
            if(rookieDHQ<100)return;
@@ -738,7 +848,7 @@
            const rookieCurve=_dhqCurveForPos(mappedPos,ageCurveWindows);
            playerScores[sid]=Math.min(10000,rookieDHQ);
            playerMeta[sid]={
-@@ -2056,7 +2193,7 @@
+@@ -2056,7 +2227,7 @@
              peakYrsLeft:Math.max(0,rookieCurve.peak[1]-rookieAge),
              declineEnd:rookieCurve.decline[1],
              starterSeasons:0,recentGP:0,
@@ -747,7 +857,7 @@
              fcUpdatedAt:sourceSnapshots.fantasycalc.fetchedAt,
              anchorDHQ,fcScaled,marketTargetDHQ,marketBand:[marketFloor,marketCeil],
              marketSlotPid:marketSlot?.pid||null,unprovenDiscount:discount
-@@ -2194,7 +2331,7 @@
+@@ -2194,7 +2365,7 @@
            // NOT a <50 floor: baseDynastyValue (the UDFA branch) is deliberately
            // tiny for deep/unproven prospects by design — only reject non-positive.
            if(!(rookieDHQ>0))return;
@@ -756,7 +866,7 @@
            const rookieCurve=_dhqCurveForPos(pos,ageCurveWindows);
            playerScores[pid]=Math.min(10000,rookieDHQ);
            playerMeta[pid]={
-@@ -2271,7 +2408,7 @@
+@@ -2271,7 +2442,7 @@
          // so a 50 cutoff doesn't even separate drafted from undrafted. Only
          // reject non-positive/NaN — anything else is a real, if small, value.
          if(!(val>0))return;
@@ -765,7 +875,7 @@
          const rookieCurve=_dhqCurveForPos(pos,ageCurveWindows);
          playerScores[pid]=Math.min(10000,Math.round(val));
          playerMeta[pid]={
-@@ -2321,7 +2458,7 @@
+@@ -2321,7 +2492,7 @@
          const pos=posMapLocal(p.position||'');
          const floor=STALE_FLOOR[pos];
          if(!floor)return;                        // unhandled position (OL/FB/LS/etc.) — leave at "—", not a fantasy-relevant slot anyway
@@ -774,7 +884,7 @@
          const rookieCurve=_dhqCurveForPos(pos,ageCurveWindows);
          playerScores[pid]=floor;
          playerMeta[pid]={
-@@ -2408,13 +2545,14 @@
+@@ -2408,13 +2579,14 @@
      // ═══════════════════════════════════════════════════════════════
      // STORE EVERYTHING
      // ═══════════════════════════════════════════════════════════════
@@ -792,8 +902,24 @@
        dhqPickValues,    // pick_no -> {value, hitRate, starterRate, avgNorm}
        dhqPickValueFn,   // (season,round,pickInRound) -> value 0-10000
        // Positional analysis
-@@ -2454,6 +2592,11 @@
+@@ -2436,10 +2608,9 @@
+       draftMeta,        // [{season,rounds,picks}]
+       adpByPos,         // pos -> {avgPick,count,byRound}
+       // FAAB
+-      faabByPos,        // pos -> {avg,median,p75,count}
++      ...bidProfile,
+       // Meta
+       totalPicks:allDraftPicks.length,
+-      totalFAABTxns:faabTxns.length,
+       // Trade intelligence
+       ownerProfiles,        // roster_id -> {trades,dna,targetPos,picksAcquired,tradesWon,tradesLost,...}
+       playerTradeHistory,   // pid -> [{season,week}]
+@@ -2452,8 +2623,15 @@
+       bracketData,          // { season: { winners: [], losers: [] } }
+       leagueUsersHistory,   // { season: [{ user_id, display_name }] }
        leagueYears:uniqueYears,
++      tradeYears:chain.length && chain.every(c=>completeYears.has(String(c.season))) && currentVerified
++        ? [...new Set(chain.map(c=>String(c.season)))].sort() : null,
        builtAt:new Date().toISOString(),
      };
 +    if(isolated){
@@ -804,7 +930,7 @@
      // Freeze today's value for every player in a newly-discovered trade —
      // fire-and-forget (mirrors saveDNA), never blocks the league load. Later
      // loads of this same trade will read these back via loadValueSnapshots
-@@ -2494,10 +2637,11 @@
+@@ -2494,10 +2672,11 @@
      // Notify subscribers that LeagueIntel is ready (replaces direct render calls)
      if(window.DhqEvents)window.DhqEvents.emit('li:loaded',{source:'fresh',leagueId:sourceLeagueId});
 
@@ -817,7 +943,7 @@
  }
 
  // Get display value — DHQ (LI) score
-@@ -2507,13 +2651,9 @@
+@@ -2507,13 +2686,9 @@
    return dynastyValue(pid);
  }
 
@@ -833,7 +959,7 @@
  }
 
  function dynastyValue(playerId){
-@@ -2562,6 +2702,15 @@
+@@ -2562,6 +2737,15 @@
    set(v){ LI_LOADED = v; },
    configurable: true, enumerable: true
  });

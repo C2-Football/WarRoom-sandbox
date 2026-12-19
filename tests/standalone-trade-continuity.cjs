@@ -409,3 +409,39 @@ test('Unverified league snapshots never produce rankings, quoted deals or Scout 
         assert.equal(page.asked.length,0);
     }
 });
+
+test('Research keeps ungraded teams neutral in the audit, DNA and Scout',async()=>{
+    const audit=await mount('audit');
+    assert.ok(audit.find('Scoring only'));
+    assert.ok(audit.find('Ungraded'));
+    assert.ok(!audit.tree().some(n=>n.props.className==='panic-row'));
+    assert.ok(!audit.tree().some(n=>n.props.className==='score-bar-fill'));
+    const dna=await mount('dna');
+    assert.ok(dna.find('Ungraded'));
+    assert.ok(!dna.tree().some(n=>n.props.className==='posture-badge'));
+    const scout=await mount('ai');
+    await scout.action('Analyze league');
+    const teams=scout.asked[0].context.teams;
+    assert.equal(teams[0].healthBasis,'scoring-only');
+    assert.equal(teams[1].healthBasis,'unavailable');
+    for (const t of teams) for (const key of ['healthScore','tier','window','panic','posture']) assert.equal(t[key],null,key);
+});
+
+test('Depth dots agree with qualifying counts and elite rows retain both owners of a single player ID',()=>{
+    const ctx=vm.createContext({React:{createElement},TC_POS_ORDER:{QB:0},normPos:pos=>pos});
+    vm.runInContext(jsx(page.slice(page.indexOf('function posColor('),page.indexOf('function PanicMeter('))),ctx);
+    const ids=['one','two','three','four','five','six'];
+    const players=Object.fromEntries(ids.map(id=>[id,{position:'QB',full_name:id}]));
+    const stats=Object.fromEntries(ids.map((id,index)=>[id,{seasonTotal:100-index}]));
+    const elite=ctx.elitePlayers([{rosterId:1,ownerName:'A',posGroups:{QB:ids}},{rosterId:2,ownerName:'B',posGroups:{QB:['one']}}],stats,players);
+    assert.deepEqual(Array.from(elite,p=>p.id),ids.slice(0,5));
+    assert.deepEqual(Array.from(elite[0].owners.values()),['A','B']);
+    const data={status:'thin',measured:true,nflStarters:2,minQuality:3,required:2,dedicated:1,sortedIds:ids,nflStarterIds:ids.slice(0,2)};
+    for (const detail of [null,players]) {
+        const row=ctx.DepthRow({pos:'QB',assessment:data,players:detail}).children[0];
+        assert.equal(row.children[2].children[0],'2/3');
+        assert.match(row.props.title,/1 fixed \+ 1 flex.*depth target 3/);
+        assert.deepEqual(row.children[1].children.map(dot=>dot.props.className),['dot dot-filled','dot dot-filled','dot dot-deficit']);
+    }
+    assert.equal(ctx.DepthRow({pos:'QB',assessment:{...data,minQuality:0}}),null);
+});
