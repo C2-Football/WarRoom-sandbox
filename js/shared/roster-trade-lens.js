@@ -68,8 +68,8 @@
             (!['1','true'].includes(str(settings.disable_trades).trim().toLowerCase())
                 && ![settings.trades_enabled,settings.tradesEnabled,settings.allow_trades,caps.hasTrades,caps.supportsTrades,caps.canTrade]
                     .some(value=>['0','false'].includes(str(value).trim().toLowerCase())));
-        if (!permitted || skin.features?.showTrades === false || skin.showTrades === false || skin.type === 'chopped' || opts.canTrade === false) return ['disabled', 'Trading is disabled for this league.'];
-        if (num(settings.trade_deadline) > 0 && currentWeek != null && currentWeek > Number(settings.trade_deadline)) return ['disabled', 'The league trade deadline has passed.'];
+        if (!permitted || skin.features?.showTrades === false || skin.showTrades === false || skin.type === 'chopped' || opts.canTrade === false) return ['disabled', 'Trades are disabled for this league.'];
+        if (num(settings.trade_deadline) > 0 && currentWeek != null && currentWeek > Number(settings.trade_deadline)) return ['disabled', 'The trade deadline has passed.'];
         if ([league.status, skin.phase, skin.state?.phase].some(p=>['complete', 'pre_draft', 'drafting'].includes(p))) return ['disabled', 'Trade comparisons resume when this league is in season.'];
         if (!opts.manual && typeof root.wrIsPro === 'function' && !root.wrIsPro()) return ['disabled', 'Roster trade recommendations are included with Pro.'];
         const user = str(opts.userId), roster = opts.roster || {};

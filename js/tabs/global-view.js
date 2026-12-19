@@ -2735,7 +2735,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                 </div>
                 <main className="empire-detail empire-actions-view">
                     <div className="empire-page-heading"><h1 className="sports-portfolio-sr">{actionView === 'journal' ? 'Decision journal' : actionView === 'opportunities' ? 'Trade opportunities' : 'Priority queue'}</h1>
-                        <p>{actionView === 'journal' ? decisionSummary.total + ' tracked decisions' : actionView === 'opportunities' ? moves.length + ' trade leads' : actionQueue.length + ' portfolio priorities'}</p></div>
+                        {actionView !== 'journal' && <p>{actionView === 'opportunities' ? moves.length + ' trade leads' : actionQueue.length + ' portfolio priorities'}</p>}</div>
                     {actionView === 'priority' && <section className="empire-panel" data-testid="empire-full-priority-queue">
                         <div className="empire-stack">
                             {actionQueue.length ? actionQueue.map((action, i) => {
@@ -2750,12 +2750,12 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                             }) : <div className="empire-empty"><strong>No priorities right now</strong></div>}
                         </div>
                     </section>}
-                    <div className="empire-detail-metrics" data-testid="empire-decision-summary">
+                    {actionView === 'journal' && <div className="empire-detail-metrics" data-testid="empire-decision-summary">
                         <div className="empire-metric"><span>Tracked</span><strong>{decisionSummary.total}</strong></div>
                         <div className="empire-metric"><span>Active</span><strong style={{ color: decisionSummary.active ? 'var(--gold)' : 'var(--good)' }}>{decisionSummary.active}</strong></div>
                         <div className="empire-metric"><span>Closed Record</span><strong>{decisionSummary.won}-{decisionSummary.lost}</strong></div>
                         <div className="empire-metric"><span>Realized Δ</span><strong style={{ color: decisionSummary.realizedDelta >= 0 ? 'var(--good)' : 'var(--bad)' }}>{decisionSummary.realizedDelta > 0 ? '+' : ''}{empireCompact(decisionSummary.realizedDelta)} DHQ</strong></div>
-                    </div>
+                    </div>}
                     {actionView === 'opportunities' && consolidation.length>0 && <details className="empire-panel">
                         <summary className="empire-panel-head"><strong>Shared exposure</strong><em>{consolidation.length}</em></summary>
                         {consolidation.map(row=><div key={row.title} className="empire-move-card">

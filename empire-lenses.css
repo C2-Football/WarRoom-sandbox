@@ -90,3 +90,5 @@
     .empire-root .empire-start { min-height: 44px; display: flex; margin-inline: 12px; }
     .empire-root .empire-shell[data-workspace="lenses"] { padding: 10px 12px; }
 }
+
+.empire-lens-board .wr-roster-mobile-player-value.empire-lens-row-gain { max-width:none; min-width:max-content; }

@@ -421,11 +421,7 @@
         // collapsed-by-default 'Why? ▾' toggle (owner-approved wireframe) so the rail
         // Verdict card stays short enough to keep the DNA-mini card above the fold.
         const [whyOpen, setWhyOpen] = React.useState(false);
-        if (incomplete) return mobileDetails ? null : <section className="tc-partial-deal" aria-live="polite">
-            <span>Send <strong>{totalA?.toLocaleString() ?? '—'}</strong></span>
-            <span>Receive <strong>{totalB?.toLocaleString() ?? '—'}</strong></span>
-            <p>{warning}</p>
-        </section>;
+        if (incomplete) return null;
         return (
             <div className={'tc-ta-verdict' + (mobileDetails ? ' mc-trade-analysis-card' : ' tc-ta-sticky-summary') + (seasonal ? ' tc-unified-analysis' : '')} id="wr-export-trade">
                 <div className="tc-section-hdr" style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}><span>{mobileDetails ? 'Trade analysis' : 'TRADE ANALYSIS'}</span><button onClick={() => window.wrExport?.capture(document.getElementById('wr-export-trade'), 'trade-analysis', mobileDetails ? { prependSelector: '.mc-trade-builder-summary', expandDetails: true } : undefined)} style={{ background:'none', border:'1px solid var(--acc-line1, rgba(212,175,55,0.25))', borderRadius:'var(--card-radius-xs, 5px)', padding:'2px 8px', color:'var(--gold)', fontSize:'var(--text-micro, 0.6875rem)', cursor:'pointer', fontFamily: 'var(--font-body)', minHeight:'44px', display:'inline-flex', alignItems:'center', justifyContent:'center' }}>Snapshot</button></div>
@@ -3807,9 +3803,9 @@
             }
             return (
                 <aside className="tc-context-rail">
-                    {_verdict.hasTrade && <div className="tc-dhq-panel tc-rail-card">
+                    {_verdict.hasTrade && !_verdict.incomplete && <div className="tc-dhq-panel tc-rail-card">
                         <div className="tc-dhq-panel-head">
-                            <span>{_verdict.incomplete ? 'Draft' : _verdict.userSide===false ? 'Side A' : 'Your side'}</span>
+                            <span>{_verdict.userSide===false ? 'Side A' : 'Your side'}</span>
                             <button type="button" className="tc-rail-hide" onClick={() => setRailHidden(true)} aria-label="Hide deal intel">×</button>
                         </div>
                         <div className="tc-dhq-panel-body tc-dhq-dossier-body">
@@ -3819,7 +3815,7 @@
                     {(partner || !_pro) && <div className="tc-dhq-panel tc-rail-card">
                         <div className="tc-dhq-panel-head">
                             <span>Owner DNA</span>
-                            {!_verdict.hasTrade && <button type="button" className="tc-rail-hide" onClick={() => setRailHidden(true)} aria-label="Hide deal intel">×</button>}
+                            {(!_verdict.hasTrade || _verdict.incomplete) && <button type="button" className="tc-rail-hide" onClick={() => setRailHidden(true)} aria-label="Hide deal intel">×</button>}
                         </div>
                         <div className="tc-dhq-panel-body tc-dhq-dossier-body">{dnaBody}</div>
                     </div>}
@@ -3859,7 +3855,7 @@
             const buildingLive = active === 'builder';
             const railItem = buildingLive && _pro && tradeOwner.B != null
                 ? partnerBoard.find(p => String(p.assessment.ownerId) === String(tradeOwner.B)) || null : null;
-            const railOn = buildingLive && !railHidden && (_verdict.hasTrade || !!railItem);
+            const railOn = buildingLive && !railHidden && ((_verdict.hasTrade && !_verdict.incomplete) || !!railItem);
             // The manual builder opens from the header or a selected trade asset.
             const builderEl = buildingLive && (
                         <div id="tc-active-builder" style={{ margin: '0 0 12px', border: '1px solid rgba(53,208,214,0.28)', borderRadius: 'var(--card-radius-sm, 8px)', background: 'rgba(53,208,214,0.05)', overflow: 'hidden' }}>
@@ -3867,7 +3863,7 @@
                                 <span style={{ fontFamily: 'var(--font-body)', fontSize: '0.62rem', fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#35d0d6' }}>{_verdict.hasTrade ? 'Live deal' : resolvedLeagueSkin?.type === 'keeper' ? valueSourceLabel : skinVocabulary.valueLabel || 'Dynasty DHQ'}</span>
                                 {_verdict.hasTrade ? (
                                     <>
-                                        <strong className="tc-live-impact" style={{color:_verdict.verdictColor}}>{_verdict.verdictText}</strong>
+                                        <strong className="tc-live-impact" aria-live="polite" style={{color:_verdict.verdictColor}}>{_verdict.verdictText}</strong>
                                         {!_verdict.incomplete && <span className="tc-live-price">{_verdict.valueUnit} Δ <strong style={{color:_verdict.priceColor}}>{_verdict.diffDisplay}</strong></span>}
                                         {!builderExpanded && <span className="tc-live-terms">Send {_verdict.totalA?.toLocaleString() ?? '—'} · Receive {_verdict.totalB?.toLocaleString() ?? '—'}</span>}
                                         {_pro && _verdict.likelihood!=null && <span className="tc-live-interest">{_verdict.userSide===false ? 'Side B interest' : 'Partner interest'} <strong style={{color:_verdict.likelihoodColor}}>{_verdict.likelihood}/100</strong></span>}
@@ -4268,10 +4264,8 @@
             const outcomeType = row.outcome?.grudgeType || null;
             const gt = outcomeType ? GRUDGE_TYPES[outcomeType] : null;
             const outcomeColor = !gt ? 'var(--silver)' : gt.cat === 'rejected' ? 'var(--loss-red)' : gt.cat === 'counter' ? 'var(--warn)' : 'var(--win-green)';
-            // Phone: 44px touch bumps on the lane controls (status select, outcome
-            // select, Load in Builder, remove X) — glyph sizes unchanged, plan D7.
-            const selStyle = { padding: '3px 6px', minHeight: _vp.isPhone ? '44px' : undefined, fontSize: '0.68rem', fontFamily: 'var(--font-body)', background: 'var(--charcoal)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--card-radius-xs, 5px)', color: 'var(--silver)', cursor: 'pointer' };
-            const btnStyle = { padding: '3px 8px', minHeight: _vp.isPhone ? '44px' : undefined, minWidth: _vp.isPhone ? '44px' : undefined, fontSize: '0.68rem', fontFamily: 'var(--font-body)', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 'var(--card-radius-xs, 5px)', color: 'var(--silver)', cursor: 'pointer' };
+            const selStyle = { padding: '3px 6px', minHeight:'44px', maxWidth:'100%', fontSize: '0.875rem', fontFamily: 'var(--font-body)', background: 'var(--charcoal)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--card-radius-xs, 5px)', color: 'var(--silver)', cursor: 'pointer' };
+            const btnStyle = { padding:'3px 8px', minHeight:'44px', minWidth:'44px', fontSize:'0.875rem', fontFamily: 'var(--font-body)', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 'var(--card-radius-xs, 5px)', color: 'var(--silver)', cursor: 'pointer' };
             return (
                 <div key={row.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '7px 10px', marginBottom: '5px', background: 'var(--ov-1, rgba(255,255,255,0.02))', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 'var(--card-radius-sm, 8px)' }}>
                     <div style={{ flex: '1 1 240px', minWidth: 0 }}>
@@ -4286,18 +4280,18 @@
                     {terminal
                         ? <span title={row.outcome?.date ? new Date(row.outcome.date).toLocaleDateString() : undefined} style={{ fontSize: '0.68rem', fontWeight: 700, color: outcomeColor, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{gt?.label || row.status}</span>
                         : <React.Fragment>
-                            <select value={row.status} onChange={e => updatePipelineRow(row.id, { status: e.target.value })} style={selStyle} title="Pipeline status">
+                            <select className="tc-pipeline-select" aria-label="Trade status" value={row.status} onChange={e => updatePipelineRow(row.id, { status: e.target.value })} style={selStyle} title="Pipeline status">
                                 <option value="idea">Idea</option>
                                 <option value="saved">Saved</option>
                                 <option value="proposed">Proposed</option>
                             </select>
-                            <select value="" onChange={e => { if (e.target.value) logDealOutcome(row, e.target.value); }} style={selStyle} title={row.partnerOwnerId ? 'Log the real-world outcome — teaches Alex this owner’s psychology' : 'No partner identity on this row — outcome updates status only'}>
+                            <select className="tc-pipeline-select" aria-label="Log trade outcome" value="" onChange={e => { if (e.target.value) logDealOutcome(row, e.target.value); }} style={selStyle} title={row.partnerOwnerId ? 'Log the real-world outcome — teaches Alex this owner’s psychology' : 'No partner identity on this row — outcome updates status only'}>
                                 <option value="">Log outcome…</option>
                                 {Object.keys(GRUDGE_TYPES).map(k => <option key={k} value={k}>{GRUDGE_TYPES[k].label}</option>)}
                             </select>
                         </React.Fragment>}
                     {pipelineRowLoadable(row) && <button style={btnStyle} onClick={() => loadDealIntoBuilder({ ...row.snapshot, id: row.id, partnerOwnerId: row.partnerOwnerId })}>Load in Builder</button>}
-                    <button style={{ ...btnStyle, color: 'rgba(231,76,60,0.75)' }} onClick={() => removeSavedDeal(row.id)} title="Remove from pipeline">X</button>
+                    <button type="button" style={{ ...btnStyle, color:'var(--loss-red)', fontSize:21 }} onClick={() => removeSavedDeal(row.id)} aria-label="Remove from pipeline" title="Remove from pipeline">×</button>
                 </div>
             );
         }
@@ -4885,11 +4879,12 @@
                             actionLabel: rosterState.isPreDraftRosterEmpty ? null : 'Refresh Data',
                             style: { minHeight: '180px' },
                         })}
+                        {rosterState.isUsable && !_pro && <button type="button" className="tc-phone-open-builder" onClick={() => setPhBuilderOpen(true)}>Open trade builder</button>}
                         <div className="mc-trade-filter-bar">
-                            {_pro && rosterState.isUsable ? <input type="search" value={finderSearch} placeholder="Find a player, pick or owner" aria-label="Find a player, pick or owner"
+                            {_pro && rosterState.isUsable && <input type="search" value={finderSearch} placeholder="Find a player, pick or owner" aria-label="Find a player, pick or owner"
                                 onFocus={() => { setPhFinderPanel('search'); setPhFiltersOpen(false); }}
                                 onChange={e => { setFinderSearch(e.target.value); setPhFinderPanel('search'); }}
-                                onKeyDown={e => { if (e.key === 'Escape') { setFinderSearch(''); setPhFinderPanel(null); } }} /> : <span>{intentLabel} · {pinnedPartnerName}</span>}
+                                onKeyDown={e => { if (e.key === 'Escape') { setFinderSearch(''); setPhFinderPanel(null); } }} />}
                             {_pro && rosterState.isUsable && <button type="button" aria-expanded={phFiltersOpen} aria-controls="mc-trade-filters" onClick={() => { setPhFiltersOpen(v => !v); setPhFinderPanel(null); }}>Filters</button>}
                         </div>
                         {_pro && rosterState.isUsable && phSearchResults}

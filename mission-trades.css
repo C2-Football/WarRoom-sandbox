@@ -548,3 +548,17 @@
     .tc-trade-root .tc-ta-roster-item { font-size:14px; }
     .tc-trade-root .tc-ta-roster-filter::placeholder { color:var(--cx-muted,var(--silver)); opacity:1; }
 }
+
+/* Native menu styling in desktop WebKit can shrink a select to its text height. */
+.tc-trade-root select:is(.tc-ta-owner-select,.tc-dna-select), select.tc-pipeline-select {
+    appearance:none; -webkit-appearance:none;
+    min-height:44px; box-sizing:border-box; padding-right:30px!important;
+    background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%)!important;
+    background-position:right 15px center,right 10px center!important;
+    background-size:5px 5px!important;
+    background-repeat:no-repeat!important;
+}
+
+
+.mc-trade-filter-bar:empty { display:none!important; }
+.tc-dhq-empty[role="status"] { opacity:1; color:var(--cx-ink,var(--white)); font-size:.9375rem; }
