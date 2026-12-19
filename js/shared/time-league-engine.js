@@ -1170,6 +1170,20 @@
         return { ...state, trades: state.trades.map(trade => ids.has(trade.tradeId) ? { ...trade, status: 'withdrawn', respondedWeek: state.currentWeek, note: `Withdrawn — ${tradeOwnershipProblem(state, trade)}` } : trade), activity: events.list() };
     }
 
+    // Both managers may reach the same exchange from the builder. Notes,
+    // ordering and who pressed Send do not create different terms.
+    const sameTradeSide = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every(id => b.includes(id));
+    function sameTradeTerms(a, b) {
+        if (!a || !b) return false;
+        const reversed = a.fromTeamId === b.toTeamId && a.toTeamId === b.fromTeamId;
+        if (!reversed && (a.fromTeamId !== b.fromTeamId || a.toTeamId !== b.toTeamId)) return false;
+        return sameTradeSide(a.giveEntryIds, reversed ? b.receiveEntryIds : b.giveEntryIds)
+            && sameTradeSide(a.receiveEntryIds, reversed ? b.giveEntryIds : b.receiveEntryIds);
+    }
+    function pendingTrade(state, offer) {
+        return state.trades.find(trade => trade.status === 'pending' && sameTradeTerms(trade, offer));
+    }
+
     function proposeTrade(state, offer, createdAt) {
         if (state.phase !== "season" || !state.settings.tradesEnabled) return state;
         const from = state.teams.find((item) => item.teamId === offer.fromTeamId);
@@ -1179,7 +1193,7 @@
         const give = [...new Set(offer.giveEntryIds)];
         const receive = [...new Set(offer.receiveEntryIds)];
         if (!give.length || give.length !== offer.giveEntryIds.length || receive.length !== offer.receiveEntryIds.length || give.length !== receive.length) return state;
-        if (tradeOwnershipProblem(state, offer)) return state;
+        if (tradeOwnershipProblem(state, offer) || pendingTrade(state, offer)) return state;
         const trade = {
             tradeId: nextId("tr", state.trades.map((item) => item.tradeId)),
             fromTeamId: from.teamId,
@@ -1665,7 +1679,7 @@
         auctionMaxBid, auctionLandingSlot, auctionCanBid, auctionCanClose, nominateAuctionPlayer, bidAuctionPlayer, closeAuction,
         positionIsStartable, applyDraftPick, setEntrySlot, autoFillLineup, lineupProblems, weekParticipation, lineupReadiness,
         finalizeCurrentWeek, visibleSeason, computeStandings, freeAgents, waiverClaimProblem, submitWaiverClaim, cancelWaiverClaim, publicActivityEvent, activityForDisplay,
-        playoffCount, seasonEndWeek, playoffPairs, startPlayoffs, processWaivers, waiverDropProblem, waiverLandingSlot, waiverSeason, waiverPreview, rosterFeasibility, planningRecovery, reopenPlanning, tradeProblem, proposeTrade, respondToTrade, deferTrade, normalizeTimeLeague, normalizePublicTimeLeague,
+        playoffCount, seasonEndWeek, playoffPairs, startPlayoffs, processWaivers, waiverDropProblem, waiverLandingSlot, waiverSeason, waiverPreview, rosterFeasibility, planningRecovery, reopenPlanning, tradeProblem, sameTradeTerms, pendingTrade, proposeTrade, respondToTrade, deferTrade, normalizeTimeLeague, normalizePublicTimeLeague,
     };
     App.TimeLeagueEngine = api;
     /* global module */

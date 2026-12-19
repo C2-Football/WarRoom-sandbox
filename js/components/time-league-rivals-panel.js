@@ -97,6 +97,7 @@
             return () => window.clearTimeout(timer);
         }, [storageKey, mail.nextAt]);
         const endRef = React.useRef(null);
+        const followLatest = React.useRef(true);
         const inboxRef = React.useRef(null);
         const sendingRef = React.useRef(false);
         const inputRef = React.useRef(null);
@@ -129,6 +130,7 @@
         };
         const open = (thread, trigger) => {
             previousOwner.current = trigger || null;
+            followLatest.current = true;
             setSelection({ key: storageKey, teamId: thread.team.teamId });
             setError(null);
             markRead(thread.messages.filter(message => message.toTeamId === teamId).map(message => message.id));
@@ -146,13 +148,17 @@
         }, [storageKey, compact, threadRequest]);
         const newestId = active?.latest?.id;
         React.useEffect(() => {
-            if (!compact && active && selectedId) {
+            followLatest.current = true;
+        }, [draftKey, selectedId]);
+        React.useEffect(() => {
+            if (!compact && active) {
                 const history = endRef.current?.parentElement;
-                if (history) history.scrollTop = history.scrollHeight;
+                if (history && followLatest.current) history.scrollTop = history.scrollHeight;
+                if (!selectedId) return;
                 const unseen = active.messages.filter(message => message.toTeamId === teamId && !read.includes(message.id));
                 if (unseen.length) markRead(unseen.map(message => message.id));
             }
-        }, [storageKey, selectedId, newestId, isTyping]);
+        }, [storageKey, selectedId, draftKey, newestId, isTyping]);
         React.useEffect(() => {
             if (compact || !inboxRef.current || !window.document) return undefined;
             const inbox = inboxRef.current;
@@ -163,12 +169,16 @@
                 const viewport = window.visualViewport;
                 const viewportHeight = viewport?.height || window.innerHeight;
                 const top = Math.max(0, inbox.getBoundingClientRect().top - (viewport?.offsetTop || 0));
-                const navHeight = document.querySelector('.tl-mobile-nav')?.getBoundingClientRect().height ?? 70;
+                const navHeight = document.querySelector('.tl-mobile-nav')?.getBoundingClientRect().height ?? 0;
                 // The measured nav includes its bottom safe-area padding. Actual
                 // inbox position includes the league header and top safe area.
                 const available = Math.max(96, Math.floor(viewportHeight - top - navHeight - 12));
                 const value = `${available}px`;
-                if (inbox.style.getPropertyValue('--tl-chat-available-height') !== value) inbox.style.setProperty('--tl-chat-available-height', value);
+                if (inbox.style.getPropertyValue('--tl-chat-available-height') !== value) {
+                    inbox.style.setProperty('--tl-chat-available-height', value);
+                    const history = endRef.current?.parentElement;
+                    if (history && followLatest.current) history.scrollTop = history.scrollHeight;
+                }
             };
             const schedule = () => { if (frame === null) frame = window.requestAnimationFrame(measure); };
             schedule();
@@ -289,7 +299,11 @@
             active ? h('div', { className: 'tl-chat', key: draftKey },
                 header, scoutingCard,
                 h(ConversationTrades, { rows: activeTrades, otherName: active.team.name, onTrades, onNavigate }),
-                h('div', { className: 'tl-chat-history', role: 'log', 'aria-label': `Conversation with ${active.team.name}`, 'aria-live': 'polite', 'aria-relevant': 'additions text' },
+                h('div', { className: 'tl-chat-history', role: 'log', 'aria-label': `Conversation with ${active.team.name}`, 'aria-live': 'polite', 'aria-relevant': 'additions text',
+                    onScroll: event => {
+                        const history = event.currentTarget;
+                        followLatest.current = history.scrollHeight - history.clientHeight - history.scrollTop < 16;
+                    } },
                     [...active.messages].reverse().map((message, index, rows) => h(React.Fragment, { key: message.id },
                         !index || rows[index - 1].week !== message.week ? h('div', { className: 'tl-chat-divider' }, `Week ${message.week}`) : null,
                         h('article', { className: `tl-chat-message${message.fromTeamId === teamId ? ' is-own' : ''}`, 'aria-label': message.fromTeamId === teamId ? 'You' : active.team.name },

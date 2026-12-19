@@ -130,8 +130,9 @@ const test = async (name, fn) => { await fn(); passed++; console.log('ok ' + nam
             assert.equal(game.settings.hiddenYears, true);
             for (const team of game.teams.slice(1)) {
                 assert.equal(team.manager, 'ai');
-                assert(text(view).includes(team.name));
-                assert(text(view).includes(engine.AI_PERSONAS[team.aiPersona].tell));
+                const row = find(view, node => node.type === 'li' && text(find(node, child => child.type === 'strong')) === team.name);
+                const scout = format === 'auction' ? App.TimeLeagueAI.auctionTell(game, team) : engine.AI_PERSONAS[team.aiPersona].tell;
+                assert.equal(text(row), team.name + ' ' + scout, name + ' should report the right strategy for ' + team.name);
                 managers.add(team.aiPersona);
             }
         }

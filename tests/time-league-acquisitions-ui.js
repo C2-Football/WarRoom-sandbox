@@ -44,6 +44,15 @@ function offer(give = '0-QB', receive = '1-QB') {
     league = E.proposeTrade(league, { fromTeamId: 't2', toTeamId: 't1', giveEntryIds: [receive], receiveEntryIds: [give], note: 'Recorded offer' }, stamp);
     league = { ...league, weekStage: 'lineup' };
 }
+function tradeMarket() {
+    const base = create({ gameDeckVersion:1, maxQuarterbacks:2, rosterSlots:{ QB:1, WR:1, BN:1 } });
+    base.teams[0].roster = [entry('Ace','QB'), entry('Thin','WR'), entry('Passer','QB','BN')];
+    Object.assign(base.teams[1], { manager:'ai', aiPersona:'steward', roster:[entry('Fill','QB'), entry('Hands','WR'), entry('Wide','WR','BN')] });
+    reset(base);
+    for (const [name, average] of Object.entries({ Ace:24, Thin:4, Passer:18, Fill:4, Hands:24, Wide:19 })) {
+        cards.get('player:' + name).seasons[0].points = 14 * average;
+    }
+}
 let count = 0;
 async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok ${name}`); }
 (async () => {
@@ -378,13 +387,7 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         assert.equal(recipient, 't3'); assert.equal(writes.length, 0);
     });
     await test('a rival counter changes one player, is reversible and cannot submit without a separate send', async () => {
-        const base = create({ gameDeckVersion:1, maxQuarterbacks:2, rosterSlots:{ QB:1, WR:1, BN:1 } });
-        base.teams[0].roster = [entry('Ace','QB'), entry('Thin','WR'), entry('Passer','QB','BN')];
-        Object.assign(base.teams[1], { manager:'ai', aiPersona:'steward', roster:[entry('Fill','QB'), entry('Hands','WR'), entry('Wide','WR','BN')] });
-        reset(base);
-        for (const [name, average] of Object.entries({ Ace:24, Thin:4, Passer:18, Fill:4, Hands:24, Wide:19 })) {
-            cards.get('player:' + name).seasons[0].points = 14 * average;
-        }
+        tradeMarket();
         const before = JSON.stringify(league);
         region(render('trades'), 'Select Thin').props.onChange(); region(render('trades'), 'Select Hands').props.onChange();
         let tree = render('trades');
@@ -406,6 +409,73 @@ async function test(name, fn) { reset(); await fn(); count++; console.log(`  ok 
         assert.equal(writes.length, 1); assert.deepEqual(writes[0].action.giveEntryIds, ['Ace']);
         assert.deepEqual(writes[0].action.receiveEntryIds, ['Hands']); assert.equal(writes[0].action.note, 'Keep this note');
         assert.equal(league.trades[0].status, 'pending');
+    });
+    await test('Review swap is optional, local, revalidated on Send and editable after a roster change', async () => {
+        tradeMarket();
+        const before = JSON.stringify(league);
+        const quote = App.TimeLeagueAI.reviewSwap(league,'t1',cards);
+        assert(quote);
+        assert(!button(render('trades',{onlineMeta:{seatTeamId:'t1'}}),'Review swap'));
+        assert(!button(render('trades',{throughWeek:0}),'Review swap'));
+        const choice = button(render('trades'),'Review swap');
+        choice.props.onClick();
+        let tree=render('trades');
+        assert(!button(tree,'Review swap'));
+        assert(region(tree,'Select '+quote.terms.giveEntryIds[0]).props.checked);
+        assert(region(tree,'Select '+quote.terms.receiveEntryIds[0]).props.checked);
+        assert.equal(JSON.stringify(league),before);
+        assert.equal(writes.length,0);
+        const staleSend = button(tree,'Send offer');
+        league.pendingClaims.push({teamId:'t1',dropEntryId:quote.terms.giveEntryIds[0],week:1});
+        await staleSend.props.onClick();
+        tree=render('trades');
+        assert.equal(writes.length,0);
+        assert(button(tree,'Send offer').props.disabled);
+        button(tree,'Clear').props.onClick();
+        league.pendingClaims=[];
+        button(render('trades'),'Review swap').props.onClick();
+        region(render('trades'),'Trade offer note').props.onChange({target:{value:'What about this?'}});
+        await button(render('trades'),'Send offer').props.onClick();
+        assert.equal(writes.length,1);
+        tree=render('trades');
+        const note=walk(tree).find(node=>node.props.className==='tl-trade-offer-reason');
+        assert.equal(text(note),'What about this?');
+        assert(!walk(tree).some(node=>node.props.className==='tl-offer-quote'));
+        const impact=walk(tree).find(node=>node.props.className==='tl-trade-impact');
+        assert(text(impact).includes('You +'+quote.gain.toFixed(2)));
+        assert(text(impact).includes('Rival +'+quote.rivalGain.toFixed(2)));
+    });
+    await test('incoming offer shows the live recipient gain, dated prior quote and no reverse acceptance preview', async () => {
+        tradeMarket();
+        const quote=App.TimeLeagueAI.reviewSwap(league,'t1',cards);
+        const give=quote.terms.giveEntryIds[0],get=quote.terms.receiveEntryIds[0];
+        league=E.proposeTrade(league,{fromTeamId:'t2',toTeamId:'t1',giveEntryIds:[get],receiveEntryIds:[give],note:'Original CPU terms'},stamp);
+        league={...league,currentWeek:2};
+        const frozen=JSON.stringify(league.trades);
+        let tree=render('trades');
+        const impact=walk(tree).find(node=>node.props.className==='tl-trade-impact');
+        assert(text(impact).includes('W2'));
+        assert(text(impact).includes('You +'+quote.gain.toFixed(2)));
+        assert(text(impact).includes('Rival +'+quote.rivalGain.toFixed(2)));
+        const prior=walk(tree).find(node=>node.props.className==='tl-offer-quote');
+        assert.equal(prior.type,'details');
+        assert(!prior.props.open && text(prior).includes('Original CPU terms'));
+        assert(region(prior,'Week 1 quote'));
+        assert(button(tree,'✓ ACCEPT').props.disabled);
+        button(tree,'Trade builder').props.onClick();
+        region(render('trades'),'Select '+give).props.onChange();
+        region(render('trades'),'Select '+get).props.onChange();
+        tree=render('trades');
+        assert(!region(tree,'Rival response to current terms'));
+        assert(button(tree,'Send offer').props.disabled);
+        await button(tree,'Send offer').props.onClick();
+        assert(button(render('trades'),'Inbox · 1').props['aria-pressed']);
+        assert.equal(writes.length,0);
+        assert.equal(JSON.stringify(league.trades),frozen);
+        league={...league,weekStage:'lineup'};
+        await button(render('trades'),'✓ ACCEPT').props.onClick();
+        assert.equal(writes.length,1);
+        assert.equal(league.trades[0].status,'accepted');
     });
     await test('an owned trade request opens and focuses the exact saved offer once without responding', () => {
         offer(); let tree = render('trades'); button(tree, 'Trade builder').props.onClick();

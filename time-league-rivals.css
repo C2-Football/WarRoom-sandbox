@@ -126,6 +126,20 @@
   .tl-root.tl-play .tl-inbox .tl-chat-compose { display:grid; grid-template-columns:minmax(145px,.62fr) minmax(0,1fr); gap:8px; align-items:center; }
   .tl-chat-suggestions[open],.tl-chat-compose:has(.tl-chat-suggestions[open]) > *,.tl-chat-compose-note,.tl-chat-error { grid-column:1/-1; }
 }
+@media(min-width:491px) and (max-height:490px) {
+  /* In a short landscape chat, keep the latest message above the navigation.
+     Expanded scouting and proposal sheets still get the whole row. */
+  .tl-root.tl-play .tl-inbox .tl-chat {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-content:start;
+  }
+  .tl-inbox .tl-chat > * { grid-column:1/-1; }
+  .tl-inbox .tl-chat:has(> .tl-rival-profile):has(> .tl-chat-trades):not(:has(> details[open])) > details { grid-column:auto; }
+  .tl-inbox .tl-chat :is(.tl-rival-profile,.tl-chat-trades) > summary { padding-inline:6px; }
+  .tl-root.tl-play .tl-inbox .tl-chat-history {
+    max-height:clamp(104px,calc(var(--tl-chat-available-height, 100dvh) - 116px),52dvh);
+    padding-block:6px;
+  }
+}
 @media(max-width:490px) and (max-height:490px) {
   .tl-root.tl-play .tl-inbox .tl-chat-compose { grid-template-columns:minmax(0,1fr); }
 }

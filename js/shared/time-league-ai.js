@@ -773,7 +773,7 @@
         const to = state.teams.find(team => team.teamId === offer.toTeamId);
         if (!from || !to || from === to) return null;
         cards = E.cardsFor(state, cards);
-        const prices = new Map(), bases = new Set();
+        const prices = new Map(), bases = new Set(), evidence = new Set();
         const read = entry => {
             if (!prices.has(entry.entryId)) prices.set(entry.entryId, tradeRead(state, entry, cards, data));
             return prices.get(entry.entryId);
@@ -789,7 +789,10 @@
             const afterPlan = tradeLineup(after, state.settings, price);
             if (!beforePlan.legal || !afterPlan.legal || !pricedLineup(roster, beforePlan, read) || !pricedLineup(after, afterPlan, read)) return null;
             for (const [pool, plan] of [[roster, beforePlan], [after, afterPlan]]) {
-                for (const entry of pool) if (!plan.reserveSlots.has(entry.entryId)) bases.add(read(entry).basis);
+                for (const entry of pool) {
+                    if (!plan.reserveSlots.has(entry.entryId)) bases.add(read(entry).basis);
+                    if (plan.starterSlots.has(entry.entryId)) evidence.add(read(entry).evidence || 'Revealed season averages');
+                }
             }
             const change = (pool, a, b) => pool.filter(entry => a.starterSlots.has(entry.entryId) && !b.starterSlots.has(entry.entryId)).map(entry => entry.name);
             return {
@@ -804,7 +807,7 @@
         }
         const owner = side(from.roster, mine, theirs), rival = side(to.roster, theirs, mine);
         if (!owner || !rival || bases.size !== 1 || bases.has('Mixed scoring')) return null;
-        return { owner, rival, basis: [...bases][0] };
+        return { owner, rival, basis: [...bases][0], evidence: [...evidence].sort() };
     }
 
     // A one-for-one counter is an editable quote, never a submitted offer.
@@ -830,7 +833,7 @@
         if (!pricedLineup(from.roster, before, scout)) return null;
         const consider = (give, receive) => {
             const terms = { fromTeamId: from.teamId, toTeamId: to.teamId, giveEntryIds: [give.entryId], receiveEntryIds: [receive.entryId] };
-            if (App.TimeLeagueEngine.tradeProblem(state, terms)) return null;
+            if (App.TimeLeagueEngine.tradeProblem(state, terms) || App.TimeLeagueEngine.pendingTrade(state, terms)) return null;
             const newRoster = [...from.roster.filter(entry => entry !== give), incomingPlayer(state, receive)];
             const after = tradeLineup(newRoster, state.settings, valueOf);
             if (!pricedLineup(newRoster, after, scout)) return null;
@@ -845,6 +848,96 @@
         const best = rows => rows.filter(Boolean).sort((a, b) => rank(b) - rank(a))[0];
         return best(mine.filter(entry => entry !== original).map(entry => consider(entry, target)))
             || best(theirs.filter(entry => entry !== target).map(entry => consider(original, entry))) || null;
+    }
+
+    // Apply the same public price band to an unsolicited swap in either
+    // direction. A voluntary counter can still negotiate outside this band.
+    const openingPrice = (give, receive) => give > 0 && receive > 0 && Math.min(give, receive) >= .75 * Math.max(give, receive);
+
+    // One editable suggestion for the solo desk. Compare complete lineups,
+    // not player totals. An existing offer always gets priority over a new
+    // approach to that rival, even if the offer was held until a later week.
+    function reviewSwap(state, ownerId, cards, data = {}, partnerId) {
+        const E = App.TimeLeagueEngine;
+        if (!modern(state) || state.phase !== 'season' || state.weekStage !== 'claims'
+            || !state.settings.tradesEnabled || !state.seasonsRevealed || state.publicSnapshotVersion === 1
+            || data.throughWeek != null || state.inPlayback || state.planningRecoveryWeek === state.currentWeek
+            || state.teams.filter(team => team.manager === 'human').length !== 1) return null;
+        const owner = state.teams.find(team => team.teamId === ownerId && team.manager === 'human');
+        cards = E.cardsFor(state, cards);
+        if (!owner || !cards?.size || !competing(state, owner)) return null;
+        const engaged = new Set(), locked = new Set(), recent = [];
+        for (const trade of state.trades) {
+            if (trade.status === 'pending') {
+                engaged.add(trade.fromTeamId); engaged.add(trade.toTeamId);
+                for (const id of [...trade.giveEntryIds, ...trade.receiveEntryIds]) locked.add(id);
+            }
+            if (trade.week === state.currentWeek || trade.respondedWeek === state.currentWeek) recent.push(trade);
+        }
+        // Read the viewer's queue only. The rival can change its roster at
+        // waivers, so this is a current decision, never a settlement promise.
+        for (const claim of state.pendingClaims || []) if (claim.teamId === ownerId && claim.dropEntryId) locked.add(claim.dropEntryId);
+        const rivals = state.teams.filter(team => team.manager === 'ai' && (!partnerId || team.teamId === partnerId)
+            && !engaged.has(team.teamId) && competing(state, team));
+        if (!rivals.length) return null;
+
+        const scout = scoutPool(state, cards, data);
+        const value = entry => scout(entry).average;
+        const reserve = entry => entry.slot === 'IR' || entry.slot === 'TAXI';
+        const board = team => {
+            const strategy = strategyFor(state, team);
+            if (strategy.status === 'eliminated' || !team.roster.length) return null;
+            const plan = tradeLineup(team.roster, state.settings, value, strategy.depthWeight);
+            const bases = new Set();
+            if (!plan.legal || !plan.filled || !pricedLineup(team.roster, plan, scout, bases)
+                || team.roster.some(entry => reserve(entry) && !plan.reserveSlots.has(entry.entryId))) return null;
+            const active = team.roster.filter(entry => !plan.reserveSlots.has(entry.entryId));
+            return { team, plan, weight:strategy.depthWeight, basis:[...bases][0],
+                floor:Math.min(...active.filter(entry => plan.starterSlots.has(entry.entryId)).map(value)),
+                players:active.filter(entry => !locked.has(entry.entryId) && value(entry) > 0) };
+        };
+        const gain = (side, send, get) => {
+            const roster = [...side.team.roster.filter(entry => entry !== send), incomingPlayer(state, get)];
+            const next = tradeLineup(roster, state.settings, value, side.weight);
+            if (!next.legal || next.filled !== side.plan.filled || next.total + .001 < side.plan.total
+                || !next.starterSlots.has(get.entryId)
+                || roster.some(entry => next.reserveSlots.get(entry.entryId) !== side.plan.reserveSlots.get(entry.entryId))) return 0;
+            return Math.round((next.starters - side.plan.starters) * 100) / 100;
+        };
+        const mine = board(owner);
+        if (!mine?.players.length) return null;
+        const candidates = [];
+        for (const rival of rivals) {
+            const theirs = board(rival);
+            if (!theirs || mine.basis !== theirs.basis) continue;
+            for (const give of mine.players) {
+                if (value(give) <= theirs.floor) continue;
+                for (const receive of theirs.players) {
+                    // With identical positions only one side can gain. A
+                    // starter below the other lineup's floor cannot help it.
+                    if (give.position === receive.position || value(receive) <= mine.floor
+                        || !openingPrice(value(give), value(receive))) continue;
+                    const ownGain = gain(mine, give, receive);
+                    if (!(ownGain > 0)) continue;
+                    const rivalGain = gain(theirs, receive, give);
+                    if (!(rivalGain > 0)) continue;
+                    const terms = { fromTeamId:ownerId, toTeamId:rival.teamId, giveEntryIds:[give.entryId], receiveEntryIds:[receive.entryId] };
+                    if (recent.some(trade => E.sameTradeTerms(trade, terms))) continue;
+                    candidates.push({ terms, ownGain, rivalGain, rank:ownGain + Math.min(ownGain, rivalGain) * .5 });
+                }
+            }
+        }
+        // Check the shortlist with the actual CPU decision and return only
+        // numbers that the player can reproduce on the existing summary.
+        candidates.sort((a, b) => b.rank - a.rank || b.ownGain - a.ownGain || b.rivalGain - a.rivalGain);
+        for (const { terms } of candidates) {
+            if (E.tradeProblem(state, terms) || !aiTradeRead(state, terms, cards, scout)?.accept) continue;
+            const impact = tradeImpact(state, terms, cards, data);
+            if (impact?.owner.gain > 0 && impact.rival.gain > 0) {
+                return { terms, gain:impact.owner.gain, rivalGain:impact.rival.gain, basis:impact.basis, week:state.currentWeek };
+            }
+        }
+        return null;
     }
 
     function resolveAiTrade(state, trade, cards, createdAt, data) {
@@ -1002,8 +1095,7 @@
                     if (give.position === receive.position || alreadyOffered(state.trades, proposer.teamId, partner.teamId, give, receive)) continue;
                     // Fit can justify a modest value difference, never a lopsided
                     // opening bid that only improves the AI's side of the deal.
-                    const ratio = valueOf(give) / valueOf(receive);
-                    if (ratio < 0.75 || ratio > 1 / 0.75) continue;
+                    if (!openingPrice(valueOf(give), valueOf(receive))) continue;
                     const mine = tradeLineup([...proposer.roster.filter(entry => entry !== give), incomingPlayer(state, receive)], state.settings, valueOf, strategies.get(proposer.teamId).depthWeight);
                     const theirs = tradeLineup([...partner.roster.filter(entry => entry !== receive), incomingPlayer(state, give)], state.settings, valueOf, strategies.get(partner.teamId).depthWeight);
                     if (!mine.legal || !theirs.legal) continue;
@@ -1072,7 +1164,7 @@
 
     const api = {
         AI_PERSONAS, AI_DIFFICULTY_LABELS, entryValueFromCard, aiDraftChoice, aiAuctionStep, auctionTell, aiPrepareWeek, aiSubmitWaiverClaims,
-        aiRespondToTrades, aiGenerateTrades, strategyFor, adaptivePersona, tradeRead, previewTrade, tradeImpact, counterOffer,
+        aiRespondToTrades, aiGenerateTrades, strategyFor, adaptivePersona, tradeRead, previewTrade, tradeImpact, counterOffer, reviewSwap,
     };
     App.TimeLeagueAI = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
