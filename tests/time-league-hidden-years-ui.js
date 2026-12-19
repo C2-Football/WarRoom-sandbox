@@ -50,7 +50,7 @@ walk(tree).find(node => node.props['aria-label'] === 'Claim Free Quarterback').p
 assert(classes(tree, 'tl-hidden-year-research').length, 'The waiver decision includes the candidate-year explorer');
 assert(text(tree).includes('one year from the displayed decade') && text(tree).includes('If only one year remains, it is identified.'));
 state = []; tree = render('trades');
-assert(text(tree).includes('EST. PTS / GAME')); assert(!text(tree).includes('1993 season'));
+assert(text(tree).includes('Est. pts/game')); assert(!text(tree).includes('1993 season'));
 state = []; cursor = 0; tree = WrTimeLeagueStatsPanel({ league, cards, logIndex: logs });
 assert(text(tree).includes('1990s · hidden year')); assert(!text(tree).includes('1993'));
 assert(!text(tree).includes('Recorded season · reference scoring'), 'The stats page does not substitute the true season total for observed points');

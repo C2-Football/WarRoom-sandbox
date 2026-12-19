@@ -649,7 +649,7 @@
     // Identify the subject of a direct question only. Words in a freeform
     // message never change the selected tone or the rival's decisions.
     function topicFor(text) {
-        if (/\b(trad(?:e|es|ing)|swap|deal|counter(?:offer)?|offer|price|terms|what do you want|why did you (?:pass|decline|reject|accept))\b/i.test(text)) return 'trade';
+        if (/\b(trad(?:e|es|ing)|swap|deal|counter(?:offer)?|offers?|proposals?|price|terms|what do you want|why did you (?:pass|decline|reject|accept))\b/i.test(text)) return 'trade';
         if (/\b(claim|wire|waivers?|pickup|bid|faab)\b/i.test(text)) return 'waiver';
         if (/\b(head.to.head|record|series|rivalry|who(?:’s|'s| is) ahead)\b/i.test(text)) return 'series';
         if (/\b(next move|strategy|playoff chances|playoff push|game plan|what(?:’s|'s| is) next)\b/i.test(text)) return 'plan';
@@ -682,6 +682,31 @@
         return [`After Week ${through}? ${strategy.stanceLine(safe, ai, through)}`];
     }
 
+    // The composer may attach yesterday's inbound message to a brand-new
+    // question. Scope the list to this pair and visible week before choosing
+    // terms. A bare "Why?" can still refer to an explicitly quoted decision.
+    function referencedTrade(trades, prior, text, human, ai) {
+        const linked=trades.find(t=>t.tradeId && t.tradeId===prior?.tradeId);
+        const week=Number(text.match(/\bweek\s*(\d{1,2})\b/i)?.[1]);
+        const mine=/\b(my (?:pending |new |latest |current )?(?:offer|proposal|trade)|I (?:sent|offered|proposed))\b/i.test(text);
+        const yours=/\b(your (?:pending |new |latest |current )?(?:offer|proposal|trade)|you (?:sent|offered|proposed))\b/i.test(text);
+        const decision=/\b(rejected|declined|turned down|passed on|why did (?:you|I) (?:pass|decline|reject))\b/i.test(text) ? 'rejected'
+            : /\b(accepted|completed|closed|went through|why did (?:you|I) accept)\b/i.test(text) ? 'accepted'
+            : /\b(withdrawn|withdrew|pulled back)\b/i.test(text) ? 'withdrawn' : null;
+        const pending=!decision && /\b(pending|outstanding|open|unanswered|still on the table|still waiting|awaiting (?:an? |your )?(?:answer|response))\b/i.test(text);
+        const latest=/\b(new|latest|current|newest|right now|this week)\b/i.test(text);
+        let candidates=trades;
+        if (week) candidates=candidates.filter(t=>t.week===week || t.respondedWeek===week);
+        if (decision || pending) candidates=candidates.filter(t=>t.status===(decision || 'pending'));
+        const from=mine!==yours ? (mine ? human : ai).teamId : null;
+        const directed=from ? candidates.filter(t=>t.fromTeamId===from) : [];
+        if (directed.length) candidates=directed;
+        if (decision && /\bwhy did you\b/i.test(text)) candidates=candidates.filter(t=>t.toTeamId===ai.teamId);
+        const liveQuestion=latest || pending || from || !decision && !week && (/\b(terms|price|counteroffer|what do you want)\b/i.test(text)
+            || alternative.test(text) && !/\b(that|old|last|previous|earlier)\b/i.test(text));
+        if (!liveQuestion && candidates.includes(linked)) return linked;
+        return candidates.find(t=>t.status==='pending') || candidates[0];
+    }
     function replyFor(state, human, ai, options) {
         const { prior, text, tone, history, visible, actionWeek, messageId, heat } = options;
         const persona = personaFor(ai), voice = callbacks[persona];
@@ -696,8 +721,7 @@
             && rows(row.contenderTeamIds).includes(human.teamId) && row.contenderTeamIds.includes(ai.teamId)
             && playerName(row)).reverse().sort((a,b) => b.week - a.week);
         const game = games.find(row => prior?.id === `game:${row.week}:${human.teamId}`) || games[0];
-        const trade = trades.find(row => row.tradeId && row.tradeId === prior?.tradeId)
-            || trades.find(row => row.status === 'pending') || trades[0];
+        const trade = referencedTrade(trades,prior,text,human,ai);
         const claim = claims.find(row => prior?.id === `waiver:${row.week}:${row.identity}:${ai.teamId}:${human.teamId}`) || claims[0];
         const context = contextOf(prior);
         // The composer attaches the last inbound row automatically. A direct
@@ -715,6 +739,10 @@
         if (topic === 'series' && games.length) facts.push(voice.rivalry.replace('{series}', seriesLine(games)));
         if (game && topic === 'game') facts.push(...gameLines(voice, game, games, tone, text));
         if (topic === 'trade' && trade) facts.push(...tradeLines(state, ai, human, trade, options, voice));
+        else if (topic === 'trade' && /\b(pending|outstanding|unanswered|still on the table)\b/i.test(text))
+            facts.push('I don’t see an open offer between us.');
+        else if (topic === 'trade' && /\bwhy did you (?:pass|reject|decline)\b/i.test(text))
+            facts.push('I don’t see an offer from you that I turned down.');
         if (topic === 'waiver' && claim) {
             const won = claim.winnerTeamId === ai.teamId;
             const name = playerName(claim);

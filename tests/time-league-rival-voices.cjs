@@ -337,3 +337,25 @@ test('Authored chat and legacy saves keep message chronology, original lines and
     assert.equal(kept.rivalMessages.length,4);
     assert.equal(kept.rivalMessages.at(-1).sequence,4);
 });
+
+test('A pending deal supersedes an automatic reply link while the quoted decision is still available',()=>{
+    const old=offer(fixture('broker')),previous=old.trades[0].tradeId;
+    const rejected=E.respondToTrade(old,previous,false,null,stamp);
+    const opts={replyToId:'trade:'+previous+':rejected'};
+    const terms={fromTeamId:'t1',toTeamId:'t2',giveEntryIds:['asset_qu'],receiveEntryIds:['asset_ky']};
+    const pending=E.proposeTrade({...rejected,currentWeek:5},terms,stamp);
+    const before=JSON.stringify(pending);
+    for (const text of ['What about my pending offer?','Current terms?','What is my offer?','Latest proposal?','Any open trades?','My Week 5 trade?','Your price?']) {
+        const line=reply(pending,text,opts);
+        assert.match(line,/Quinn Green/);assert.match(line,/Kyle Lane/);
+        assert.doesNotMatch(line,/passed|Riley Martin|Avery Hill/);
+    }
+    assert.match(reply(pending,'Why?',opts),/You passed in Week 4/);
+    assert.match(reply(pending,'Why did you pass?',opts),/don’t see an offer from you/);
+    assert.match(reply(pending,'The Week 4 trade?',opts),/You passed in Week 4/);
+    assert.match(reply(rejected,'What about my pending offer?',opts),/don’t see an open offer/);
+    assert.equal(JSON.stringify(pending),before);
+    const both=offer(pending);
+    assert.match(reply(both,'My pending offer?',opts),/Quinn Green/);
+    assert.match(reply(both,'Your pending offer?',opts),/Avery Hill/);
+});
