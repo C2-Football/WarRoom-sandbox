@@ -10,7 +10,7 @@
     const yearOf = value => /^\d{4}$/.test(String(value ?? '')) ? Number(value) : null;
     const roundsOf = value => value != null && value !== '' && Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 100 ? Number(value) : null;
     const defaultPositions = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB'];
-    const aliases = { DT: 'DL', DE: 'DL', NT: 'DL', EDGE: 'DL', ILB: 'LB', OLB: 'LB', MLB: 'LB', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB', DST: 'DEF', 'D/ST': 'DEF' };
+    const aliases = { DT: 'DL', DE: 'DL', NT: 'DL', EDGE: 'DL', ILB: 'LB', OLB: 'LB', MLB: 'LB', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB', DST: 'DEF', 'D/ST': 'DEF', 'D-ST': 'DEF' };
 
     function summarize(options) {
         const { roster, playersData = {}, values = {}, normPos, positions = defaultPositions } = options || {};

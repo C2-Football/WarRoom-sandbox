@@ -16,7 +16,7 @@
     };
     const normSlot = value => {
         const slot = String(value || 'START').trim().toUpperCase();
-        return ({ 'D/ST': 'DEF', DST: 'DEF', PK: 'K', SUPERFLEX: 'SUPER_FLEX', 'WR/RB/TE': 'FLEX', 'W/R/T': 'FLEX', 'WR/TE': 'REC_FLEX', 'W/T': 'REC_FLEX', 'Q/W/R/T': 'SUPER_FLEX', OP: 'SUPER_FLEX' })[slot] || slot;
+        return ({ 'D/ST': 'DEF', 'D-ST': 'DEF', DST: 'DEF', PK: 'K', SUPERFLEX: 'SUPER_FLEX', 'WR/RB/TE': 'FLEX', 'W/R/T': 'FLEX', 'WR/TE': 'REC_FLEX', 'W/T': 'REC_FLEX', 'Q/W/R/T': 'SUPER_FLEX', OP: 'SUPER_FLEX' })[slot] || slot;
     };
     const kindOf = kinds => {
         const meaningful = kinds.filter(kind => kind !== 'empty');

@@ -545,7 +545,7 @@ function MyTeamTab({
     if (pid != null && String(pid) !== '0' && !starterOrder.has(String(pid))) starterOrder.set(String(pid), index);
   });
   const sourceIndex = row => sourceOrder.get(String(row.pid)) ?? Number.MAX_SAFE_INTEGER;
-  const positionRank = position => ({ QB:0, RB:1, WR:2, TE:3, K:4, PK:4, DEF:5, DST:5, 'D/ST':5,
+  const positionRank = position => ({ QB:0, RB:1, WR:2, TE:3, K:4, PK:4, DEF:5, DST:5, 'D/ST':5,'D-ST':5,
     DL:6, DE:6, DT:6, NT:6, EDGE:6, LB:7, ILB:7, OLB:7, MLB:7, DB:8, CB:8, S:8, FS:8, SS:8 })[String(position || '').toUpperCase()] ?? 99;
   const sleeperSection = row => starterOrder.has(String(row.pid)) ? 0 : row.isIR ? 2 : row.isTaxi ? 3 : 1;
   const compareSleeperOrder = (a, b) => {

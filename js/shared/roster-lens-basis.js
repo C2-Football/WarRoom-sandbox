@@ -7,7 +7,7 @@
     const normalize = basis => ['projected', 'average', 'idp-average'].includes(basis) ? basis : 'projected';
     const normalizeWindow = value => ['3', '5'].includes(String(value)) ? String(value) : 'season';
     const windowLabel = value => normalizeWindow(value) === 'season' ? 'Season' : 'Last ' + normalizeWindow(value) + ' games';
-    const position = value => ({ DE: 'DL', DT: 'DL', EDGE: 'DL', NT: 'DL', IDL: 'DL', ILB: 'LB', OLB: 'LB', MLB: 'LB', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB', DST: 'DEF', 'D/ST': 'DEF' })[String(value || '').toUpperCase()] || String(value || '').toUpperCase();
+    const position = value => ({ DE: 'DL', DT: 'DL', EDGE: 'DL', NT: 'DL', IDL: 'DL', ILB: 'LB', OLB: 'LB', MLB: 'LB', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB', DST: 'DEF', 'D/ST': 'DEF', 'D-ST': 'DEF' })[String(value || '').toUpperCase()] || String(value || '').toUpperCase();
     const hasIdp = league => (league?.roster_positions || []).some(slot => ['DL', 'LB', 'DB', 'IDP', 'IDP_FLEX'].includes(position(String(slot).trim())));
     const scoringKey = scoring => JSON.stringify(Object.entries(scoring || {}).sort(([a], [b]) => a.localeCompare(b)));
     const leagueId = opts => String(opts.league?.league_id || opts.league?.id || '');

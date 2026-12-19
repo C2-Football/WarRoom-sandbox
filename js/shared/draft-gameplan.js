@@ -16,7 +16,7 @@
     const BENCH_SLOTS = new Set(['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'RES']);
     function normSlot(slot) {
         const raw = String(slot || '').trim().toUpperCase();
-        if (raw === 'D/ST' || raw === 'DST') return 'DEF';
+        if (raw === 'D/ST' || raw === 'D-ST' || raw === 'DST') return 'DEF';
         if (raw === 'SUPERFLEX') return 'SUPER_FLEX';
         if (raw === 'WR/RB/TE' || raw === 'W/R/T') return 'FLEX';
         if (raw === 'WR/TE' || raw === 'W/T') return 'REC_FLEX';

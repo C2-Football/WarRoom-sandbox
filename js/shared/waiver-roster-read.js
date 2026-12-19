@@ -14,10 +14,79 @@
             && rosterLists.every(field=>listKey(left,field) === listKey(right,field));
     }
     const liveRoster = (league, roster) => league?.rosters?.find?.(r=>String(r?.roster_id) === String(roster?.roster_id));
+    const rosterFields = ['players','reserve','ir','taxi'];
+    const optionalLists = (value, fields) => fields.every(field => value?.[field] == null || Array.isArray(value[field]));
+    function matchesRosterScope(league, roster) {
+        if (!roster) return false;
+        const id = league?.league_id ?? league?.id;
+        const platform = root.App?.FaabPolicy?.platform?.(league) || league?._platform || 'sleeper';
+        const same = (given, expected) => given == null || expected != null && String(given) === String(expected);
+        return same(roster.league_id, id) && same(roster.leagueId, id) && same(roster.season, league?.season)
+            && same(roster._platform, platform) && same(roster.platform, platform);
+    }
+    // Some callers hold a detached list while the league hydrates. Do not
+    // combine that list with a newer directory from a different response.
+    function matchesDirectory(league, rosters) {
+        const directory = league?.rosters;
+        if (!Array.isArray(rosters)) return false;
+        if (directory == null || directory === rosters) return true;
+        if (!Array.isArray(directory) || directory.length !== rosters.length) return false;
+        const detached = new Map(rosters.map(row => [String(row?.roster_id), row]));
+        return directory.every(row => {
+            const other = detached.get(String(row?.roster_id));
+            return matchesRosterScope(league,row) && optionalLists(row,rosterLists)
+                && optionalLists(other,rosterLists) && sameMembership(row,other);
+        });
+    }
+    // Provider refreshes can mutate a roster in place. Both views invalidate
+    // their cached candidate lists when the ownership evidence changes.
+    function ownershipRevision(league, roster) {
+        const revision = r => [r?.league_id,r?.leagueId,r?.season,r?._platform,r?.platform,r?.roster_id,r?.owner_id,
+            ...rosterLists.map(field => r?.[field]),r?.locked,r?.settings?.locked,r?.settings?.waiver_budget_used];
+        return JSON.stringify([league?.league_id ?? league?.id,league?.season,league?.total_rosters,league?.settings?.player_copies,
+            league?.locked_players,league?.protected_players,revision(roster),league?.rosters?.map?.(revision)]);
+    }
+    const integer = raw => typeof raw === 'number' || typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : NaN;
+    // Count a player once per franchise, even if also listed on IR or taxi.
+    // Recommendations require a complete directory. A private plan may have
+    // only a league identity, but any attached directory must be consistent.
+    function ownership(league, roster, complete = false) {
+        const rosters = league?.rosters ?? [];
+        const count = league?.total_rosters;
+        const copies = integer(league?.settings?.player_copies ?? 1);
+        if (!Number.isSafeInteger(copies) || copies < 1)
+            return { ok:false, reason:'The league’s player copy limit is invalid.' };
+        const unknown = { ok:false, reason:'Complete league rosters and team count are required to verify ownership.' };
+        if (!Array.isArray(rosters) || (complete || count != null) && (!rosters.length || integer(count) !== rosters.length)
+            || !optionalLists(league, ['locked_players','protected_players'])) return unknown;
+        if ((roster && !matchesRosterScope(league,roster)) || rosters.some(r => !matchesRosterScope(league,r)))
+            return { ok:false, reason:'A roster belongs to another league or season. Refresh league data.' };
+        const seen = new Set(), owners = Object.create(null);
+        const blocked = new Set([...(league?.locked_players || []), ...(league?.protected_players || [])].map(String));
+        const unavailable = new Set(blocked);
+        for (const team of rosters) {
+            const id = String(team.roster_id ?? '');
+            if (!id.trim() || seen.has(id) || !optionalLists(team,rosterLists)) return unknown;
+            seen.add(id);
+            if (team.players === null && root.App?.Chopped?.isChopped?.(league) && root.App.Chopped.isEliminated(team)) continue;
+            if (!Array.isArray(team.players)) return unknown;
+            const ids = new Set(rosterFields.flatMap(field => team[field] || []).map(String));
+            for (const pid of ids) {
+                owners[pid] = (owners[pid] || 0) + 1;
+                if (owners[pid] > copies) return { ok:false, reason:'Player ownership conflicts across league rosters.' };
+                if (owners[pid] === copies) unavailable.add(pid);
+            }
+        }
+        if (complete && !roster || roster && (!optionalLists(roster,rosterLists)
+            || rosters.length && !sameMembership(liveRoster(league,roster),roster)))
+            return { ok:false, reason:'Your roster snapshot does not match the league. Refresh league data.' };
+        if (roster) for (const field of rosterFields) for (const pid of roster[field] || []) unavailable.add(String(pid));
+        return { ok:true, owners, copies, blocked, unavailable };
+    }
     function eligibility(league, roster, kind = 'waiver') {
         const spectator = root.App?.Chopped?.spectator?.(league, roster);
         if (spectator && kind !== 'ownership') return { ok:false, reason:spectator.label };
-        const settings = league?.settings || {}, rosters = league?.rosters;
+        const settings = league?.settings || {};
         const caps = root.App?.Platforms?.getForLeague?.(league)?.capabilities || {};
         const access = root.App?.LeagueSkin?.transactionAccess?.(league,caps);
         const disabled = access ? !(kind==='trade' ? access.trades : access.waivers)
@@ -29,16 +98,9 @@
         const now=kind!=='ownership' && root.App?.LeagueSkin?.decisionAccess?.(league,roster);
         if (now && (kind==='trade' ? !now.canTrade : !now.canAdd))
             return {ok:false,reason:kind==='trade' && now.deadlinePassed ? 'The trade deadline has passed.' : 'Transactions are unavailable for this roster.'};
-        if (!Array.isArray(rosters) || !rosters.length || !Number.isInteger(Number(league.total_rosters)) || Number(league.total_rosters) !== rosters.length
-            || new Set(rosters.map(r => String(r.roster_id))).size !== rosters.length || rosters.some(r => !Array.isArray(r.players)))
-            return { ok: false, reason: 'Complete league rosters and team count are required to verify ownership.' };
-        const mine = rosters.find(r => String(r.roster_id) === String(roster?.roster_id));
-        if (!sameMembership(mine, roster))
-            return { ok: false, reason: 'Your roster snapshot does not match the league. Refresh league data.' };
-        const owners = {}, copies = Math.max(1, Number(settings.player_copies) || 1);
-        rosters.forEach(r => new Set([...(r.players || []), ...(r.reserve || []), ...(r.ir || []), ...(r.taxi || [])].map(String)).forEach(pid => owners[pid] = (owners[pid] || 0) + 1));
-        if (Object.values(owners).some(count => count > copies)) return { ok: false, reason: 'Player ownership conflicts across league rosters.' };
-        if (kind === 'ownership') return { ok: true, owners, copies };
+        const ownershipRead = ownership(league, roster, true);
+        if (!ownershipRead.ok || kind === 'ownership') return ownershipRead;
+        const mine = liveRoster(league,roster);
         const SS = root.App?.StartSit;
         const slots = (league.roster_positions || []).map(x => SS?.normSlot?.(x)).filter(x => !SS?.BENCH_SLOTS?.has(x));
         if (!slots.length || slots.some(x => !SS?.slotEligibility?.(x)))
@@ -49,20 +111,21 @@
         if (kind === 'trade' && Number(settings.trade_deadline) > 0 && (root.App?.WeeklyProj?.currentWeek?.() || 0) > Number(settings.trade_deadline)) return { ok: false, reason: 'The trade deadline has passed.' };
         if (kind === 'waiver' && (Number(settings.waiver_type) === 2 || settings.waiver_budget != null || mine.settings?.waiver_budget != null)) {
             const policy = root.App?.FaabPolicy || (typeof require === 'function' ? require('./faab-policy.js') : null);
+            if (policy?.supportsFaab?.(league) === false) return ownershipRead;
             const balance = policy?.read(league,roster);
             if (!balance || balance.budget == null || balance.isFAAB && balance.remaining == null)
                 return { ok:false, reason:'Remaining FAAB has not been verified.' };
             if (balance.isFAAB && !balance.bidEligible)
                 return { ok:false, reason:balance.disabled ? 'Waiver additions are disabled.' : balance.floor == null ? 'Minimum FAAB bid unavailable.' : 'Remaining FAAB is below the league minimum bid.' };
         }
-        return { ok: true, owners, copies };
+        return ownershipRead;
     }
     // Kickers and team defenses are streamed within their own position.
     // A numerical lineup gain is insufficient to recommend cutting another
     // position. This applies only to suggestions, never to an owner's edits.
     function positionOf(player) {
         const value = String(player?.position || player?.pos || (typeof player === 'string' ? player : '')).trim().toUpperCase();
-        const slot = root.App?.StartSit?.normSlot?.(value) || ({ PK:'K', 'D/ST':'DEF', DST:'DEF' }[value] || value);
+        const slot = root.App?.StartSit?.normSlot?.(value) || ({ PK:'K', 'D/ST':'DEF','D-ST':'DEF', DST:'DEF' }[value] || value);
         return root.App?.normPos?.(slot) || root.App?.RosterLensBasis?.position?.(slot)
             || ({ DE:'DL', DT:'DL', NT:'DL', IDL:'DL', EDGE:'DL', CB:'DB', S:'DB', SS:'DB', FS:'DB', OLB:'LB', ILB:'LB', MLB:'LB' }[slot] || slot);
     }
@@ -73,7 +136,7 @@
     }
     function taggedReplacement(position, roster, league, players) {
         if (!position || !Array.isArray(roster?.players) || !league?.roster_positions?.length) return null;
-        if (league.rosters?.length && !sameMembership(liveRoster(league,roster),roster)) return null;
+        if (!ownership(league,roster).ok) return null;
         const active = activeRoster(roster);
         const capacity = league.roster_positions.filter(slot => !['IR','TAXI','RES','RESERVE'].includes(slot)).length;
         if (active.length !== capacity) return null;
@@ -128,11 +191,10 @@
                 roster.roster_id,roster.owner_id,...rosterLists.map(field=>listKey(roster,field)),playerKey(pid),playerKey(drop)]);
             if (!drafts.has(request)) drafts.set(request,stamp);
             if (s.currentLeagueId && String(s.currentLeagueId)!==id || request.leagueId && String(request.leagueId)!==id
-                || drafts.get(request)!==stamp || league.rosters?.length && !sameMembership(liveRoster(league,roster),roster)) return false;
+                || drafts.get(request)!==stamp) return false;
             const matches=(list,key)=>list?.some(item=>String(item)===String(key));
-            const owners=(league.rosters || []).filter(r=>[r.players,r.reserve,r.ir,r.taxi].some(list=>matches(list,pid)));
-            if (owners.length>=Math.max(1,Number(league.settings?.player_copies)||1)
-                || [roster.players,roster.reserve,roster.ir,roster.taxi,league.locked_players,league.protected_players].some(list=>matches(list,pid))
+            const read = ownership(league,roster);
+            if (!read.ok || read.unavailable.has(String(pid)) || drop && read.blocked.has(String(drop))
                 || [roster.locked,roster.settings?.locked].some(v=>['1','true'].includes(String(v).trim().toLowerCase())) || drop && (!matches(roster.players,drop) || !players[drop]?.position)) return false;
             if (!explicit && drop && (replacementConflict(players[pid],players[drop]) || dropRestriction(drop,roster,league))) return false;
             if (league.rosters?.length && league.roster_positions?.length && !explicit && drop) {
@@ -226,9 +288,7 @@
                 || expected.target !== targetState(id,players,week,league)
                 || expected.context !== waiverState(league,roster,players,week))) return false;
             if (Object.hasOwn(plan,'injury') && (incoming.injury_status || null) !== plan.injury) return false;
-            if ((permission.owners?.[id] || 0) >= (permission.copies || 1)
-                || [roster.players,roster.ir,roster.reserve,roster.taxi,league.locked_players,league.protected_players]
-                    .some(list=>list?.some(pid=>String(pid) === id))) return false;
+            if (!permission.unavailable || permission.unavailable.has(id)) return false;
             const active = activeRoster(roster);
             const capacity = league.roster_positions.filter(slot=>!['IR','TAXI','RES','RESERVE'].includes(slot)).length;
             if (active.length > capacity || !!dropId !== (active.length === capacity)) return false;
@@ -417,7 +477,7 @@
             return { pos, owned: owned.filter(p => p.pos === pos), actual: group.length, required: dedicated[pos] || 0,
                 fillsStarter: known && lineup([...usable,{pos,pid:'__coverage'}], 'coverage').count > coverage };
         });
-        const lockedIds = new Set([...(options.lockedPids || []), ...(league.locked_players || []), ...(league.protected_players || [])].map(String));
+        const lockedIds = new Set([...(options.lockedPids || []), ...(eligibilityRead.blocked || [])].map(String));
         const zone = (label,extra={}) => ({ need: null, gain: null, weeklyGain: null, rosGain:null, seasonGain: null, benchGain:null,
             dropPid:null, color:'var(--silver)', score:0, short:'Hold', label,...extra });
         function evaluate(pos, value, candidate) {
@@ -428,8 +488,8 @@
             if (!candidate.pid) return no('Select a player to compare a legal add/drop',{short:'Unknown'});
             const add = entry(candidate.pid, pos, value);
             const candidateLocked = lockedGame(players?.[add.pid],week);
-            if ((eligibilityRead.owners?.[add.pid] || 0) >= (eligibilityRead.copies || 1) || owned.some(p => p.pid === add.pid)) return no('Player is already owned in this league');
             if (lockedIds.has(add.pid)) return no('Acquisition is locked for this player.');
+            if (eligibilityRead.unavailable.has(add.pid)) return no('Player is already owned in this league');
             if (active.length > capacity) return no('Resolve the existing roster overage before planning an add');
             if (options.priceUnavailable) return no('Current league prices unavailable');
             // Preserve both the listed role and secondary QB eligibility.
@@ -561,7 +621,7 @@
     root.App = root.App || {};
     root.App.buildFaRosterRead = buildFaRosterRead;
     root.App.WaiverDropPolicy = WaiverDropPolicy;
-    root.App.RecommendationEligibility = { check: eligibility, sameMembership };
+    root.App.RecommendationEligibility = { check: eligibility, ownership, ownershipRevision, matchesDirectory, matchesRosterScope, sameMembership };
     // A healthy-production scenario is evidence, but never an availability probability.
     // Keep the canonical forecast intact; acquisition previews label this assumption.
     root.App.RosterForecastScenario = {

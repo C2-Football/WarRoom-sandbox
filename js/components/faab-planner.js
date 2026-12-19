@@ -157,7 +157,7 @@
         </div>;
         const conflict = status==='conflict' && <div className="fb-conflict">
             <strong role="alert">Account plan changed</strong>
-            <details><summary>Account · {record.other.plan.targets.length} targets</summary>
+            <details><summary>Account · {record.other.plan.targets.length} {record.other.plan.targets.length===1 ? 'target':'targets'}</summary>
                 {record.other.plan.targets.map(t=><div key={t.id}>{t.name} · {cash(t.cost)}</div>)}
                 <div>Limit {cash(record.other.plan.startingBudget)}</div>
             </details>
@@ -167,7 +167,7 @@
         const shownHistory = new Set();
         const targetList = <div className="fb-list">
             <div className="fb-lane">{hasTargets && <h3>Targets · {targets.length}</h3>}
-                {!invalidPlan && plan.startingBudget!=null && <b data-over={balance<0}>{after(balance)} {balance>=0 && 'in plan'}</b>}
+                {!invalidPlan && plan.startingBudget!=null && <b data-over={balance<0}>{after(balance)} {balance>=0 && 'left under limit'}</b>}
                 <button type="button" aria-expanded={expand} aria-controls="fb-cap"
                     onClick={()=>{invalidField('limit')(null);setExpand(!expand);}}>{expand ? 'Done' : plan.startingBudget == null ? 'Set limit' : 'Limit ' + cash(limit)}</button>
             </div>
@@ -216,7 +216,7 @@
                             <button type="button" data-move="down" aria-label={'Move '+name+' down'} disabled={locked || i===targets.length-1}
                                 onClick={e=>move(e,i,i+1)}>↓</button>
                         </>}
-                        {!invalidPlan && i<targets.length-1 && target.cost!=null && target.after!=null && <span data-over={target.after<0}>{after(target.after)}{target.after>=0 && (plan.startingBudget==null ? ' left' : ' of limit')}</span>}
+                        {!invalidPlan && i<targets.length-1 && target.cost!=null && target.after!=null && <span data-over={target.after<0}>{after(target.after)}{target.after>=0 && (plan.startingBudget==null ? ' left' : ' left under limit')}</span>}
                         {eligible && <button type="button" className="fb-review" onClick={()=>{
                             try { board.unchanged(league,record); }
                             catch (_) { setNotice('Plan changed. Reload before reviewing.'); return; }
@@ -297,7 +297,7 @@
         </details>;
         return <section className="faab-board" ref={host} aria-label="FAAB planner">
             {heading}{metrics}{limitBar}{notes}{conflict}
-            <div className="fb-layout">{targetList}{selector}</div>{prices}
+            <div className="fb-layout" data-empty={!hasTargets} data-locked={!!locked}>{targetList}{selector}</div>{prices}
         </section>;
     }
     root.WR.FaabPlannerView = Planner;

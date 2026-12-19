@@ -6,7 +6,7 @@
     },
     "dhq-engine.js": {
       "source": "de7949563f73dff15f0fdbf68d7a289e1eef8550993623d12bb64d5965019f75",
-      "result": "05f395ea165ba76ae75cf1ab68e189611d53da538b791b05c864bfe272c8c97d"
+      "result": "19d8b2dde1dc11ecdc746c3eac57e0ae5a78122b14fc56f73f10b0c70e0b819c"
     },
     "player-modal.js": {
       "source": "e55220d27d7af83f914b1c7aaa533800ada7de7805c64460ec2befb2109c0876",
@@ -14,7 +14,7 @@
     },
     "sleeper-api.js": {
       "source": "e8f1d0ee58b9c13c981a4027fe775629704daa8afd5575e21cda5746d4274cde",
-      "result": "e46b9fe7e5610bcb7cd9cc9093ba6e0ae3250cc132a95d483ff081047b3d1daa"
+      "result": "b9b8afbfb076f9a04e775b5aea3ac6aedcda81017b1d5e84bd0fe91f7fcc57f1"
     },
     "team-assess.js": {
       "source": "2d995ee723d9958888a3c3c47f7d6b5428f035d4a6599018c5a31fe2d4777f35",
@@ -22,7 +22,7 @@
     },
     "utils.js": {
       "source": "d53aafce2e6150f5d4343f47557e6e385cf802e034f7baca7ca69b043501e353",
-      "result": "690b42a35c57e5f89c411840b2bebf60431e76b6ebcc01af2a01bf5a6f113e12"
+      "result": "1bf796148d983d53545faacb2609518c71897675dbb9341f5817ad240f30475f"
     },
     "analytics-engine.js": {
       "source": "e0aad56be83b5b253e67207b0edab5db9e452c42f7a3800bb18657091b77d21f",
@@ -46,7 +46,7 @@
     },
     "platform-provider.js": {
       "source": "9e964779761616b195750fa7dd69ae1ac26d88c10d8dcb8328bef56c1c1785b1",
-      "result": "7c11ae75b92a58b8a811dafc5fe2ac6901bcc07f4118c2d8e41c691c53a9137d"
+      "result": "167731694737c7a25fb0ce1023e031aaf8bf5f53068bf703ac606f228847fc88"
     },
     "storage.js": {
       "source": "869ad86c63b1afaaee9d0a2ccf4e4a2e9e5e9a6c7daac71c21783bab0cbf1933",
@@ -62,7 +62,7 @@
     },
     "intelligence-context.js": {
       "source": "b7a1e89d71d02baf60797073ab0bc488377542a67f232f5f164f211772975f47",
-      "result": "3b519360a834378f93a8e8bc002a1fe35cf50e2f7e1fab3c0b9e265b59c1b192"
+      "result": "406d3c8410311330043777b0bab771812be06bf1324a311990421f8245578b05"
     },
     "nfl-fit.js": {
       "source": "1108c64cf6731afc894246166b89d25daeafbc9b2ee294122d2b504870d6b6b3",
@@ -79,6 +79,18 @@
     "value-monitor-runtime.cjs": {
       "source": "1d5fb4788ea3f68afe6e7b4a4aa9758a9b3176eeb8b2053c0028a0ea2b212ca6",
       "result": "e441d3ac5aec605bf381feb9bb68dd2c7b8fdd0d39a3cee81280eb5228d80b21"
+    },
+    "constants.js": {
+      "source": "3bbcad0faff6292889406f58765fd8aac3a20f7bb31a2710125bd993a02fc5df",
+      "result": "25ebae8926eb3cbbbb99a07f34a293f0d2df709cb0ce14e2f1b20e88e860f792"
+    },
+    "dhq-core.js": {
+      "source": "d7f3f869c2f7c6581fdaa86af54237fe5a38096ac13c64b7e5fcfb1b35b52ccb",
+      "result": "38139ca219d21e3a353617790c406612c295a4886c7b836968cf03226a9de522"
+    },
+    "strategy.js": {
+      "source": "1d7b365d4a47d338040446c56bceb26f6d3be91aa50e33bed8272339e8324886",
+      "result": "636fef4a4cb2a05524c4e2f5417470d10488191e4e839ba07a6d9226581b4032"
     }
   },
   "local": {
@@ -89,10 +101,10 @@
     "roster-lens-basis.js": "1500ec0a34359bfd0d7c595762c6c5831db72250df4b341d25f69d507cce3e9d"
   },
   "localResults": {
-    "startsit-engine.js": "25ac571afbc3989fa9cdb01c7bc88ddb7f904f4dc0510014cd4df659c59d47d2",
+    "startsit-engine.js": "6dea72dce3a8046eeeaf27a35e0a4c4876aad53e470d8ad41d5f9b199fedcef1",
     "weekly-proj.js": "837536d16f4c0b2c89cddb6ba4079f52623c822d9eb3240876d5fbf3e6db64f4",
     "roster-trade-lens.js": "d6cc55958944745b5002c7e11ab3b10e16786c9909ea5b88321a6110a0854705",
-    "waiver-roster-read.js": "2dbe3117d0a60da2411430c83530aa3747a6d75061aec7d4deb4d0b59af34981",
-    "roster-lens-basis.js": "3478d3c44c695b702ec6d101f6033545ba1e36ace27cca22badf83b6bfda0704"
+    "waiver-roster-read.js": "9e6dd55fd66e970d9e620f063f733074235be06598010c597bb8dd7e910b67ca",
+    "roster-lens-basis.js": "17d992d6dd08ddfa3c0c0ddd69f68b7c3b93d8ff0d25e5f9bd0a791f82f3464b"
   }
 }

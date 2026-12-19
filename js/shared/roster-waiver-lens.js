@@ -10,7 +10,7 @@
     const basisOf = args => App.RosterLensBasis?.normalize?.(args.basis) || (['average','idp-average'].includes(args.basis) ? args.basis:'projected');
     const ids = roster => [...new Set([...(roster?.players || []), ...(roster?.reserve || []), ...(roster?.ir || []), ...(roster?.taxi || [])].filter(x => x != null && String(x) !== '0').map(String))];
     const windowOf = args => App.RosterLensBasis?.normalizeWindow?.(args.averageWindow) || 'season';
-    const norm = pos => App.WaiverDropPolicy?.positionOf?.(pos) || App.normPos?.(pos) || App.RosterLensBasis?.position?.(pos) || ({ DST:'DEF', 'D/ST':'DEF', DE:'DL', DT:'DL', NT:'DL', IDL:'DL', EDGE:'DL', CB:'DB', S:'DB', SS:'DB', FS:'DB', OLB:'LB', ILB:'LB', MLB:'LB' }[pos] || pos);
+    const norm = pos => App.WaiverDropPolicy?.positionOf?.(pos) || App.normPos?.(pos) || App.RosterLensBasis?.position?.(pos) || ({ DST:'DEF', 'D/ST':'DEF','D-ST':'DEF', DE:'DL', DT:'DL', NT:'DL', IDL:'DL', EDGE:'DL', CB:'DB', S:'DB', SS:'DB', FS:'DB', OLB:'LB', ILB:'LB', MLB:'LB' }[pos] || pos);
     const typeOf = args => args.skin?.type || App.LeagueSkin?.build?.({league:args.league})?.type
         || ({0:'redraft',1:'keeper',2:'dynasty',3:'chopped'})[args.league?.settings?.type] || 'unknown';
     function normalizeReleasedRosters(league, rosters) {
@@ -23,12 +23,12 @@
     function account(args) {
         const authenticated=args.accountId || (App.OD || root.OD)?.getCurrentUserId?.();
         if (authenticated) return 'account:'+String(authenticated);
-        const platform=args.league?._platform || root.S?.platform || 'sleeper';
+        const platform=App.FaabPolicy?.platform?.(args.league) || args.league?._platform || root.S?.platform || 'sleeper';
         return platform === 'sleeper' && (args.userId || root.S?.user?.user_id) ? 'sleeper:'+String(args.userId || root.S.user.user_id) : '';
     }
     function scope(args) {
         const league=args.league || {}, owner=account(args);
-        const platform=league._platform || (league._mfl ? 'mfl' : league._espn ? 'espn' : league._yahoo ? 'yahoo' : root.S?.platform || 'sleeper');
+        const platform=App.FaabPolicy?.platform?.(league) || league._platform || root.S?.platform || 'sleeper';
         return owner && idOf(league) && league.season ? [owner,platform,idOf(league),league.season,basisOf(args),...(basisOf(args) === 'projected' ? []:[windowOf(args)])].map(encodeURIComponent).join(':') : null;
     }
     function result(args, status, reason, extras) {
@@ -55,10 +55,9 @@
         if (['complete','pre_draft','drafting'].includes(skin.phase || skin.state?.phase)) return ['disabled','Waiver comparisons resume when this league is in season.'];
         if (['dfs','unknown'].includes(typeOf(args))) return ['disabled','Waiver comparisons are unavailable for this league format.'];
         if (App.Chopped?.isChopped?.(league) && App.Chopped?.isEliminated?.(args.roster)) return ['disabled','You were chopped — your roster was released to waivers.'];
-        if (!args.roster || !Array.isArray(args.roster.players) || !Array.isArray(args.rosters) || !args.rosters.length
-            || !args.rosters.some(r => String(r.roster_id) === String(args.roster.roster_id) && ids(r).slice().sort().join('|') === ids(args.roster).slice().sort().join('|'))
-            || args.rosters.some(r => !Array.isArray(r.players))) return ['unavailable','Complete league rosters are needed to verify available players.'];
-        if (number(league.total_rosters) > args.rosters.length) return ['unavailable','Some league rosters are still loading.'];
+        if (!args.roster || !Array.isArray(args.roster.players) || !args.rosters?.length
+            || !App.RecommendationEligibility?.matchesDirectory(league,args.rosters))
+            return ['unavailable','Complete league rosters are needed to verify available players.'];
         const rosterState=App.getRosterDataState?.({roster:args.roster,currentLeague:league,rosters:args.rosters,leagueSkin:args.skin});
         if (rosterState && !rosterState.isUsable) return ['unavailable',rosterState.message || 'Your roster is not ready for comparisons.'];
         const user=args.userId || root.S?.user?.user_id;
@@ -158,8 +157,6 @@
         const horizons=type === 'chopped' ? ['week'] : ['week','season',...(type==='dynasty' && basis==='projected'?['dynasty']:[])];
         const read=App.buildFaRosterRead(args.roster,{...args.league,rosters:args.rosters},players,valueOf,options);
         if (!read.known) return result(args,'unavailable','The legal starting lineup could not be verified.');
-        const copies=Math.max(1,number(args.league.settings?.player_copies) || 1), counts={};
-        args.rosters.forEach(r => ids(r).forEach(pid => { counts[pid]=(counts[pid] || 0)+1; }));
         const candidates=[], seen=new Map(), filters=effects.faFilters || gm.faFilters || {};
         const excluded=new Set((filters.excludePositions || []).map(norm));
         const partial=read.beforeWeekly.partial;
@@ -178,7 +175,7 @@
         const {remaining=null,minBid=null,minimumSource} = App.FaabPolicy?.read(args.league,args.roster) || {};
         Object.entries(players).forEach(([pid,p]) => {
             const pos=norm(p.position), value=valueOf(pid);
-            if (!(value > 0) || owned.has(pid) || (counts[pid] || 0) >= copies || !read.rows.some(r => r.pos === pos)
+            if (!(value > 0) || !common?.unavailable || common.unavailable.has(pid) || !read.rows.some(r => r.pos === pos)
                 || !p.team || ['FA','FA*'].includes(p.team) || ['Inactive','Retired'].includes(p.status) || p.active === false
                 || !(p.full_name || p.first_name || p.last_name) || rookieLocked(args,pid,p) || excluded.has(pos)
                 || number(filters.minDhq) > 0 && !(value >= Number(filters.minDhq))
@@ -304,8 +301,8 @@
         userId = userId || state.user?.user_id;
         const blocked = enabled && !!league && !!roster && App.LeagueSkin?.decisionAccess?.(league,roster)?.canAdd===false;
         const key = JSON.stringify([scope({league, userId}), week, roster?.roster_id, App.LI?.builtAt, App.LI_LOADED,
-            blocked,league?.status,league?._portfolioStale,league?.settings,league?.roster_positions,league?.scoring_settings,league?.locked_players,league?.protected_players,
-            (league?.rosters || []).map(r => [r.roster_id, r.players, r.reserve, r.ir, r.taxi, r.keepers, r.locked_players, r.protected_players, r.locked,r.settings?.locked, r.settings?.waiver_budget_used]),
+            blocked,league?.status,league?._portfolioStale,league?.settings,league?.roster_positions,league?.scoring_settings,
+            App.RecommendationEligibility?.ownershipRevision(league,roster),
             gm?.faFilters, [...(gm?.untouchable || [])], ids(roster).map(pid => root._playerTags?.[pid])]);
         const request = React.useMemo(() => enabled && !blocked && league && roster && players ? {
             key, league, roster, rosters:league.rosters, players, userId, gm, week,

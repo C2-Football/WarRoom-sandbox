@@ -39,7 +39,7 @@
         };
         const sum = (...values) => values.every(value => value !== null) ? values.reduce((a, b) => a + b, 0) : null;
         const pos = String(position || '').toUpperCase();
-        const normalized = ({ DT: 'DL', DE: 'DL', NT: 'DL', EDGE: 'DL', ILB: 'LB', OLB: 'LB', MLB: 'LB', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB', DST: 'DEF', 'D/ST': 'DEF' })[pos] || pos;
+        const normalized = ({ DT: 'DL', DE: 'DL', NT: 'DL', EDGE: 'DL', ILB: 'LB', OLB: 'LB', MLB: 'LB', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB', DST: 'DEF', 'D/ST': 'DEF', 'D-ST': 'DEF' })[pos] || pos;
         const solo = pick('idp_tkl_solo', 'tkl_solo'), assists = pick('idp_tkl_ast', 'tkl_ast');
         const tackles = sum(solo, assists);
         const candidates = normalized === 'QB'

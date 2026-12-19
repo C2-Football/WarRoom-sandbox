@@ -1,0 +1,9 @@
+--- a/strategy.js
++++ b/strategy.js
+@@ -54,5 +54,5 @@
+     if (window.App?.normPos) return window.App.normPos(pos) || '';
+     const raw = String(pos).trim().toUpperCase();
+-    if (raw === 'DST' || raw === 'D/ST') return 'DEF';
++    if (raw === 'DST' || raw === 'D/ST' || raw === 'D-ST') return 'DEF';
+     return raw;
+   }

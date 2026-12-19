@@ -1,5 +1,14 @@
 --- a/utils.js
 +++ b/utils.js
+@@ -17,7 +17,7 @@
+     if (['DB', 'CB', 'S', 'SS', 'FS'].includes(raw))          return 'DB';
+     if (['DL', 'DE', 'DT', 'NT', 'IDL', 'EDGE', 'ED'].includes(raw)) return 'DL'; // 'ED' = scouting CSVs' edge code
+     if (['LB', 'OLB', 'ILB', 'MLB'].includes(raw))            return 'LB';
+-    if (['DEF', 'DST', 'D/ST'].includes(raw))                 return 'DEF';
++    if (['DEF', 'DST', 'D/ST', 'D-ST'].includes(raw))                 return 'DEF';
+     return raw; // QB, RB, WR, TE, K, etc.
+ }
+
 @@ -43,20 +43,8 @@
  const DEPTH_POSITIONS = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB'];
 

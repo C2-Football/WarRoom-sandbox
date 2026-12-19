@@ -15,7 +15,7 @@
     // that reuse IDs across years keep their seasons in separate device keys.
     function syncAvailable(league) {
         const api = accountApi();
-        return !!((league?._platform || root.S?.platform || 'sleeper') === 'sleeper'
+        return !!(policy().supportsFaab(league)
             && api?.getSessionToken?.() && api?.isConfigured?.() && api.loadTargets && api.saveTargets);
     }
     const money = raw => raw === null || raw === undefined || raw === '' ? null : policy().amount(raw);

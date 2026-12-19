@@ -831,15 +831,21 @@ test('Intel Brief waiver card uses the Free Agency Action HQ source', () => {
   sourceHas(freeAgencySrc, 'window.App.buildFreeAgencyActionBoard = buildFreeAgencyActionBoard;', 'shared FA board helper missing');
   sourceHas(freeAgencySrc, 'window.App.getFreeAgencyBriefTarget', 'brief target helper missing');
   // Exercise the actual candidate pipeline, including the positive-value filter.
-  const candidateStart = freeAgencySrc.indexOf('const availablePlayers = Object.entries(playersData || {})');
-  const candidateEnd = freeAgencySrc.indexOf(';', candidateStart);
-  ok(candidateStart >= 0 && candidateEnd > candidateStart, 'shared FA candidate pipeline missing');
-  const candidates = vm.runInNewContext(freeAgencySrc.slice(candidateStart, candidateEnd + 1) + '\navailablePlayers', {
-    playersData: Object.fromEntries(['valued', 'zero', 'negative', 'missing', 'owned'].map(pid => [pid, { full_name:pid, position: 'WR', team: 'BUF' }])),
-    rostered: { has: pid => pid === 'owned' }, isDraftProspect: () => false,
-    faValue: pid => ({ valued: 500, zero: 0, negative: -1, owned: 1000 }[pid]), normPos: pos => pos,
+  const prices = { valued:500, zero:0, negative:-1, owned:1000, locked:1500 };
+  const window = { App:{LI:{playerScores:prices},PlayerValue:{getValue:pid=>prices[pid]}},WR:{},S:{} };
+  const fixture = vm.createContext({window,localStorage:{getItem:()=>null}});
+  for (const file of ['faab-policy','startsit-engine','waiver-roster-read']) {
+    vm.runInContext(read('js/shared/'+file+'.js'),fixture);
+  }
+  vm.runInContext(freeAgencySrc.slice(0,freeAgencySrc.indexOf('    // ── UDFA craze')),fixture);
+  const mine = {roster_id:1,owner_id:'me',players:['owned']};
+  const league = {league_id:LEAGUE_ID,season:2026,total_rosters:1,rosters:[mine],settings:{type:0},
+    scoring_settings:{rec:1},roster_positions:['WR','BN'],locked_players:['locked']};
+  const {availablePlayers} = fixture.buildFreeAgencyActionBoard({
+    currentLeague:league, myRoster:mine, leagueSkin:{type:'redraft'},
+    playersData:Object.fromEntries([...Object.keys(prices),'missing'].map(pid=>[pid,{full_name:pid,position:'WR',team:'BUF'}])),
   });
-  eq(candidates.map(row => row.pid).join(','), 'valued', 'unvalued or rostered candidates must never reach the recommendation pool');
+  eq(availablePlayers.map(row=>row.pid).join(','),'valued','unvalued, locked or rostered players must never reach the recommendation pool');
   sourceHas(freeAgencySrc, "const ROOKIE_DRAFT_LOCK_STATUSES = new Set(['pre_draft', 'drafting']);", 'shared FA board must treat upcoming/live rookie drafts as waiver-locked');
   sourceHas(freeAgencySrc, 'window.App.rookiesLockedForWaivers = rookiesLockedForWaivers;', 'rookie waiver lock helper must be exposed for brief/FA consistency');
   sourceHas(freeAgencySrc, 'ROOKIE_DHQ_SOURCES.has(source)', 'shared FA board must filter DHQ-valued rookies while rookie waivers are locked');

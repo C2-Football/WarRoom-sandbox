@@ -398,7 +398,7 @@
         // Only nag about K/DEF in leagues that actually start those slots.
         const kdefSlots = (currentLeague?.roster_positions || []).some(s => {
             const slot = String(s).toUpperCase();
-            return slot === 'K' || slot === 'DEF' || slot === 'DST' || slot === 'D/ST';
+            return slot === 'K' || slot === 'DEF' || slot === 'DST' || slot === 'D/ST' || slot === 'D-ST';
         });
         if (streamables.length === 0 && kdefSlots) {
             out.push({

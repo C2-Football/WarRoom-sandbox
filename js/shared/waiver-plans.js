@@ -7,9 +7,12 @@
         if (authenticated) return 'account:' + authenticated;
         return (root.S?.platform || 'sleeper') === 'sleeper' && root.S?.user?.user_id ? 'sleeper:' + root.S.user.user_id : null;
     };
+    const platform = league => root.App?.FaabPolicy?.platform?.(league) || league?._platform || root.S?.platform || 'sleeper';
     function scope(league) {
         const owner = account(), id = league?.league_id || league?.id;
-        return owner && id ? 'wr_waiver_plans_v1:' + [owner, league?._platform || root.S?.platform || 'sleeper', id, league?.season || ''].map(encodeURIComponent).join(':') : null;
+        const source = platform(league);
+        if (owner?.startsWith('sleeper:') && source !== 'sleeper') return null;
+        return owner && id ? 'wr_waiver_plans_v1:' + [owner, source, id, league?.season || ''].map(encodeURIComponent).join(':') : null;
     }
     function normalize(plan) {
         if (!plan || plan.pid == null || String(plan.pid) === '') return null;
@@ -43,9 +46,20 @@
         } catch (_) { return false; }
     }
     function get(league, pid) { return list(league).find(plan => plan.pid === String(pid)) || null; }
-    function save(league, input) {
-        const plans = list(league), next = normalize(input);
+    function save(league, input, roster) {
+        const next = normalize(input);
         if (!next) return null;
+        const state = root.S || {};
+        if (!roster && Array.isArray(league?.rosters)) {
+            const team = league._mflFranchiseId ?? state.myRosterId;
+            const user = state.user?.user_id ?? state.myUserId;
+            roster = league.rosters.find(r => team != null ? String(r?.roster_id) === String(team)
+                : user != null && (String(r?.owner_id) === String(user) || r?.co_owners?.some?.(id => String(id) === String(user))));
+            if (!roster) return null;
+        }
+        const read = root.App?.RecommendationEligibility?.ownership?.(league,roster);
+        if (!read?.ok || read.unavailable.has(next.pid) || next.dropPid && read.blocked.has(next.dropPid)) return null;
+        const plans = list(league);
         const index = plans.findIndex(plan => plan.pid === next.pid);
         const previous = index >= 0 ? plans[index] : null;
         const saved = { ...next, id: previous?.id || next.id, createdAt: previous?.createdAt || next.createdAt, updatedAt: Date.now() };

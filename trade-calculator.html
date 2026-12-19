@@ -378,18 +378,18 @@ if (['localhost', '127.0.0.1'].includes(window.location.hostname || '')) {
 }
 WRShared.loadMany([
   'app-config.js',
-  'constants.js',
-  'utils.js',
+  ['constants.js', 'gm25ebae8926'],
+  ['utils.js', 'gm1bf796148d'],
   'storage.js',
-  'sleeper-api.js',
+  ['sleeper-api.js', 'gmb9b8afbfb0'],
   'value-history.js',
   ['supabase-client.js', 'gm0e059d97f2'],
   'tier.js',
   'pick-value-model.js',
   ['dhq-providers.js', 'gma90d00b8be'],
-  'dhq-core.js',
-  'intelligence-context.js',
-  ['dhq-engine.js', 'gm05f395ea16'],
+  ['dhq-core.js', 'gm38139ca219'],
+  ['intelligence-context.js', 'gm406d3c8410'],
+  ['dhq-engine.js', 'gm19d8b2dde1'],
   'nfl-fit.js',
   'trade-engine.js',
   'dhq-ai.js',
@@ -402,18 +402,18 @@ WRShared.loadMany([
 <!-- Scout-free vs Pro gate: wrIsPro() + chrome + lock card; boots loadUserTier().
      Must come after the tier chain above (storage.js → tier.js) and also arms the
      OD.callAI free-type tripwire, which is inert when window.isScoutPro is absent. -->
-<script src="js/shared/faab-policy.js?v=gm7223ee2dac"></script>
-<script src="js/utils/team-comparison.js?v=20261213gmb1"></script>
-<script src="js/league-skin.js?v=gmd909100376"></script>
+<script src="js/shared/faab-policy.js?v=gm38684b4695"></script>
+<script src="js/utils/team-comparison.js?v=gm6241e0c993"></script>
+<script src="js/league-skin.js?v=gm4e9bd20f94"></script>
 <script src="js/utils/nfl-byes.js?v=20261213gmb1"></script>
 <script src="js/shared/weekly-proj.js?v=gm993c298e2a"></script>
 <script src="js/shared/availability-forecast.js?v=20261213gmb1"></script>
 <script src="js/shared/redraft-market.js?v=20261213gmb1"></script>
 <script src="js/shared/cbs-market-store.js?v=20261213gmb1"></script>
 <script src="js/utils/player-value.js?v=gme0c5eeb787"></script>
-<script src="js/shared/startsit-engine.js?v=gm087510597f"></script>
-<script src="js/shared/waiver-roster-read.js?v=gm2dbe3117d0"></script>
-<script src="js/shared/league-live-scores.js?v=gmd247314d7c"></script>
+<script src="js/shared/startsit-engine.js?v=gm6dea72dce3"></script>
+<script src="js/shared/waiver-roster-read.js?v=gm9e6dd55fd6"></script>
+<script src="js/shared/league-live-scores.js?v=gm7bd0010d87"></script>
 <script src="js/shared/chopped.js?v=20261213gma1"></script>
 <script src="js/shared/career-presentation.js?v=20261213gma1"></script>
 <script src="js/shared/standalone-player-dialog.js?v=20261212career1"></script>

@@ -146,6 +146,15 @@
    return ns?.season_type==='regular'?LI_TTL_IN_SEASON:LI_TTL;
  }
  let LI={}; // LeagueIntel data object — populated async after connect
+@@ -291,7 +411,7 @@
+     if(pos==='DE'||pos==='DT'||pos==='NT'||pos==='EDGE')pos='DL';
+     if(pos==='CB'||pos==='S'||pos==='SS'||pos==='FS')pos='DB';
+     if(pos==='OLB'||pos==='ILB'||pos==='MLB')pos='LB';
+-    if(pos==='DST'||pos==='D/ST')pos='DEF';
++    if(pos==='DST'||pos==='D/ST' || pos==='D-ST')pos='DEF';
+     if(starterCounts[pos]!=null)starterCounts[pos]+=amount;
+   };
+
 @@ -477,6 +597,13 @@
    return{rank,label,mult:+mult.toFixed(3),source,reason:`NFL depth chart ${label}`};
  }
@@ -308,7 +317,7 @@
  }
 
  // Get draft ADP for a position in this league
-@@ -663,38 +853,50 @@
+@@ -663,71 +853,62 @@
    return LI.adpByPos?.[pos]||null;
  }
 
@@ -383,7 +392,10 @@
    const sc=league?.scoring_settings||{};
    const rp=league?.roster_positions||[];
    const totalTeams=S.rosters?.length||16;
-@@ -704,30 +906,9 @@
+   const positions=['QB','RB','WR','TE','K','DEF','DL','LB','DB'];
+-  const posMapLocal=p=>{const n=String(p||'').toUpperCase();if(['DE','DT','NT','EDGE','ED','IDL'].includes(n))return'DL';if(['CB','S','SS','FS'].includes(n))return'DB';if(['OLB','ILB','MLB'].includes(n))return'LB';if(['DST','D/ST'].includes(n))return'DEF';return n;};
++  const posMapLocal=p=>{const n=String(p||'').toUpperCase();if(['DE','DT','NT','EDGE','ED','IDL'].includes(n))return'DL';if(['CB','S','SS','FS'].includes(n))return'DB';if(['OLB','ILB','MLB'].includes(n))return'LB';if(n==='PK')return'K';if(['DST','D/ST','D-ST'].includes(n))return'DEF';return n;};
+
    // Starter counts per position, including startable flex slots.
    const starterCounts=_dhqStarterCountsFromRoster(rp);
 

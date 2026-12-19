@@ -32,7 +32,7 @@
     const BASE_POSITIONS = new Set(['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB']);
     const BENCH_SLOTS = new Set(['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'RES', 'RESERVE']);
     const IDP_GROUPS = { DE:'DL', DT:'DL', NT:'DL', IDL:'DL', EDGE:'DL', CB:'DB', S:'DB', SS:'DB', FS:'DB', OLB:'LB', ILB:'LB', MLB:'LB' };
-    const SLOT_ALIASES = { 'D/ST':'DEF', DST:'DEF', PK:'K', SUPERFLEX:'SUPER_FLEX', SFLEX:'SUPER_FLEX', QB_FLEX:'SUPER_FLEX',
+    const SLOT_ALIASES = { 'D/ST':'DEF','D-ST':'DEF', DST:'DEF', PK:'K', SUPERFLEX:'SUPER_FLEX', SFLEX:'SUPER_FLEX', QB_FLEX:'SUPER_FLEX',
         'Q/W/R/T':'SUPER_FLEX', OP:'SUPER_FLEX', WRRBTE_FLEX:'FLEX', 'WR/RB/TE':'FLEX', 'W/R/T':'FLEX', 'WR/TE':'REC_FLEX',
         'W/T':'REC_FLEX', 'WR/RB':'WRRB_FLEX', 'W/R':'WRRB_FLEX', IDP:'IDP_FLEX' };
 

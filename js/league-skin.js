@@ -137,7 +137,8 @@
 
     function normalizeSlot(slot) {
         const raw = String(slot || '').trim().toUpperCase();
-        if (raw === 'D/ST' || raw === 'DST') return 'DEF';
+        if (raw === 'D/ST' || raw === 'D-ST' || raw === 'DST') return 'DEF';
+        if (raw === 'PK') return 'K';
         if (raw === 'SUPERFLEX') return 'SUPER_FLEX';
         return raw;
     }

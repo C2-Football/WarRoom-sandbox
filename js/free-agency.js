@@ -341,9 +341,8 @@
         return pid ? 'Player ' + pid : 'Unknown';
     }
 
-    function waiverPool(permissions, mine) {
-        const own = new Set([...(mine?.players || []),...(mine?.reserve || []),...(mine?.ir || []),...(mine?.taxi || [])].map(String));
-        const has = pid => !permissions?.ok || own.has(String(pid)) || (permissions.owners[String(pid)] || 0) >= permissions.copies;
+    function waiverPool(permissions) {
+        const has = pid => !permissions?.ok || !permissions.unavailable || permissions.unavailable.has(String(pid));
         return { has, available(pid, p) {
             return !has(pid) && !!p?.team && !['FA','FA*'].includes(p.team)
                 && !['Inactive','Retired'].includes(p.status) && p.active !== false
@@ -461,7 +460,7 @@
             return { ...x, name: playerName(x.p, x.pid), pos, ppg, faab, fit, fitScore: fit.score, peakYrs: win.peakYrs, valueYrs: win.valueYrs, windowLabel: win.label, windowShort: win.short, windowColor: win.color, formatReasons, playerContext, intelligence, why };
         }
 
-        const rostered = waiverPool(eligibility,myRoster);
+        const rostered = waiverPool(eligibility);
         const availablePlayers = Object.entries(playersData || {})
             .filter(([pid,p]) => rostered.available(pid,p) && !isDraftProspect(pid,p))
             .map(([pid,p])=>({pid,p,dhq:faValue(pid),pos:normPos(p.position) || p.position}))
@@ -728,7 +727,7 @@
         return <div className="fa-hq-command">
             {titled && <div className="fa-hq-command-head"><b>League bid history</b></div>}
             {targets.length>1 && <div className="fa-hq-command-picks">{targets.map((t,i)=><button key={t.pid} className={i===pick?'is-active':''} onClick={()=>setPick(i)}>{t.name}</button>)}</div>}
-            {!history ? <p role="status">Loading bids…</p> : history.error ? <p role="alert">Bid history unavailable.</p>
+            {!history ? <p role="status">Loading bids…</p> : history.error || history.unavailable ? <p role="alert">Bid history unavailable.</p>
                 : evidence.low == null ? <p>{target.pos} · {evidence.sampleSize} completed bids · 5 needed</p>
                 : <p>{target.pos} · {evidence.sampleSize} winning bids · Middle 50% <b>${evidence.low}–${evidence.high}</b> · Median ${evidence.median}</p>}
             {evidence.low != null && evidence.remaining != null && evidence.low>evidence.remaining && <p style={{color:'var(--warn)'}}>Historical range exceeds remaining budget.</p>}
@@ -787,7 +786,9 @@
             return () => { window.removeEventListener('wr:waiver-plans-changed', refresh); window.removeEventListener('storage', refresh); };
         }, [claimScope, claimAccount]);
         const [historyState, setBidHistory] = useState(null);
-        const historyScope = [acquisitionLeagueId, currentLeague?.season, claimAccount].join(':');
+        const faabPolicy = window.App.FaabPolicy;
+        const hasHistory = faabPolicy.supportsHistory(currentLeague) && faabPolicy.read(currentLeague,myRoster).isFAAB;
+        const historyScope = [claimAccount, faabPolicy.platform(currentLeague), acquisitionLeagueId, currentLeague?.season, hasHistory].join(':');
         const bidHistory = historyState?.scope === historyScope ? historyState : null;
         useEffect(() => {
             let alive = true;
@@ -795,9 +796,11 @@
             const publish = (txns,error=false) => {
                 if (alive) setBidHistory({ scope:historyScope, leagueId:acquisitionLeagueId, txns, error });
             };
-            if (!window.WrTxns?.fetchLeagueTxns || !acquisitionLeagueId) publish([],true);
+            if (!hasHistory) setBidHistory({scope:historyScope,leagueId:acquisitionLeagueId,txns:[],unavailable:true});
+            else if (!window.WrTxns?.fetchLeagueTxns || !acquisitionLeagueId) publish([],true);
             else {
-                Promise.resolve().then(() => window.WrTxns.fetchLeagueTxns(acquisitionLeagueId,{requireComplete:true,season:currentLeague.season}))
+                Promise.resolve().then(() => alive && window.WrTxns.fetchLeagueTxns(acquisitionLeagueId,
+                    {requireComplete:true,season:currentLeague.season,league:currentLeague,faab:true}))
                     .then(txns => publish(txns || [])).catch(() => publish([],true));
             }
             return () => { alive = false; };
@@ -1056,9 +1059,10 @@
             } catch (e) { return null; }
         }, [isPro, crazeOpen, crazeTick, playersData, statsData, myRoster, currentLeague, timeRecomputeTs]);
 
+        const ownershipRevision = window.App?.RecommendationEligibility?.ownershipRevision?.(currentLeague,myRoster);
         const ownership = useMemo(() => window.App?.RecommendationEligibility?.check(currentLeague,myRoster,'ownership'),
-            [currentLeague, myRoster, timeRecomputeTs]);
-        const rostered = useMemo(() => waiverPool(ownership,myRoster), [ownership,myRoster]);
+            [currentLeague, myRoster, timeRecomputeTs, ownershipRevision]);
+        const rostered = useMemo(() => waiverPool(ownership), [ownership]);
 
         // Positions this league actually rosters (gates D/ST, K, IDP out of the wire
         // for formats that don't use them — e.g. no D/ST recs in an IDP-only league).
@@ -1105,7 +1109,7 @@
         const waiverBoard = useMemo(() => buildFreeAgencyActionBoard({
             currentLeague, myRoster, playersData, statsData, prevStatsData, leagueSkin: resolvedLeagueSkin, rosterState, briefDraftInfo,
             week:marketWeek, projectionsData:window.S?.projectionsData,
-        }), [currentLeague,myRoster,playersData,statsData,prevStatsData,resolvedLeagueSkin,timeRecomputeTs,marketDataVersion,gmFilterTick,
+        }), [currentLeague,myRoster,playersData,statsData,prevStatsData,resolvedLeagueSkin,timeRecomputeTs,marketDataVersion,gmFilterTick,ownershipRevision,
             marketWeek,briefDraftInfo,rosterState.isUsable,isPro,window.S?.projectionsData]);
         // Rankings, player cards and claim handoffs share one legal transaction.
         const streamCandidates = useMemo(() => {
@@ -1576,10 +1580,17 @@
                         || !chosen && acquisitionContext.dropPid && dropId!==acquisitionContext.dropPid) {
                         setMissionNotice('Availability changed. Review the claim.'); return;
                     }
-                    const saved = window.WR?.WaiverPlans?.save(currentLeague, { pid: target.pid, dropPid: dropId || null, bid, position: target.pos || normPos(target.p.position), reason: acquisitionContext.reason, source: acquisitionContext.source });
+                    const saved = window.WR?.WaiverPlans?.save(currentLeague, { pid: target.pid, dropPid: dropId || null, bid, position: target.pos || normPos(target.p.position), reason: acquisitionContext.reason, source: acquisitionContext.source }, latest?.myRoster || myRoster);
                     if (saved) {
                         if (_faPhone) { window.WR.acquisitionContext = null; setAcquisitionContext(null); setPlannedBid(''); }
-                        else setAcquisitionContext({ ...acquisitionContext, ...saved });
+                        else {
+                            // Saving commits an independent claim. Never compare a later edit
+                            // against the scenario bid that opened this one-way review.
+                            const next={...saved,leagueId:currentLeague.league_id || currentLeague.id,dropSource:'saved'};
+                            window.WR.acquisitionContext=next;
+                            setAcquisitionContext(next);
+                            setPlannedBid(saved.bid == null ? '' : String(saved.bid));
+                        }
                         setClaimPlanRevision(n => n + 1);
                     }
                     setMissionNotice(saved ? 'Plan saved.' : 'Could not save the plan on this device. Your edits remain open.');
@@ -1730,7 +1741,7 @@
             const knownBudget = rawBudget != null;
             const usesBids = hasFAAB || rawBudget > 0;
             const history = bidHistory?.leagueId === acquisitionLeagueId ? bidHistory : null;
-            const historyStatus = history ? history.error ? 'error' : 'ready' : window.WrTxns?.fetchLeagueTxns ? 'loading' : 'unavailable';
+            const historyStatus = history?.unavailable ? 'unavailable' : history ? history.error ? 'error' : 'ready' : window.WrTxns?.fetchLeagueTxns ? 'loading' : 'unavailable';
             const positions = [...new Set(rosterGapRows.map(row => row.pos))];
             const positionBids = positions.map(pos => ({ pos, ...waiverBidEvidence(history?.txns || [], currentLeague, myRoster, playersData, pos) }));
             const recorded = positionBids.filter(row => row.sampleSize > 0);
@@ -1816,7 +1827,7 @@
 
         if (faSection === 'planner') {
             const Planner = window.WR.FaabPlannerView;
-            const historyStatus = !isPro ? 'off' : bidHistory ? bidHistory.error ? 'error' : 'ready'
+            const historyStatus = !isPro ? 'off' : bidHistory?.unavailable ? 'unavailable' : bidHistory ? bidHistory.error ? 'error' : 'ready'
                 : window.WrTxns?.fetchLeagueTxns ? 'loading' : 'unavailable';
             const review = (target,row) => {
                 const latest = claimData.current;

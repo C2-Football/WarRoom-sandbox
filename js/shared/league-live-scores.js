@@ -98,7 +98,7 @@
             delete individual[key];
         }
         return (raw, position, pid) => {
-            const team = ['DEF', 'DST', 'D/ST', 'TEAM'].includes(String(position).toUpperCase()) || (!position && /^(?:TEAM_)?[A-Z]{2,3}$/.test(String(pid)));
+            const team = ['DEF', 'DST', 'D/ST', 'D-ST', 'TEAM'].includes(String(position).toUpperCase()) || (!position && /^(?:TEAM_)?[A-Z]{2,3}$/.test(String(pid)));
             return calculate(raw, team ? rules : individual, team ? 'DEF' : position);
         };
     }

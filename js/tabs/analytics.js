@@ -731,7 +731,7 @@ function AnalyticsPanel({
             const normSlot = (s) => {
                 const u = String(s || '').toUpperCase();
                 if (u === 'SUPERFLEX') return 'SUPER_FLEX';
-                if (u === 'DST' || u === 'D/ST') return 'DEF';
+                if (u === 'DST' || u === 'D/ST' || u === 'D-ST') return 'DEF';
                 return u;
             };
             const startSlots = {};

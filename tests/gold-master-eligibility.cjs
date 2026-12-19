@@ -162,7 +162,7 @@ test('trade review uses player age and the actual position curve, keeping missin
     assert.equal(call(34, -20).reason, 'Age unavailable');
 });
 test('a dedicated kicker or team defense slot needs one playable owner asset without a generic depth premium', () => {
-    for (const [role, aliases] of [['K',['K','PK']],['DEF',['DEF','D/ST','DST']]]) for (const key of aliases) {
+    for (const [role, aliases] of [['K',['K','PK']],['DEF',['DEF','D/ST','D-ST','DST']]]) for (const key of aliases) {
         const players={ a:{position:key,team:'SEA',active:true}, b:{position:key,team:'BAL'} };
         const read=(ids,n=1,other={})=>{
             const league={season:2026,roster_positions:Array(n).fill(key).concat('BN'),settings:{}};

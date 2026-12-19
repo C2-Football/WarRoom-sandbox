@@ -1,0 +1,12 @@
+--- a/dhq-core.js
++++ b/dhq-core.js
+@@ -121,7 +121,8 @@
+     if(['DE','DT','NT','IDL','EDGE'].includes(p))return'DL';
+     if(['CB','S','SS','FS'].includes(p))return'DB';
+     if(['OLB','ILB','MLB'].includes(p))return'LB';
+-    if(['DEF','DST','D/ST'].includes(p))return'DEF';
++    if(['DEF','DST','D/ST','D-ST'].includes(p))return'DEF';
++    if(p==='PK')return'K';
+     if(p==='SUPER_FLEX')return'SF';
+     if(p==='IDP_FLEX')return'IDP';
+     if(['REC_FLEX','WR_RB_FLEX','WR_TE'].includes(p))return'FLEX';

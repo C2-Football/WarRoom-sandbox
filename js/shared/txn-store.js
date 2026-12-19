@@ -27,9 +27,28 @@
         return { season, week, offseason };
     }
 
+    // fetchTransactions is the native Sleeper feed. A connector's hydrated
+    // transaction rows do not make its league ID valid for this endpoint.
+    function hasFeed(lid, opts = {}) {
+        if (!lid || /^(mfl|espn|yahoo)_/i.test(String(lid))) return false;
+        const state = window.S || {}, app = window.App || {};
+        const match = league => String(league?.league_id ?? league?.id ?? '') === String(lid);
+        if (opts.league && !match(opts.league)) return false;
+        const current = !state.currentLeagueId || String(state.currentLeagueId) === String(lid);
+        const league = opts.league || (match(state.league) ? state.league : state.leagues?.find?.(match)) || {league_id:lid};
+        const provider = app.Platforms?.getForLeague?.(league);
+        const platform = app.FaabPolicy?.platform?.(league) || league._platform || league.platform
+            || (league._mfl ? 'mfl' : league._espn ? 'espn' : league._yahoo ? 'yahoo' : current && state.platform)
+            || provider?.id || 'sleeper';
+        if ([platform, opts.platform, provider?.id].some(id => id && String(id).toLowerCase() !== 'sleeper')) return false;
+        const denied = v => ['false','0'].includes(String(v).trim().toLowerCase());
+        if (denied(provider?.capabilities?.hasTransactions)) return false;
+        return !opts.faab || !(denied(provider?.capabilities?.hasFaab) || app.FaabPolicy?.supportsHistory?.(league) === false);
+    }
+
     // Sync read of the cached transaction array for a league (current season by default).
     function getCached(lid, season) {
-        const st = store(); if (!st || !lid) return [];
+        const st = store(); if (!st || !hasFeed(lid)) return [];
         season = season || ctx().season;
         const c = st.get(KEY(lid, season), null);
         return (c && Array.isArray(c.txns)) ? c.txns : [];
@@ -42,16 +61,17 @@
         opts = opts || {};
         const st = store();
         const c = ctx();
-        const season = opts.season || c.season;
+        const season = opts.season || opts.league?.season || c.season;
         const key = KEY(lid, season);
         const maxWeek = c.offseason || String(season)!==c.season ? 18 : Math.min(18, Math.max(0, c.week || 18));
-        const cached = st?.get(key, null);
-        const hasCache = !!cached && Array.isArray(cached.txns);
         const result = (status, row, error = null, failedWeeks = []) => ({
             status, txns: Array.isArray(row?.txns) ? row.txns : [],
             failedWaivers: Array.isArray(row?.failedWaivers) ? row.failedWaivers : [],
             fetchedAt: row?.ts || null, error, failedWeeks, hasCache: !!row,
         });
+        if (!hasFeed(lid,opts)) return result('unavailable',null,'The league provider does not supply this activity feed.');
+        const cached = st?.get(key, null);
+        const hasCache = !!cached && Array.isArray(cached.txns);
         if (!opts.force && !failedRefreshes.has(key) && hasCache && cached.complete === true && cached.maxWeek >= maxWeek
             && cached.ts > 0 && Date.now() >= cached.ts && (Date.now() - cached.ts) < TTL_MS) {
             return result('fresh', cached);
@@ -104,7 +124,7 @@
     // fetch repopulates the cache (old cache entries predate the field; the
     // 6h TTL heals them without a version bump).
     function getFailedWaivers(lid, season) {
-        const st = store(); if (!st || !lid) return [];
+        const st = store(); if (!st || !hasFeed(lid,{faab:true})) return [];
         season = season || ctx().season;
         const c = st.get(KEY(lid, season), null);
         return (c && Array.isArray(c.failedWaivers)) ? c.failedWaivers : [];
@@ -115,10 +135,11 @@
     async function hydrateLeagues(leagues, opts) {
         const out = {};
         for (const l of (leagues || [])) {
-            const lid = l && (l.id || l.league_id);
-            if (!lid) continue;
+            const lid = l && (l.league_id || l.id);
+            const options = {...opts, league:l};
+            if (!hasFeed(lid,options)) continue;
             await new Promise(r => setTimeout(r, 0));
-            try { out[lid] = await fetchLeagueTxns(lid, opts); } catch (e) { out[lid] = getCached(lid); }
+            try { out[lid] = await fetchLeagueTxns(lid, options); } catch (e) { out[lid] = getCached(lid, options.season || l.season); }
         }
         return out;
     }

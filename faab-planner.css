@@ -83,7 +83,9 @@
 .fb-evidence th:first-child { text-align:left; }
 .faab-board :is(.fb-evidence p,.fb-empty) { padding:10px 0; }
 @container faab (min-width:720px) {
-    .fb-layout { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:clamp(18px,3cqi,40px); }
+    .fb-layout[data-empty=false][data-locked=false] { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:clamp(18px,3cqi,40px); }
+    .fb-layout[data-empty=true] { row-gap:0; }
+    .fb-layout[data-empty=true] .fb-picker ul { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:clamp(20px,3cqi,40px); }
 }
 @container faab (max-width:355px) {
     .fb-budget span,.fb-sync,.fb-info>span,.fb-quote,.fb-actions span,.fb-market span,.fb-market b,.fb-evidence table { font-size:.8125rem; }

@@ -18,7 +18,7 @@
 +    };
 +    const pos = s => {
 +      const key = String(s || '').trim().toUpperCase();
-+      return ({ PK:'K', 'D/ST':'DEF', DST:'DEF', CB:'DB', S:'DB', SS:'DB', FS:'DB',
++      return ({ PK:'K', 'D/ST':'DEF','D-ST':'DEF', DST:'DEF', CB:'DB', S:'DB', SS:'DB', FS:'DB',
 +        DE:'DL', DT:'DL', NT:'DL', EDGE:'DL', OLB:'LB', ILB:'LB' })[key] || key;
 +    };
 +    const names = new Map(), providerIds = new Map();

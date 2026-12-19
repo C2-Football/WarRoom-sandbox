@@ -11,7 +11,7 @@
     const basisOf = args => ['average', 'idp-average'].includes(args.basis) ? args.basis : 'projected';
     const windowOf = args => App.RosterLensBasis?.normalizeWindow?.(args.averageWindow) || 'season';
     const upper = value => String(value || '').trim().toUpperCase();
-    const norm = value => ({ DE: 'DL', DT: 'DL', NT: 'DL', IDL: 'DL', EDGE: 'DL', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB', OLB: 'LB', ILB: 'LB', MLB: 'LB', DST: 'DEF', 'D/ST': 'DEF', PK: 'K' })[upper(value)] || upper(value);
+    const norm = value => ({ DE: 'DL', DT: 'DL', NT: 'DL', IDL: 'DL', EDGE: 'DL', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB', OLB: 'LB', ILB: 'LB', MLB: 'LB', DST: 'DEF', 'D/ST': 'DEF', 'D-ST': 'DEF', PK: 'K' })[upper(value)] || upper(value);
     const team = value => ({ WSH: 'WAS', JAC: 'JAX', LA: 'LAR' })[upper(value)] || upper(value);
     const OUT = new Set(['O', 'OUT', 'IR', 'PUP', 'SUS', 'SUSPENDED', 'NA', 'DNP', 'COV', 'FA', 'BYE', 'INACTIVE', 'RETIRED']);
     const QUESTIONABLE = new Set(['Q', 'QUESTIONABLE']);

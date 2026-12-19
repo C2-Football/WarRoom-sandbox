@@ -6,29 +6,49 @@
     const amount = x => (typeof x === 'number' || typeof x === 'string' && /^\d+$/.test(x.trim())) &&
         Number.isSafeInteger(Number(x) * rate) && Number.isInteger(Number(x)) && Number(x) >= 0 ? Number(x) : null;
     const toDhq = units => amount(units) == null ? null : Math.round(Number(units) * rate);
+    // Some connected providers expose transactions but no structured bid
+    // amounts. A league key or capability flag must never opt them into a
+    // Sleeper request, even before all provider scripts have registered.
+    const provider = league => root.App?.Platforms?.getForLeague?.(league);
+    function platform(league) {
+        const id = String(league?.league_id ?? league?.id ?? '');
+        const marker = league?._platform || league?.platform || (league?._mfl ? 'mfl' : league?._espn ? 'espn'
+            : league?._yahoo ? 'yahoo' : /^(mfl|espn|yahoo)_/i.exec(id)?.[1]);
+        // Only the active league may inherit a platform from the session.
+        // Cross-league readers pass other leagues while this tab stays open.
+        const currentId = root.S?.currentLeagueId ?? root.S?.league?.league_id ?? root.S?.league?.id;
+        const active = id && currentId != null && String(currentId) === id;
+        const registered = provider(league)?.id;
+        return String(marker || (registered !== 'sleeper' && registered) || (active && root.S?.platform) || 'sleeper').trim().toLowerCase();
+    }
+    const denied = value => ['false','0'].includes(String(value).trim().toLowerCase());
+    const supportsFaab = league => platform(league) === 'sleeper' && !denied(provider(league)?.capabilities?.hasFaab);
+    const supportsHistory = league => supportsFaab(league) && !denied(provider(league)?.capabilities?.hasTransactions);
     function read(league, roster, options = {}) {
         const st = league?.settings || {};
         const leagueId = league?.league_id ?? league?.id;
         const same = (a,b) => a == null || b == null || String(a) === String(b);
-        const match = r => same(r?.league_id,leagueId) && same(r?.season,league?.season) && same(r?.owner_id,roster?.owner_id);
+        const match = r => same(r?.owner_id,roster?.owner_id) && (root.App?.RecommendationEligibility?.matchesRosterScope?.(league,r)
+            ?? (same(r?.league_id,leagueId) && same(r?.season,league?.season)));
         const scoped = roster?.roster_id != null && Array.isArray(league?.rosters) && league.rosters.length
-            ? league.rosters.filter(r => String(r.roster_id) === String(roster.roster_id))
+            ? league.rosters.filter(r => String(r?.roster_id) === String(roster.roster_id))
             : [roster];
         const owned = r => r?.owner_id != null && String(r.owner_id).trim() !== '';
         const source = owned(roster) && scoped.length === 1 && owned(scoped[0]) && match(roster) && match(scoped[0]) ? scoped[0] : null;
-        const budget = amount(st.waiver_budget ?? source?.settings?.waiver_budget);
-        const isFAAB = Number(st.waiver_type) === 2 || budget > 0;
-        const used = amount(source?.settings?.waiver_budget_used);
+        const structured = supportsFaab(league);
+        const budget = structured ? amount(st.waiver_budget ?? source?.settings?.waiver_budget) : null;
+        const isFAAB = structured && (Number(st.waiver_type) === 2 || budget > 0);
+        const used = structured ? amount(source?.settings?.waiver_budget_used) : null;
         const spent = budget != null && used > budget ? null : used;
         const remaining = budget != null && spent != null && isFAAB ? budget-spent : null;
-        const configured = amount(st.waiver_budget_min);
+        const configured = structured ? amount(st.waiver_budget_min) : null;
         const gm = amount(options.minBidOverride ?? (leagueId != null ? root.WR?.GmMode?.effects?.(leagueId)?.faabMinBid : null));
         // An unspecified floor keeps the previous conservative $1 planning rule.
         // Never publish that assumption as a league setting.
-        const strategy = gm > (configured ?? 0) && (configured != null || st.waiver_budget_min == null);
+        const strategy = structured && gm > (configured ?? 0) && (configured != null || st.waiver_budget_min == null);
         const minBid = strategy ? gm : configured;
-        const floor = minBid ?? (st.waiver_budget_min == null ? 1 : null);
-        const caps = root.App?.Platforms?.getForLeague?.(league)?.capabilities;
+        const floor = minBid ?? (structured && st.waiver_budget_min == null ? 1 : null);
+        const caps = provider(league)?.capabilities;
         const permitted = root.App?.LeagueSkin?.transactionAccess?.(league,caps)?.waivers ??
             (![st.waivers_enabled,st.waiversEnabled,caps?.hasWaivers,caps?.supportsWaivers].some(v=>[false,0,'0','false'].includes(v))
                 && Number(st.disable_waivers)!==1 && Number(st.disable_adds)!==1);
@@ -36,7 +56,7 @@
             !!root.App?.Chopped?.spectator?.(league,source);
         const bidEligible = !disabled && budget > 0 && remaining != null && floor != null && remaining >= floor;
         return { leagueId, season:league?.season, rosterId:source?.roster_id, isFAAB, budget, spent, remaining, minBid, floor,
-            disabled, minimumSource:strategy ? 'strategy' : configured != null ? 'league' : floor == null ? 'invalid' : 'assumed',
+            disabled, minimumSource:!structured ? 'unavailable' : strategy ? 'strategy' : configured != null ? 'league' : floor == null ? 'invalid' : 'assumed',
             bidEligible, rate };
     }
     // An empty field means "no planned maximum". A stated zero is a bid
@@ -67,7 +87,7 @@
             (txn.season == null || league?.season == null || String(txn.season) === String(league.season));
     }
     function completed(txns, league, budget) {
-        if (!(budget > 0)) return [];
+        if (!(budget > 0) || !supportsHistory(league)) return [];
         const seen = new Set(), rows = [];
         for (const t of txns || []) {
             if (t?.type !== 'waiver' || !isComplete(t,league)) continue;
@@ -124,7 +144,7 @@
             return ranges.get(key);
         };
     }
-    const api = Object.freeze({ amount, read, rate, toDhq, plannedBid, transfer, isComplete, completed, summarize,
+    const api = Object.freeze({ platform, supportsFaab, supportsHistory, amount, read, rate, toDhq, plannedBid, transfer, isComplete, completed, summarize,
         position, groups, history });
     (root.App = root.App || {}).FaabPolicy = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

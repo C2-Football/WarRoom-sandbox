@@ -323,7 +323,7 @@ const { useState, useEffect, useMemo, useRef, useCallback } = React;
         DB: ['DB','CB','S','SS','FS'],
         DL: ['DL','DE','DT','NT','IDL','EDGE'],
         LB: ['LB','OLB','ILB','MLB'],
-        DEF: ['DEF','DST','D/ST'],
+        DEF: ['DEF','DST','D/ST','D-ST'],
         K: ['K','PK'],   // MFL codes kickers as PK
     };
 

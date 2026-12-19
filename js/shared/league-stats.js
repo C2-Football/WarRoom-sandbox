@@ -114,7 +114,7 @@
     }
     function normalizePosition(pos) {
         const key = String(pos || '').toUpperCase();
-        return ({ DT: 'DL', DE: 'DL', NT: 'DL', EDGE: 'DL', ILB: 'LB', OLB: 'LB', MLB: 'LB', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB', DST: 'DEF', 'D/ST': 'DEF' })[key] || key;
+        return ({ DT: 'DL', DE: 'DL', NT: 'DL', EDGE: 'DL', ILB: 'LB', OLB: 'LB', MLB: 'LB', CB: 'DB', S: 'DB', SS: 'DB', FS: 'DB', DST: 'DEF', 'D/ST': 'DEF', 'D-ST': 'DEF' })[key] || key;
     }
     function cleanRaw(raw) {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;

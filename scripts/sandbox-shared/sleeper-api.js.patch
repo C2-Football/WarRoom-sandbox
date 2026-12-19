@@ -22,7 +22,7 @@
 +function calcFantasyPtsDetailed(stats, sc, position, period = 'week') {
 +  stats = stats || {}; sc = sc || {};
 +  const pos = String(position || stats.position || '').trim().toUpperCase();
-+  const defense = ['DEF', 'DST', 'D/ST'].includes(pos);
++  const defense = ['DEF', 'DST', 'D/ST', 'D-ST'].includes(pos);
 +  const idp = ['DL','DE','DT','NT','EDGE','ED','IDL','LB','ILB','OLB','MLB','DB','CB','S','SS','FS','IDP'].includes(pos);
 +  const aggregate = period === 'season' || (period !== 'projection' && Number(stats.gp ?? stats.games_played) > 1);
 +  const missing = [], aliases = fantasyAliases;

@@ -1825,7 +1825,7 @@ function LeagueMapTab({
 	                : ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'];
 	            const validPositions = new Set((leaguePositions || [])
 	                .map(pos => normPos(pos) || pos)
-	                .map(pos => pos === 'DST' || pos === 'D/ST' ? 'DEF' : pos)
+	                .map(pos => pos === 'DST' || pos === 'D/ST' || pos === 'D-ST' ? 'DEF' : pos)
 	                .filter(pos => ['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB'].includes(pos)));
 	            Object.entries(playersData || {}).forEach(([pid, p]) => {
 	                if (!p || rosteredPlayerIds.has(String(pid))) return;

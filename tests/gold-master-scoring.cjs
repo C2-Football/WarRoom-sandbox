@@ -45,6 +45,7 @@ for (const [pos, raw, points, ppg] of [
     ['LB', { gp: 4, sack: 4, idp_sack: 4 }, 12, 3],
     ['EDGE', { games_played: 3, sack: 0.5 }, 1.5, 0.5],
     ['D/ST', { gp: 4, sack: 4, idp_sack: 4 }, 4, 1],
+    ['D-ST', { gp: 4, sack: 4, idp_sack: 4 }, 4, 1],
     ['RB', { gp: 4, fum_lost: 4 }, -4, -1],
     ['WR', { gp: 4, rec: 0 }, 0, 0],
     ['WR', { gp: 0, rec: 0 }, null, null],
