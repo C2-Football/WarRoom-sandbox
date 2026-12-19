@@ -353,9 +353,33 @@ test('A pending deal supersedes an automatic reply link while the quoted decisio
     assert.match(reply(pending,'Why?',opts),/You passed in Week 4/);
     assert.match(reply(pending,'Why did you pass?',opts),/don’t see an offer from you/);
     assert.match(reply(pending,'The Week 4 trade?',opts),/You passed in Week 4/);
-    assert.match(reply(rejected,'What about my pending offer?',opts),/don’t see an open offer/);
+    assert.match(reply(rejected,'What about my pending offer?',opts),/don’t see an open offer from you/);
+    assert.match(reply(old,'What about my pending offer?'),/don’t see an open offer from you/);
+    assert.match(reply(pending,'Your pending offer?',opts),/don’t have an open offer out to you/);
+    const lastGame={...pending,finalizedWeeks:[matchup(3)]};
+    assert.match(reply(lastGame,'Latest proposal?',{replyToId:'game:3:t1'}),/Quinn Green/);
     assert.equal(JSON.stringify(pending),before);
     const both=offer(pending);
     assert.match(reply(both,'My pending offer?',opts),/Quinn Green/);
     assert.match(reply(both,'Your pending offer?',opts),/Avery Hill/);
+});
+
+test('Long legal packages acknowledge the sender, package size and any deferral within the reply limit',()=>{
+    for (const fromUs of [false,true]) {
+        const seed=fixture('broker');
+        for (const t of seed.teams.slice(0,2)) for (const row of t.roster) row.name+=' Alexander Fitzgerald-Winterbourne';
+        const [sender,receiver]=fromUs ? seed.teams : [seed.teams[1],seed.teams[0]];
+        const terms={fromTeamId:sender.teamId,toTeamId:receiver.teamId,
+            giveEntryIds:sender.roster.map(e=>e.entryId),receiveEntryIds:receiver.roster.map(e=>e.entryId)};
+        assert.equal(E.tradeProblem(seed,terms),null);
+        const pending=E.proposeTrade(seed,terms,stamp);
+        const opening=fromUs?'Your':'My';
+        const line=reply(pending,'What about the pending offer?');
+        assertClean(line);assert(line.startsWith(opening+' 3-for-3 offer is still pending.'));
+        if(!fromUs) {
+            const delayed=E.deferTrade(pending,pending.trades[0].tradeId);
+            const answer=reply(delayed,'Our deal?');
+            assertClean(answer);assert.equal(answer,opening+' 3-for-3 offer is on hold until Week 5.');
+        }
+    }
 });

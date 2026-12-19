@@ -632,18 +632,21 @@
         const fields = { give: give.join(' + '), get: get.join(' + '), verb: give.length === 1 ? 'is' : 'are' };
         const delays = rows(trade.delayedWeeks).filter(w => isWeek(w) && w >= trade.week && w <= horizon);
         const due = delays.length ? Math.max(...delays) + 1 : trade.deferredUntilWeek;
+        const terms=`${mine ? 'My' : 'Your'} ${give.length}-for-${get.length} offer`;
         if (isWeek(due) && due === horizon + 1) {
-            return [`We put ${fields.give} for ${fields.get} on hold until Week ${due}.`];
+            const full=`We put ${fields.give} for ${fields.get} on hold until Week ${due}.`;
+            return [full.length<=190 ? full : `${terms} is on hold until Week ${due}.`];
         }
         const change = swapQuestion(state,ai,human,{give:giveIds,get:getIds},fields,voice,text,horizon);
-        if (change) return [change];
+        if (change) return [change.length<=190 ? change : 'That substitution would need a new offer. This one still stands.'];
         const ask = (mine ? voice.offer : voice.ask).replace(/\{(give|get|verb)\}/g, (_,field) => fields[field]);
-        return [
+        const lines = [
             ask,
             mine ? `My offer is ${fields.give} for ${fields.get}. What would you change?`
                 : `You offered ${fields.get} for ${fields.give}. I haven’t signed off.`,
             `Which part of ${fields.give} for ${fields.get} would you revisit first?`,
         ];
+        return lines.some(line=>line.length<=190) ? lines : [`${terms} is still pending. Which piece would you change?`];
     }
 
     // Identify the subject of a direct question only. Words in a freeform
@@ -699,8 +702,7 @@
         if (week) candidates=candidates.filter(t=>t.week===week || t.respondedWeek===week);
         if (decision || pending) candidates=candidates.filter(t=>t.status===(decision || 'pending'));
         const from=mine!==yours ? (mine ? human : ai).teamId : null;
-        const directed=from ? candidates.filter(t=>t.fromTeamId===from) : [];
-        if (directed.length) candidates=directed;
+        if (from) candidates=candidates.filter(t=>t.fromTeamId===from);
         if (decision && /\bwhy did you\b/i.test(text)) candidates=candidates.filter(t=>t.toTeamId===ai.teamId);
         const liveQuestion=latest || pending || from || !decision && !week && (/\b(terms|price|counteroffer|what do you want)\b/i.test(text)
             || alternative.test(text) && !/\b(that|old|last|previous|earlier)\b/i.test(text));
@@ -740,7 +742,8 @@
         if (game && topic === 'game') facts.push(...gameLines(voice, game, games, tone, text));
         if (topic === 'trade' && trade) facts.push(...tradeLines(state, ai, human, trade, options, voice));
         else if (topic === 'trade' && /\b(pending|outstanding|unanswered|still on the table)\b/i.test(text))
-            facts.push('I don’t see an open offer between us.');
+            facts.push(/\bmy\b/i.test(text) ? 'I don’t see an open offer from you.'
+                : /\byour\b/i.test(text) ? 'I don’t have an open offer out to you.' : 'I don’t see an open offer between us.');
         else if (topic === 'trade' && /\bwhy did you (?:pass|reject|decline)\b/i.test(text))
             facts.push('I don’t see an offer from you that I turned down.');
         if (topic === 'waiver' && claim) {
