@@ -4988,8 +4988,8 @@
                             onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPhLogRowId(row.id); } }}
                             style={{ display: 'flex', alignItems: 'center', gap: '9px', minHeight: '56px', padding: '9px 10px', background: 'var(--black, #121217)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 'var(--card-radius, 10px)', cursor: 'pointer' }}>
                             <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--white)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pipelineRowSummary(row)}</div>
-                                <div style={{ fontFamily: MONO, fontSize: MICRO, color: 'var(--text-muted, #8B8B96)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: '1px' }}>{[whenLabel(row), row.partnerName || null, row.source === 'alex-chat' ? 'Alex' : null].filter(Boolean).join(' · ')}</div>
+                                <div style={{ fontSize:'0.9rem', fontWeight:600, color:'var(--white)', lineHeight:1.4, overflowWrap:'anywhere' }}>{pipelineRowSummary(row)}</div>
+                                <div style={{ fontFamily: MONO, fontSize: MICRO, color:'var(--silver)', overflowWrap:'anywhere', marginTop:4 }}>{[whenLabel(row), row.partnerName || null, row.source === 'alex-chat' ? 'Alex' : null].filter(Boolean).join(' · ')}</div>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                                 {s.grade ? chip(s.grade, tcGradeColor(s.grade)) : null}
@@ -5008,13 +5008,13 @@
                 const laneGroups = lanes
                     .map(lane => ({ lane, rows: pipelineRows.filter(lane.match) }))
                     .filter(g => g.rows.length)
-                    .map(g => ({ label: g.lane.label, sub: String(g.rows.length), rows: g.rows.map(phLogRowEl) }));
+                    .map(g => ({ label:g.lane.key === 'saved' && g.rows.length === pipelineRows.length ? null : g.lane.label,
+                        sub:g.rows.length === pipelineRows.length ? null : String(g.rows.length), rows:g.rows.map(phLogRowEl) }));
                 logBody = (
                     <React.Fragment>
                         {_pro ? (
                             <React.Fragment>
                                 {(pipelineRows.length > 1 || wins+losses+pending>0) && <div className="mc-trade-saved-stats">
-                                    {kpiTile('Deals', pipelineRows.length, 'Tracked deals')}
                                     {kpiTile('Record', (wins + losses) ? `${wins}W-${losses}L` : '—', 'Record of logged trade outcomes', wins > losses ? 'var(--good)' : losses > wins ? 'var(--bad)' : undefined)}
                                     {kpiTile('Avg grade', avgGrade, 'Average value grade', avgGrade === '—' ? undefined : tcGradeColor(avgGrade))}
                                     {kpiTile('Pending', pending, 'Proposed deals', pending ? 'var(--warn)' : undefined)}
@@ -5080,7 +5080,7 @@
                                 {pipelineRowLoadable(phLogRow) && (
                                     <button type="button" style={{ ...actBtn(true), flex: 1 }} onClick={() => { loadDealIntoBuilder({ ...phLogRow.snapshot, id: phLogRow.id, partnerOwnerId: phLogRow.partnerOwnerId }); setPhLogRowId(null); setPhBuilderOpen(true); }}>Load in Builder</button>
                                 )}
-                                <button type="button" style={{ ...actBtn(false), flex: 1, color: 'rgba(231,76,60,0.85)' }} onClick={() => { removeSavedDeal(phLogRow.id); setPhLogRowId(null); }}>Remove</button>
+                                <button type="button" style={{ ...actBtn(false), flex:1, marginRight:10, color:'var(--loss-red)' }} onClick={() => { removeSavedDeal(phLogRow.id); setPhLogRowId(null); }}>Remove</button>
                             </div>
                         </div>
                     )}
