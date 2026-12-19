@@ -432,3 +432,33 @@ test('Following all changes reaches the full forecast even when another position
     assert.deepEqual(final,['passer','young','te2']);
     assert.equal(final.reduce((sum,id)=>sum+f.args.projectionsByPid[id],0),move.weekly.after);
 });
+
+test('Silent provider corrections, updated scoring logs and cache expiry invalidate a taxi review without network reads',async()=>{
+    for (const direct of [false,true]) {
+        const f=fixture(), {args,c}=f;
+        delete args.projectionsByPid;
+        const now=Date.now();
+        const stats={starter:{rec:3,rec_yd:40},good:{rec:6,rec_yd:70},young:{rec:7,rec_yd:100},passer:{pass_yd:300},ir:{rec:50}};
+        let requests=0;
+        c.fetch=async()=>{requests++;return {ok:true,json:async()=>stats};};
+        if (direct) args.providerProjections=stats;
+        else await c.App.WeeklyProj.ensureWeekProjections(6,{season:2026});
+        const plan=f.run({now,gamesUpdatedAt:now,games:f.games.map(g=>({...g,kickoff:new Date(now+3600000).toISOString()}))});
+        const valid=()=>f.api.currentTaxi(plan,f.league,f.roster,6);
+        assert.equal(plan.status,'ready');
+        assert(valid());
+        stats.young.rec_yd=0;
+        assert(!valid());
+        stats.young.rec_yd=100;
+        assert(valid());
+        args.averageHistory.points[5].young=0;
+        assert(!valid());
+        args.averageHistory.points[5].young=19;
+        assert(valid());
+        if (!direct) {
+            c.App.WeeklyProj.invalidate();
+            assert(!valid());
+        }
+        assert.equal(requests,direct ? 0 : 1);
+    }
+});

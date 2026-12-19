@@ -389,17 +389,30 @@
     // A provider can correct an injury, reserve status or projection in place.
     // Keep just a read-only snapshot of the relevant players until this preview
     // expires. Recheck it on render, including while the user expands a card.
-    function taxiInputs(league,roster,players,models,week) {
+    function taxiInputs(league,roster,input,week) {
+        const {players,projectionsByPid:models,averageHistory:history}=input;
+        const state=root.S || {};
+        const form=(points,played,pid)=>Array.from({length:week-1},(_,i)=>[points?.[i+1]?.[pid],played?.[i+1]?.[pid]]);
+        const evidence=pid=>[input.statsData?.[pid],(input.priorData ?? input.priorStatsData)?.[pid],input.projectionsData?.[pid],
+            state.statsData?.[pid], state.priorData?.[pid], state.projectionsData?.[pid],
+            form(history?.points,history?.played,pid),form(state.weeklyPlayerPoints,state.weeklyPlayerPlayed,pid)];
+        const peers=input.vacancy ? [...new Set((input.rosters || league.rosters || []).flatMap(r=>ids(r.starters)))].sort() : [];
         const playerKey=p=>p && [p.position,p.fantasy_positions,p.team,p.active,p.status,p.injury_status,
             p.depth_chart_position,p.depth_chart_order,p.years_exp];
         const live=root.S?.players || {};
         const gm=root.WR?.GmMode?.effects?.(idOf(league));
         return JSON.stringify([listOf(gm?.untouchable || gm?.untouchables).map(String).sort(),
+            history?.context,history?.complete,history?.throughWeek,input.statsSeason,state.statsSeason,
+            state.weeklyPlayerPointsScope,state.weeklyPlayerPointsLeagueId,state.weeklyPlayerPointsSeason,
+            state.weeklyPlayerPointsThroughWeek,state.weeklyPlayerPointsComplete,
+            peers.map(pid=>[pid,players[pid]?.position,evidence(pid)]),
             ids(roster.players).sort().map(pid=>{
                 const model=models?.[pid];
                 return [pid,playerKey(players[pid]),playerKey(live[pid]),root._playerTags?.[pid],
                     model?.points?.median ?? model?.median ?? (typeof model==='number' ? model : null),
                     model?.injuryStatus,model?.available,model?.conditionalParticipation,model?.availabilityUnknown,
+                    evidence(pid), input.providerProjections?.[pid],
+                    App.WeeklyProj?.comparisonInputs?.(pid,players[pid],week,league.season),
                     App.WeeklyProj?.gameStatusFor?.(players[pid]?.team,week)];
             })]);
     }
@@ -412,7 +425,7 @@
             || Number(state.nflState?.display_week || state.nflState?.week || state.currentWeek || week)!==Number(week)
             || state.myRosterId!=null && String(state.myRosterId)!==String(roster.roster_id)) return false;
         try { return proof.access===taxiAuthority(league,roster,state.user?.user_id,null,week)
-            && proof.state===taxiInputs(league,roster,proof.players,proof.models,week); }
+            && proof.state===taxiInputs(league,roster,proof.inputs,week); }
         catch (_) { return false; }
     }
 
@@ -508,8 +521,10 @@
         const kickoffs = input.games.map(game=>Date.parse(game?.kickoff)).filter(at=>at>now);
         const expiresAt = Math.min(number(input.gamesUpdatedAt)+90000, number(policy.activationDeadlineMs) ?? Infinity, ...kickoffs);
         const preview={ status:candidates.length ? 'ready':'empty', reason:null, week, candidates, expiresAt };
-        if (candidates.length) taxiProofs.set(preview,{access:proof,players,models:input.projectionsByPid,
-            state:taxiInputs(league,roster,players,input.projectionsByPid,week)});
+        if (candidates.length) {
+            const inputs={...input,vacancy:candidates.some(c=>!c.displaced)};
+            taxiProofs.set(preview,{access:proof,inputs,state:taxiInputs(league,roster,inputs,week)});
+        }
         return preview;
     }
 
