@@ -304,13 +304,13 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
     const current = schedule.key === key ? schedule : { status: 'loading', games: [], now: Date.now() };
     const submitted = window.App.LeagueLiveScores.submittedRoster(currentLeague, myRoster, scoreBoard);
     const decision = buildLeagueOverviewDecision({ league: currentLeague, roster: submitted, playersData, skin: leagueSkin, week, games: current.games, now: current.now });
-    const [, refreshHistory] = React.useState(0);
+    const [insightRevision, refreshHistory] = React.useState(0);
     React.useEffect(() => {
         const refresh = () => refreshHistory(value => value + 1);
-        window.addEventListener('wr:weekly-points-loaded', refresh);
-        window.addEventListener('wr:projections-loaded', refresh);
+        const signals=['wr:weekly-points-loaded','wr:projections-loaded','wr:gm-mode-changed','wr:player-tags-changed','wr:roster-data-updated','wr:auth-changed'];
+        signals.forEach(event=>window.addEventListener(event,refresh));
         window.App?.WeeklyProj?.ensureWeekProjections?.(week);
-        return () => { window.removeEventListener('wr:weekly-points-loaded', refresh); window.removeEventListener('wr:projections-loaded', refresh); };
+        return () => signals.forEach(event=>window.removeEventListener(event,refresh));
     }, [key]);
     const wp = window.App.WeeklyProj, state = window.S;
     const historyScope = wp?.weeklyPointsScope?.(currentLeague?.league_id || currentLeague?.id, season, currentLeague?.scoring_settings);
@@ -406,10 +406,19 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
     const scheduleLabel = nextLabel ? (decision.nextStarterGame ? 'Your next kickoff · ' : 'Next NFL kickoff · ') + nextLabel
         : decision.live ? 'NFL games are underway' : decision.complete ? 'This week’s NFL games are complete' : current.status === 'loading' ? 'Checking kickoff times…' : 'Kickoff times unavailable. Verify before changing starters.';
     const actionableFlags = current.status === 'ready' ? decision.flags.filter(flag => flag.gameStatus === 'upcoming' || (decision.next && ['bye', 'empty', 'unsigned'].includes(flag.kind))) : [];
+    const taxi = window.WR?.useOverviewTaxi?.({
+        league:currentLeague,skin:leagueSkin,roster:myRoster,players:playersData,statsData,priorData,
+        submitted,scoreBoard,schedule:current,week,revision:insightRevision,
+        enabled:showLineup && decision.known && !decision.spectator && !decision.automatic && !decision.complete
+            && leagueSkin?.features?.showGameDay!==false && season===liveSeason && !!window.WR?.TaxiOpportunity
+    });
     const ask = () => {
+        const taxiPromotion = taxi && topicEnabled('startSit')
+            ? window.App?.RosterLineupLens?.taxiEvidence?.(taxi.review,currentLeague,myRoster,week) : null;
         const topics = [showLineup && 'lineup', showPerformance && 'finished-player performance', showLeagueOutlook && 'league outlook', cup && 'Cup outlook'].filter(Boolean);
         const evidence = {
             leagueId: currentLeague?.league_id || currentLeague?.id, season: currentLeague?.season, rosterId: myRoster?.roster_id, week, requestedTopics: topics,
+            ...(taxiPromotion ? {taxiPromotion} : {}),
             ...(showLineup ? { rosterKnown: decision.known, automaticLineup: decision.automatic, starterChecks: actionableFlags,
                 unverifiedStarterChecks: decision.flags.filter(flag => !actionableFlags.includes(flag)), lockedStarterChecks: decision.lockedFlags,
                 nextKickoff: nextGame ? { home: nextGame.home, away: nextGame.away, kickoff: nextGame.kickoff, startersInGame: nextStarters, scope: decision.nextStarterGame ? 'your starters' : 'NFL' } : null, scheduleStatus: current.status } : {}),
@@ -421,8 +430,10 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
         window.dispatchEvent(new CustomEvent('wr:mission-alex-open', { detail: {
             title: started ? 'Your week so far' : 'Your next move',
             kind: 'league-outlook', evidence,
+            ...(taxiPromotion ? {taxiCheck: taxi.review} : {}),
             prompt: !topics.length ? '' : started ? 'How is my week going?' : 'What should I do next in this league?',
             guidance: 'Discuss only the requested topics and competitions with supplied evidence. '
+                + (taxiPromotion ? 'Taxi gains are incremental to the best active lineup. Activation is required before starting. Preserve the roster-space and taxi-return limits. Never invent a drop or claim a move was made. ' : '')
                 + (topics.length ? '' : 'My proactive topics are off; ask what I want help with. ')
                 + (showPlayoffs ? '. Playoff percentages are season-model estimates conditional on a win or loss, not live win probabilities.' : '')
                 + (cup ? ' Cup forecasts are hypothetical, not finalized results.' : '')
@@ -482,7 +493,7 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
                     {starterProgress && (primaryFlag || !finishedPlayersTarget) && <p className="mc-next-note">{starterProgress}</p>}
                     {decision.nextStarterGame && <p className="mc-next-kickoff">{scheduleLabel} · {nextStarters} {nextStarters === 1 ? 'starter' : 'starters'}</p>}
                 </div>
-                <button type="button" onClick={() => setActiveTab?.('lineup')}>Game Day →</button>
+                {!taxi && <button type="button" onClick={() => setActiveTab?.('lineup')}>Game Day →</button>}
             </div>}
             {showPlayoffs && <div className="mc-week-impact" aria-label="Your playoff impact">
                 <strong>Playoff outlook</strong>
@@ -500,13 +511,14 @@ function LeagueOverviewDecisions({ currentLeague, leagueSkin, myRoster, playersD
         </div> : showLineup ? <>
         {primaryMove && <div className="mc-primary-move">
             <div><h3>{primaryMove.message}</h3>{primaryMove.detail && <p className="mc-next-note">{primaryMove.detail}</p>}</div>
-            <button type="button" onClick={() => setActiveTab?.(primaryMove.tab)}>{primaryMove.action} →</button>
+            {(!taxi || primaryMove.tab!=='lineup') && <button type="button" onClick={() => setActiveTab?.(primaryMove.tab)}>{primaryMove.action} →</button>}
         </div>}
         {!decision.known && <p className="mc-next-note">Starter details have not loaded yet.</p>}
         <p className="mc-next-kickoff">{scheduleLabel}{nextStarters > 0 ? ' · ' + nextStarters + (nextStarters === 1 ? ' starter' : ' starters') : ''}</p>
         {actionableFlags.length > 1 && <p className="mc-next-more">+{actionableFlags.length - 1} more lineup {actionableFlags.length === 2 ? 'issue' : 'issues'} to review in Game Day</p>}
         </> : null}
-        <div className="mc-next-actions">{!started && showLineup && !primaryMove && leagueSkin?.features?.showGameDay !== false && <button type="button" onClick={() => setActiveTab?.('lineup')}>Lineup</button>}{(started ? showLeagueOutlook : topicEnabled('waivers')) && <button type="button" onClick={() => setActiveTab?.(started ? 'central' : 'fa')}>{started ? 'League outlook' : 'Explore waivers'}</button>}<button type="button" onClick={ask}>Ask Alex</button></div>
+        {taxi && <window.WR.TaxiOpportunity candidate={taxi.candidate} guard={taxi.guard} onReview={()=>setActiveTab?.('lineup')} />}
+        <div className="mc-next-actions">{!taxi && !started && showLineup && !primaryMove && leagueSkin?.features?.showGameDay !== false && <button type="button" onClick={() => setActiveTab?.('lineup')}>Lineup</button>}{(started ? showLeagueOutlook : topicEnabled('waivers')) && <button type="button" onClick={() => setActiveTab?.(started ? 'central' : 'fa')}>{started ? 'League outlook' : 'Explore waivers'}</button>}<button type="button" onClick={ask}>Ask Alex</button></div>
     </section>;
 }
 

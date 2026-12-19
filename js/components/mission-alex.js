@@ -89,7 +89,7 @@
                 : cut(detail.guidance, 1500);
         try {
             const evidence = JSON.parse(JSON.stringify(e));
-            return { evidence, prompt: cut(detail.prompt), kind: detail.kind, advice, waiverChecks:detail.waiverChecks?.slice() };
+            return { evidence, prompt: cut(detail.prompt), kind: detail.kind, advice, waiverChecks:detail.waiverChecks?.slice(), taxiCheck:detail.taxiCheck };
         } catch (_) { return null; }
     }
     function currentDecision(decision, props) {
@@ -99,6 +99,11 @@
         if (e.week && week && Number(e.week) !== Number(week)) return false;
         const sorted = values => JSON.stringify([...(values || [])].map(String).sort());
         if (Array.isArray(e.rosterPlayerIds) && sorted(e.rosterPlayerIds) !== sorted(roster?.players)) return false;
+        if (decision.kind==='league-outlook' && (e.taxiPromotion || decision.taxiCheck)) {
+            if (root.WR?.AlexSettings?.isTopicEnabled?.('startSit')===false) return false;
+            const live=root.App?.RosterLineupLens?.taxiEvidence?.(decision.taxiCheck,props.currentLeague,roster,week,props.scoreBoard ?? null);
+            if (!live || JSON.stringify(live)!==JSON.stringify(e.taxiPromotion)) return false;
+        }
         if (decision.kind === 'waiver-plan') {
             const app = root.App, league = props.currentLeague, policy = app?.WaiverDropPolicy;
             for (const group of ['taxi','reserve','ir']) {

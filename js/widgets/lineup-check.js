@@ -266,6 +266,41 @@
     }
 
     window.WR = window.WR || {};
+    // In Overview this replaces the generic Lineup shortcut. Use the same
+    // evidence, formatting and expiry as the Game Day and My Roster plans.
+    function TaxiOpportunity({ candidate:c, guard, onReview }) {
+        return <button type="button" className="wr-taxi-opportunity" data-taxi-pid={c.pid} onClickCapture={guard} onClick={onReview}>
+            <span className="wr-taxi-role">Taxi → {slot(c.slotName)}</span>
+            <strong>{c.name}</strong>
+            <span className="wr-taxi-edge"><strong>{gain(c)} pts</strong><span>vs best active</span></span>
+            <span className="wr-taxi-sample">{points(c.form.average)} PPG · {sample(c.form)}</span>
+            <span className="wr-taxi-capacity" data-needed={c.needsSpace || undefined}>{space(c)}</span>
+            <span className="wr-taxi-open">Game Day <span aria-hidden="true">›</span></span>
+        </button>;
+    }
+    function useOverviewTaxi({league,skin,roster,players,statsData,priorData,submitted,scoreBoard,schedule,week,enabled,revision}) {
+        const state=window.S || {}, userId=state.user?.user_id;
+        const starters=submitted?.starters;
+        const lineup=JSON.stringify(starters);
+        const review=React.useMemo(()=>{
+            if (!enabled || !userId || !roster?.taxi?.length || !starters || schedule.status!=='ready') return null;
+            // Reuse the verified current matchup, even while viewing old scores.
+            // No fetch and no second optimizer for the dashboard.
+            try {
+                return window.App?.RosterLineupLens?.evaluateTaxi?.({
+                    league,skin,roster,rosters:league.rosters,userId,players,statsData,priorData,
+                    statsSeason:state.statsSeason,projectionsData:state.projectionsData,
+                    basis:'projected',week,currentWeek:week,platformStarters:starters,submittedBoard:scoreBoard,
+                    games:schedule.games,gamesUpdatedAt:schedule.now,scheduleWeek:week,scheduleSeason:league.season
+                });
+            } catch (error) { window.wrLog?.('overview.taxi',error);return null; }
+        },[enabled,revision,league,skin,roster,userId,players,statsData,priorData,state.statsSeason,state.projectionsData,
+            lineup,week,schedule,scoreBoard?.updatedAt]);
+        const {candidates,guard}=useCurrentTaxi(review,league,roster,week);
+        return candidates.length ? {candidate:candidates[0],guard,review} : null;
+    }
+    window.WR.useOverviewTaxi = useOverviewTaxi;
+    window.WR.TaxiOpportunity = TaxiOpportunity;
     window.WR.TaxiStarters = TaxiStarters;
     window.LineupCheckWidget = LineupCheckWidget;
 })();

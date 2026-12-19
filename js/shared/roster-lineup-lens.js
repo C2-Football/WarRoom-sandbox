@@ -397,7 +397,7 @@
             state.statsData?.[pid], state.priorData?.[pid], state.projectionsData?.[pid],
             form(history?.points,history?.played,pid),form(state.weeklyPlayerPoints,state.weeklyPlayerPlayed,pid)];
         const peers=input.vacancy ? [...new Set((input.rosters || league.rosters || []).flatMap(r=>ids(r.starters)))].sort() : [];
-        const playerKey=p=>p && [p.position,p.fantasy_positions,p.team,p.active,p.status,p.injury_status,
+        const playerKey=p=>p && [p.full_name,p.first_name,p.last_name,p.position,p.fantasy_positions,p.team,p.active,p.status,p.injury_status,
             p.depth_chart_position,p.depth_chart_order,p.years_exp];
         const live=root.S?.players || {};
         const gm=root.WR?.GmMode?.effects?.(idOf(league));
@@ -416,7 +416,7 @@
                     App.WeeklyProj?.gameStatusFor?.(players[pid]?.team,week)];
             })]);
     }
-    function currentTaxi(taxi,league,roster,week) {
+    function currentTaxi(taxi,league,roster,week,observedBoard) {
         const state=root.S || {}, proof=taxiProofs.get(taxi);
         if (!proof || !league || !roster || Number(week)!==Number(taxi.week) || taxi.expiresAt<=Date.now()
             || state.currentLeagueId && String(state.currentLeagueId)!==idOf(league)
@@ -424,9 +424,30 @@
             || ['pre','post'].includes(state.nflState?.season_type)
             || Number(state.nflState?.display_week || state.nflState?.week || state.currentWeek || week)!==Number(week)
             || state.myRosterId!=null && String(state.myRosterId)!==String(roster.roster_id)) return false;
-        try { return proof.access===taxiAuthority(league,roster,state.user?.user_id,null,week)
+        try {
+            if (proof.inputs.submittedBoard) {
+                const board=observedBoard===undefined ? proof.inputs.submittedBoard : observedBoard;
+                const lineup=App.LeagueLiveScores?.submittedRoster?.(league,roster,board)?.starters;
+                if (!Array.isArray(lineup) || JSON.stringify(lineup.map(String))!==proof.submitted) return false;
+            }
+            return proof.access===taxiAuthority(league,roster,state.user?.user_id,null,week)
             && proof.state===taxiInputs(league,roster,proof.inputs,week); }
         catch (_) { return false; }
+    }
+
+    // The assistant receives the reviewed comparison, never an implicit
+    // activation or a list of every private player on the roster.
+    function taxiEvidence(preview,league,roster,week,observedBoard) {
+        if (!currentTaxi(preview,league,roster,week,observedBoard) || root.wrIsPro && !root.wrIsPro()) return null;
+        const c=preview.candidates[0];
+        if (!c) return null;
+        return {player:c.name,position:c.position,slot:c.slotName,week:c.week,projection:c.projection,
+            form:{average:c.form.average,games:c.form.games,window:c.form.window},
+            additionalPointsOverBestActive:c.weekly.delta,comparedSlotsOnly:!!c.weekly.partial,
+            bestActive:c.weekly.partial ? null : c.weekly.before,withPromotion:c.weekly.partial ? null : c.weekly.after,
+            activeAlternative:c.displaced?.name || null,needsActiveSpot:c.needsSpace,returnEligibility:c.returnEligibility,
+            bench:c.benched.map(p=>p.name),
+            changes:c.changes.map(row=>({slot:row.slotName,submitted:row.from?.name || null,proposed:row.to?.name || null}))};
     }
 
     function taxiAdvice(input, slots, startIds, now) {
@@ -523,7 +544,8 @@
         const preview={ status:candidates.length ? 'ready':'empty', reason:null, week, candidates, expiresAt };
         if (candidates.length) {
             const inputs={...input,vacancy:candidates.some(c=>!c.displaced)};
-            taxiProofs.set(preview,{access:proof,inputs,state:taxiInputs(league,roster,inputs,week)});
+            taxiProofs.set(preview,{access:proof,inputs,state:taxiInputs(league,roster,inputs,week),
+                submitted:JSON.stringify((input.platformStarters ?? roster.starters).map(String))});
         }
         return preview;
     }
@@ -706,7 +728,7 @@
         }
         return evaluate(args);
     }
-    const api = { evaluate, evaluateTaxi, currentTaxi, load, scope, normSlot, slotEligibility, eligiblePlayer, selectPlan };
+    const api = { evaluate, evaluateTaxi, currentTaxi, taxiEvidence, load, scope, normSlot, slotEligibility, eligiblePlayer, selectPlan };
     App.RosterLineupLens = api;
     root.WR = root.WR || {}; root.WR.RosterLineupLens = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

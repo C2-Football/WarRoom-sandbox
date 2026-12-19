@@ -25,7 +25,7 @@ function fixture() {
         if (props.scoreBoard || !starters) return window.LeagueOverviewDecisions(props);
         const row = { roster_id: 1, ...props.myRoster };
         return window.LeagueOverviewDecisions({ ...props, currentLeague: { ...props.currentLeague, roster_positions: league.roster_positions.slice(0,starters.length) },
-            myRoster: row, scoreBoard: { week, supported: true, status:'ready', rows: [row] } });}};
+            myRoster: row, scoreBoard: { week, supported: true, status:'ready', updatedAt:Date.now(), rows: [row] } });}};
 }
 const walk = node => node && typeof node==='object' ? [node,...(node.children||[]).flat(Infinity).flatMap(walk)] : [];
 const text = node => node == null || typeof node==='boolean' ? '' : typeof node==='object' ? (node.children||[]).flat(Infinity).map(text).join('') : String(node);
@@ -203,7 +203,7 @@ test('Alex flags finished-game deviations and streaks for the manager’s curren
     };
     h.props.myRoster = { roster_id: '1', starters: ['hot', 'steadyCold'], players: ['hot', 'cold', 'dnp', 'steadyCold', 'live', 'newcomer', 'ordinary'] };
     h.props.currentLeague.roster_positions=['QB','WR','BN'];
-    h.props.scoreBoard = { supported: true, status: 'ready', week: 6, rows: [
+    h.props.scoreBoard = { supported: true, status: 'ready', updatedAt:Date.now(), week: 6, rows: [
         { roster_id: 1, starters: ['hot','steadyCold'], players_points: { hot: 27, cold: 0, dnp: 0, steadyCold: 9, live: 35, newcomer: 35, dropped: 60, ordinary: 11 } },
         { roster_id: 2, players_points: { hot: 47, opponent: 55 } },
     ] };
@@ -269,7 +269,7 @@ test('live Alex panel renders the personal matchup, win/loss playoff impact and 
     Object.assign(h.props.currentLeague.settings={}, {playoff_teams:4,playoff_week_start:15});
     h.props.myRoster={roster_id:1,players:['a'],starters:['a']};
     h.props.currentLeague.roster_positions=['QB','BN'];
-    h.props.scoreBoard={supported:true,week:6,status:'ready',rows:[{roster_id:1,matchup_id:1,starters:['a'],forecast:125},{roster_id:2,matchup_id:1,forecast:115}]};
+    h.props.scoreBoard={supported:true,week:6,status:'ready',updatedAt:Date.now(),rows:[{roster_id:1,matchup_id:1,starters:['a'],forecast:125},{roster_id:2,matchup_id:1,forecast:115}]};
     h.props.odds={status:'ready',sim:{leverage:{week:6,current:50,ifWin:72,ifLose:31}}};
     h.props.getOwnerName=()=> 'The opponent';
     h.window.App.LeagueLiveScores.projectedFinish=row=>row.forecast;
@@ -401,7 +401,7 @@ test('global Alex topics filter live content and Ask Alex evidence together',()=
     h.props.currentLeague.settings={playoff_teams:4,playoff_week_start:15};
     h.props.myRoster={roster_id:1,players:['a'],starters:['a']};
     h.props.currentLeague.roster_positions=['QB','BN'];
-    h.props.scoreBoard={supported:true,week:6,status:'ready',rows:[{roster_id:1,matchup_id:1,starters:['a'],forecast:125,players_points:{a:30}},{roster_id:2,matchup_id:1,forecast:115}]};
+    h.props.scoreBoard={supported:true,week:6,status:'ready',updatedAt:Date.now(),rows:[{roster_id:1,matchup_id:1,starters:['a'],forecast:125,players_points:{a:30}},{roster_id:2,matchup_id:1,forecast:115}]};
     h.props.odds={status:'ready',sim:{leverage:{week:6,current:50,ifWin:72,ifLose:31}}};
     h.window.App.LeagueLiveScores.projectedFinish=row=>row.forecast;
     h.window.App.WeeklyProj={weeklyPointsScope:()=> 'l1-scoring',weeklyHistory:()=>[{week:1,pts:10},{week:2,pts:10},{week:3,pts:10}]};
@@ -444,4 +444,28 @@ test('a schedule outage after kickoff retains live-week mode and withholds the f
     const tree=h.render();assert(walk(tree).some(n=>n.props.className==='mc-live-week'));assert.doesNotMatch(text(tree),/forecast|Game Day →/);
     assert.doesNotMatch(text(tree),/Replace|Explore waivers|You’re projected to win/);
     cleanup();
+});
+
+test('Overview routes a reviewed taxi move to Game Day and shares only enabled, current terms',()=>{
+    const h=fixture(), review={privateKey:12}, candidate={pid:'up'}, record={player:'Taxi WR',additionalPointsOverBestActive:4};
+    const TaxiOpportunity=()=>null;
+    let allowed=true,valid=true,request;
+    h.window.WR={TaxiOpportunity,AlexSettings:{isTopicEnabled:name=>name!=='startSit' || allowed},
+        useOverviewTaxi:opts=>{request=opts;return opts.enabled?{review,candidate}:null;}};
+    h.window.App.RosterLineupLens={taxiEvidence:(preview,league,roster,week)=>{
+        assert.equal(preview,review);assert.equal(league.league_id,'l1');assert.equal(roster.roster_id,1);assert.equal(week,6);
+        return valid?record:null;
+    }};
+    h.render();h.hooks[0]={key:'l1|2026|6',status:'ready',games:[{home:'KC',away:'NYJ',state:'pre',kickoff:'2099-10-08T20:00:00Z'}],now:Date.now()};
+    const tree=h.render();assert.deepEqual([...request.submitted.starters],['a','b','c']);
+    const entry=walk(tree).find(n=>n.type===TaxiOpportunity);
+    assert.equal(entry.props.candidate,candidate);entry.props.onReview();assert.equal(h.events.at(-1),'lineup');
+    assert(!button(tree,'Game Day →'));
+    button(tree,'Ask Alex').props.onClick();
+    const detail=h.events.at(-1).detail;
+    assert.equal(detail.taxiCheck,review);assert.equal(detail.evidence.taxiPromotion,record);assert.doesNotMatch(askContext(detail),/privateKey/);
+    valid=false;button(tree,'Ask Alex').props.onClick();assert(!h.events.at(-1).detail.taxiCheck);
+    valid=true;allowed=false;button(tree,'Ask Alex').props.onClick();assert(!h.events.at(-1).detail.evidence.taxiPromotion);
+    assert(!walk(h.render()).some(n=>n.type===TaxiOpportunity));
+    allowed=true;h.props.leagueSkin={features:{showGameDay:false}};assert(!walk(h.render()).some(n=>n.type===TaxiOpportunity));
 });

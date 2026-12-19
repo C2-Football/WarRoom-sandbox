@@ -462,3 +462,33 @@ test('Silent provider corrections, updated scoring logs and cache expiry invalid
         assert.equal(requests,direct ? 0 : 1);
     }
 });
+
+test('Alex gets the same named slot, alternatives and marginal gain without the internal proof',()=>{
+    const f=fixture(),now=Date.now();
+    const read=f.run({now,gamesUpdatedAt:now,games:f.games.map(g=>({...g,kickoff:new Date(now+3600000).toISOString()}))});
+    const evidence=()=>f.api.taxiEvidence(read,f.league,f.roster,6);
+    const e=evidence();
+    assert.equal(e.player,'Taxi WR');assert.equal(e.position,'WR');assert.equal(e.slot,'WR');
+    assert.equal(e.additionalPointsOverBestActive,4);assert.equal(e.bestActive,36);assert.equal(e.withPromotion,40);
+    assert.equal(e.activeAlternative,'Best active WR');
+    assert.deepEqual(plain(e.form),{average:18,games:3,window:'3'});
+    assert.deepEqual(plain(e.changes),[{slot:'WR',submitted:'Submitted WR',proposed:'Taxi WR'}]);
+    assert.deepEqual(plain(e.bench),['Submitted WR']);assert.equal(e.needsActiveSpot,false);assert.equal(e.returnEligibility,'unknown');
+    assert.doesNotMatch(JSON.stringify(e),/roster_id|owner_id|rosterId|Lineup QB|IR WR|young/);
+    f.c.wrIsPro=()=>false;assert.equal(evidence(),null);f.c.wrIsPro=()=>true;
+    f.players.good.full_name='Other';assert.equal(evidence(),null);
+    f.players.good.full_name='Best active WR';assert(evidence());
+    f.players.young.injury_status='Out';assert.equal(evidence(),null);
+});
+
+test('Overview and chat recheck the independently submitted weekly lineup for the same week',()=>{
+    const f=fixture(),now=Date.now(),board={starters:[...f.roster.starters]};
+    f.c.App.LeagueLiveScores={submittedRoster:(league,roster,scores)=>scores};
+    const read=f.run({now,submittedBoard:board,platformStarters:board.starters,gamesUpdatedAt:now,
+        games:f.games.map(g=>({...g,kickoff:new Date(now+3600000).toISOString()}))});
+    const evidence=scores=>f.api.taxiEvidence(read,f.league,f.roster,6,scores);
+    assert(evidence());assert(evidence({...board}));
+    assert.equal(evidence(null),null);
+    assert.equal(evidence({starters:['passer','good']}),null);
+    board.starters[1]='good';assert.equal(evidence(),null);
+});

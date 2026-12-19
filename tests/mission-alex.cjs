@@ -383,3 +383,27 @@ test('taxi, ownership, bid and game changes invalidate a pending waiver explanat
     open();const pending=chat.send();h.props().myRoster.taxi=['missing'];complete('Old terms');await pending;
     assert.equal(chat.state.messages.length,0);assert.match(chat.state.error,/decision has changed/);
 });
+
+test('Taxi evidence expires before sending, after a delayed answer, and on topic changes',async()=>{
+    const h=harness(),chat=h.conversation(),app=h.root.App,token={internal:'taxi-secret'};
+    const taxiPromotion={player:'Taxi WR',additionalPointsOverBestActive:4};
+    const open=()=>chat.open({kind:'league-outlook',prompt:'What should I do next?',taxiCheck:token,
+        evidence:{leagueId:'league-a',season:2026,week:7,taxiPromotion}});
+    let enabled=true,live=taxiPromotion,complete;
+    app.LeagueLiveScores={currentWeek:()=>7};
+    h.root.WR={...h.root.WR,AlexSettings:{isTopicEnabled:t=>t!=='startSit'||enabled}};
+    app.RosterLineupLens={taxiEvidence:(handle,league,roster,week)=>{
+        assert.equal(handle,token);assert.equal(league.league_id,'league-a');assert.equal(roster,h.props().myRoster);assert.equal(week,7);return live;
+    }};
+    open();live=null;await chat.send();assert.match(chat.state.error,/decision has changed/);
+    live=taxiPromotion;open();enabled=false;await chat.send();assert.match(chat.state.error,/decision has changed/);
+    assert.equal(h.calls.length,0);
+    enabled=true;open();await chat.send();assert.match(h.calls[0][2],/"additionalPointsOverBestActive":4/);
+    assert.doesNotMatch(JSON.stringify(h.calls[0]),/taxi-secret/);
+    chat.setDraft('What about tight ends?');await chat.send();
+    assert.doesNotMatch(h.calls[1][2],/additionalPointsOverBestActive|taxi-secret/);
+    h.root.dhqAI=()=>new Promise(resolve=>{complete=resolve;});
+    chat.clear();open();const pending=chat.send();live={...taxiPromotion,additionalPointsOverBestActive:2};
+    complete('Stale promotion');await pending;
+    assert.equal(chat.state.messages.length,0);assert.match(chat.state.error,/decision has changed/);
+});

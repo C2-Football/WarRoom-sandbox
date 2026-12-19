@@ -315,3 +315,35 @@ button.wr-taxi-widget {
     .wr-taxi-steps th:first-child { width: 15%; }
     .wr-taxi-rules { padding-top: 10px; }
 }
+
+/* Current-week decision on the standard league overview. */
+.mc-overview-decisions .wr-taxi-opportunity {
+    width: 100%;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-areas: "role edge" "name edge" "form form" "space link";
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: baseline;
+    gap: 4px 12px;
+    padding: 12px 0 4px;
+    margin: 10px 0 0;
+    border: 0;
+    border-top: 1px solid var(--ov-line,rgba(180,204,244,.22));
+    background: transparent;
+    color: var(--white);
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    font: 500 14px/1.4 var(--font-body);
+    font-variant-numeric: tabular-nums;
+}
+.wr-taxi-opportunity>.wr-taxi-role { grid-area: role; }
+.wr-taxi-opportunity>strong { grid-area: name; color: var(--white); font-size: 18px; line-height: 1.2; }
+.wr-taxi-opportunity>.wr-taxi-edge { align-self: center; }
+.wr-taxi-opportunity>.wr-taxi-edge strong { font-size: 20px; }
+.wr-taxi-opportunity>.wr-taxi-sample { grid-area: form; color: var(--silver); }
+.wr-taxi-opportunity>.wr-taxi-capacity { grid-area: space; color: var(--silver); }
+.wr-taxi-opportunity>.wr-taxi-capacity[data-needed] { color: var(--warn); }
+.wr-taxi-opportunity>.wr-taxi-open { grid-area: link; justify-self: end; color: var(--gold); font-weight: 650; }
+.wr-taxi-opportunity:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
