@@ -4242,7 +4242,7 @@
                 ...(picks || []).map(p => p?.label || tradePickLabel(p)).filter(Boolean),
                 ...(faab > 0 ? [`$${faab} FAAB`] : []),
             ];
-            const cut = arr => arr.length ? arr.slice(0, 3).join(', ') + (arr.length > 3 ? ` +${arr.length - 3}` : '') : '—';
+            const cut = arr => arr.length ? arr.join(', ') : '—';
             return `${cut(sideBits(s.givePlayers, s.givePicks, s.giveFaab))} → ${cut(sideBits(s.receivePlayers, s.receivePicks, s.receiveFaab))}`;
         }
 
@@ -4267,16 +4267,17 @@
             const selStyle = { padding: '3px 6px', minHeight:'44px', maxWidth:'100%', fontSize: '0.875rem', fontFamily: 'var(--font-body)', background: 'var(--charcoal)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--card-radius-xs, 5px)', color: 'var(--silver)', cursor: 'pointer' };
             const btnStyle = { padding:'3px 8px', minHeight:'44px', minWidth:'44px', fontSize:'0.875rem', fontFamily: 'var(--font-body)', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 'var(--card-radius-xs, 5px)', color: 'var(--silver)', cursor: 'pointer' };
             return (
-                <div key={row.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '7px 10px', marginBottom: '5px', background: 'var(--ov-1, rgba(255,255,255,0.02))', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 'var(--card-radius-sm, 8px)' }}>
-                    <div style={{ flex: '1 1 240px', minWidth: 0 }}>
+                <div key={row.id} className="tc-pipeline-row">
+                    <div className="tc-pipeline-offer">
                         <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' }}>
                             {s.grade && <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', fontWeight: 700, color: tcGradeColor(s.grade) }}>{s.grade}</span>}
                             <strong style={{ color: 'var(--white)', fontSize: '0.8rem', fontFamily: 'var(--font-title)' }}>{row.partnerName || 'Unknown partner'}</strong>
                             {s.likelihood != null && <span style={{ fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--silver)', opacity: 0.65 }}>{s.likelihood}/100 @ save</span>}
                             {row.source === 'alex-chat' && <span style={{ fontSize: 'var(--text-micro, 0.6875rem)', color: 'var(--gold)', opacity: 0.7 }}>Alex</span>}
                         </div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--silver)', opacity: 0.8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pipelineRowSummary(row)}</div>
+                        <div className="tc-pipeline-terms">{pipelineRowSummary(row)}</div>
                     </div>
+                    <div className="tc-pipeline-tools">
                     {terminal
                         ? <span title={row.outcome?.date ? new Date(row.outcome.date).toLocaleDateString() : undefined} style={{ fontSize: '0.68rem', fontWeight: 700, color: outcomeColor, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{gt?.label || row.status}</span>
                         : <React.Fragment>
@@ -4290,8 +4291,11 @@
                                 {Object.keys(GRUDGE_TYPES).map(k => <option key={k} value={k}>{GRUDGE_TYPES[k].label}</option>)}
                             </select>
                         </React.Fragment>}
+                    <div className="tc-pipeline-actions">
                     {pipelineRowLoadable(row) && <button style={btnStyle} onClick={() => loadDealIntoBuilder({ ...row.snapshot, id: row.id, partnerOwnerId: row.partnerOwnerId })}>Load in Builder</button>}
                     <button type="button" style={{ ...btnStyle, color:'var(--loss-red)', fontSize:21 }} onClick={() => removeSavedDeal(row.id)} aria-label="Remove from pipeline" title="Remove from pipeline">×</button>
+                    </div>
+                    </div>
                 </div>
             );
         }

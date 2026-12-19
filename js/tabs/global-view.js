@@ -2810,7 +2810,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                         </section>
                         <div className="empire-stack empire-journal-column">
                             <section className="empire-panel" data-testid="empire-decision-journal">
-                                <div className="empire-panel-head"><strong>Decision Journal</strong><em>{decisionSummary.active} active · {decisionSummary.closed} closed</em></div>
+                                <div className="empire-panel-head"><strong>Decision journal</strong></div>
                                 <div className="empire-stack">
                                     {decisions.length ? (actionView === 'journal' ? decisions : decisions.slice(0, 8)).map(d => (
                                         <div key={d.id} className="empire-decision-row" style={{ '--tone': decisionTone(d.status) }}>
@@ -2824,7 +2824,7 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
                                             <textarea className="empire-decision-note" aria-label={'Decision note for ' + d.title} value={decisionJournal.drafts[d.id]?.note ?? d.note ?? ''} onChange={e => decisionJournal.edit(d.id, { note: e.target.value })} onBlur={e => updateDecision(d.id, { note: e.target.value })} />
                                             <button type="button" className="empire-ghost" onClick={() => removeDecision(d.id)}>Remove from journal</button>
                                         </div>
-                                    )) : <div className="empire-empty"><strong>No tracked decisions</strong>Track a ranked move to preserve the recommendation, set a review date and record the outcome.</div>}
+                                    )) : <div className="empire-empty"><strong>No tracked decisions</strong></div>}
                                 </div>
                             </section>
                             <section className="empire-panel">

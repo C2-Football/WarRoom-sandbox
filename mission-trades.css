@@ -562,3 +562,18 @@
 
 .mc-trade-filter-bar:empty { display:none!important; }
 .tc-dhq-empty[role="status"] { opacity:1; color:var(--cx-ink,var(--white)); font-size:.9375rem; }
+
+.tc-pipeline-row { container-type:inline-size; padding:12px 10px; border-bottom:1px solid var(--cx-line,var(--ov-2,rgba(255,255,255,.10))); }
+.tc-pipeline-offer { min-width:0; overflow-wrap:anywhere; }
+.tc-pipeline-terms { color:var(--cx-ink,var(--white)); font-size:.9375rem; margin:5px 0 10px; line-height:1.4; }
+.tc-pipeline-tools, .tc-pipeline-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; }
+.tc-pipeline-actions { flex:1 1 auto; justify-content:flex-end; }
+.tc-pipeline-tools select { flex:0 1 auto; }
+@container (max-width:540px) {
+    .tc-pipeline-tools select { flex:1 1 auto; }
+    .tc-pipeline-actions { flex-basis:100%; }
+    .tc-pipeline-actions button:first-child:not(:last-child) { flex:1; }
+}
+@media(min-width:1281px) {
+    .tc-trade-root .tc-context-rail .tc-rail-hide { margin-right:18px; }
+}
