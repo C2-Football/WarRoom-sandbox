@@ -56,6 +56,7 @@
 .fb-amount { display:grid; width:clamp(72px,20cqi,112px); }
 .fb-amount input { font-weight:650; text-align:right; font-variant-numeric:tabular-nums; }
 .fb-limit { padding:5px 0; }
+.fb-limit [role="alert"] { flex:1 0 100%; }
 .fb-limit label { display:flex; align-items:center; gap:8px; }
 .fb-info { display:grid; gap:2px; justify-items:start; }
 .faab-board button.fb-info,.faab-board .fb-name,.fb-info strong { color:var(--fb-ink); padding:0; text-align:left; }
@@ -81,7 +82,7 @@
 .fb-evidence thead th,.fb-evidence p,.fb-empty { color:var(--fb-dim); }
 .fb-evidence th:first-child { text-align:left; }
 .faab-board :is(.fb-evidence p,.fb-empty) { padding:10px 0; }
-@container faab (min-width:760px) {
+@container faab (min-width:720px) {
     .fb-layout { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:clamp(18px,3cqi,40px); }
 }
 @container faab (max-width:355px) {
@@ -93,3 +94,7 @@
 @media (hover:hover) {
     .faab-board :is(button,summary):not(:disabled):hover,.fa-page .fb-link:hover { text-decoration:underline; }
 }
+
+.faab-board :is(.fb-list li,input,button,select,summary) { scroll-margin-block:90px 115px; }
+.fb-lane:has(>button:only-child) { min-height:44px; }
+@media(max-height:515px){.faab-board :is(.fb-list li,input,button,select,summary){scroll-margin-block:60px 70px;}}
