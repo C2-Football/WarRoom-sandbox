@@ -8,7 +8,7 @@ const context = vm.createContext({ setTimeout, clearTimeout, window: { AbortCont
 vm.runInContext(fs.readFileSync('js/utils/team-comparison.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('reconai-shared/pick-value-model.js', 'utf8'), context);
 vm.runInContext(app.slice(app.indexOf('    async function fetchEmpireDraftInventory('), app.indexOf('    // A league list and its hydrated rosters')), context);
-vm.runInContext(view.slice(view.indexOf('function tierColor('), view.indexOf('// Scenario math')), context);
+vm.runInContext(view.slice(view.indexOf('function canOpenEmpireTradeDesk('), view.indexOf('// Scenario math')), context);
 const load = context.fetchEmpireDraftInventory;
 const league = { id: 'L', name: 'Fixture', season: '2026', status: 'pre_draft', draft_id: 'D', settings: { type: 2, draft_rounds: 4 },
     rosters: [{ roster_id: 1, owner_id: 'me', players: [] }, { roster_id: 2, owner_id: 'other', players: [] }], tradedPicks: [], _pickFeedState: 'ready' };

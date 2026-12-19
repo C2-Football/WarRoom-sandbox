@@ -2465,7 +2465,7 @@
             const qualified = !!posture && tcOwnerRead(myAssessment).rated;
             const matched = qualified ? a.needs.filter(n=>myAssessment.strengths?.includes(n.pos)).map(n=>n.pos) : [];
             const targets = qualified ? a.strengths.filter(pos=>myAssessment.needs?.some(n=>n.pos===pos)) : [];
-            const strategy = qualified && behaviorTags.length && behaviorProfile.confidence !== 'low' && behaviorProfile.strategy?.offerFrame;
+            const strategy = qualified && behaviorTags.length > 0 && behaviorProfile.confidence !== 'low' && behaviorProfile.strategy?.offerFrame;
             const ownerPickAssets = pickAssetsForOwner(a.ownerId);
             const pickCapital = ownerPickAssets.length && ownerPickAssets.every(p => Number.isFinite(p.value))
                 ? ownerPickAssets.reduce((s, p) => s + p.value, 0) : null;
