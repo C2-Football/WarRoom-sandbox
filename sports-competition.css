@@ -185,7 +185,7 @@
 .wr-standard-league .league-sports-team small,
 .wr-standard-league .sports-finish { display:block; margin-top:3px; font-size:var(--sport-meta); line-height:1.35; color:#c0cfdf; }
 .wr-standard-league .sports-finish:empty { display:none; }
-.wr-standard-league .sports-finish > span { display:block; }
+.wr-standard-league .sports-finish > span:not(.sports-score-progress) { display:block; }
 .wr-standard-league .sports-matchup-link { display:block; color:var(--sport-action); font-size:var(--sport-row); font-weight:600; text-align:end; }
 .wr-standard-league .lls .lls-controls select { min-height:var(--sport-hit); min-width:5rem; font-size:var(--sport-row); }
 .wr-standard-league .lls .lls-owner { white-space:normal; overflow-wrap:anywhere; font-size:var(--sport-row); }
