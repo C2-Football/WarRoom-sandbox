@@ -45,7 +45,7 @@
         const season = args.currentSeason || root.S?.nflState?.season;
         if (!season || String(season) !== String(league.season)) return ['unavailable', 'Current-season lineup comparisons are unavailable for this league season.'];
         if (typeof root.wrIsPro === 'function' && !root.wrIsPro()) return ['disabled', 'Lineup recommendations are included with Pro.'];
-        if (args.skin?.type === 'best_ball' || number(league.settings?.best_ball) === 1) return ['disabled', 'This league selects its best-ball lineup automatically.'];
+        if (args.skin?.type === 'best_ball' || ruleEnabled(league.settings?.best_ball)) return ['disabled', 'This league selects its best-ball lineup automatically.'];
         if (args.skin?.type === 'dfs' || ['complete', 'pre_draft', 'drafting'].includes(args.skin?.phase || args.skin?.state?.phase)) return ['disabled', 'Lineup comparisons resume when this league is in season.'];
         if (App.Chopped?.isChopped?.(league) && App.Chopped?.isEliminated?.(roster)) return ['disabled', 'You were chopped — there is no active lineup to change.'];
         const user = args.userId || root.S?.user?.user_id;
@@ -341,6 +341,7 @@
     }
 
     const taxiProofs = new WeakMap();
+    const ruleEnabled = value=>App.LeagueSkin?.flagOn?.(value) ?? ['1','true'].includes(String(value).trim().toLowerCase());
     // All available copies of this league must still grant access. A
     // previously selected roster cannot override a newer lock or team owner.
     function taxiAuthority(league,roster,user,additional,week) {
@@ -348,7 +349,7 @@
         const active=String(state.currentLeagueId)===id;
         const snapshots=[league,...(active ? [state.league,...(Array.isArray(state.leagues)?state.leagues:[])]
             .filter(l=>l && l!==league && idOf(l)===id) : [])];
-        const blocked=n=>n===true || number(n)===1;
+        const blocked=ruleEnabled;
         const scoring = rules=>JSON.stringify(Object.keys(rules || {}).sort().map(key=>[key,number(rules[key]) ?? String(rules[key])]));
         const lists=new Set();
         if (additional!=null) lists.add(additional);
@@ -460,7 +461,7 @@
         const endWeek = number(settings.playoff_end_week || settings.end_week);
         if (!['dynasty','keeper','empire'].includes(type) || skin?.type && !['dynasty','keeper','empire'].includes(skin.type)
             || settings.type!=null && ![1,2].includes(Number(settings.type)) || skin?.features?.showTaxi === false
-            || settings.best_ball === true || App.Chopped?.isChopped?.(league) || ['complete','offseason','pre_draft','drafting','post_season'].includes(league.status)
+            || ruleEnabled(settings.best_ball) || App.Chopped?.isChopped?.(league) || ['complete','offseason','pre_draft','drafting','post_season'].includes(league.status)
             || skin?.phase && skin.phase !== 'in_season' || ['pre','post'].includes(state.nflState?.season_type)
             || input.basis !== 'projected' || week !== input.currentWeek || input.isPro === false
             || scheduleWeek > 0 && week !== scheduleWeek || endWeek > 0 && week > endWeek) return empty(null,'disabled');
@@ -473,7 +474,7 @@
             || state.nflState?.season && String(state.nflState.season) !== String(league.season)
             || input.statsSeason != null && String(input.statsSeason) !== String(league.season))
             return empty('League or roster changed.','unavailable');
-        const locked = v => v === true || number(v) === 1;
+        const locked = ruleEnabled;
         // A platform taxi deadline may govern assignments *to* taxi. Only
         // explicit activation rules can verify a block in the other direction.
         const policy = input.taxiPolicy || {};

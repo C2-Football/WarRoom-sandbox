@@ -65,9 +65,9 @@ function canOpenEmpireTradeDesk(province) {
     const normalizedType = empireLeagueFormat(league);
     const rules = league.settings || {};
     if (normalizedType === 'chopped' || Number(rules.type) === 3 || Number(rules.disable_trades) === 1) return false;
-    const access = typeof window !== 'undefined' && window.App?.LeagueSkin?.transactionAccess?.(league);
+    const access = typeof window !== 'undefined' && window.App?.LeagueSkin?.decisionAccess?.(league);
     return !league._portfolioStale && !['complete','pre_draft','drafting'].includes(league.status)
-        && (access ? access.trades : ![rules.trades_enabled,rules.tradesEnabled,rules.allow_trades].some(v=>[false,0,'0','false'].includes(v)));
+        && (access ? access.canTrade : ![rules.trades_enabled,rules.tradesEnabled,rules.allow_trades].some(v=>[false,0,'0','false'].includes(v)));
 }
 
 // Tier → color. Module-level and shared: this used to be nested inside

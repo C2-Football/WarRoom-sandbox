@@ -26,6 +26,9 @@
                 : Number(settings.disable_waivers)===1 || Number(settings.disable_adds)===1 || [settings.waivers_enabled,settings.waiversEnabled,caps.hasWaivers,caps.supportsWaivers].some(v=>[false,0,'0','false'].includes(v));
         if (kind !== 'ownership' && disabled) return { ok: false, reason: kind === 'trade' ? 'Trades are disabled for this league.' : 'Waiver additions are disabled for this league.' };
         if (kind !== 'ownership' && league?.status === 'complete') return { ok: false, reason: 'The league season is complete.' };
+        const now=kind!=='ownership' && root.App?.LeagueSkin?.decisionAccess?.(league,roster);
+        if (now && (kind==='trade' ? !now.canTrade : !now.canAdd))
+            return {ok:false,reason:kind==='trade' && now.deadlinePassed ? 'The trade deadline has passed.' : 'Transactions are unavailable for this roster.'};
         if (!Array.isArray(rosters) || !rosters.length || !Number.isInteger(Number(league.total_rosters)) || Number(league.total_rosters) !== rosters.length
             || new Set(rosters.map(r => String(r.roster_id))).size !== rosters.length || rosters.some(r => !Array.isArray(r.players)))
             return { ok: false, reason: 'Complete league rosters and team count are required to verify ownership.' };
@@ -96,6 +99,7 @@
     function draftCurrent(request,players,roster,league) {
         try {
             const s=root.S || {}, id=String(league.league_id || league.id);
+            if (root.App?.LeagueSkin?.decisionAccess?.(league,roster)?.canAdd===false) return false;
             const pid=request.pid, drop=request.dropPid;
             const playerKey=key=>{
                 const player=players?.[key];
@@ -129,7 +133,7 @@
             const owners=(league.rosters || []).filter(r=>[r.players,r.reserve,r.ir,r.taxi].some(list=>matches(list,pid)));
             if (owners.length>=Math.max(1,Number(league.settings?.player_copies)||1)
                 || [roster.players,roster.reserve,roster.ir,roster.taxi,league.locked_players,league.protected_players].some(list=>matches(list,pid))
-                || roster.locked || roster.settings?.locked || drop && (!matches(roster.players,drop) || !players[drop]?.position)) return false;
+                || [roster.locked,roster.settings?.locked].some(v=>['1','true'].includes(String(v).trim().toLowerCase())) || drop && (!matches(roster.players,drop) || !players[drop]?.position)) return false;
             if (!explicit && drop && (replacementConflict(players[pid],players[drop]) || dropRestriction(drop,roster,league))) return false;
             if (league.rosters?.length && league.roster_positions?.length && !explicit && drop) {
                 const capacity=league.roster_positions.filter(slot=>!['IR','TAXI','RES','RESERVE'].includes(slot)).length;

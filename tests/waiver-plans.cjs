@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),babel=require('@babel/standalone');
 const values=new Map();let user='alice',blocked=false,notebookWrites=0,event;
 const window={App:{OD:{getCurrentUserId:()=>user}},S:{platform:'sleeper'},WR:{PlayerNotebook:{update:()=>{notebookWrites++;},contextFor:x=>x}},localStorage:{getItem:key=>values.get(key)||null,setItem:(key,value)=>{if(blocked)throw Error('quota');values.set(key,value);}},CustomEvent:class{constructor(type,init){this.type=type;this.detail=init.detail;}},dispatchEvent:e=>event=e};
-const ctx=vm.createContext({window,console});vm.runInContext(fs.readFileSync('js/shared/waiver-roster-read.js','utf8'),ctx);vm.runInContext(fs.readFileSync('js/shared/faab-policy.js','utf8'),ctx);
+const ctx=vm.createContext({window,console});vm.runInContext(fs.readFileSync('js/league-skin.js','utf8'),ctx);vm.runInContext(fs.readFileSync('js/shared/waiver-roster-read.js','utf8'),ctx);vm.runInContext(fs.readFileSync('js/shared/faab-policy.js','utf8'),ctx);
 vm.runInContext(fs.readFileSync('js/shared/waiver-plans.js','utf8'),ctx);
 const store=window.WR.WaiverPlans,league={league_id:'league-a',season:2026,settings:{waiver_budget:100}},leagueB={...league,league_id:'league-b'};
 {
@@ -89,6 +89,14 @@ assert.equal(ctx.acquisitionContext.dropPid,'drop-b');
     league.scoring_settings={rec:0};assert.equal(check(),false);delete league.scoring_settings;
     window.S.statsData={'add-a':{rec:3}};assert.equal(check(),false);delete window.S.statsData;
     values.unrelated=20;assert.equal(check(),true);
+    for (const flag of [false,'FALSE',0,'0']) {
+        window.App.Platforms={getForLeague:()=>({capabilities:{canAdd:flag}})};
+        assert.equal(check(),false);
+        for (const dropSource of ['edited','saved']) assert.equal(policy.draftCurrent({...request,dropSource},positions,ctx.myRoster,league),false);
+        assert.equal(window.App.FaabPolicy.read(league,ctx.myRoster).bidEligible,false);
+    }
+    delete window.App.Platforms;
+    assert.equal(check(),true);
     delete window.App.PlayerValue;
 }
 // Phone planning keeps its budget and primary save above optional bid history.

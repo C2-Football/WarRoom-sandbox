@@ -112,20 +112,27 @@
     function resolveAction({ pid, league = {}, rosters, myRosterId, context, features = {} } = {}) {
         const source = typeof context === 'string' ? context : context?.source || '';
         const allRosters = rosters || league.rosters;
-        const owns = roster => ['players', 'taxi', 'reserve'].some(k => (roster?.[k] || []).some(id => String(id) === String(pid)));
+        const owns = roster => ['players', 'taxi', 'reserve', 'ir'].some(k => (roster?.[k] || []).some(id => String(id) === String(pid)));
         const owners = (allRosters || []).filter(owns);
         const mine = owners.some(roster => String(roster.roster_id) === String(myRosterId));
         const owner = (mine ? owners.find(roster => String(roster.roster_id) === String(myRosterId)) : owners[0]);
-        const trades = features.showTrades !== false && Number(league.settings?.type) !== 3 && (window.App?.LeagueSkin?.transactionAccess?.(league)?.trades ?? (Number(league.settings?.disable_trades || 0) !== 1));
         if (source.includes('draft') || String(pid).startsWith('csv_')) return { kind: 'draft', label: 'View on draft board', owner, mine: !!mine };
-        const ownershipComplete = Array.isArray(allRosters) && allRosters.length > 0 && allRosters.every(r => Array.isArray(r.players));
-        if (!mine && ownershipComplete && owners.length < Math.max(1, Number(league.settings?.player_copies) || 1)) return { kind: 'waiver', label: 'Plan waiver', mine: false };
-        if (owner && trades) return { kind: 'trade', label: mine ? 'Explore trades' : 'Find trade', owner, mine: !!mine };
-        if (owner && mine) return { kind: 'waiver', label: 'Find an upgrade', dropPid: String(pid), owner, mine: true };
-        if (owner) return { kind: 'watch', label: 'Watch player', owner, mine: false };
-        // A missing ownership snapshot is not proof that a player is available.
-        if (!ownershipComplete) return { kind: 'watch', label: 'Watch player', mine: false };
-        return { kind: 'waiver', label: 'Plan waiver', mine: false };
+        const watch={kind:'watch',label:'Watch player',owner,mine};
+        const team=allRosters?.find?.(r=>String(r.roster_id)===String(myRosterId));
+        const access=window.App?.LeagueSkin?.decisionAccess?.(league,team);
+        const trades=features.showTrades!==false && Number(league.settings?.type)!==3 && (access?.canTrade ?? Number(league.settings?.disable_trades)!==1);
+        const additions=access?.canAdd!==false;
+        const copyCount=Number(league.settings?.player_copies ?? 1);
+        const complete=Array.isArray(allRosters) && !!team && allRosters.every(r=>Array.isArray(r.players))
+            && new Set(allRosters.map(r=>String(r.roster_id))).size===allRosters.length
+            && (league.total_rosters==null || Number(league.total_rosters)===allRosters.length);
+        if (!complete || !Number.isInteger(copyCount) || copyCount<1 || owners.length>copyCount) return watch;
+        if (!mine && additions && owners.length<copyCount) return {kind:'waiver',label:'Plan waiver',mine:false};
+        if (owner && trades) return {kind:'trade',label:mine?'Explore trades':'Find trade',owner,mine};
+        const protectedPlayer=['taxi','reserve','ir','keepers','locked_players','protected_players']
+            .some(field=>[owner,league].some(r=>r?.[field]?.some?.(id=>String(id)===String(pid))));
+        if (mine && additions && !protectedPlayer) return {kind:'waiver',label:'Find an upgrade',dropPid:String(pid),owner,mine};
+        return watch;
     }
     function normalizeContext(context = {}) {
         return {
@@ -145,6 +152,10 @@
     }
     WR.openAcquisition = function (context) {
         const next = normalizeContext(context);
+        const state=window.S || {};
+        const league=state.leagues?.find?.(item=>String(item.league_id || item.id)===next.leagueId)
+            || (String(state.currentLeague?.league_id || state.currentLeague?.id)===next.leagueId ? state.currentLeague : null);
+        if (league && window.App?.LeagueSkin?.decisionAccess?.(league)?.canAdd===false) return null;
         WR.acquisitionContext = next;
         navigate('fa', { view: 'claims' });
         window.dispatchEvent(new CustomEvent('wr:acquisition-context', { detail: next }));

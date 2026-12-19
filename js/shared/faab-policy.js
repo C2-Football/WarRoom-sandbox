@@ -32,7 +32,7 @@
         const permitted = root.App?.LeagueSkin?.transactionAccess?.(league,caps)?.waivers ??
             (![st.waivers_enabled,st.waiversEnabled,caps?.hasWaivers,caps?.supportsWaivers].some(v=>[false,0,'0','false'].includes(v))
                 && Number(st.disable_waivers)!==1 && Number(st.disable_adds)!==1);
-        const disabled = !permitted || league?.status === 'complete' ||
+        const disabled = !permitted || root.App?.LeagueSkin?.decisionAccess?.(league,source)?.canAdd===false || league?.status === 'complete' ||
             !!root.App?.Chopped?.spectator?.(league,source);
         const bidEligible = !disabled && budget > 0 && remaining != null && floor != null && remaining >= floor;
         return { leagueId, season:league?.season, rosterId:source?.roster_id, isFAAB, budget, spent, remaining, minBid, floor,

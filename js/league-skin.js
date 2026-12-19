@@ -286,20 +286,39 @@
 
     // Platform payloads can serialize one flag as a boolean, integer or text.
     // Denials take precedence. Missing flags keep the platform's existing defaults.
+    const flag=value=>['boolean','number','string'].includes(typeof value) ? String(value).trim().toLowerCase() : '';
+    const disabled=value=>['false','0'].includes(flag(value));
+    const flagOn=value=>['true','1'].includes(flag(value));
+    const rosterLocked=team=>flagOn(team?.locked) || flagOn(team?.settings?.locked);
     function transactionAccess(league, capabilities) {
         const settings=league?.settings || {};
         const caps=capabilities ?? App.Platforms?.getForLeague?.(league)?.capabilities ?? {};
-        const flag=value=>['boolean','number','string'].includes(typeof value) ? String(value).trim().toLowerCase() : '';
-        const disabled=value=>['false','0'].includes(flag(value));
-        const blocked=value=>['true','1'].includes(flag(value));
         const trades=![league?.type,league?.league_type,settings.type].some(t=>normalizeType(t)==='chopped')
-            && !blocked(settings.disable_trades)
+            && !flagOn(settings.disable_trades)
             && ![settings.trades_enabled,settings.tradesEnabled,settings.allow_trades,
                 caps.hasTrades,caps.supportsTrades,caps.canTrade].some(disabled);
-        const waivers=![settings.disable_waivers,settings.disable_adds].some(blocked)
+        const waivers=![settings.disable_waivers,settings.disable_adds].some(flagOn)
             && ![settings.waivers_enabled,settings.waiversEnabled,settings.allow_waivers,
                 caps.hasWaivers,caps.supportsWaivers,caps.canAdd].some(disabled);
         return {trades,waivers};
+    }
+
+    // The calendar can still show a past deadline. A player handoff or
+    // assistant recommendation needs an action the team can take now.
+    function decisionAccess(league, roster, week) {
+        const {trades,waivers}=transactionAccess(league);
+        const state=root.S || {};
+        const id=league?.league_id ?? league?.id;
+        const active=id!=null && String(id)===String(state.currentLeagueId);
+        const rosterId=roster?.roster_id ?? (active ? state.myRosterId : null);
+        const matches=r=>rosterId!=null && String(r?.roster_id)===String(rosterId);
+        const teams=[roster,league?.rosters?.find?.(matches),active && state.rosters?.find?.(matches)].filter(Boolean);
+        const allowed=!league?._portfolioStale && !['complete','pre_draft','drafting'].includes(league?.status)
+            && !teams.some(r=>rosterLocked(r) || App.Chopped?.spectator?.(league,r));
+        const currentWeek=Number(week ?? App.WeeklyProj?.currentWeek?.() ?? state.nflState?.week ?? state.currentWeek ?? state.nflState?.display_week);
+        const deadline=Number(league?.settings?.trade_deadline);
+        const deadlinePassed=deadline>0 && currentWeek>deadline;
+        return {canTrade:allowed && trades && !deadlinePassed,canAdd:allowed && waivers,deadlinePassed};
     }
 
     function buildFeatureFlags(type, phase, profile, league, rosters) {
@@ -545,7 +564,10 @@
         detectPhase,
         resolveDraftRounds,
         normalizeType,
+        flagOn,
+        rosterLocked,
         transactionAccess,
+        decisionAccess,
         supportLevel,
         setCurrent,
         getCurrent,

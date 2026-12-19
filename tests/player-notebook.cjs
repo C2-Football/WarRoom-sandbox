@@ -37,6 +37,7 @@ function load(path, jsx = false) {
     const source = fs.readFileSync(path, 'utf8');
     vm.runInContext(jsx ? Babel.transform(source, { presets: ['react'] }).code : source, context, { filename: path });
 }
+load('js/league-skin.js');
 load('js/shared/player-notebook.js');
 const N = window.WR.PlayerNotebook;
 assert.equal(N.update('p1', { note: 'My opinion', watch: true }, { scope: 'personal' }), true);
@@ -161,6 +162,25 @@ assert.equal(window.WR.draftPlayerContext.pid, 'rookie');
 league.settings.disable_trades = 1;
 tree = card('other');
 assert.equal(flatten(tree).some(node => node.type === 'button' && node.children.includes('Build a trade')), false);
+
+// A card may remain open while a commissioner edits the settings or a
+// deadline passes. Its old action must not silently change meaning.
+delete league.settings.disable_trades;
+window.S.nflState={week:8,season:2026};
+const primary=(pid,title)=>flatten(card(pid)).find(n=>n.type==='button' && n.children.includes(title));
+const oldClaim=primary('fa','Plan waiver'),oldBuilder=primary('other','Build a trade'),oldFinder=primary('other','Find offers');
+const priorCount=navigations.length;
+league.settings.trade_deadline='7';league.settings.waivers_enabled='FALSE';
+for(const button of [oldClaim,oldBuilder,oldFinder]) button.props.onClick();
+assert.equal(navigations.length,priorCount);
+assert.equal(window.WR.openAcquisition({pid:'fa',leagueId:'10'}),null);
+for (const pid of ['fa','other','mine']) assert.equal(act(pid).kind,'watch');
+league.settings.trade_deadline='8';assert.equal(act('other').kind,'trade');
+league.settings.trades_enabled='0';assert.equal(act('mine').kind,'watch');
+delete league.settings.waivers_enabled;assert.equal(act('mine').kind,'waiver');
+for (const pid of ['taxi','ir']) assert.equal(act(pid).kind,'watch');
+rosters[0].locked='true';assert.equal(act('fa').kind,'watch');
+delete rosters[0].locked;delete league.settings.trade_deadline;delete league.settings.trades_enabled;delete window.S.nflState;
 
 // All consuming modules still compile in the same React-only production transform.
 for (const file of ['js/free-agency.js', 'js/draft-room.js']) {

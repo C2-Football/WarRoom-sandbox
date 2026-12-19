@@ -340,6 +340,7 @@
     function PlayerCard({ pid, playersData, statsData, scoringSettings, onClose, initialTab, context, embedded = false, nflFitText }) {
         const [tab, setTab] = useState(initialTab || 'overview');
         const [tagMenu, setTagMenu] = useState(false);
+        const [staleAction, setStaleAction] = useState(false);
         const closeRef = useRef(null);
         const dialogRef = useRef(null);
         // Phone tier (<768): the card renders as a WR.Sheet bottom sheet
@@ -567,10 +568,22 @@
         // Roster context
         const S = window.S || {};
         const actionContext = context || S.activeTab || 'player-card';
-        const cardAction = window.WR?.PlayerNotebook?.resolveAction({
-            pid, league: currentLeague, rosters: S.rosters, myRosterId: S.myRosterId,
-            context: actionContext, features: window.App?.LeagueSkin?.getCurrent?.()?.features || {},
-        }) || { kind: 'watch', label: 'Watch player', mine: false };
+        const actionLeagueId=S.currentLeagueId, actionRosterId=S.myRosterId;
+        const resolveCardAction=(state,league)=>window.WR?.PlayerNotebook?.resolveAction({
+            pid, league, rosters:state.rosters || league?.rosters, myRosterId:state.myRosterId,
+            context:actionContext, features:window.App?.LeagueSkin?.getCurrent?.()?.features || {},
+        }) || {kind:'watch',label:'Watch player',mine:false};
+        const cardAction=resolveCardAction(S,currentLeague);
+        function actionCurrent() {
+            const live=window.S || {};
+            const league=live.leagues?.find?.(item=>String(item.league_id || item.id)===String(live.currentLeagueId)) || live.currentLeague || currentLeague;
+            const now=resolveCardAction(live,league);
+            const valid=String(actionLeagueId)===String(live.currentLeagueId) && String(actionRosterId)===String(live.myRosterId)
+                && cardAction.kind===now.kind && cardAction.mine===now.mine && cardAction.dropPid===now.dropPid
+                && String(cardAction.owner?.roster_id)===String(now.owner?.roster_id);
+            setStaleAction(!valid);
+            return valid;
+        }
         const isOnMyTeam = cardAction.mine;
         const portfolio = window.App?.PortfolioContext?.player?.(pid);
 
@@ -587,6 +600,7 @@
             compare?.(pid, { source: 'player-card', trigger: event?.currentTarget, onCommit: onClose });
         }
         function goTradeBuilder() {
+            if (!actionCurrent()) return;
             window._wrTradeBuilderTarget = { pid, returnTab: typeof S.activeTab === 'string' ? S.activeTab : 'myteam', ts: Date.now() };
             onClose && onClose();
             if (typeof window.wrNavigateTab === 'function') window.wrNavigateTab('trades', { view: 'builder' });
@@ -594,6 +608,7 @@
             window.dispatchEvent(new CustomEvent('wr:open-trade-builder', { detail: window._wrTradeBuilderTarget }));
         }
         function goTradeFinder() {
+            if (!actionCurrent()) return;
             try {
                 // Trade Center listens on window._wrTradeFinderTarget
                 window._wrTradeFinderTarget = { pid, mode: isOnMyTeam ? 'my' : 'acquire', ts: Date.now() };
@@ -605,6 +620,7 @@
         }
         function goPrimaryAction() {
             if (cardAction.kind === 'trade') { goTradeFinder(); return; }
+            if (!actionCurrent()) return;
             const incoming = typeof actionContext === 'object' ? actionContext : {};
             const changed = incoming.pid != null && String(incoming.pid) !== String(pid);
             const conflict = incoming.dropPid && window.App?.WaiverDropPolicy?.replacementConflict(nPos, S.players?.[incoming.dropPid]);
@@ -938,6 +954,7 @@
                 // Tab body
                 React.createElement('section', { className: 'dhq-player-panel', 'aria-label': sections.find(([key]) => key === tab)?.[1] || 'Overview' },
                     tab === 'overview' ? OverviewTab() : tab === 'season-stats' ? React.createElement(PlayerSeasonStats, { key: pid + '|' + (currentLeague.league_id || ''), pid, player: p, league: currentLeague, scoring: sc }) : tab === 'stats' ? StatsTab() : tab === 'scouting' ? ScoutingTab() : ValueHistoryTab()),
+                staleAction && React.createElement('div',{ role:'status', style:{padding:'8px 20px',color:'var(--warn)'} },'League or roster changed. Review available actions.'),
                 // Actions — Compare, Trade Finder, Tag As (no News button).
                 // Phone (D4 polish): the 4 buttons ride a 2-up grid of 44px
                 // targets (never a sideways pan); desktop keeps the flex row.

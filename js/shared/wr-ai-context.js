@@ -53,6 +53,7 @@
         const raw = league?.type ?? league?.league_type ?? league?.settings?.type ?? league?.metadata?.type;
         const normalized = ({ 0: 'redraft', 1: 'keeper', 2: 'dynasty', 3: 'chopped' })[raw] || String(raw || '').toLowerCase();
         const detected = override || resolved?.type || normalized;
+        const access=window.App?.LeagueSkin?.decisionAccess?.(league);
         const leagueType = ['redraft', 'keeper', 'dynasty', 'chopped', 'best_ball'].includes(detected) ? detected : 'unknown';
         return {
             version: 2, leagueId: league?.league_id || league?.id || null,
@@ -60,7 +61,8 @@
             week: window.S?.nflState?.display_week ?? window.S?.nflState?.week ?? null,
             rosterPositions: league?.roster_positions || league?.rosterPositions || [],
             scoringSettings: league?.scoring_settings || league?.scoringSettings || {},
-            canTrade: leagueType !== 'chopped' && (window.App?.LeagueSkin?.transactionAccess?.(league)?.trades ?? (Number(league?.settings?.disable_trades || 0) !== 1)),
+            canTrade: leagueType !== 'chopped' && (access?.canTrade ?? Number(league?.settings?.disable_trades || 0) !== 1),
+            canAdd:access?.canAdd ?? true,
             keeperRules: leagueType === 'keeper' ? keeperRules(league) : null,
         };
     }
@@ -78,7 +80,8 @@
         if (fmt.numQBSlots > 1) lines.push(`${fmt.numQBSlots} QB-eligible slots: compare available starters and alternatives. No fixed scarcity multiplier or automatic priority overriding actual needs.`);
         if (fmt.isTEP) lines.push(`TE receiving bonus: ${fmt.tePremiumBonus}. Use the supplied league-scored values; do not add a second arbitrary premium.`);
         lines.push('EVIDENCE: Use supplied statistics and dated sources. Missing projections, injury updates, ownership, lineup locks, keeper costs or budgets are unknown, not zero. Do not claim live news without retrieved evidence. Do not invent availability, bids or acceptance probabilities.');
-        lines.push('WAIVERS: compare legal available adds to the actual drop and starting alternatives, scoring, role, roster depth and remaining budget. No universal DHQ/PPG/age cutoff; useful streamers and role changes can have low historical scores. Recommend holding when no supported improvement exists.');
+        if (context.canAdd === false) lines.push('Waiver additions are closed. Do not recommend a claim, an add/drop, or a bid.');
+        else lines.push('WAIVERS: compare legal available adds to the actual drop and starting alternatives, scoring, role, roster depth and remaining budget. No universal DHQ/PPG/age cutoff; useful streamers and role changes can have low historical scores. Recommend holding when no supported improvement exists.');
         lines.push('ANSWER: lead with the decision, its evidence and the main tradeoff. Label estimates and the specific missing fact that could change the call. Respect the requested response format.');
         return '--- LEAGUE DECISION RULES ---\n' + lines.join('\n') + '\n';
     }

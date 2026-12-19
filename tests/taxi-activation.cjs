@@ -492,3 +492,16 @@ test('Overview and chat recheck the independently submitted weekly lineup for th
     assert.equal(evidence({starters:['passer','good']}),null);
     board.starters[1]='good';assert.equal(evidence(),null);
 });
+
+test('Serialized commissioner locks and automatic lineup flags override an existing preview',()=>{
+    const f=fixture(),now=Date.now(), args={now,gamesUpdatedAt:now,games:f.games.map(g=>({...g,kickoff:new Date(now+3600000).toISOString()}))};
+    const plan=f.run(args);
+    const current=()=>f.api.currentTaxi(plan,f.league,f.roster,6);
+    assert(current());
+    for (const key of ['best_ball','disable_taxi_activations','taxi_locked']) {
+        f.league.settings[key]=' TRUE ';assert.equal(current(),false,key);f.no(args);
+        delete f.league.settings[key];assert(current());
+    }
+    f.roster.locked='true';assert.equal(current(),false);f.no(args);
+    f.roster.locked='0';assert(f.yes(args));
+});
