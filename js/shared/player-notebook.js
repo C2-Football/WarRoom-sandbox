@@ -127,10 +127,18 @@
             && new Set(allRosters.map(r=>String(r.roster_id))).size===allRosters.length
             && (league.total_rosters==null || Number(league.total_rosters)===allRosters.length);
         if (!complete || !Number.isInteger(copyCount) || copyCount<1 || owners.length>copyCount) return watch;
-        if (!mine && additions && owners.length<copyCount) return {kind:'waiver',label:'Plan waiver',mine:false};
-        if (owner && trades) return {kind:'trade',label:mine?'Explore trades':'Find trade',owner,mine};
+        // A league refresh and the selected roster can land on separate
+        // renders. A player action needs agreement about the current owner.
+        const directory=league.rosters;
+        const ownerKeys=list=>list.filter(owns).map(r=>String(r.roster_id)).sort().join('|');
+        if (directory && directory!==allRosters && (!Array.isArray(directory) || directory.length!==allRosters.length
+            || !directory.every(r=>Array.isArray(r?.players)) || ownerKeys(directory)!==ownerKeys(allRosters))) return watch;
+        const currentOwner=owner && directory?.find(r=>String(r.roster_id)===String(owner.roster_id));
         const protectedPlayer=['taxi','reserve','ir','keepers','locked_players','protected_players']
-            .some(field=>[owner,league].some(r=>r?.[field]?.some?.(id=>String(id)===String(pid))));
+            .some(field=>[owner,currentOwner,league].some(r=>r?.[field]?.some?.(id=>String(id)===String(pid))));
+        if (!mine && additions && owners.length<copyCount) return {kind:'waiver',label:'Plan waiver',mine:false};
+        if (owner && trades && !protectedPlayer && ![owner,currentOwner].some(r=>window.App?.LeagueSkin?.rosterLocked?.(r)))
+            return {kind:'trade',label:mine?'Explore trades':'Find trade',owner,mine};
         if (mine && additions && !protectedPlayer) return {kind:'waiver',label:'Find an upgrade',dropPid:String(pid),owner,mine};
         return watch;
     }

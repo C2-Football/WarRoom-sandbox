@@ -182,6 +182,16 @@ for (const pid of ['taxi','ir']) assert.equal(act(pid).kind,'watch');
 rosters[0].locked='true';assert.equal(act('fa').kind,'watch');
 delete rosters[0].locked;delete league.settings.trade_deadline;delete league.settings.trades_enabled;delete window.S.nflState;
 
+for (const patch of [{locked:' TRUE '},{settings:{locked:' 1 '}},{protected_players:['other']},{keepers:['other']}]) {
+    const oldBuilder=primary('other','Build a trade');
+    const before=navigations.length;
+    league.rosters=[rosters[0],{...rosters[1],...patch}];
+    assert.equal(act('other').kind,'watch');oldBuilder.props.onClick();assert.equal(navigations.length,before);
+    delete league.rosters;
+}
+league.rosters=[rosters[0],{...rosters[1],players:['fa']}];
+assert.equal(act('fa').kind,'watch');assert.equal(act('other').kind,'watch');delete league.rosters;
+
 // All consuming modules still compile in the same React-only production transform.
 for (const file of ['js/free-agency.js', 'js/draft-room.js']) {
     assert.doesNotThrow(() => Babel.transform(fs.readFileSync(file, 'utf8'), { presets: ['react'] }));

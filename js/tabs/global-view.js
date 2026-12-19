@@ -1425,7 +1425,8 @@ function buildEmpireMoves(input = {}) {
     const { leagues=[], model={}, myUserId }=input;
     const app=typeof window==='undefined' ? {} : window.App || {};
     const week=Number(input.week || app.WeeklyProj?.currentWeek?.() || (typeof window!=='undefined' && window.S?.nflState?.week));
-    const locked = app.RosterTradeLens?.lockedRoster || (r=>[r.locked,r.settings?.locked].some(v=>v===true || Number(v)===1));
+    const locked = app.RosterTradeLens?.lockedRoster || app.LeagueSkin?.rosterLocked
+        || (r=>[r.locked,r.settings?.locked].some(v=>['true','1'].includes(String(v).trim().toLowerCase())));
     const exposureCut=Math.max(2,Math.ceil((model.provinces?.length || leagues.length)*.6));
     const moves=[];
     for (const league of leagues) {

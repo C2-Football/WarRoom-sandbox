@@ -11,7 +11,8 @@
     const num = x => x == null || typeof x === 'string' && !x.trim() || typeof x === 'boolean' || !Number.isFinite(Number(x)) ? null : Number(x);
     const round = x => Number.isFinite(x) ? Math.round(x * 10) / 10 : null;
     const ids = r => (Array.isArray(r?.players) ? r.players : []).map(str);
-    const lockedRoster = r => [r?.locked, r?.settings?.locked].some(value=>value===true || value===1 || value==='1' || str(value).toLowerCase()==='true');
+    const lockedRoster = roster => App.LeagueSkin?.rosterLocked?.(roster)
+        ?? [roster?.locked,roster?.settings?.locked].some(value=>['true','1'].includes(str(value).trim().toLowerCase()));
     const active = r => { const excluded = new Set([...(r?.reserve || []), ...(r?.ir || []), ...(r?.taxi || [])].map(str)); return ids(r).filter(id => !excluded.has(id)); };
     const set = x => new Set(x && typeof x !== 'string' && typeof x[Symbol.iterator] === 'function' ? Array.from(x, str) : []);
     const unavailable = reason => ({ status: 'unavailable', reason, before: null, after: null, delta: null });

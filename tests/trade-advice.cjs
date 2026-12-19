@@ -104,9 +104,9 @@ test('Finder, Builder and Alex retire an offer on either team lock or changed ro
     const offer=f.scan().find(f.actionable);
     f.c.tradeIds={A:ids(offer.givePlayers),B:ids(offer.receivePlayers)};
     const published=()=>I.publishRecommendations('trade',[offer.intelligence]);
-    for (const r of f.rosters.slice(0,2)) for (const source of [r,r.settings]) {
+    for (const r of f.rosters.slice(0,2)) for (const source of [r,r.settings]) for (const flag of [true,1,' 1 ',' TruE ']) {
         assert.equal(published().length,1);
-        source.locked=source===r ? true : 1;
+        source.locked=flag;
         assert.equal(f.scan().length,0);
         assert.equal(f.c.computeManualVerdict().incomplete,true);
         assert(!f.lens().candidates.some(c=>String(c.partner.rosterId)==='2'));

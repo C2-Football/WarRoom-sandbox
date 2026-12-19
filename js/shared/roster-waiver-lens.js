@@ -302,14 +302,15 @@
         const [loaded, setLoaded] = React.useState(null);
         const state = root.S || {}, week = App.WeeklyProj?.currentWeek?.();
         userId = userId || state.user?.user_id;
+        const blocked = enabled && !!league && !!roster && App.LeagueSkin?.decisionAccess?.(league,roster)?.canAdd===false;
         const key = JSON.stringify([scope({league, userId}), week, roster?.roster_id, App.LI?.builtAt, App.LI_LOADED,
-            league?.settings, league?.roster_positions, league?.scoring_settings, league?.locked_players,
-            (league?.rosters || []).map(r => [r.roster_id, r.players, r.reserve, r.ir, r.taxi, r.keepers, r.locked_players, r.settings?.waiver_budget_used]),
+            blocked,league?.status,league?._portfolioStale,league?.settings,league?.roster_positions,league?.scoring_settings,league?.locked_players,league?.protected_players,
+            (league?.rosters || []).map(r => [r.roster_id, r.players, r.reserve, r.ir, r.taxi, r.keepers, r.locked_players, r.protected_players, r.locked,r.settings?.locked, r.settings?.waiver_budget_used]),
             gm?.faFilters, [...(gm?.untouchable || [])], ids(roster).map(pid => root._playerTags?.[pid])]);
-        const request = React.useMemo(() => enabled && league && roster && players ? {
+        const request = React.useMemo(() => enabled && !blocked && league && roster && players ? {
             key, league, roster, rosters:league.rosters, players, userId, gm, week,
             statsData:state.statsData, priorData:state.priorData, projectionsData:state.projectionsData,
-        } : null, [enabled, key, league, roster, players, state.statsData, state.priorData, state.projectionsData]);
+        } : null, [enabled, blocked, key, league, roster, players, state.statsData, state.priorData, state.projectionsData]);
         React.useEffect(() => {
             if (!request) return;
             let active = true;
@@ -324,6 +325,7 @@
             inflight.promise.then(answer => { if (active) setLoaded({request,answer}); });
             return () => { active = false; };
         }, [request]);
+        if (blocked) return result({league,roster,userId,week},'disabled','Waiver additions are unavailable for this roster.');
         if (!request || loaded?.request !== request) return null;
         return loaded.answer;
     }
