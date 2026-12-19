@@ -67,6 +67,7 @@ function fixture({cloud=false, league={...original}} = {}) {
         removeEventListener(name,handler) { listeners.get(name)?.delete(handler); },
         dispatchEvent(event) { listeners.get(event.type)?.forEach(fn => fn(event)); },
         CustomEvent:class { constructor(type,init){this.type=type;this.detail=init.detail;} },
+        React:{useState:initial=>[initial,()=>{}],useEffect(){}},
         setInterval(){}, setTimeout(){}, wrLog(){}, h,
         S:{ platform:league._platform,currentLeagueId:league.id,season:league.season,leagues:[league] },
         supabase:cloud ? {createClient:() => fake} : undefined,
@@ -83,6 +84,7 @@ function fixture({cloud=false, league={...original}} = {}) {
     }
     for (const script of [registry,pipeline,controls,portfolio]) script.runInContext(ctx);
     (ctx.WR=ctx.WR || {}).readTradeIdea=ctx.readTradeIdea;
+    ctx.WR.openQuoteKey=ctx.openQuoteKey;
     const key = (kind, scope=league) => ctx.OD.leagueNoteKey(kind,scope.id,scope);
     return {ctx,account,league,id:league.id,key,od:ctx.OD,store,reads,writes,queries,records,fake,quota:flag=>{quota=flag;}};
 }
@@ -240,13 +242,16 @@ test('A cloud read opened during a save cannot replay the pre-save selection', a
 test('Alex uses the same scoped pipeline before and after the deferred Builder loads', () => {
     const f=fixture();
     const P=f.ctx.WrTradePipeline;
-    const render = () => walk(f.ctx.TradeIdeaCard({
-        leagueId:f.id,tradeCard:{target:'Rival',yourSide:[{name:'A',dhq:9}],theirSide:[{name:'B',dhq:11}]},
-    })).find(el=>el.children.includes('Save'));
+    const render = (price=11) => walk(f.ctx.TradeIdeaCard({
+        leagueId:f.id,tradeCard:{target:'Rival',yourSide:[{name:'A',dhq:9}],theirSide:[{name:'B',dhq:price}]},
+    })).find(el=>el.children.includes('Save') || el.children.includes('Saved'));
     vm.runInContext('window.WrTradePipeline=undefined', f.ctx);
     const stale=render();
     assert.equal(stale.props.disabled,false);
     stale.props.onClick();
+    stale.props.onClick();
+    assert.equal(render().props.disabled,true);
+    assert.ok(render().children.includes('Saved'));
     const key=f.key('saved');
     assert.equal(JSON.parse(f.store.get(key))[0].target,'Rival');
     f.account('beta');
@@ -260,7 +265,10 @@ test('Alex uses the same scoped pipeline before and after the deferred Builder l
     current.props.onClick();
     assert.equal(JSON.parse(f.store.get(key)).length,1);
     assert.equal(P.append(f.id,{id:'bad'},f.key('dna')),null);
-    render().props.onClick();
+    assert.ok(render().children.includes('Saved'));
+    const changed=render(12);
+    changed.props.onClick();
+    changed.props.onClick();
     const saved=JSON.parse(f.store.get(key));
     assert.deepEqual(saved.map(r => r.source),['alex-chat','alex-chat']);
     for (let i=0;i<61;i++) P.append(f.id,P.fromDeal({id:'deal'+i}));
@@ -431,4 +439,27 @@ test('Alex quotes only balanced, priced assets and preserves ambiguous old notes
     assert.ok(actions.every(n=>n.props.disabled));
     actions.forEach(n=>n.props.onClick());
     assert.ok(!f.store.has(f.key('saved')));
+});
+
+test('A second save with the same price and reordered assets is idempotent until the prior offer closes',()=>{
+    const f=fixture(),p=f.ctx.WrTradePipeline;
+    const quote={target:'Club 1',yourSide:[{name:'A',dhq:30},{name:'B',dhq:70}],theirSide:[{name:'C',dhq:100}]};
+    const write=()=>p.append(f.id,p.fromAlexCard(quote));
+    const first=write();
+    assert.equal(first.length,1);
+    quote.yourSide.reverse();
+    quote.target='  club    1 ';
+    assert.equal(write().length,1);
+    const saved=write();
+    saved[0].status='accepted';
+    f.store.set(f.key('saved'),JSON.stringify(saved));
+    assert.equal(write().length,2);
+    quote.target='Club 2';
+    assert.equal(write().length,3);
+    quote.theirSide[0].dhq=99;
+    assert.equal(write().length,4);
+    f.quota(true);
+    quote.theirSide[0].dhq=101;
+    assert.equal(write(),null);
+    assert.equal(JSON.parse(f.store.get(f.key('saved'))).length,4);
 });

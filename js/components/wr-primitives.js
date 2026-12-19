@@ -296,8 +296,21 @@
         const known=!incomplete && give.total!=null && receive.total!=null;
         return {give,receive,known,grade:known ? window.App?.TradeEngine?.fairnessGrade?.(give.total,receive.total) || null : null};
     }
+    // The same open quote may appear in multiple conversations or be tapped
+    // twice before a render. Reordered terms are the same offer. A new price,
+    // a different partner, or a previously resolved offer is a fresh decision.
+    function openQuoteKey(row) {
+        if (!row || ['accepted','rejected','countered'].includes(row.status)) return null;
+        const snapshot=row.source==='alex-chat' ? row.snapshot : null;
+        const side=assets=>Array.isArray(assets) ? assets.map(a=>({name:a?.name,dhq:a?.value})) : [];
+        const card=snapshot ? {target:row.partnerName,yourSide:side(snapshot.givePlayers),theirSide:side(snapshot.receivePlayers)} : row;
+        const read=readTradeIdea(card);
+        if (!read.known) return null;
+        const key=name=>String(name || '').trim().toLowerCase().replace(/\s+/g,' ');
+        const entries=items=>items.map(a=>[key(a.name),a.value]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+        return JSON.stringify([key(card.target),entries(read.give.assets),entries(read.receive.assets)]);
+    }
     function TradeIdeaCard({ tradeCard, leagueId }) {
-        if (!tradeCard) return null;
         const keys = window.App?.WR_KEYS || window.WR_KEYS;
         const savedKey = leagueId && keys?.SAVED_TRADES?.(leagueId);
         const {give,receive,known,grade}=readTradeIdea(tradeCard);
@@ -307,6 +320,44 @@
             return !!(known && league && savedKey && savedKey===keys.SAVED_TRADES(leagueId)
                 && String(state.currentLeagueId)===String(leagueId)
                 && window.App?.LeagueSkin?.decisionAccess?.(league,roster)?.canTrade!==false);
+        };
+        const quoteKey=openQuoteKey(tradeCard);
+        const [notice,setNotice]=React.useState(null);
+        const storage = window.App?.WrStorage || window.WrStorage;
+        const rows=()=>{
+            if (!savedKey || !storage) return [];
+            const result=storage.get(savedKey,[]);
+            return Array.isArray(result) ? result : [];
+        };
+        const hasQuote=list=>!!quoteKey && list.some(row=>openQuoteKey(row)===quoteKey);
+        const alreadySaved=live() && hasQuote(rows());
+        React.useEffect(()=>{
+            const sync=e=>{
+                const key=e.key || e.detail?.key;
+                if (!key || key===savedKey) setNotice({});
+            };
+            window.addEventListener('storage',sync);
+            window.addEventListener('wr:trade-notes',sync);
+            return ()=>{
+                window.removeEventListener('storage',sync);
+                window.removeEventListener('wr:trade-notes',sync);
+            };
+        },[savedKey,quoteKey]);
+        if (!tradeCard) return null;
+        const save=()=>{
+            if (!live() || !quoteKey || openQuoteKey(tradeCard)!==quoteKey) return;
+            const saved=rows();
+            let ok=hasQuote(saved);
+            if (!ok && storage) {
+                const P=window.WrTradePipeline;
+                if (P) ok=!!P.append(leagueId,P.fromAlexCard(tradeCard),savedKey);
+                else {
+                    storage.set(savedKey,[{...tradeCard,savedAt:Date.now()},...saved].slice(0,60));
+                    ok=hasQuote(rows());
+                    if (ok && window.CustomEvent) window.dispatchEvent(new window.CustomEvent('wr:trade-notes',{detail:{key:savedKey}}));
+                }
+            }
+            setNotice({key:savedKey,quoteKey,error:!ok});
         };
         const side = (terms, headLabel) => h('div',{style:{minWidth:0,overflowWrap:'anywhere'}},
             h('strong',null,headLabel),
@@ -334,21 +385,13 @@
                     style: { minHeight:44, padding: '5px 12px', fontSize: '.875rem', fontFamily: 'var(--font-body)', background: 'linear-gradient(135deg, var(--k-7c6bf8, #7c6bf8), var(--k-9b8afb, #9b8afb))', color: 'var(--k-ffffff, #ffffff)', border: 'none', borderRadius: 'var(--card-radius-lg, 14px)', cursor: 'pointer' },
                 }, 'Copy DM'),
                 h('button', {
-                    type:'button', disabled:!live(),
-                    onClick: () => {
-                        if (!live()) return;
-                        const P = window.WrTradePipeline;
-                        if (P) { P.append(leagueId, P.fromAlexCard(tradeCard), savedKey); return; }
-                        // The deferred pipeline normalizes this card on its first read.
-                        const storage = window.App?.WrStorage || window.WrStorage;
-                        if (!storage) return;
-                        const saved = storage.get(savedKey, []);
-                        if (!Array.isArray(saved)) return;
-                        storage.set(savedKey, [{ ...tradeCard, savedAt:Date.now() }, ...saved].slice(0, 60));
-                    },
+                    type:'button', disabled:alreadySaved || !live(),
+                    onClick: save,
                     style: { minHeight:44, padding: '5px 12px', fontSize: '.875rem', fontFamily: 'var(--font-body)', background: 'var(--acc-fill2, rgba(212,175,55,0.08))', color: 'var(--gold)', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', borderRadius: 'var(--card-radius-lg, 14px)', cursor: 'pointer' },
-                }, 'Save')
-            )
+                }, alreadySaved ? 'Saved' : 'Save')
+            ),
+            !alreadySaved && notice?.error && notice.key===savedKey && notice.quoteKey===quoteKey &&
+                h('div',{role:'alert'},'Couldn’t save on this device.')
         );
     }
 
@@ -1232,6 +1275,7 @@
     window.WR.ConfChip = ConfChip;
     window.WR.DeltaLine = DeltaLine;
     window.WR.readTradeIdea = readTradeIdea;
+    window.WR.openQuoteKey = openQuoteKey;
     window.WR.TradeIdeaCard = TradeIdeaCard;
     // Detail rows in both acquisition previews come from the same schedule.
     // Totals use the original projections, including fractional weekly points.

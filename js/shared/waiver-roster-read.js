@@ -69,7 +69,10 @@
             if (!id.trim() || seen.has(id) || !optionalLists(team,rosterLists)) return unknown;
             seen.add(id);
             if (team.players === null && root.App?.Chopped?.isChopped?.(league) && root.App.Chopped.isEliminated(team)) continue;
-            if (!Array.isArray(team.players)) return unknown;
+            if (!Array.isArray(team.players) || rosterFields.some(field=>{
+                const ids=team[field] || [];
+                return ids.some(pid=>pid==null || !String(pid).trim()) || new Set(ids.map(String)).size!==ids.length;
+            })) return unknown;
             const ids = new Set(rosterFields.flatMap(field => team[field] || []).map(String));
             for (const pid of ids) {
                 owners[pid] = (owners[pid] || 0) + 1;

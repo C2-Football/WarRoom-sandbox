@@ -303,3 +303,16 @@ test('Explicit league caps and roster-budget verification are unaffected by owne
     assert.equal(f.check('ownership').ok,true,'The market is readable even if the verified budget cannot fund an add');
     assert.equal(f.pool('add'),true);
 });
+
+test('A duplicate within one reservation list cannot supply depth or a second copy',()=>{
+    for (const field of ['players','taxi','reserve','ir']) {
+        const f=fixture();
+        f.league.settings.player_copies=2;
+        f.other[field]=['held','held'];
+        assert.equal(f.check('ownership').ok,false);
+        assert.equal(f.pool('add'),false);
+        assert.equal(f.save('add'),null);
+        f.other[field]=['held'];
+        assert.equal(f.check('ownership').owners.held,1);
+    }
+});

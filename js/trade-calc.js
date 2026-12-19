@@ -281,6 +281,8 @@
             const key = keys?.SAVED_TRADES?.(leagueId);
             if (!key || (expectedKey !== undefined && key !== expectedKey)) return null;
             const { rows } = normalizeAll(tcReadNotes(key));
+            const quote=row.source==='alex-chat' && window.WR?.openQuoteKey?.(row);
+            if (quote && rows.some(previous=>window.WR.openQuoteKey(previous)===quote)) return rows;
             const next = [row, ...rows.filter(r => r.id !== row.id)].slice(0, CAP);
             return tcWriteNotes(key, next) ? next : null;
         }
