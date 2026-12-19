@@ -114,7 +114,7 @@ async function mount(view, options = {}) {
     const {ctx} = run;
     const rosters = [1,2].map(n => ({ roster_id:n, owner_id:'owner'+n, players:['qb'+n], starters:['qb'+n],
         settings:{wins:n,losses:0,fpts:150}, co_owners:n === 1 ? ['viewer'] : [] }));
-    const league = {league_id:id, name:'Test League', season:'2026', status:'in_season',
+    const league = {league_id:id, name:'Test League', season:'2026', status:'in_season',total_rosters:2,
         settings:{type:2,draft_rounds:3}, roster_positions:['QB','BN'], scoring_settings:{pass_td:4}};
     options.edit?.(league,rosters);
     const second = {...league, league_id:other, name:'Second League'};
@@ -156,7 +156,7 @@ async function mount(view, options = {}) {
     });
     if (options.readKey) ctx.localStorage.getItem = options.readKey;
     for (const file of ['reconai-shared/trade-engine.js','reconai-shared/team-assess.js','js/utils/team-comparison.js',
-        'js/league-skin.js','js/shared/faab-policy.js','js/shared/chopped.js','js/shared/owner-scouting.js','js/shared/wr-ai-context.js']) {
+        'js/league-skin.js','js/shared/waiver-roster-read.js','js/shared/league-live-scores.js','js/shared/faab-policy.js','js/shared/chopped.js','js/shared/owner-scouting.js','js/shared/wr-ai-context.js']) {
         vm.runInContext(source(file), ctx, {filename:file});
     }
     ctx.App.TeamComparison.readDraftProgress = async () => ({inventory:{draftId:'d',season:2026,rounds:3,phase:'complete',consumed:[]},status:'ready'});
@@ -393,4 +393,19 @@ test('Chopped stays in its own competition workspace', async () => {
     assert.ok(!page.find('Trade Builder') && !page.find('Trade Finder'));
     const link = page.tree().find(n => n.type === 'a');
     assert.equal(page.route(link.props.href).tab,'central');
+});
+
+test('Unverified league snapshots never produce rankings, quoted deals or Scout requests', async () => {
+    for (const [edit,reason] of [
+        [l=>{l.total_rosters=3;},'Complete league rosters and team count are required to verify ownership.'],
+        [(_,r)=>{r[1].players.push('qb1');},'Player ownership conflicts across league rosters.'],
+        [(_,r)=>{r[0].league_id='unrelated';},'Cannot verify league rosters.'],
+        [(_,r)=>{r[0].season='2024';},'Cannot verify league rosters.'],
+        [(_,r)=>{r[0].players.push('qb1');},'Cannot verify league rosters.'],
+    ]) {
+        const page=await mount('audit',{edit});
+        assert.ok(page.find(reason),reason);
+        assert.ok(!page.find('Roster details for Team 2') && !page.find('Analyze league'));
+        assert.equal(page.asked.length,0);
+    }
 });

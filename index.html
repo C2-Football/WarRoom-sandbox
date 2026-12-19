@@ -63,7 +63,7 @@ const WR_SHARED_FILES = [
   'platform-provider.js',
   'sleeper-api.js',
   'value-history.js',
-  ['supabase-client.js', 'gmf55c903bae'],
+  ['supabase-client.js', 'gm0e059d97f2'],
   'tier.js',
   'pick-value-model.js',
   ['dhq-providers.js', 'gma90d00b8be'],
@@ -71,7 +71,7 @@ const WR_SHARED_FILES = [
   'intelligence-context.js',
   ['dhq-engine.js', 'gm05f395ea16'],
   ['nfl-fit.js', '20261214gmx2'],
-  ['team-assess.js', 'gm3dbbde399d'],
+  ['team-assess.js', 'gm1570575b0e'],
   'analytics-engine.js',
   ['dhq-ai.js', 'gm5fde626fae'],
   ['assistant-tutorial.js', '20261216gmy5'],
@@ -2962,7 +2962,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
 
 <!-- War Room modules — loaded in dependency order by Babel standalone -->
 <!-- 1. Core: tier system, React hooks, fetch helpers (everything depends on this) -->
-<script type="text/babel" src="js/core.js?v=gm8dfb94682f"></script>
+<script type="text/babel" src="js/core.js?v=gm90ca114e08"></script>
 <!-- 1a. Central data-sync manager — window.WR.Sync — stale-while-revalidate on tab return + in-season interval (plain JS) -->
 <script src="js/shared/sync-manager.js?v=20260706sync1"></script>
 <!-- 1a2. Shared viewport seam — WR.useViewport() hook + WR.viewport() snapshot (plain JS; must precede components.js and all tab files) -->
@@ -2982,7 +2982,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <script type="text/babel" src="js/components.js?v=20261213gma1"></script>
 <!-- 2b. Unified Player Card (SI-2) — window.WR.openPlayerCard — replaces CDN modal -->
 <!-- Shared visual primitives (WR.Card / Badge / Chip / ConfChip / DeltaLine / Kpi / InsightCard) -->
-<script type="text/babel" src="js/components/wr-primitives.js?v=gm75d836e628"></script>
+<script type="text/babel" src="js/components/wr-primitives.js?v=gm938e171b4a"></script>
     <script type="text/babel" src="js/components/manual-seasons-editor.js?v=20260906manual1"></script>
     <script src="js/utils/nfl-byes.js?v=20260908bye1"></script>
     <script src="js/components/value-monitor.js?v=20261028history1"></script>
@@ -3238,7 +3238,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
      group, when the owning surface first calls wrLoadModuleGroup('<group>'). -->
 <script src="js/module-loader.js?v=20261214gme1"></script>
 <script type="text/babel" src="js/settings.js?v=20261216gmy8"></script>
-<script type="text/babel" data-wr-defer="trade" src="js/trade-calc.js?v=gmf634797bc1"></script>
+<script type="text/babel" data-wr-defer="trade" src="js/trade-calc.js?v=gma0e7c54caa"></script>
 <script type="text/babel" src="js/post-draft.js?v=20260609postdraft1"></script>
 <script type="text/babel" data-wr-defer="fa" src="js/shared/fa-market-data.js?v=20261213gma1"></script>
 <script type="text/babel" data-wr-defer="fa" src="js/shared/faab-planner.js?v=gmb416c92a0e"></script>
@@ -3362,7 +3362,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <script type="text/babel" src="js/tabs/flash-brief.js?v=gme947b1ea67"></script>
 <!-- Group "analysis": analytics.js embeds LeagueMapTab, so both defer together
      (league-map.js first — DOM order is execution order within a group). -->
-<script type="text/babel" data-wr-defer="analysis" src="js/tabs/league-map.js?v=20261216gmy10"></script>
+<script type="text/babel" data-wr-defer="analysis" src="js/tabs/league-map.js?v=gmf74b7af2ca"></script>
 <script type="text/babel" data-wr-defer="myteam" src="js/components/roster-lenses.js?v=gma2f129c2b1"></script>
 <script type="text/babel" data-wr-defer="myteam" src="js/tabs/my-team.js?v=20261216gmy10"></script>
 <!-- Compare: extracted from My Roster's former sub-view, now a top-level ROSTER-group tab. -->
@@ -3382,7 +3382,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
 <!-- Group "empire": hub-level Empire Dashboard (Pro mode), loaded by app.js when
      Pro mode activates — also provides window.App.buildEmpireDna etc. -->
 <script type="text/babel" data-wr-defer="empire" src="js/components/empire-lens-board.js?v=gm8d5530be64"></script>
-<script type="text/babel" data-wr-defer="empire" src="js/tabs/global-view.js?v=gmdb64c76187"></script>
+<script type="text/babel" data-wr-defer="empire" src="js/tabs/global-view.js?v=gm8a762f847a"></script>
 <!-- Group "commish": the Commissioner's Office React surface — panels first
      (the office resolves window.WrCommish* at render), office last. -->
 <script type="text/babel" data-wr-defer="commish" src="js/components/commish-network-panel.js?v=20261213gma1"></script>
@@ -3426,7 +3426,7 @@ WRShared.preloadMany(WR_SHARED_FILES);
     <script type="text/babel" src="js/components/mission-alex.js?v=gmda8d1f21c1"></script>
     <script type="text/babel" src="js/league-detail.js?v=gm245aa17926"></script>
 <!-- 8. App: OwnerDashboard + ReactDOM.render (loads last) -->
-<script type="text/babel" src="js/app.js?v=20261216hqs1"></script>
+<script type="text/babel" src="js/app.js?v=gm4ab3f45460"></script>
 
 <!-- All JSX code extracted to js/ modules. Only bootstrap remains. -->
 <script>

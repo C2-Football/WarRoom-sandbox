@@ -113,6 +113,30 @@
             : null;
     }
 
+    // Read/write only keys resolved by the active account. Verify persistence
+    // because WrStorage intentionally catches quota and blocked-storage errors.
+    function tcReadNotes(key) {
+        if (!key) return [];
+        try {
+            const storage = window.App?.WrStorage || window.WrStorage;
+            const rows = storage?.get ? storage.get(key, []) : JSON.parse(localStorage.getItem(key) || '[]');
+            return Array.isArray(rows) ? rows : [];
+        } catch { return []; }
+    }
+    function tcWriteNotes(key, rows) {
+        if (!key) return false;
+        try {
+            const storage = window.App?.WrStorage || window.WrStorage;
+            const value = JSON.stringify(rows);
+            if (storage?.set) storage.set(key, rows);
+            else localStorage.setItem(key, value);
+            const read = storage?.get ? JSON.stringify(storage.get(key, null)) : localStorage.getItem(key);
+            if (value !== read) return false;
+        } catch { return false; }
+        if (window.CustomEvent) window.dispatchEvent(new window.CustomEvent('wr:trade-notes', {detail:{key}}));
+        return true;
+    }
+
     // ── WrTradePipeline — Trade Log pipeline store (Phase 5) ──
     // Canonical schema + cap for WR_KEYS.SAVED_TRADES rows, shared between the Trade
     // Desk/Trade Log (this file) and the Alex-chat trade-card Save button
@@ -164,33 +188,39 @@
         // Pipeline row from an Alex-chat TRADE_CARD ({ target, yourSide, theirSide }).
         // Sides carry { name, dhq } only — no pids — so these rows summarize but
         // never offer Load-in-Builder. Grade via the shared fairness bands.
-        function fromAlexCard(card, savedAt) {
-            card = card || {};
-            const sideTotal = side => (side || []).reduce((s, a) => s + (Number(a?.dhq) || 0), 0);
-            const sideAssets = side => (side || []).map(a => ({ type: 'player', name: a?.name || '', value: Number(a?.dhq) || 0 }));
-            const give = sideTotal(card.yourSide);
-            const receive = sideTotal(card.theirSide);
-            const fg = window.App?.TradeEngine?.fairnessGrade;
-            const ts = new Date(savedAt || Date.now()).toISOString();
+        function alexQuote(read) {
+            const known = !!read?.known;
+            const give = known ? read.give.total : null;
+            const receive = known ? read.receive.total : null;
+            return {
+                totals: { give: { total:give }, receive: { total:receive } },
+                grade: known ? read.grade?.grade ?? null : null,
+                userGain: known ? receive - give : null,
+                incompletePrice: !known,
+            };
+        }
+        function fromAlexCard(card, savedAt, restoring=false) {
+            const read = window.WR?.readTradeIdea?.(card);
+            if (!read || !read.known && !restoring) return null;
+            const date = new Date(savedAt || Date.now());
+            const ts = Number.isFinite(date.getTime()) ? date.toISOString() : nowIso();
             return {
                 id: genId('alex'),
                 createdAt: ts,
                 updatedAt: ts,
                 partnerOwnerId: null,
-                partnerName: card.target || '',
+                partnerName: typeof card?.target==='string' ? card.target : '',
                 snapshot: {
-                    givePlayers: sideAssets(card.yourSide),
-                    receivePlayers: sideAssets(card.theirSide),
+                    givePlayers: read.give.assets,
+                    receivePlayers: read.receive.assets,
                     givePicks: [], receivePicks: [], giveFaab: 0, receiveFaab: 0,
-                    totals: { give: { total: give }, receive: { total: receive } },
+                    ...alexQuote(read),
                     likelihood: null,
-                    grade: fg ? fg(give, receive).grade : null,
-                    userGain: receive - give,
                 },
                 status: 'saved',
                 outcome: null,
                 source: 'alex-chat',
-                notes: '',
+                notes: typeof card?.notes==='string' ? card.notes : '',
             };
         }
 
@@ -198,6 +228,16 @@
         function normalizeRow(row) {
             if (!row || typeof row !== 'object') return null;
             if (row.snapshot && typeof row.snapshot === 'object') {
+                if (row.source === 'alex-chat' && window.WR?.readTradeIdea) {
+                    const s=row.snapshot;
+                    const side=assets => Array.isArray(assets) ? assets.map(a=>({name:a?.name, dhq:a?.value})) : [];
+                    const read=window.WR.readTradeIdea({yourSide:side(s.givePlayers),theirSide:side(s.receivePlayers)});
+                    const quote=alexQuote(read);
+                    if (s.grade!==quote.grade || s.userGain!==quote.userGain || s.incompletePrice!==quote.incompletePrice
+                        || s.totals?.give?.total!==quote.totals.give.total || s.totals?.receive?.total!==quote.totals.receive.total) {
+                        row={...row,snapshot:{...s,...quote}};
+                    }
+                }
                 if (row.id && row.createdAt && row.updatedAt && row.source && STATUSES.includes(row.status)) return row;
                 return {
                     ...row,
@@ -210,7 +250,7 @@
                     notes: row.notes || '',
                 };
             }
-            if (row.yourSide || row.theirSide) return fromAlexCard(row, row.savedAt);       // legacy Alex-chat rows
+            if (row.yourSide || row.theirSide) return fromAlexCard(row, row.savedAt, true);       // legacy Alex-chat rows
             if (row.givePlayers || row.receivePlayers || row.totals) return fromDeal(row);  // pre-Phase-5 flat saveDeal rows
             return null;
         }
@@ -233,30 +273,16 @@
             return { rows, changed };
         }
 
-        function storageKey(leagueId) {
-            const KEYS = window.App?.WR_KEYS || window.WR_KEYS;
-            return KEYS?.SAVED_TRADES ? KEYS.SAVED_TRADES(leagueId) : `wr_saved_trades_${leagueId}`;
-        }
-        function readStore(leagueId) {
-            const st = window.App?.WrStorage || window.WrStorage;
-            const key = storageKey(leagueId);
-            if (st?.get) return st.get(key, []) || [];
-            try { return JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { return []; }
-        }
-        function writeStore(leagueId, rows) {
-            const st = window.App?.WrStorage || window.WrStorage;
-            const key = storageKey(leagueId);
-            if (st?.set) st.set(key, rows);
-            else localStorage.setItem(key, JSON.stringify(rows));
-        }
-
-        // Append a row (dedupe by id, newest first, capped). Returns the written array.
-        function append(leagueId, row) {
+        // Alex may mount before the deferred trade workspace. A captured key
+        // must still belong to the account that is active at the moment of Save.
+        function append(leagueId, row, expectedKey) {
             if (!leagueId || !row) return null;
-            const { rows } = normalizeAll(readStore(leagueId));
+            const keys = window.App?.WR_KEYS || window.WR_KEYS;
+            const key = keys?.SAVED_TRADES?.(leagueId);
+            if (!key || (expectedKey !== undefined && key !== expectedKey)) return null;
+            const { rows } = normalizeAll(tcReadNotes(key));
             const next = [row, ...rows.filter(r => r.id !== row.id)].slice(0, CAP);
-            writeStore(leagueId, next);
-            return next;
+            return tcWriteNotes(key, next) ? next : null;
         }
 
         window.WrTradePipeline = { CAP, STATUSES, fromDeal, fromAlexCard, normalizeRow, normalizeAll, append };
@@ -862,12 +888,7 @@
         }, [currentLeague, playersData, statsData, timeRecomputeTs, marketEpoch]);
         const skinVocabulary = resolvedLeagueSkin?.vocabulary || {};
         const valueSourceLabel = resolvedLeagueSkin?.type === 'keeper' ? 'keeper blend (60% dynasty · 40% season)' : resolvedLeagueSkin?.features?.showDynastyValue === false ? 'season values' : 'dynasty valuations';
-        let WEEKLY_TARGET = 243;
-        // Shared roster-construction constants from window.App.PlayerValue
-        const { IDEAL_ROSTER, DRAFT_ROUNDS, PICK_HORIZON,
-                LINEUP_STARTERS, MIN_STARTER_QUALITY, NFL_STARTER_POOL,
-                POS_PT_TARGETS, POS_WEIGHTS, TOTAL_WEIGHT,
-                PICK_COLORS } = window.App.PlayerValue;
+        const { DRAFT_ROUNDS, PICK_COLORS } = window.App.PlayerValue;
         const TC_POS_ORDER = { QB:0, RB:1, WR:2, TE:3, K:4, DL:5, LB:6, DB:7 };
         const MAX_VALUE = 10000;
         const FAAB_RATE = window.App.FaabPolicy.rate;
@@ -906,45 +927,11 @@
             : [];
 
         const observation = { season: currentLeague?.season, nativeOnly: window.App.LeagueStats?.nativeOnly?.(currentLeague) };
-        const calcPPG = (pid, scoring) => window.App.calcPPG(statsData[pid], scoring, playersData[pid]?.position, observation);
         function calcSeasonPts(pid, scoring) {
             const s = statsData[pid]; if (!s) return 0;
             const total = window.App.calcRawPts(s, scoring, playersData[pid]?.position, observation);
             return total ?? 0;
         }
-        function calcOptimalLineup(roster, scoring, rosterPositions) {
-            const playerIds = roster.players || [];
-            const stats = Object.fromEntries(playerIds.map(pid => [pid, { seasonAvg: calcPPG(pid, scoring) }]));
-            return window.App.calcOptimalPPG(playerIds, playersData, stats, rosterPositions, roster);
-        }
-
-        function computeWeeklyTarget(rosters) {
-            const scoring = currentLeague.scoring_settings;
-            const rosterPositions = currentLeague.roster_positions;
-            const ppgs = rosters.map(r => calcOptimalLineup(r, scoring, rosterPositions)).filter(v => v > 0).sort((a,b) => a - b);
-            if (!ppgs.length) return 150;
-            return Math.round(ppgs[Math.floor(ppgs.length / 2)] * 1.05);
-        }
-
-        function calcNflStarterSet() {
-            const scoring = currentLeague.scoring_settings;
-            const byPos = {};
-            for (const [id, p] of Object.entries(playersData)) {
-                const pos = normPos(p.position);
-                if (!pos || !(pos in NFL_STARTER_POOL)) continue;
-                if (!p.team) continue;
-                if (!byPos[pos]) byPos[pos] = [];
-                const score = calcSeasonPts(id, scoring);
-                if (score > 0) byPos[pos].push({ id, score });
-            }
-            const result = {};
-            for (const [pos, players] of Object.entries(byPos)) {
-                const poolSize = NFL_STARTER_POOL[pos];
-                result[pos] = new Set(players.sort((a,b) => b.score - a.score).slice(0, poolSize).map(p => p.id));
-            }
-            return result;
-        }
-
         function getPlayerValue(pid) {
             const PV = window.App?.PlayerValue;
             if (PV?.quote) {
@@ -990,133 +977,8 @@
             return badge ? badge.detail : '';
         }
 
-        function assessTeamLocal(roster, nflStarterSet, ownerPicks) {
-            // Try shared assessor first
-            if (window.assessTeamFromGlobal) {
-                const result = window.assessTeamFromGlobal(roster.roster_id);
-                if (result) return result;
-            }
-            const scoring = currentLeague.scoring_settings;
-            const rosterPos = currentLeague.roster_positions || [];
-            const users = currentLeague.users || [];
-            const user = users.find(u => u.user_id === roster.owner_id);
-            const teamName = user?.metadata?.team_name || user?.display_name || `Team ${roster.roster_id}`;
-            const ownerName = user?.display_name || `Owner ${roster.roster_id}`;
-            const avatar = user?.avatar || null;
-            const wins = roster.settings?.wins || 0;
-            const losses = roster.settings?.losses || 0;
-            const ties = roster.settings?.ties || 0;
-            const pf = Number(roster.settings?.fpts || 0) + Number(roster.settings?.fpts_decimal || 0) / 100;
-            const {budget:waiverBudget,remaining:faabRemaining,disabled:faabDisabled} = window.App.FaabPolicy.read(currentLeague,roster);
-
-            const posGroups = {};
-            for (const id of (roster.players || [])) {
-                const np = normPos(playersData[id]?.position); if (!np) continue;
-                if (!posGroups[np]) posGroups[np] = [];
-                posGroups[np].push(id);
-            }
-
-            const posAssessment = {};
-            for (const [pos, ideal] of Object.entries(IDEAL_ROSTER)) {
-                const playerIds = posGroups[pos] || [];
-                const startingReq = MIN_STARTER_QUALITY[pos] ?? LINEUP_STARTERS[pos] ?? 1;
-                const ptTarget = POS_PT_TARGETS[pos] || 8;
-                const withPPG = playerIds.map(id => ({ id, ppg: calcPPG(id, scoring) })).sort((a,b) => b.ppg - a.ppg);
-                const projectedPts = withPPG.slice(0, startingReq).reduce((s, p) => s + p.ppg, 0);
-                const posStarters = nflStarterSet[pos] || new Set();
-                const nflStarterIds = playerIds.filter(id => posStarters.has(id));
-                const nflStarters = nflStarterIds.length;
-                const actual = playerIds.length;
-                const diff = actual - ideal;
-                const minQuality = MIN_STARTER_QUALITY[pos] || startingReq;
-
-                let status;
-                if (nflStarters === 0) status = 'deficit';
-                else if (nflStarters < minQuality) status = 'thin';
-                else if (actual >= ideal) status = 'surplus';
-                else status = 'ok';
-                if ((status === 'ok' || status === 'surplus') && actual < ideal) status = 'thin';
-
-                const sortedIds = [...playerIds].map(id => ({ id, score: calcSeasonPts(id, scoring) })).sort((a,b) => b.score - a.score).map(p => p.id);
-                posAssessment[pos] = { actual, ideal, diff, nflStarters, nflStarterIds, sortedIds, startingReq, minQuality, ptTarget, projectedPts, status };
-            }
-
-            const leagueSeason = parseInt(currentLeague.season || new Date().getFullYear());
-            const pickYears = Array.from({ length: PICK_HORIZON }, (_, i) => String(leagueSeason + i));
-            // League-specific rounds (not the hardcoded constant) so pick-capital
-            // status reflects this league's actual draft size.
-            const aRounds = Math.max(1, Number(tcDraftRounds) || DRAFT_ROUNDS);
-            const aIdeal = window.App.TeamComparison.standardCount(currentLeague, roster, resolvedLeagueSkin);
-            const pickCountByRound = {}; const pickCountByYear = {}; const pickCountByYearRound = {};
-            for (let r = 1; r <= aRounds; r++) pickCountByRound[r] = 0;
-            for (const year of pickYears) { pickCountByYear[year] = 0; pickCountByYearRound[year] = {}; for (let r = 1; r <= aRounds; r++) pickCountByYearRound[year][r] = 0; }
-            for (const { year, round } of (ownerPicks || [])) {
-                const y = String(year); if (!pickYears.includes(y)) continue;
-                if (round < 1 || round > aRounds) continue;
-                pickCountByRound[round]++; pickCountByYear[y]++; pickCountByYearRound[y][round]++;
-            }
-            const totalPicks = Object.values(pickCountByRound).reduce((a, b) => a + b, 0);
-            let picksStatus;
-            if (aIdeal == null) picksStatus = 'unknown';
-            else if (totalPicks === 0) picksStatus = 'deficit';
-            else if (totalPicks < aIdeal) picksStatus = 'thin';
-            else if (totalPicks === aIdeal) picksStatus = 'ok';
-            else picksStatus = 'surplus';
-            const picksAssessment = { pickCountByRound, pickCountByYear, pickCountByYearRound, totalPicks, draftRounds: aRounds, idealTotal: aIdeal, pickYears, status: picksStatus };
-
-            const weeklyPts = calcOptimalLineup(roster, scoring, rosterPos);
-            const scoringScore = Math.min(60, (weeklyPts / WEEKLY_TARGET) * 60);
-            let coverageScore = 0;
-            const hasValueData = Object.keys(nflStarterSet).length > 0;
-            for (const [pos, data] of Object.entries(posAssessment)) {
-                const ratio = hasValueData ? Math.min(1, data.nflStarters / (data.minQuality || data.startingReq || 1)) : Math.min(1, data.actual / data.ideal);
-                coverageScore += ratio * ((POS_WEIGHTS[pos]||0) / TOTAL_WEIGHT) * 40;
-            }
-            const projBonus = weeklyPts > WEEKLY_TARGET + 10 ? 3 : weeklyPts >= WEEKLY_TARGET ? 1 : 0;
-            const healthScore = Math.min(100, Math.round(scoringScore + coverageScore + projBonus));
-
-            let tier, tierColor, tierBg;
-            if (weeklyPts > 0) {
-                if (weeklyPts > WEEKLY_TARGET + 10) { tier='ELITE'; tierColor='var(--gold)'; tierBg='var(--acc-fill3, rgba(212,175,55,0.15))'; }
-                else if (weeklyPts >= WEEKLY_TARGET - 15) { tier='CONTENDER'; tierColor='var(--good)'; tierBg='rgba(46,204,113,0.12)'; }
-                else if (weeklyPts >= WEEKLY_TARGET * 0.85) { tier='CROSSROADS'; tierColor='var(--warn)'; tierBg='rgba(240,165,0,0.12)'; }
-                else { tier='REBUILDING'; tierColor='var(--bad)'; tierBg='rgba(231,76,60,0.12)'; }
-            } else {
-                if (coverageScore >= 36) { tier='CONTENDER'; tierColor='var(--good)'; tierBg='rgba(46,204,113,0.12)'; }
-                else if (coverageScore >= 26) { tier='CROSSROADS'; tierColor='var(--warn)'; tierBg='rgba(240,165,0,0.12)'; }
-                else { tier='REBUILDING'; tierColor='var(--bad)'; tierBg='rgba(231,76,60,0.12)'; }
-            }
-
-            let panic = 0;
-            if (weeklyPts > 0 && weeklyPts < WEEKLY_TARGET * 0.85) panic += 2;
-            else if (weeklyPts > 0 && weeklyPts < WEEKLY_TARGET) panic += 1;
-            const criticals = Object.values(posAssessment).filter(p => p.status === 'deficit').length;
-            if (criticals >= 3) panic += 2; else if (criticals >= 1) panic += 1;
-            const played = wins + losses + ties;
-            if (played > 0 && losses / played > 0.6) panic += 1;
-            panic = Math.min(5, panic);
-
-            let tradeWindow;
-            if (tier === 'ELITE' || (tier === 'CONTENDER' && panic <= 1)) tradeWindow = 'CONTENDING';
-            else if (tier === 'REBUILDING') tradeWindow = 'REBUILDING';
-            else tradeWindow = 'TRANSITIONING';
-
-            const needs = Object.entries(posAssessment).filter(([,v]) => v.status === 'deficit' || v.status === 'thin')
-                .sort((a,b) => { const aGap = a[1].nflStarters - a[1].startingReq; const bGap = b[1].nflStarters - b[1].startingReq; return aGap !== bGap ? aGap - bGap : a[1].diff - b[1].diff; })
-                .map(([pos,v]) => ({ pos, urgency: v.status }));
-            const strengths = Object.entries(posAssessment).filter(([,v]) => v.status === 'surplus').map(([pos]) => pos);
-
-            return { rosterId:roster.roster_id, ownerId:roster.owner_id, teamName, ownerName, avatar, wins, losses, ties, pf,
-                     posGroups, posAssessment, picksAssessment, weeklyPts, healthScore, tier, tierColor, tierBg, panic, window: tradeWindow, needs, strengths,
-                     faabRemaining, faabDisabled, waiverBudget };
-        }
-
         const calcComplementarity = window.App?.TradeEngine?.calcComplementarity || function(mine, theirs) { if (!mine || !theirs) return 0; let score = 0; for (const n of mine.needs) { const t = theirs.posAssessment[n.pos]; if (t?.status === 'surplus') score += n.urgency === 'deficit' ? 25 : 12; else if (t?.status === 'ok' && n.urgency === 'deficit') score += 6; } for (const n of theirs.needs) { const m = mine.posAssessment[n.pos]; if (m?.status === 'surplus') score += n.urgency === 'deficit' ? 25 : 12; else if (m?.status === 'ok' && n.urgency === 'deficit') score += 6; } if (mine.window !== theirs.window) score += 15; return Math.min(100, score); };
         const calcOwnerPosture = window.App?.TradeEngine?.calcOwnerPosture || function(assessment, dnaKey) { if (!assessment) return POSTURES.NEUTRAL; const { tier, panic } = assessment; if (panic >= 4) return POSTURES.DESPERATE; if (tier === 'REBUILDING' || dnaKey === 'ACCEPTOR') return POSTURES.SELLER; if (tier === 'ELITE' && panic <= 1) return POSTURES.LOCKED; if ((tier === 'CONTENDER' || tier === 'CROSSROADS') && panic >= 2) return POSTURES.BUYER; return POSTURES.NEUTRAL; };
-        const GRUDGE_KEY = lid => `od_grudges_v1_${lid}`;
-        function loadGrudges(lid) { try { return JSON.parse(localStorage.getItem(GRUDGE_KEY(lid)) || '[]'); } catch(e) { return []; } }
-        function saveGrudges(lid, data) { localStorage.setItem(GRUDGE_KEY(lid), JSON.stringify(data)); }
-
         function deriveDNAFromHistory(theirOwnerId, allGrudges) {
             const entries = allGrudges.filter(g => g.theirOwnerId === theirOwnerId);
             if (entries.length < 3) return null;
@@ -1280,7 +1142,7 @@
             return () => window.removeEventListener('wr:open-trade-finder', openFinder);
         }, []);
         const [savedOwnerDnaState, setSavedOwnerDnaState] = useState({ scope: '', map: {} });
-        const [grudges, setGrudges] = useState([]);
+        const [grudgeState, setGrudgeState] = useState({ key:null, rows:[] });
         // Sort/filter controls died with renderAudit; the fixed values still
         // shape the health-board memo until trade Phase 4 rebuilds this region.
         const sortMode = 'health';
@@ -1378,6 +1240,13 @@
         const ownerIntelReady = !!window.App?.LI_LOADED && String(window.App?.LI?.sourceLeagueId || '') === String(leagueId);
         const ownerIntel = ownerIntelReady ? window.App.LI : {};
         const ownerScoutingScope = String(leagueId || '') + ':' + String(currentLeague.season || '');
+        const privateScope = window.OD?.leagueNoteKey?.('dna', leagueId, currentLeague) || null;
+        const activeNotes = useRef(privateScope);
+        activeNotes.current = privateScope;
+        const notesCurrent = () => !!privateScope && activeNotes.current === privateScope
+            && window.OD?.leagueNoteKey?.('dna', leagueId, currentLeague) === privateScope;
+        const grudgeKey = window.OD?.leagueNoteKey?.('grudges', leagueId, currentLeague) || null;
+        const grudges = grudgeKey && grudgeState.key === grudgeKey ? grudgeState.rows : [];
         const seasonalEnabled = resolvedLeagueSkin?.type === 'redraft'
             && (resolvedLeagueSkin?.phase === 'in_season' || (!resolvedLeagueSkin?.phase && currentLeague.status === 'in_season'));
         const seasonalActive = tcTab === 'desk' || tcTab === 'builder';
@@ -1503,7 +1372,7 @@
             window.App?.LI?.builtAt,window.App?.LI?.season,window.App?.LI?._projectedYear,window.App?.LI?.sourceLeagueId,window.App?.LI_LOADED]);
         activeTradeVerdictKeyRef.current = tcTradeVerdictKey({ leagueId, season: currentLeague.season, owners: tradeOwner,
             tradeIds, tradePickIds, tradeFaab, marketKey: resolvedLeagueSkin?.type === 'redraft' ? JSON.stringify([window.App?.CbsMarket?.identity?.(currentLeague, window.App?.WeeklyProj?.currentWeek?.()), window.App?.PlayerValue?.rosState?.()?.marketFetchedAt]) : null, seasonKey: offerDataKey+(seasonalEnabled ? seasonalScope + ':' + seasonImpactController.status : '') });
-        const savedOwnerDna = savedOwnerDnaState.scope === ownerScoutingScope ? savedOwnerDnaState.map : {};
+        const savedOwnerDna = privateScope && savedOwnerDnaState.scope === privateScope ? savedOwnerDnaState.map : {};
         const ownerDraftDna = ownerDraftDnaState.scope === ownerScoutingScope ? ownerDraftDnaState.map : {};
         // Inference remains available to the trade engine without becoming a
         // saved/manual read or being written back with an unrelated owner edit.
@@ -1515,27 +1384,38 @@
                 if (inferred) effective[roster.owner_id] = inferred.key;
             });
             return effective;
-        }, [savedOwnerDnaState, ownerScoutingScope, allRosters, ownerIntelReady, timeRecomputeTs]);
+        }, [savedOwnerDnaState, privateScope, ownerScoutingScope, allRosters, ownerIntelReady, timeRecomputeTs]);
         const WR_KEYS = window.App?.WR_KEYS || window.WR_KEYS || {};
-        const WrStorage = window.App?.WrStorage || window.WrStorage || null;
-        const savedDealsKey = (WR_KEYS.SAVED_TRADES && leagueId)
-            ? WR_KEYS.SAVED_TRADES(leagueId)
-            : `wr_saved_trades_${leagueId || 'default'}`;
-        const [savedDeals, setSavedDeals] = useState([]);
+        const savedDealsKey = WR_KEYS.SAVED_TRADES?.(leagueId, currentLeague) || null;
+        const [dealState, setDealState] = useState({ key:null, rows:[] });
+        const savedDeals = savedDealsKey && dealState.key === savedDealsKey ? dealState.rows : [];
         useEffect(() => {
-            if (!leagueId) return;
-            const loaded = WrStorage?.get
-                ? WrStorage.get(savedDealsKey, [])
-                : (() => { try { return JSON.parse(localStorage.getItem(savedDealsKey) || '[]'); } catch(e) { return []; } })();
-            // One-time migration: normalize legacy rows (pre-Phase-5 flat saveDeal rows +
-            // Alex-chat {…tradeCard, savedAt} rows) to the pipeline schema, write back once.
-            const { rows, changed } = window.WrTradePipeline.normalizeAll(loaded);
-            setSavedDeals(rows);
-            if (changed) {
-                if (WrStorage?.set) WrStorage.set(savedDealsKey, rows);
-                else localStorage.setItem(savedDealsKey, JSON.stringify(rows));
-            }
-        }, [leagueId, savedDealsKey, WrStorage]);
+            activeNotes.current = privateScope;
+            setPhLogRowId(null);
+            setDealHqNotice(null);
+            const reload = event => {
+                if (!notesCurrent()) return;
+                const changed = event?.detail?.key || event?.key;
+                if (!changed || changed === grudgeKey) {
+                    const rows = tcReadNotes(grudgeKey).filter(r => r && r.theirOwnerId != null);
+                    setGrudgeState({key:grudgeKey, rows});
+                }
+                if (!changed || changed === savedDealsKey) {
+                    const { rows, changed: normalized } = window.WrTradePipeline.normalizeAll(tcReadNotes(savedDealsKey));
+                    setDealState({key:savedDealsKey, rows});
+                    // An Alex card can be saved before the pipeline has loaded.
+                    if (normalized && notesCurrent()) tcWriteNotes(savedDealsKey, rows);
+                }
+            };
+            reload();
+            window.addEventListener('storage', reload);
+            window.addEventListener('wr:trade-notes', reload);
+            return () => {
+                activeNotes.current = null;
+                window.removeEventListener('storage', reload);
+                window.removeEventListener('wr:trade-notes', reload);
+            };
+        }, [privateScope, savedDealsKey, grudgeKey]);
         // Trade Log ledger raw fallback: when the analyzed history is empty, pull raw
         // Sleeper trades (txn-store cache → network) so the ledger still renders.
         useEffect(() => {
@@ -1597,43 +1477,27 @@
             return ownerNames + (assets ? ': ' + assets : '');
         }
 
-        // Compute WEEKLY_TARGET
-        const wt = useMemo(() => {
-            if (!allRosters.length || !Object.keys(playersData).length) return 243;
-            return computeWeeklyTarget(allRosters);
-        }, [allRosters, playersData, statsData]);
-        WEEKLY_TARGET = wt;
-
-        // Load saved DNA + grudges for this league; derived DNA stays separate.
+        // Personal reads are keyed separately from public draft evidence.
         useEffect(() => {
             let active = true;
-            setSavedOwnerDnaState({ scope: ownerScoutingScope, map: {} });
+            setSavedOwnerDnaState({ scope: privateScope, map: {} });
             setOwnerDraftDnaState({ scope: ownerScoutingScope, map: {} });
             if (!leagueId) return () => { active = false; };
-            if (window.OD?.loadDNA) {
-                window.OD.loadDNA(leagueId).then(d => {
-                    if (!active) return;
+            if (window.OD?.loadDNA && notesCurrent()) {
+                window.OD.loadDNA(leagueId, currentLeague).then(d => {
+                    if (!active || !notesCurrent()) return;
                     setSavedOwnerDnaState(previous => ({
-                        scope: ownerScoutingScope,
-                        map: { ...(d || {}), ...(previous.scope === ownerScoutingScope ? previous.map : {}) },
+                        scope: privateScope,
+                        map: { ...(d || {}), ...(previous.scope === privateScope ? previous.map : {}) },
                     }));
                 }).catch(err => { if (active) window.wrLog?.('tradecalc.loadDNA', err); });
             }
-            setGrudges(loadGrudges(leagueId));
             if (window.DraftHistory?.loadDraftDNA) setOwnerDraftDnaState({ scope: ownerScoutingScope, map: window.DraftHistory.loadDraftDNA(leagueId) || {} });
             if (window.DraftHistory?.syncDraftDNA) window.DraftHistory.syncDraftDNA(leagueId).then(map => {
                 if (active) setOwnerDraftDnaState({ scope: ownerScoutingScope, map: map || {} });
             }).catch(err => { if (active) window.wrLog?.('tradecalc.syncDraftDNA', err); });
             return () => { active = false; };
-        }, [ownerScoutingScope]);
-
-        // Compute assessments
-        const nflStarterSet = useMemo(() => {
-            if (!Object.keys(playersData).length || !Object.keys(statsData).length) return {};
-            return calcNflStarterSet();
-        }, [playersData, statsData]);
-
-
+        }, [ownerScoutingScope, privateScope]);
 
         // Redraft/chopped rebuild the whole roster every cycle — no multi-year
         // future-pick asset exists to trade, only this year's board (same rule
@@ -1647,17 +1511,32 @@
             return window.App.TeamComparison.picksByOwner(currentLeague,{skin:resolvedLeagueSkin});
         }, [allRosters, currentLeague, currentLeague.tradedPicks, currentLeague._pickFeedState, draftInventory, tcDraftRounds, tcShowFuturePicks, seasonalEnabled, timeRecomputeTs]);
 
+        const assessmentAccess = window.App.RecommendationEligibility?.check(currentLeague,myRoster,'ownership');
+        const assessmentRevision = assessmentAccess?.ok && window.App.assessmentKey?.(currentLeague,
+            allRosters,playersData,statsData,currentLeague.users || window.S?.leagueUsers,currentLeague.tradedPicks);
         const assessments = useMemo(() => {
-            if (!allRosters.length || !Object.keys(playersData).length) return [];
-            return allRosters.map(r => {
-                const ownerPicks = picksByOwner[String(r.owner_id)] || [];
-                return assessTeamLocal(r, nflStarterSet, ownerPicks);
-            });
-        }, [allRosters, playersData, statsData, nflStarterSet, picksByOwner, timeRecomputeTs, leagueDraftRounds]);
+            if (!assessmentAccess?.ok || !allRosters.length || !Object.keys(playersData).length || !window.App.assessAllTeams) return [];
+            // Always use this league's rosters and scoring. The global assessment
+            // may still be keyed to a different league during navigation.
+            const s=window.S || {};
+            const same = String(s.currentLeagueId) === String(leagueId) && String(s.season) === String(currentLeague.season);
+            const observed = {};
+            if (same) {
+                for (const [pid,history] of Object.entries(s.playerStats || {})) {
+                    if (history?.prevTotal!=null) observed[pid]={prevTotal:history.prevTotal};
+                }
+            }
+            for (const [pid,raw] of Object.entries(statsData || {})) {
+                const sample=window.calcFantasyPts?.observed?.(raw,currentLeague.scoring_settings || {},playersData[pid]?.position,observation);
+                if (sample) observed[pid]={ ...observed[pid], seasonTotal:sample.points, seasonAvg:sample.ppg };
+            }
+            return window.App.assessAllTeams(allRosters,playersData,observed,currentLeague,
+                currentLeague.users || (same && s.leagueUsers) || [],currentLeague.tradedPicks || []);
+        }, [currentLeague,leagueId,myRoster,allRosters,playersData,statsData,picksByOwner,timeRecomputeTs,leagueDraftRounds,marketEpoch,assessmentAccess?.ok,assessmentRevision]);
 
         const myRosterId = myRoster?.roster_id;
         const rosterState = window.App?.getRosterDataState?.({ roster: myRoster, currentLeague, rosters: allRosters, leagueSkin: resolvedLeagueSkin }) || { isUsable: true };
-        const myAssessment = useMemo(() => assessments.find(a => a.rosterId === myRosterId) || null, [assessments, myRosterId]);
+        const myAssessment = useMemo(() => assessments.find(a => String(a.rosterId) === String(myRosterId)) || null, [assessments, myRosterId]);
         const behaviorBaselines = useMemo(() => {
             if (!ownerIntelReady || typeof window.App?.Intelligence?.buildLeagueBehaviorBaselines !== 'function') return null;
             return window.App.Intelligence.buildLeagueBehaviorBaselines({
@@ -1729,9 +1608,10 @@
         }, [assessments, sortMode, tierFilter]);
 
         function updateDna(ownerId, dnaKey) {
+            if (!notesCurrent() || ownerId == null || !Object.hasOwn(DNA_TYPES, dnaKey)) return;
             const updated = { ...savedOwnerDna, [ownerId]: dnaKey };
-            setSavedOwnerDnaState({ scope: ownerScoutingScope, map: updated });
-            if (window.OD?.saveDNA) window.OD.saveDNA(leagueId, updated);
+            setSavedOwnerDnaState({ scope: privateScope, map: updated });
+            window.OD?.saveDNA?.(leagueId, { [ownerId]:dnaKey }, currentLeague);
         }
 
         function formatPickLabel(year, round, fromRosterId, explicitSlot) {
@@ -2312,46 +2192,40 @@
         }
 
         function persistSavedDeals(mutate) {
-            const raw = WrStorage?.get
-                ? (WrStorage.get(savedDealsKey, []) || [])
-                : (() => { try { return JSON.parse(localStorage.getItem(savedDealsKey) || '[]'); } catch(e) { return []; } })();
-            const fresh = window.WrTradePipeline.normalizeAll(raw).rows;
+            if (!savedDealsKey || !notesCurrent()) return false;
+            const fresh = window.WrTradePipeline.normalizeAll(tcReadNotes(savedDealsKey)).rows;
             const next = mutate(fresh);
-            setSavedDeals(next);
-            if (WrStorage?.set) WrStorage.set(savedDealsKey, next);
-            else localStorage.setItem(savedDealsKey, JSON.stringify(next));
+            if (!next || !notesCurrent() || !tcWriteNotes(savedDealsKey, next)) return false;
+            return true;
         }
 
         function saveDeal(deal) {
             if (!deal) return;
-            const row = window.WrTradePipeline.fromDeal(deal, { status: 'saved', source: 'trade-desk' });
-            persistSavedDeals(rows => [row, ...rows.filter(d => d.id !== row.id)].slice(0, window.WrTradePipeline.CAP));
-            setDealHqNotice('Trade saved');
+            const row = window.WrTradePipeline.fromDeal(deal, { status:'saved', source:'trade-desk' });
+            const saved = persistSavedDeals(rows => [row, ...rows.filter(d => d.id !== row.id)].slice(0, window.WrTradePipeline.CAP));
+            setDealHqNotice(saved ? 'Trade saved' : 'Trade could not be saved.');
         }
 
         function removeSavedDeal(id) {
-            persistSavedDeals(rows => rows.filter(d => d.id !== id));
+            return persistSavedDeals(rows => rows.filter(d => d.id !== id));
         }
 
         function updatePipelineRow(id, patch) {
-            persistSavedDeals(rows => rows.map(r => r.id === id ? { ...r, ...patch, updatedAt: new Date().toISOString() } : r));
+            return persistSavedDeals(rows => rows.some(r => r.id === id)
+                ? rows.map(r => r.id === id ? { ...r, ...patch, updatedAt:new Date().toISOString() } : r) : null);
         }
 
-        // Log the real-world outcome of a pipeline deal. Writes BOTH the pipeline
-        // status (via the shared GRUDGE_TYPES vocabulary's cat) AND a grudge entry —
-        // { myOwnerId, theirOwnerId, type, date } is exactly what calcGrudgeTax and
-        // deriveDNAFromHistory consume, and Empire's buildEmpireGrudges aggregates
-        // the same od_grudges_v1_<lid> key. This is the DNA-learning write path.
+        // The outcome belongs to the same account and league as the saved deal.
         function logDealOutcome(row, grudgeType) {
             const gt = GRUDGE_TYPES[grudgeType];
-            if (!row || !gt) return;
+            if (!row || !gt || !notesCurrent()) return;
             const status = gt.cat === 'rejected' ? 'rejected' : gt.cat === 'counter' ? 'countered' : 'accepted';
             const date = new Date().toISOString();
-            updatePipelineRow(row.id, { status, outcome: { grudgeType, note: '', date } });
-            if (myAssessment?.ownerId && row.partnerOwnerId) {
-                const next = [...grudges, { myOwnerId: myAssessment.ownerId, theirOwnerId: row.partnerOwnerId, type: grudgeType, date }];
-                saveGrudges(leagueId, next);
-                setGrudges(next);
+            if (!updatePipelineRow(row.id, { status, outcome: { grudgeType, note: '', date } })) return;
+            if (myAssessment?.ownerId && row.partnerOwnerId && grudgeKey && notesCurrent()) {
+                const prior = tcReadNotes(grudgeKey).filter(r => r && r.dealId !== row.id);
+                tcWriteNotes(grudgeKey, [...prior, { dealId:row.id, myOwnerId:myAssessment.ownerId,
+                    theirOwnerId:row.partnerOwnerId, type:grudgeType, date }]);
             }
         }
 
@@ -2725,7 +2599,7 @@
                                 {tradeCount > 0 ? 'Insufficient signal — tag manually' : 'Not enough data — tag manually'}
                             </div>
                         )}
-                        <label className="mc-owner-read-label">Your owner read<select aria-label="Your owner read" className="tc-dna-select" value={currentDna} onChange={e => updateDna(a.ownerId, e.target.value)}>
+                        <label className="mc-owner-read-label">Your owner read<select aria-label="Your owner read" className="tc-dna-select" disabled={!privateScope || a.ownerId == null} value={currentDna} onChange={e => updateDna(a.ownerId, e.target.value)}>
                             {aiDna && <option value={aiDna.key}>AI: {DNA_TYPES[aiDna.key]?.label} (recommended)</option>}
                             {Object.entries(DNA_TYPES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                         </select></label>
@@ -2944,7 +2818,8 @@
         const selectedItem = effPartnerId == null ? partnerBoard[0] || null : partnerBoard.find(p => String(p.assessment.ownerId) === String(effPartnerId)) || null;
         const selectedPartner = selectedItem?.assessment || null;
         const tradeBlock = window.App?.RosterTradeLens?.restriction?.(
-            {league:currentLeague,roster:myRoster,manual:true},resolvedLeagueSkin || {},currentScoringWeek)?.[1];
+            {league:currentLeague,roster:myRoster,manual:true},resolvedLeagueSkin || {},currentScoringWeek)?.[1]
+            || (rosterState.isUsable && !assessmentAccess?.ok ? assessmentAccess?.reason || 'Cannot verify player ownership.' : null);
         const finderActive = !tradeBlock && viewMode !== 'command'
             && tcTab === 'desk'
             && (typeof window.wrIsPro === 'function' ? window.wrIsPro() : true)
@@ -4243,7 +4118,7 @@
                 ...(faab > 0 ? [`$${faab} FAAB`] : []),
             ];
             const cut = arr => arr.length ? arr.join(', ') : '—';
-            return `${cut(sideBits(s.givePlayers, s.givePicks, s.giveFaab))} → ${cut(sideBits(s.receivePlayers, s.receivePicks, s.receiveFaab))}`;
+            return `${cut(sideBits(s.givePlayers, s.givePicks, s.giveFaab))} → ${cut(sideBits(s.receivePlayers, s.receivePicks, s.receiveFaab))}` + (s.incompletePrice ? ' · Incomplete trade price' : '');
         }
 
         // Only rows whose assets still carry builder ids (pids / pick ids) can re-open

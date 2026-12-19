@@ -71,6 +71,13 @@
             min-width:0; min-height:44px; max-width:19rem; color:var(--white); background:var(--charcoal);
             border:1px solid var(--dhq-line); border-radius:.5rem; padding:.375rem .5rem; font-size:.875rem;
         }
+        select {
+            min-width:0; min-height:44px; height:44px; appearance:none; -webkit-appearance:none;
+            background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%)!important;
+            background-position:right 16px center,right 11px center!important;
+            background-repeat:no-repeat!important; background-size:5px 5px!important;
+            padding-right:30px!important;
+        }
         .tab-bar {
             display:flex; align-items:stretch; background:var(--off-black); border-bottom:1px solid var(--dhq-line);
             padding-inline:max(var(--sal), calc(50% - 31rem)) max(var(--sar), calc(50% - 31rem));
@@ -134,7 +141,7 @@
         /* Position rows */
         .pos-grid { display: flex; flex-direction: column; gap: 0.22rem; }
         .pos-row { display: flex; align-items: center; gap: 0.4rem; }
-        .pos-label { font-size: 0.6rem; font-weight: 700; width: 20px; flex-shrink: 0; }
+        .pos-label { font-size:.8125rem; font-weight:700; width:3.4em; white-space:nowrap; flex-shrink:0; }
         .pos-dots { display: flex; gap: 2px; flex: 1; flex-wrap: wrap; }
         .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
         .dot-filled  { background: var(--win-green); }
@@ -142,7 +149,7 @@
         .dot-empty   { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); }
         .dot-surplus { background: var(--gold); }
         .dot-deficit { background: var(--loss-red); }
-        .pos-count { font-size: 0.58rem; width: 28px; text-align: right; flex-shrink: 0; }
+        .pos-count { min-width:2.5em; text-align:right; flex-shrink:0; white-space:nowrap; font-variant-numeric:tabular-nums; }
         .pos-status-icon { font-size: 0.65rem; width: 14px; flex-shrink: 0; }
 
         /* Panic meter */
@@ -301,6 +308,7 @@
         .ai-error { color:var(--loss-red); font-size:0.76rem; padding:0.7rem 0.9rem; background:rgba(231,76,60,0.07); border:1px solid rgba(231,76,60,0.25); border-radius:6px; margin-top:0.75rem; }
         .ai-history-section { margin-top:1.5rem; border-top:1px solid rgba(255,255,255,0.06); padding-top:1rem; }
         .ai-output header { display:flex; gap:1rem; align-items:center; justify-content:space-between; overflow-wrap:anywhere; }
+        .ai-output header button, .back-btn { flex:none; white-space:nowrap; }
         .ai-output header button { padding:.5rem; min-height:44px; background:transparent; color:var(--gold); border:0; cursor:pointer; }
         .ai-disclosure { color:var(--silver); font-size:.8125rem; }
         .ai-history-section h2 { font-size:1rem; margin-bottom:.5rem; }
@@ -375,7 +383,7 @@ WRShared.loadMany([
   'storage.js',
   'sleeper-api.js',
   'value-history.js',
-  ['supabase-client.js', 'gmf55c903bae'],
+  ['supabase-client.js', 'gm0e059d97f2'],
   'tier.js',
   'pick-value-model.js',
   ['dhq-providers.js', 'gma90d00b8be'],
@@ -387,7 +395,7 @@ WRShared.loadMany([
   'dhq-ai.js',
   'ai-dispatch.js',
   'player-modal.js',
-  ['team-assess.js', 'gm3dbbde399d'],
+  ['team-assess.js', 'gm1570575b0e'],
   'rookie-data.js',
 ]);
 </script>
@@ -404,6 +412,8 @@ WRShared.loadMany([
 <script src="js/shared/cbs-market-store.js?v=20261213gmb1"></script>
 <script src="js/utils/player-value.js?v=gme0c5eeb787"></script>
 <script src="js/shared/startsit-engine.js?v=gm087510597f"></script>
+<script src="js/shared/waiver-roster-read.js?v=gm2dbe3117d0"></script>
+<script src="js/shared/league-live-scores.js?v=gmd247314d7c"></script>
 <script src="js/shared/chopped.js?v=20261213gma1"></script>
 <script src="js/shared/career-presentation.js?v=20261213gma1"></script>
 <script src="js/shared/standalone-player-dialog.js?v=20261212career1"></script>
@@ -538,16 +548,16 @@ function calcElitePlayers(assessments, statsData) {
     for (const a of assessments) {
         for (const [pos, ids] of Object.entries(a.posGroups || {})) {
             if (pos === 'FB') continue;
-            if (!byPos[pos]) byPos[pos] = [];
+            if (!byPos[pos]) byPos[pos] = new Map();
             for (const id of ids) {
                 const pts = statsData[id]?.seasonTotal;
-                if (Number.isFinite(pts)) byPos[pos].push({ id, pts });
+                if (Number.isFinite(pts)) byPos[pos].set(String(id), {id,pts});
             }
         }
     }
     const eliteSet = new Set();
     for (const players of Object.values(byPos)) {
-        players.sort((a,b) => b.pts - a.pts).slice(0,5).forEach(p => eliteSet.add(p.id));
+        [...players.values()].sort((a,b) => b.pts - a.pts || String(a.id).localeCompare(String(b.id))).slice(0,5).forEach(p => eliteSet.add(p.id));
     }
     return eliteSet;
 }
@@ -616,7 +626,7 @@ function PanicMeter({ level }) {
 }
 
 function TeamCard({ assessment, isMyTeam, ownerDna, weeklyTarget }) {
-    const { teamName, ownerName, wins, losses, ties, pf, weeklyPts, healthScore, tier, tierColor, tierBg,
+    const { teamName, ownerName, pf, weeklyPts, healthScore, tier, tierColor, tierBg,
             posAssessment, picksAssessment, panic, window: tradeWindow, needs, strengths,
             faabRemaining = null, waiverBudget = null } = assessment;
 
@@ -642,8 +652,8 @@ function TeamCard({ assessment, isMyTeam, ownerDna, weeklyTarget }) {
                 <div className="record-row">
                     <span style={{ fontFamily:'Inter,sans-serif', fontSize:'1.5rem', color:scoreBarColor, lineHeight:1 }}>{healthScore}</span>
                     <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end' }}>
-                        <span className="record-text">{wins}-{losses}{ties>0?`-${ties}`:''}</span>
-                        <span className="pts-text">{pf > 0 ? `${pf.toFixed(0)} PF` : ''}</span>
+                        <span className="record-text">{assessment.recordLabel}</span>
+                        <span className="pts-text">{pf > 0 ? `${pf.toFixed(2)} PF` : ''}</span>
                     </div>
                 </div>
 
@@ -655,12 +665,12 @@ function TeamCard({ assessment, isMyTeam, ownerDna, weeklyTarget }) {
                     </div>
                     <span className={`score-val ${projClass}`}>{weeklyPts != null ? weeklyPts : '—'}</span>
                 </div>
-                {weeklyPts > 0 && (
+                {weeklyPts!=null && weeklyTarget!=null && (
                     <div className={`proj-target ${projClass}`} style={{ fontSize:'.75rem', marginTop:'-0.3rem' }}>
                         {weeklyPts >= weeklyTarget ? `+${(weeklyPts-weeklyTarget).toFixed(1)} vs ${weeklyTarget} target` : `-${(weeklyTarget-weeklyPts).toFixed(1)} below ${weeklyTarget} target`}
                     </div>
                 )}
-                {weeklyPts == null && <div style={{ fontSize:'.75rem', color:'var(--silver)', opacity:0.4 }}>No stats available yet</div>}
+                {assessment.healthBasis==='depth-only' && <div style={{fontSize:'.8125rem',color:'var(--silver)'}}>Depth only</div>}
 
                 <div className="divider" />
 
@@ -918,6 +928,17 @@ function TradeResearch() {
                 window.location.replace(research.workspace(leagueId, selectedYear));
                 return;
             }
+            const member = Array.isArray(rosters) && rosters.find(r=>r?.owner_id===userId || r?.co_owners?.includes(userId));
+            const consistent = Array.isArray(rosters) && rosters.every(r=>r?.roster_id!=null &&
+                (r.league_id==null || String(r.league_id)===String(leagueId)) &&
+                (r.season==null || String(r.season)===String(selectedYear)) &&
+                Array.isArray(r.players) && r.players.length===new Set(r.players.map(String)).size);
+            const verified = consistent && window.App.RecommendationEligibility.check({...info,rosters}, member || rosters[0], 'ownership');
+            if (!verified?.ok) {
+                setErrMsg(verified?.reason || 'Cannot verify league rosters.');
+                setPhase('error');
+                return;
+            }
             const resolvedStats = stats || {};
             const scoring = info?.scoring_settings;
             const progress = await window.App.TeamComparison.readDraftProgress({ ...info, rosters }, {isCurrent});
@@ -939,7 +960,7 @@ function TradeResearch() {
                 playerStats[pid] = { seasonTotal:observed.points, seasonAvg:observed.ppg, curRawStats:raw };
             }
             setStatsData(playerStats);
-            const mine = (rosters || []).find(r => r.owner_id === userId || r.co_owners?.includes(userId));
+            const mine = member;
             if (!window.S) window.S = {};
             Object.assign(window.S, {
                 players: resolvedPlayers, playerStats, rosters:rosters || [], leagueUsers:users || [],
@@ -958,7 +979,7 @@ function TradeResearch() {
 
             // Account changes invalidate in-flight private profile and history reads.
             if (!isCurrent()) return;
-            const dna = await window.OD.loadDNA(leagueId);
+            const dna = await window.OD.loadDNA(leagueId, info);
             if (!isCurrent()) return;
             setOwnerDna(dna || {});
             setOwnerDraftDna(window.DraftHistory?.loadDraftDNA(leagueId) || {});
@@ -999,8 +1020,7 @@ function TradeResearch() {
     }, [allRosters, playersData, statsData, leagueInfo, leagueUsers, tradedPicks, leagueId, selectedYear]);
 
     // Show the assessment's weekly benchmark only with a verified scoring sample.
-    const points = assessments.map(a => a.weeklyPts).filter(v => v > 0).sort((a, b) => a - b);
-    const weeklyTarget = points.length ? Number((points[Math.floor(points.length / 2)] * 1.05).toFixed(1)) : null;
+    const weeklyTarget = assessments[0]?.weeklyTarget ?? null;
 
     const myAssessment = useMemo(() =>
         assessments.find(a => a.rosterId === myRosterId) || null,
@@ -1019,7 +1039,8 @@ function TradeResearch() {
         if (tierFilter !== 'ALL') list = list.filter(a => a.tier === tierFilter);
         if (sortMode === 'health') list.sort((a,b) => b.healthScore - a.healthScore);
         else if (sortMode === 'panic') list.sort((a,b) => b.panic - a.panic);
-        else if (sortMode === 'record') list.sort((a,b) => b.wins - a.wins || b.pf - a.pf);
+        else if (sortMode === 'record') list.sort((a,b) => Number(a.recordLabel==='—')-Number(b.recordLabel==='—')
+            || window.App.LeagueLiveScores.compareRecord(a,b) || b.pf-a.pf);
         return list;
     }, [assessments, sortMode, tierFilter]);
 
@@ -1027,7 +1048,7 @@ function TradeResearch() {
         if (!sameAccount() || window.wrIsPro?.() !== true || !ownerId || !DNA_TYPES[dnaKey]) return;
         const updated = { ...ownerDna, [ownerId]: dnaKey };
         setOwnerDna(updated);
-        window.OD.saveDNA(leagueId, updated);
+        window.OD.saveDNA(leagueId, { [ownerId]:dnaKey }, leagueInfo);
     }
 
     // Summary stats
@@ -1097,7 +1118,8 @@ function TradeResearch() {
             <dt>Health</dt><dd>Scoring contributes up to 60 points and depth up to 40. Meeting the weekly target adds 1 point. Beating it by more than 10 adds 3 instead. Without a complete lineup, health uses depth alone.</dd>
             <dt>Weekly target</dt><dd>{weeklyTarget == null ? 'No verified lineups' : weeklyTarget + ' points · 105% of the league’s median optimal scoring average'}</dd>
             <dt>Tier by health</dt><dd>Elite 90–100 · Contender 80–89 · Crossroads 70–79 · Rebuilding below 70</dd>
-            <dt>Starter depth</dt><dd>Starter-quality players held / required starters</dd>
+            <dt>Position depth</dt><dd>Qualifying players / depth target. Rankings use league values, then season points. Kickers and defenses count by availability.</dd>
+            <dt>Depth markers</dt><dd>Green · qualifies, gray · depth, gold · above roster target. Amber · thin, red · short.</dd>
             <dt>★ Elite players</dt><dd>Top five rostered players per position by season points</dd>
             <dt>Panic meter</dt><dd>Below-target scoring and position deficits each add up to 2 points. Losing over 60% of games adds 1.</dd>
         </dl>;
@@ -1319,7 +1341,7 @@ function TradeResearch() {
                                 <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:'0.5rem' }}>
                                     <div>
                                         <div style={{ fontWeight:700, fontSize:'1rem' }}>{myAssessment.teamName}</div>
-                                        <div style={{ fontSize:'0.65rem', color:'var(--silver)', opacity:0.6 }}>{myAssessment.wins}–{myAssessment.losses}{myAssessment.ties>0?`–${myAssessment.ties}`:''} · {myAssessment.pf > 0 ? `${myAssessment.pf.toFixed(0)} PF` : ''}</div>
+                                        <div style={{ fontSize:'0.65rem', color:'var(--silver)', opacity:0.6 }}>{myAssessment.recordLabel}{myAssessment.pf>0 && ` · ${myAssessment.pf.toFixed(2)} PF`}</div>
                                     </div>
                                     <div style={{ textAlign:'right' }}>
                                         <div style={{ fontFamily:'Inter,sans-serif', fontSize:'2.2rem', lineHeight:1, color: myAssessment.healthScore>=85?'#D4AF37':myAssessment.healthScore>=70?'#2ECC71':myAssessment.healthScore>=55?'#F0A500':'#E74C3C' }}>
@@ -1341,9 +1363,6 @@ function TradeResearch() {
                                 <div className="divider" style={{ marginBottom:'0.5rem' }} />
 
                                 {/* Position depth */}
-                                <div style={{ fontSize:'.75rem', color:'var(--silver)', opacity:.85, marginBottom:'0.3rem' }}>
-                                    ● Green=NFL Starter · ◐ Gray=Depth Only · ↑ Gold=Surplus · ~ Amber=Needs Starter · ✗ Red=No Starter · ★=Elite Player
-                                </div>
                                 <div className="pos-grid">
                                     {Object.entries(myAssessment.posAssessment)
                                         .sort((a,b)=>(TC_POS_ORDER[a[0]]??9)-(TC_POS_ORDER[b[0]]??9))
@@ -1387,7 +1406,7 @@ function TradeResearch() {
                         {/* Left: position depth */}
                         <div>
                             <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:'0.5rem' }}>
-                                <div style={{ fontSize:'0.65rem', color:'var(--silver)', opacity:0.6 }}>{selectedDetail.wins}–{selectedDetail.losses} · {selectedDetail.pf>0?`${selectedDetail.pf.toFixed(0)} PF`:''}</div>
+                                <div style={{ fontSize:'0.65rem', color:'var(--silver)', opacity:0.6 }}>{selectedDetail.recordLabel}{selectedDetail.pf>0 && ` · ${selectedDetail.pf.toFixed(2)} PF`}</div>
                                 <div style={{ fontFamily:'Inter,sans-serif', fontSize:'1.8rem', lineHeight:1, color:selectedDetail.tierColor }}>{selectedDetail.healthScore}</div>
                             </div>
                             <div className="score-row" style={{ marginBottom:'0.4rem' }}>
@@ -1425,7 +1444,7 @@ function TradeResearch() {
                     <select className="filter-select" aria-label="Sort teams" value={sortMode} onChange={e => setSortMode(e.target.value)}>
                         <option value="health">Health Score</option>
                         <option value="panic">Panic Level</option>
-                        <option value="record">W-L Record</option>
+                        <option value="record">Record</option>
                     </select>
                     <span style={{ fontSize:'0.68rem', color:'var(--silver)', opacity:0.6, marginLeft:'0.5rem' }}>TIER</span>
                     <select className="filter-select" aria-label="Tier" value={tierFilter} onChange={e => setTierFilter(e.target.value)}>
@@ -1607,7 +1626,7 @@ function TradeResearch() {
                                         <div style={{ fontSize:'.75rem', color:'var(--silver)', opacity:.85 }}>PANIC</div>
                                     </div>
                                     <div style={{ textAlign:'center' }}>
-                                        <div style={{ fontFamily:'Inter,sans-serif', fontSize:'1rem', color:'var(--silver)' }}>{a.wins}-{a.losses}</div>
+                                        <div style={{ fontFamily:'Inter,sans-serif', fontSize:'1rem', color:'var(--silver)' }}>{a.recordLabel}</div>
                                         <div style={{ fontSize:'.75rem', color:'var(--silver)', opacity:.85 }}>RECORD</div>
                                     </div>
                                     <div style={{ textAlign:'center' }}>
@@ -1653,7 +1672,7 @@ function TradeResearch() {
                 canTrade:    canTradeWith(a),
                 owner:       a.ownerName,
                 teamName:    a.teamName,
-                record:      `${a.wins}-${a.losses}`,
+                record:      a.recordLabel,
                 weeklyPts:   a.weeklyPts,
                 tier:        a.tier,
                 healthScore: a.healthScore,

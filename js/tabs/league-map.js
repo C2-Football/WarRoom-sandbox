@@ -786,13 +786,13 @@ function leagueTeamSortPlayers(players, sort, metricValues) {
 function LeagueTeamMissionSummary({ team, assessment, league, leagueSkin, playersData, statsData, priorData, isPro, myRosterId, recordLabel = "Regular season" }) {
   const roster = team.roster;
   const leagueId = String(league?.league_id || league?.id || '');
-  const profileKey = leagueId + ':' + String(league?.season || '') + ':' + String(roster.roster_id);
+  const profileKey = [window.OD?.leagueNoteKey?.('dna',leagueId,league) || '', leagueId, league?.season, roster.roster_id].join(':');
   const [read, setRead] = React.useState({ key: '', dna: null, forecast: null });
   React.useEffect(() => {
     let active = true;
     const update = fields => { if (active) setRead(previous => ({ ...(previous.key === profileKey ? previous : {}), key: profileKey, ...fields })); };
     update({ dna: null, dnaStatus: window.OD?.loadDNA ? 'loading' : 'ready', forecast: null });
-    if (window.OD?.loadDNA) Promise.resolve(window.OD.loadDNA(leagueId)).then(map => update({ dna: map?.[roster.owner_id] ?? null, dnaStatus: 'ready' })).catch(() => update({ dna: null, dnaStatus: 'error' }));
+    if (window.OD?.loadDNA) Promise.resolve(window.OD.loadDNA(leagueId,league)).then(map => update({ dna: map?.[roster.owner_id] ?? null, dnaStatus: 'ready' })).catch(() => update({ dna: null, dnaStatus: 'error' }));
     const phase = leagueSkin?.phase || window.App?.LeagueSkin?.getCurrent?.()?.phase;
     const activeSeason = !['complete', 'offseason'].includes(phase);
     if (activeSeason && leagueSkin?.features?.showPlayoffOdds !== false && window.App?.PlayoffOdds?.load) {

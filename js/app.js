@@ -1349,7 +1349,7 @@
                 // Real Owner DNA for the moat: curated reads (od_owner_dna) take
                 // precedence; transaction-behavioral inference fills the gaps.
                 try {
-                    const saved = (window.OD?.loadDNA ? await window.OD.loadDNA(lid).catch(() => ({})) : {}) || {};
+                    const saved = (window.OD?.loadDNA ? await window.OD.loadDNA(lid,l).catch(() => ({})) : {}) || {};
                     if (!accountSessionCurrent()) return;
                     const txns = (window.WrTxns?.fetchLeagueTxns ? await window.WrTxns.fetchLeagueTxns(lid).catch(() => []) : []) || [];
                     if (!accountSessionCurrent()) return;

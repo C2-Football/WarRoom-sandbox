@@ -271,57 +271,82 @@
     // Ask-Alex chat renderer (league-detail.js) so a one-shot trigger
     // (player card, My Roster) gets the same fairness-bar/Copy-DM/Save
     // treatment without needing the chat panel it used to live inside.
+    // Alex's name-only offers are historical quotes, not current roster prices.
+    // Use the shared price bands on both the card and its saved snapshot.
+    function readTradeIdea(card) {
+        const used=new Set();
+        let incomplete=false;
+        const read=items => {
+            const assets=[];
+            let total=0;
+            if (!Array.isArray(items) || !items.length) return {assets,total:null};
+            for (const item of items) {
+                const name=typeof item?.name==='string' ? item.name.trim() : '';
+                const key=name.toLowerCase().replace(/\s+/g,' ');
+                const price=typeof item?.dhq==='number' || typeof item?.dhq==='string' && /^\d+$/.test(item.dhq.trim()) ? Number(item.dhq) : null;
+                const value=Number.isSafeInteger(price) && price>0 ? price : null;
+                if (!name || used.has(key) || value==null) incomplete=true;
+                used.add(key);
+                if (name) assets.push({type:'player', name, value});
+                total+=value || 0;
+            }
+            return {assets,total:total>0 && Number.isSafeInteger(total) ? total : null};
+        };
+        const give=read(card?.yourSide), receive=read(card?.theirSide);
+        const known=!incomplete && give.total!=null && receive.total!=null;
+        return {give,receive,known,grade:known ? window.App?.TradeEngine?.fairnessGrade?.(give.total,receive.total) || null : null};
+    }
     function TradeIdeaCard({ tradeCard, leagueId }) {
         if (!tradeCard) return null;
-        const yours = (tradeCard.yourSide || []).reduce((s, a) => s + (a.dhq || 0), 0);
-        const theirs = (tradeCard.theirSide || []).reduce((s, a) => s + (a.dhq || 0), 0);
-        const diff = theirs - yours;
-        const pct = yours > 0 ? Math.round((diff / yours) * 100) : 0;
-        const color = pct >= 5 ? 'var(--k-2ecc71, #2ecc71)' : pct >= -5 ? 'var(--gold)' : 'var(--k-e74c3c, #e74c3c)';
-        const label = pct >= 5 ? 'You win by ' + pct + '%' : pct >= -5 ? 'Fair trade' : 'You lose by ' + Math.abs(pct) + '%';
-        const side = (assets, headLabel) => h('div', null,
-            h('div', { style: { fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.6, marginBottom: '4px', fontFamily: 'var(--font-body)', textTransform: 'uppercase' } }, headLabel),
-            (assets || []).map((a, j) => h('div', { key: j, style: { padding: '3px 0', borderBottom: '1px solid var(--ov-3, rgba(255,255,255,0.04))' } },
-                h('span', { style: { color: 'var(--text-primary)' } }, a.name),
-                h('span', { style: { color: 'var(--silver)', fontSize: 'var(--text-label, 0.75rem)', marginLeft: '4px' } }, (a.dhq || 0).toLocaleString() + ' DHQ')
+        const keys = window.App?.WR_KEYS || window.WR_KEYS;
+        const savedKey = leagueId && keys?.SAVED_TRADES?.(leagueId);
+        const {give,receive,known,grade}=readTradeIdea(tradeCard);
+        const live=()=>{
+            const state=window.S || {}, league=state.leagues?.find(l=>String(l.league_id || l.id)===String(leagueId));
+            const roster=league?.rosters?.find(r=>String(r.roster_id)===String(state.myRosterId));
+            return !!(known && league && savedKey && savedKey===keys.SAVED_TRADES(leagueId)
+                && String(state.currentLeagueId)===String(leagueId)
+                && window.App?.LeagueSkin?.decisionAccess?.(league,roster)?.canTrade!==false);
+        };
+        const side = (terms, headLabel) => h('div',{style:{minWidth:0,overflowWrap:'anywhere'}},
+            h('strong',null,headLabel),
+            terms.assets.map((a,j)=>h('div',{key:j,style:{padding:'6px 0'}},
+                h('span',null,a.name),
+                h('div',{style:{color:'var(--silver)'}},a.value==null?'Price unavailable':a.value.toLocaleString()+' DHQ')
             )),
-            h('div', { style: { marginTop: '4px', fontWeight: 700, color: 'var(--gold)', fontSize: 'var(--text-label, 0.75rem)' } },
-                'Total: ' + (assets || []).reduce((s, a) => s + (a.dhq || 0), 0).toLocaleString())
+            known && terms.assets.length>1 && h('strong',null,terms.total.toLocaleString()+' DHQ')
         );
         return h('div', { style: { marginTop: '10px', background: 'var(--acc-fill1, rgba(212,175,55,0.06))', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', borderRadius: 'var(--card-radius, 10px)', padding: '10px', fontSize: 'var(--text-body, 1rem)' } },
             h('div', { style: { fontFamily: 'var(--font-body)', fontSize: 'var(--text-label, 0.75rem)', color: 'var(--gold)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '8px' } },
-                'Proposed Trade' + (tradeCard.target ? ' → ' + tradeCard.target : '')),
+                'Quoted trade' + (typeof tradeCard.target==='string' && tradeCard.target ? ' → ' + tradeCard.target : '')),
             h('div', { style: { display: 'grid', gridTemplateColumns: '1fr auto 1fr', gap: '8px', alignItems: 'start' } },
-                side(tradeCard.yourSide, 'You Give'),
+                side(give, 'Send'),
                 h('div', { style: { display: 'flex', alignItems: 'center', fontSize: '1.2rem', color: 'var(--gold)', paddingTop: '16px' } }, '⇄'),
-                side(tradeCard.theirSide, 'You Get')
+                side(receive, 'Receive')
             ),
-            h('div', { style: { marginTop: '8px', display: 'flex', alignItems: 'center', gap: '8px' } },
-                h('div', { style: { flex: 1, height: '4px', borderRadius: '2px', background: 'var(--ov-5, rgba(255,255,255,0.08))', overflow: 'hidden' } },
-                    h('div', { style: { width: Math.min(100, 50 + pct) + '%', height: '100%', background: color, borderRadius: '2px' } })),
-                h('span', { style: { fontSize: 'var(--text-label, 0.75rem)', color, fontFamily: 'var(--font-body)' } }, label)
-            ),
+            h('div',{style:{marginBlock:'8px',fontWeight:650,color:grade?.color || 'var(--warn)'}},
+                grade ? 'Value grade ' + grade.grade + ' · ' + (receive.total-give.total).toLocaleString(undefined,{signDisplay:'exceptZero'}) + ' DHQ'
+                    : 'Incomplete trade price'),
             h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px' } },
-                tradeCard.sleeperDM && h('button', {
-                    onClick: () => { try { navigator.clipboard.writeText(tradeCard.sleeperDM); } catch (_) {} },
-                    style: { padding: '5px 12px', fontSize: 'var(--text-label, 0.75rem)', fontFamily: 'var(--font-body)', background: 'linear-gradient(135deg, var(--k-7c6bf8, #7c6bf8), var(--k-9b8afb, #9b8afb))', color: 'var(--k-ffffff, #ffffff)', border: 'none', borderRadius: 'var(--card-radius-lg, 14px)', cursor: 'pointer', minHeight: '32px' },
+                known && typeof tradeCard.sleeperDM==='string' && tradeCard.sleeperDM && h('button', {
+                    type:'button', disabled:!live(),
+                    onClick: () => { if (live()) navigator.clipboard?.writeText?.(tradeCard.sleeperDM)?.catch(()=>{}); },
+                    style: { minHeight:44, padding: '5px 12px', fontSize: '.875rem', fontFamily: 'var(--font-body)', background: 'linear-gradient(135deg, var(--k-7c6bf8, #7c6bf8), var(--k-9b8afb, #9b8afb))', color: 'var(--k-ffffff, #ffffff)', border: 'none', borderRadius: 'var(--card-radius-lg, 14px)', cursor: 'pointer' },
                 }, 'Copy DM'),
                 h('button', {
+                    type:'button', disabled:!live(),
                     onClick: () => {
-                        if (!leagueId) return;
+                        if (!live()) return;
                         const P = window.WrTradePipeline;
-                        if (P) { P.append(leagueId, P.fromAlexCard(tradeCard)); return; }
-                        // trade-calc.js (WrTradePipeline's home) is deferred — if it
-                        // hasn't loaded yet, write the legacy shape; normalizeAll()
-                        // migrates it on the next Trade Log read.
-                        const keys = window.App?.WR_KEYS || window.WR_KEYS;
+                        if (P) { P.append(leagueId, P.fromAlexCard(tradeCard), savedKey); return; }
+                        // The deferred pipeline normalizes this card on its first read.
                         const storage = window.App?.WrStorage || window.WrStorage;
-                        if (!keys?.SAVED_TRADES || !storage) return;
-                        const saved = storage.get(keys.SAVED_TRADES(leagueId)) || [];
-                        saved.unshift({ ...tradeCard, savedAt: Date.now() });
-                        storage.set(keys.SAVED_TRADES(leagueId), saved.slice(0, 60));
+                        if (!storage) return;
+                        const saved = storage.get(savedKey, []);
+                        if (!Array.isArray(saved)) return;
+                        storage.set(savedKey, [{ ...tradeCard, savedAt:Date.now() }, ...saved].slice(0, 60));
                     },
-                    style: { padding: '5px 12px', fontSize: 'var(--text-label, 0.75rem)', fontFamily: 'var(--font-body)', background: 'var(--acc-fill2, rgba(212,175,55,0.08))', color: 'var(--gold)', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', borderRadius: 'var(--card-radius-lg, 14px)', cursor: 'pointer', minHeight: '32px' },
+                    style: { minHeight:44, padding: '5px 12px', fontSize: '.875rem', fontFamily: 'var(--font-body)', background: 'var(--acc-fill2, rgba(212,175,55,0.08))', color: 'var(--gold)', border: '1px solid var(--acc-line1, rgba(212,175,55,0.2))', borderRadius: 'var(--card-radius-lg, 14px)', cursor: 'pointer' },
                 }, 'Save')
             )
         );
@@ -1206,6 +1231,7 @@
     window.WR.Chip = Chip;
     window.WR.ConfChip = ConfChip;
     window.WR.DeltaLine = DeltaLine;
+    window.WR.readTradeIdea = readTradeIdea;
     window.WR.TradeIdeaCard = TradeIdeaCard;
     // Detail rows in both acquisition previews come from the same schedule.
     // Totals use the original projections, including fractional weekly points.

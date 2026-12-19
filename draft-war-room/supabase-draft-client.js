@@ -1,53 +1,11 @@
-/**
- * supabase-draft-client.js
- *
- * Provides functions for saving/loading draft board state and
- * querying mock draft prospects from Supabase.
- *
- * Depends on:
- *   - supabase-config.js (must be loaded first — defines SUPABASE_URL & SUPABASE_ANON_KEY)
- *   - @supabase/supabase-js CDN (loaded in index.html before this file)
- */
-
-// ---------------------------------------------------------------------------
-// Client singleton
-// ---------------------------------------------------------------------------
-
-let _supabase = null;
-let _supabaseToken = null;
-
-function getSessionToken() {
-  try {
-    const raw = localStorage.getItem('od_session_v1');
-    if (!raw) return null;
-    const s = JSON.parse(raw);
-    if (!s?.token || !s?.expiresAt) return null;
-    if (Date.now() >= new Date(s.expiresAt).getTime() - 5 * 60 * 1000) return null;
-    return s.token;
-  } catch { return null; }
-}
+// Draft board operations share the signed-in HQ client. Keep these helpers
+// private so loading the account client cannot shadow draft board methods.
+(function () {
+'use strict';
 
 function getSupabaseClient() {
-  if (typeof SUPABASE_URL === 'undefined' || SUPABASE_URL === 'YOUR_SUPABASE_URL') {
-    console.warn('[supabase-draft-client] Supabase credentials not configured. Edit supabase-config.js.');
-    return null;
-  }
-
-  // supabase-js v2 exposes createClient on window.supabase when loaded via CDN
-  if (typeof window.supabase === 'undefined' || typeof window.supabase.createClient !== 'function') {
-    console.error('[supabase-draft-client] Supabase JS library not loaded.');
-    return null;
-  }
-
-  const token = getSessionToken();
-  // Re-create client when token changes
-  if (_supabase && _supabaseToken === token) return _supabase;
-  const opts = token
-    ? { global: { headers: { Authorization: `Bearer ${token}` } } }
-    : {};
-  _supabase      = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, opts);
-  _supabaseToken = token;
-  return _supabase;
+  if (window.App?.AccountSession?.isCurrent?.() === false) return null;
+  return window.OD?.getClient?.() || null;
 }
 
 // ---------------------------------------------------------------------------
@@ -83,6 +41,9 @@ async function saveDraftBoard({
   const client = getSupabaseClient();
   if (!client) return { data: null, error: new Error('Supabase not configured') };
 
+  if (Object.values(picks || {}).some(pick => pick?.isMock)) {
+    return { data:null, error:new Error('Mock drafts are private previews.') };
+  }
   const row = {
     sleeper_draft_id: sleeperDraftId,
     sleeper_username: sleeperUsername,
@@ -131,7 +92,15 @@ async function loadDraftBoardBySleeperDraftId(sleeperDraftId) {
     .eq('sleeper_draft_id', sleeperDraftId)
     .maybeSingle();
 
-  return { data, error };
+  return { data: realBoard(data), error };
+}
+
+// Older autosaves could include a simulation. Keep real picks available
+// without exposing private mock explanations or rewriting the stored row.
+function realBoard(board) {
+  if (!board?.picks) return board;
+  const real = Object.entries(board.picks).filter(([, pick]) => !pick?.isMock);
+  return { ...board, picks:Object.fromEntries(real) };
 }
 
 /**
@@ -150,7 +119,7 @@ async function loadDraftBoardsByUsername(sleeperUsername) {
     .eq('sleeper_username', sleeperUsername)
     .order('updated_at', { ascending: false });
 
-  return { data, error };
+  return { data: Array.isArray(data) ? data.map(realBoard) : data, error };
 }
 
 /**
@@ -200,37 +169,14 @@ async function getMockDraftProspects({ position } = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Owner DNA — pre-load from Supabase so localStorage reads stay in sync.
-// Called when a league is selected; the existing sync localStorage reads in
-// buildMockContext() and the draft preview will automatically see fresh data.
-// ---------------------------------------------------------------------------
-
-function getCurrentUsername() {
-  try {
-    const raw = localStorage.getItem('od_auth_v1');
-    if (!raw) return null;
-    const auth = JSON.parse(raw);
-    return auth?.sleeperUsername || auth?.username || null;
-  } catch { return null; }
-}
-
-async function preloadDNAFromSupabase(leagueId) {
-  const db = getSupabaseClient();
-  const username = getCurrentUsername();
-  if (!db || !username || !leagueId) return;
-
-  const { data, error } = await db
-    .from('owner_dna').select('dna_map')
-    .eq('username', username).eq('league_id', leagueId).maybeSingle();
-
-  if (error || !data) return;
-  const dnaMap = data.dna_map || {};
-
-  // Merge remote into localStorage (remote wins for keys present in both)
-  let local = {};
-  try { local = JSON.parse(localStorage.getItem(`od_owner_dna_v1_${leagueId}`) || '{}'); } catch {}
-  const merged = { ...local, ...dnaMap };
-  localStorage.setItem(`od_owner_dna_v1_${leagueId}`, JSON.stringify(merged));
+// Read manual profiles under the same account and league as Trade Builder.
+// Never return the previous profile after a different session takes over.
+async function preloadDNAFromSupabase(league) {
+  const id = league?.league_id || league?.id;
+  const key = window.OD?.leagueNoteKey?.('dna', id, league);
+  if (!key) return {};
+  const map = await window.OD.loadDNA(id, league);
+  return key === window.OD.leagueNoteKey('dna', id, league) ? map || {} : {};
 }
 
 // ---------------------------------------------------------------------------
@@ -245,3 +191,4 @@ window.SupabaseDraftClient = {
   getMockDraftProspects,
   preloadDNAFromSupabase,
 };
+})();

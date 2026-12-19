@@ -1,6 +1,195 @@
 --- a/supabase-client.js
 +++ b/supabase-client.js
-@@ -776,53 +776,55 @@
+@@ -545,43 +545,153 @@
+ // OWNER DNA PROFILES
+ // ══════════════════════════════════════════════════════════════════
+
+-window.OD.loadDNA = async function(leagueId) {
+-    let local = {};
+-    try {
+-        const raw = localStorage.getItem(`od_owner_dna_v1_${leagueId}`);
+-        if (raw) local = JSON.parse(raw);
+-    } catch {}
++// Local notes use one reader identity and a full league scope. Old league-only
++// records cannot establish ownership, so never read, copy or delete them.
++function leagueNoteScope(leagueId, league) {
++    if (window.App?.AccountSession?.isCurrent?.() === false) return null;
++    const id = String(leagueId || '').trim();
++    if (!id) return null;
++    const state = window.S || {};
++    const matches = item => String(item?.league_id || item?.id || '') === id;
++    if (league && !matches(league)) return null;
++    if (!league) {
++        const candidates = (state.leagues || []).filter(matches);
++        if (candidates.length > 1) return null;
++        league = candidates[0];
++    }
++    const active = String(state.currentLeagueId || '') === id;
++    const season = String(league?.season || (active ? state.season : '') || '');
++    if (!/^20\d{2}$/.test(season)) return null;
++    const platform = String(league?._platform || (league?._mfl ? 'mfl' : league?._espn ? 'espn'
++        : league?._yahoo ? 'yahoo' : !league && active ? state.platform : '') || 'sleeper').toLowerCase();
+     const owner = getOwnerIdentity();
+-    if (isConfigured() && hasOwnerIdentity()) {
+-        const db = getClient();
+-        if (db) {
+-            const { data } = await applyOwnerFilter(
+-                db.from('owner_dna').select('dna_map'), owner
+-            ).eq('league_id', leagueId).maybeSingle();
+-            if (data) {
+-                const merged = { ...local, ...(data.dna_map || {}) };
+-                localStorage.setItem(`od_owner_dna_v1_${leagueId}`, JSON.stringify(merged));
+-                return merged;
+-            }
++    const token = getSessionToken();
++    const user = String(owner.username || '').trim().toLowerCase();
++    const viewer = String(state.user?.username || '').trim().toLowerCase();
++    const sleeperId = (state.platform || 'sleeper') === 'sleeper' && (state.user?.user_id || state.myUserId);
++    const session = window.App?.AccountSession?.identity?.();
++    if (owner.userId && (!token || (window.App?.AccountSession?.identity && session !== 'account:' + owner.userId))) return null;
++    if (!owner.userId && user && viewer && sleeperId && viewer !== user) return null;
++    if (session?.startsWith('legacy:') && session !== 'legacy:' + user) return null;
++    const principal = owner.userId ? 'account:' + owner.userId
++        : session?.startsWith('oauth:') ? session
++        : sleeperId ? 'sleeper:' + sleeperId
++        : token && user ? 'legacy:' + user : null;
++    if (!principal) return null;
++    // Sleeper league IDs and provider IDs already suffixed with the year
++    // identify a single season. Keep those cloud rows at their original IDs.
++    const remoteId = platform === 'sleeper' || (id.startsWith(platform + '_') && id.endsWith('_' + season))
++        ? id : [platform, id, season].map(encodeURIComponent).join(':');
++    const suffix = [principal, platform, id, season].map(encodeURIComponent).join(':');
++    // A local OAuth principal is sufficient for private browser storage. It
++    // has no authority to read cloud rows under a remembered Sleeper name.
++    return { suffix, owner, token, remoteId, localOnly:principal.startsWith('oauth:') };
++}
++window.OD.leagueNoteKey = function(kind, leagueId, league) {
++    if (!['dna', 'grudges', 'saved'].includes(kind)) return null;
++    const scope = leagueNoteScope(leagueId, league);
++    return scope ? 'od_league_note_v2:' + kind + ':' + scope.suffix : null;
++};
++
++function dnaSession(id, league) {
++    const scope = leagueNoteScope(id, league);
++    if (!scope) return null;
++    const { owner, token } = scope;
++    const key = 'od_league_note_v2:dna:' + scope.suffix;
++    const current = () => {
++        const next = leagueNoteScope(id, league);
++        return next?.suffix === scope.suffix && next.token === token &&
++            next.owner.userId === owner.userId && next.owner.username === owner.username;
++    };
++    const db = !scope.localOnly && token && (owner.userId || owner.username) && isConfigured() && getClient();
++    return { ...scope, key, db, current };
++}
++function dnaMap(value) {
++    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
++    return Object.fromEntries(Object.entries(value).filter(([id, type]) =>
++        id && typeof type === 'string' && /^[A-Z_]{1,40}$/.test(type)));
++}
++function localDNA(key) {
++    let data;
++    try { data = JSON.parse(localStorage.getItem(key)); } catch {}
++    return { map:dnaMap(data?.map), pending:dnaMap(data?.pending) };
++}
++function storeDNA(key, map, pending) {
++    try {
++        const value = JSON.stringify({ map, pending });
++        localStorage.setItem(key, value);
++        return localStorage.getItem(key) === value;
++    } catch { return false; }
++}
++async function remoteDNA(session) {
++    const { data, error } = await applyOwnerFilter(session.db.from('owner_dna').select('dna_map'), session.owner)
++        .eq('league_id', session.remoteId).maybeSingle();
++    if (error) throw new Error('Owner profiles could not be loaded.');
++    return dnaMap(data?.dna_map);
++}
++
++// A remote read can complete after the manager has already changed and
++// synchronized a profile on this page.
++const dnaVersions = new Map();
++window.OD.loadDNA = async function(leagueId, league) {
++    const session = dnaSession(leagueId, league);
++    if (!session) return {};
++    const { key, current, db } = session;
++    const generation = dnaVersions.get(key);
++    if (db) {
++        try {
++            const remote = await remoteDNA(session);
++            if (!current()) return {};
++            const { map, pending } = localDNA(key);
++            const merged = generation === dnaVersions.get(key)
++                ? { ...map, ...remote, ...pending } : { ...remote, ...map, ...pending };
++            storeDNA(key, merged, pending);
++            return merged;
++        } catch { /* Offline: only this manager's local copy is eligible. */ }
++    }
++    return current() ? localDNA(key).map : {};
++};
++
++// Only edits are queued. A cloud read that completes during a manual edit
++// cannot roll that edit back, nor can editing one owner wipe other profiles.
++const pendingDNAWrites = new Map();
++window.OD.saveDNA = function(leagueId, values, league) {
++    const session = dnaSession(leagueId, league);
++    if (!session) return Promise.resolve(false);
++    const { key, db, current, owner, remoteId } = session;
++    const local = localDNA(key);
++    const updates = dnaMap(values);
++    if (!Object.keys(updates).length) return Promise.resolve(false);
++    dnaVersions.set(key, (dnaVersions.get(key) || 0) + 1);
++    const pending = { ...local.pending, ...updates };
++    const stored = storeDNA(key, { ...local.map, ...updates }, pending);
++    if (!db) return Promise.resolve(stored);
++    const write = async () => {
++        if (!current()) return false;
++        const remote = await remoteDNA(session);
++        if (!current()) return false;
++        if (owner.username) await ensureUser(owner.username);
++        if (!current()) return false;
++        const merged = { ...remote, ...pending };
++        const { error } = await db.from('owner_dna').upsert(
++            { ...ownerCols(owner), league_id:remoteId, dna_map:merged, updated_at:new Date().toISOString() },
++            { onConflict: ownerConflict(owner, 'username,league_id', 'user_id,league_id') }
++        );
++        if (error || !current()) return false;
++        // Reads started while this write was pending may still have captured
++        // the old server row, even after the pending edit is cleared below.
++        dnaVersions.set(key, (dnaVersions.get(key) || 0) + 1);
++        const latest = localDNA(key);
++        for (const [id, type] of Object.entries(pending)) {
++            if (latest.pending[id] === type) delete latest.pending[id];
+         }
+-    }
+-    return local;
+-};
+-
+-window.OD.saveDNA = function(leagueId, dnaMap) {
+-    localStorage.setItem(`od_owner_dna_v1_${leagueId}`, JSON.stringify(dnaMap));
+-    const owner = getOwnerIdentity();
+-    if (isConfigured() && hasOwnerIdentity()) {
+-        const db = getClient();
+-        if (db) {
+-            ensureUser(owner.username).then(() => {
+-                db.from('owner_dna').upsert(
+-                    { ...ownerCols(owner), league_id: leagueId, dna_map: dnaMap, updated_at: new Date().toISOString() },
+-                    { onConflict: ownerConflict(owner, 'username,league_id', 'user_id,league_id') }
+-                );
+-            }).catch(console.warn);
+-        }
+-    }
++        storeDNA(key, { ...latest.map, ...merged, ...latest.pending }, latest.pending);
++        return true;
++    };
++    const done = (pendingDNAWrites.get(key) || Promise.resolve()).then(write).catch(() => false);
++    pendingDNAWrites.set(key, done);
++    done.then(() => { if (pendingDNAWrites.get(key) === done) pendingDNAWrites.delete(key); });
++    return done;
+ };
+
+ // ══════════════════════════════════════════════════════════════════
+@@ -776,53 +886,55 @@
  // ══════════════════════════════════════════════════════════════════
  // FREE AGENCY TARGETS (War Room)
  // ══════════════════════════════════════════════════════════════════
@@ -101,7 +290,7 @@
  };
 
  // ══════════════════════════════════════════════════════════════════
-@@ -862,17 +864,22 @@
+@@ -862,17 +974,22 @@
  // GIFT USERS + PASSWORD (War Room)
  // ══════════════════════════════════════════════════════════════════
 

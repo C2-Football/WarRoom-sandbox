@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-  <script src="../js/shared/entry-intent.js?v=20261214gmc1"></script>
+  <script src="../js/shared/entry-intent.js?v=gm05a5a452fd"></script>
   <script>window.dhqForwarding = window.WR.EntryIntent.forward('scouting', '../');</script>
   <title>Draft War Room</title>
   <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
@@ -18,10 +18,9 @@
 <script src="./csv-loader.js?v=20261214gmc2"></script>
   <!-- Supabase JS v2 (CDN) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <!-- Supabase project credentials — edit before deploying -->
-  <script src="./supabase-config.js"></script>
+  <script>WRShared.loadMany(['app-config.js', ['supabase-client.js', 'gm0e059d97f2']]);</script>
   <!-- Draft board + mock draft Supabase helpers -->
-  <script src="./supabase-draft-client.js"></script>
+  <script src="./supabase-draft-client.js?v=gm6d590c0d22"></script>
   <!-- Draft DNA: historical pick analysis -->
   <script src="../draft-history.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -150,6 +149,7 @@
 </head>
 <body>
   <div id="root"></div>
+  <script src="../js/shared/account-storage.js?v=gm49908aab8d"></script>
 
   <script type="text/babel">
     const { useState, useEffect } = React;
@@ -193,7 +193,12 @@
       const [showPositionFilters, setShowPositionFilters] = useState(false); // toggle for position filter tabs
       const [players, setPlayers] = useState([]);
       const [prospectsUnavailable, setProspectsUnavailable] = useState(false);
-      const [draftPicks, setDraftPicks] = useState({});
+      const [boardPicks, setBoardPicks] = useState({});
+      const restoredBoard = React.useRef(boardPicks);
+      const restoreBoard = picks => {
+        restoredBoard.current = picks;
+        setBoardPicks(picks);
+      };
       const [selectedPickSlot, setSelectedPickSlot] = useState(null);
       const [selectedPlayerDetail, setSelectedPlayerDetail] = useState(null);
       
@@ -208,6 +213,23 @@
       const [selectedLeague, setSelectedLeague] = useState(null);
       const [leagueSeason, setLeagueSeason] = useState(urlParams.season || DEFAULT_LEAGUE_SEASON);
       const [statsSeason, setStatsSeason] = useState(DEFAULT_STATS_SEASON);
+      const [profiles, setProfiles] = useState({ key:null, map:{} });
+      const noteKey = () => selectedLeague && selectedLeague.viewer === sleeperUserId
+        && String(selectedLeague.season) === String(leagueSeason)
+        && entry.username().toLowerCase() === sleeperUsername.trim().toLowerCase()
+        ? window.OD?.leagueNoteKey?.('dna', selectedLeague.id, selectedLeague) || null : null;
+      const profileKey = noteKey();
+      const ownerProfiles = () => profileKey && profiles.key === profileKey && noteKey() === profileKey ? profiles.map : {};
+      useEffect(() => {
+        let active = true;
+        setProfiles({ key:profileKey, map:{} });
+        if (profileKey) {
+          window.SupabaseDraftClient.preloadDNAFromSupabase(selectedLeague).then(map => {
+            if (active && profileKey === noteKey()) setProfiles({key:profileKey, map});
+          }).catch(() => {});
+        }
+        return () => { active = false; };
+      }, [profileKey]);
       const [loading, setLoading] = useState(false);
       const [status, setStatus] = useState('Loading from dashboard...');
       
@@ -235,13 +257,28 @@
       // Mock Draft state
       const [mockMySlot,       setMockMySlot]       = useState(1);
       const [mockResults,      setMockResults]      = useState(null);
+      // Mock explanations can contain private scouting. Keep them in memory
+      // on a separate board, including manual picks during a simulation.
+      const [mockPicks, setMockPicks] = useState({});
+      const draftPicks = mockResults ? mockPicks : boardPicks;
+      const setDraftPicks = mockResults ? setMockPicks : setBoardPicks;
       const [mockCurrentPick,  setMockCurrentPick]  = useState(0);
       const [mockIsPlaying,    setMockIsPlaying]    = useState(false);
       const [mockLoading,      setMockLoading]      = useState(false);
       const [mockError,        setMockError]        = useState(null);
       const [draftDnaSyncing,  setDraftDnaSyncing]  = useState(false);
       const [draftDnaSyncMsg,  setDraftDnaSyncMsg]  = useState(null);
-      const preMockPicksRef = React.useRef(null); // saves real picks before mock overwrites board
+      const leagueRequest = React.useRef(0);
+      const boardRequest = React.useRef(0);
+      const picksRequest = React.useRef(0);
+      const mockRequest = React.useRef(0);
+      useEffect(() => {
+        ++mockRequest.current;
+        setMockLoading(false);
+        setMockIsPlaying(false);
+        setMockResults(null);
+        setMockPicks({});
+      }, [profileKey, selectedLeague?.id, selectedDraft?.draft_id]);
 
       // Auto-load on mount if we have URL params
       useEffect(() => {
@@ -297,11 +334,18 @@
         }
 
         const activeSeason = season || leagueSeason;
+        const request = ++leagueRequest.current;
+        ++boardRequest.current;
+        ++picksRequest.current;
         setLoading(true);
 
         try {
           setStatus('Loading Sleeper user…');
           const userData = await fetchJSON(`https://api.sleeper.app/v1/user/${encodeURIComponent(username)}`);
+          if (request !== leagueRequest.current || !window.App.AccountSession.isCurrent()) return;
+          if (entry.username().toLowerCase() === username.trim().toLowerCase()) {
+            window.S = { ...window.S, platform:'sleeper', user:{user_id:userData.user_id, username} };
+          }
           setSleeperUserId(userData.user_id);
           localStorage.setItem(LS_LOCKED_USERNAME, username);
 
@@ -310,7 +354,11 @@
             `https://api.sleeper.app/v1/user/${userData.user_id}/leagues/${SPORT}/${activeSeason}`
           );
           
+          if (request !== leagueRequest.current || !window.App.AccountSession.isCurrent()) return;
           if (!leaguesData || leaguesData.length === 0) {
+            setSelectedLeague(null);
+            setSelectedDraft(null);
+            restoreBoard({});
             setStatus('No leagues found for that season.');
             setUserLeagues([]);
             return;
@@ -318,6 +366,7 @@
           
           const mappedLeagues = leaguesData.map(league => ({
             id: league.league_id,
+            viewer:userData.user_id,
             name: league.name,
             type: league.settings?.type || 'redraft',
             totalRosters: league.total_rosters,
@@ -339,22 +388,28 @@
           
           // Load drafts for selected league
           await loadDraftsForLeague(auto.id);
-          
-          setStatus('');
+          if (request === leagueRequest.current) setStatus('');
           
         } catch (err) {
+          if (request !== leagueRequest.current) return;
           setStatus(`Error: ${err.message}`);
           console.error('Sleeper API Error:', err);
         } finally {
-          setLoading(false);
+          if (request === leagueRequest.current) setLoading(false);
         }
       };
 
       const loadDraftsForLeague = async (leagueId) => {
         if (!leagueId) return;
 
-        // Pre-load DNA from Supabase into localStorage so buildMockContext() reads fresh data
-        SupabaseDraftClient.preloadDNAFromSupabase(leagueId).catch(() => {});
+        const request = ++boardRequest.current;
+        ++picksRequest.current;
+        isRestoringRef.current = true;
+        restoreBoard({});
+        setDraftSlotOwners({});
+        setLeagueRosters([]);
+        setLeagueUsers([]);
+        setSelectedDraft(null);
 
         try {
           setStatus('Loading draft history…');
@@ -366,6 +421,7 @@
             fetchJSON(`https://api.sleeper.app/v1/league/${leagueId}/users`)
           ]);
           
+          if (request !== boardRequest.current || !window.App.AccountSession.isCurrent()) return;
           setLeagueRosters(rostersData || []);
           setLeagueUsers(usersData || []);
           
@@ -392,12 +448,14 @@
           // Load picks for this draft (pass fresh rosters/users/leagueId before React state settles)
           await loadDraftPicks(mostRecent.draft_id, rostersData, usersData, leagueId);
 
+          if (request !== boardRequest.current) return;
           // Auto-sync draft DNA in the background — no spinner, no blocking
           if (window.DraftHistory) {
             window.DraftHistory.syncDraftDNA(leagueId).catch(() => {});
           }
           
         } catch (err) {
+          if (request !== boardRequest.current) return;
           console.error('Error loading drafts:', err);
           setStatus('Failed to load draft history.');
         }
@@ -405,8 +463,12 @@
 
       const loadDraftPicks = async (draftId, rostersOverride, usersOverride, leagueIdOverride) => {
         if (!draftId) return;
+        const request = ++picksRequest.current;
+        const current = () => request === picksRequest.current && window.App.AccountSession.isCurrent();
 
         isRestoringRef.current = true;
+        restoreBoard({});
+        setDraftSlotOwners({});
         try {
           setStatus('Loading draft picks…');
 
@@ -419,6 +481,7 @@
               : Promise.resolve([])
           ]);
 
+          if (!current()) return;
           const slotToRosterId = draftDetails?.slot_to_roster_id || {};
           const draftSeason = draftDetails?.season;
           const rosters = rostersOverride !== undefined ? rostersOverride : leagueRosters;
@@ -478,8 +541,9 @@
           //    If the owner already built one, restore it and skip Sleeper.
           if (window.SupabaseDraftClient) {
             const { data: saved } = await window.SupabaseDraftClient.loadDraftBoardBySleeperDraftId(draftId);
+            if (!current()) return;
             if (saved && saved.picks && Object.keys(saved.picks).length > 0) {
-              setDraftPicks(saved.picks);
+              restoreBoard(saved.picks);
               setStatus(`Board restored ✅ - ${Object.keys(saved.picks).length} picks`);
               return;
             }
@@ -490,13 +554,15 @@
           if (!sleeperPlayers) {
             setStatus('Loading player database…');
             const playersData = await fetchJSON(`https://api.sleeper.app/v1/players/${SPORT}`);
+            if (!current()) return;
             setSleeperPlayers(playersData);
           }
 
           const picksData = await fetchJSON(`https://api.sleeper.app/v1/draft/${draftId}/picks`);
 
+          if (!current()) return;
           if (!picksData || picksData.length === 0) {
-            setDraftPicks({});
+            restoreBoard({});
             setStatus('No picks found for this draft.');
             return;
           }
@@ -512,14 +578,15 @@
             };
           });
 
-          setDraftPicks(mappedPicks);
+          restoreBoard(mappedPicks);
           setStatus(`Draft loaded ✅ - ${picksData.length} picks`);
 
         } catch (err) {
+          if (!current()) return;
           console.error('Error loading picks:', err);
           setStatus('Failed to load draft picks.');
         } finally {
-          isRestoringRef.current = false;
+          if (current()) isRestoringRef.current = false;
         }
       };
 
@@ -534,6 +601,8 @@
 
       const handleLeagueChange = (leagueId) => {
         const league = userLeagues.find(l => l.id === leagueId);
+        ++leagueRequest.current;
+        setLoading(false);
         setSelectedLeague(league);
         loadDraftsForLeague(leagueId);
       };
@@ -554,15 +623,16 @@
         return `custom_${sleeperUsername || 'anon'}_${selectedLeague?.id || 'none'}`;
       };
 
-      // ---- Supabase: auto-save on every draftPicks change (debounced 600ms) -
+      // ---- Supabase: auto-save real board edits (debounced 600ms) -----------
       useEffect(() => {
-        if (isRestoringRef.current) return;   // skip while loading/restoring
+        if (isRestoringRef.current || restoredBoard.current === boardPicks) return;
         if (!window.SupabaseDraftClient) return;
 
         clearTimeout(autoSaveTimerRef.current);
         autoSaveTimerRef.current = setTimeout(async () => {
+          if (!window.App.AccountSession.isCurrent()) return;
           const { error } = await window.SupabaseDraftClient.saveDraftBoard({
-            picks:           draftPicks,
+            picks:           boardPicks,
             sleeperDraftId:  getBoardKey(),
             sleeperUsername: sleeperUsername || null,
             leagueId:        selectedLeague?.id || null,
@@ -574,7 +644,7 @@
           });
           if (error) console.error('[auto-save] Failed:', error.message);
         }, 600);
-      }, [draftPicks]);
+      }, [boardPicks]);
 
       const generateDraftOrder = () => {
         const order = [];
@@ -698,23 +768,11 @@
         setAiLoading(true); setAiError(null); setAiAnalysis(null);
         try {
           const ctx = buildDraftContext();
-          const response = await fetch(`${SUPABASE_URL}/functions/v1/ai-analyze`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-              'apikey': SUPABASE_ANON_KEY,
-            },
-            body: JSON.stringify({ type: aiMode, context: ctx }),
-          });
-          if (!response.ok) {
-            const err = await response.json().catch(() => ({}));
-            throw new Error(err.error || `AI call failed (${response.status})`);
-          }
-          const result = await response.json();
+          const result = await window.OD.callAI({ type:aiMode, context:ctx });
+          if (!window.App.AccountSession.isCurrent()) return;
           setAiAnalysis(result.analysis);
         } catch(e) {
-          setAiError(e.message);
+          setAiError('Draft analysis unavailable. Try again.');
         } finally {
           setAiLoading(false);
         }
@@ -738,9 +796,7 @@
         // Detect IDP league: Sleeper sets player_type=1 for IDP drafts
         const isIDP = (selectedDraft?.settings?.player_type === 1);
 
-        // Load trade DNA from localStorage (same store as trade-calculator)
-        let ownerDnaMap = {};
-        try { ownerDnaMap = JSON.parse(localStorage.getItem(`od_owner_dna_v1_${leagueId}`) || '{}'); } catch(e) {}
+        const ownerDnaMap = ownerProfiles();
 
         // Load draft DNA from localStorage (synced via Sync Draft History button)
         const draftDnaMap = window.DraftHistory?.loadDraftDNA(leagueId) || {};
@@ -852,36 +908,32 @@
       }
 
       async function runMockDraft() {
-        setMockLoading(true); setMockError(null); setMockResults(null); setMockCurrentPick(0); setMockIsPlaying(false);
+        const request = ++mockRequest.current;
+        const current = () => request === mockRequest.current && window.App.AccountSession.isCurrent()
+          && noteKey() === profileKey;
+        if (!current()) return;
+        setMockLoading(true); setMockError(null); setMockCurrentPick(0); setMockIsPlaying(false);
         try {
           const ctx = buildMockContext();
           if (!ctx.draftSlots.length) throw new Error('No league owners found — load your Sleeper league first.');
           setMockMySlot(ctx._mySlot);
-          // Save real picks so we can restore after mock
-          preMockPicksRef.current = draftPicks;
-          const resp = await fetch(`${SUPABASE_URL}/functions/v1/ai-analyze`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_ANON_KEY}`, 'apikey': SUPABASE_ANON_KEY },
-            body: JSON.stringify({ type: 'mock_draft', context: ctx }),
-          });
-          if (!resp.ok) { const e = await resp.json().catch(() => ({})); throw new Error(e.error || `HTTP ${resp.status}`); }
-          const result = await resp.json();
+          const result = await window.OD.callAI({type:'mock_draft', context:ctx});
+          if (!current()) return;
           const picks = result.picks || (() => {
             let raw = (result.analysis || '').trim();
             if (raw.startsWith('```')) raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
             try { return JSON.parse(raw); }
             catch { const m = raw.match(/\[[\s\S]*\]/); return m ? JSON.parse(m[0]) : null; }
           })();
-          if (!picks?.length) throw new Error(`Draft simulation failed — AI response: "${String(result.analysis || '').slice(0, 120)}"`);
-          // Clear the board and start fresh for mock
-          setDraftPicks({});
+          if (!picks?.length) throw new Error('No draft picks returned.');
+          setMockPicks({});
           setMockResults(picks);
           setMockCurrentPick(0); // effect fires at 0, injects pick[0] after 220ms
           setMockIsPlaying(true);
         } catch(e) {
-          setMockError(e.message);
+          if (current()) setMockError('Mock draft unavailable. Try again.');
         } finally {
-          setMockLoading(false);
+          if (current()) setMockLoading(false);
         }
       }
       // ---------------------------------------------------------------------
@@ -1026,8 +1078,9 @@
                     ⏭ All
                   </button>
                   <button onClick={() => {
-                      setMockResults(null); setMockCurrentPick(0); setMockIsPlaying(false);
-                      if (preMockPicksRef.current !== null) { setDraftPicks(preMockPicksRef.current); preMockPicksRef.current = null; }
+                      ++mockRequest.current;
+                      setMockLoading(false); setMockResults(null); setMockCurrentPick(0);
+                      setMockIsPlaying(false); setMockPicks({});
                     }}
                     className="text-silver text-[10px] px-1.5 py-0.5 border border-gold/20 rounded hover:bg-charcoal font-oswald">
                     ↺ Reset
@@ -1337,8 +1390,7 @@
                   const numTeamCount = selectedLeague?.totalRosters || numTeams;
                   const roundCount   = selectedDraft?.settings?.rounds || 3;
                   const leagueId     = selectedLeague?.id;
-                  let ownerDnaMap = {};
-                  try { ownerDnaMap = JSON.parse(localStorage.getItem(`od_owner_dna_v1_${leagueId}`) || '{}'); } catch(e) {}
+                  const ownerDnaMap = ownerProfiles();
                   const draftDnaMap  = window.DraftHistory?.loadDraftDNA(leagueId) || {};
                   const hasDraftDna  = Object.keys(draftDnaMap).length > 0;
 

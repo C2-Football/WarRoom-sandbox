@@ -873,10 +873,7 @@ function inferDnaFromTransactions(transactions, rosters, myUserId) {
     return out;
 }
 
-// buildEmpireDna — real per-league Owner DNA for the moat. The user's curated reads
-// (od_owner_dna_v1_<lid>, keyed by ownerId) take precedence; transaction-behavioral inference
-// fills the gaps. Returns { [ownerId]: DNA_TYPES key }, which buildEmpireRolodex/buildEmpireMoves
-// read off league.empireDna (previously never populated, so they ran on NEUTRAL fallbacks).
+// Explicit owner profiles, including NONE, take precedence over inference.
 function buildEmpireDna(savedDna, transactions, rosters, myUserId) {
     const out = { ...inferDnaFromTransactions(transactions, rosters, myUserId) };
     Object.keys(savedDna || {}).forEach(ownerId => { if (savedDna[ownerId]) out[ownerId] = savedDna[ownerId]; });
@@ -895,9 +892,6 @@ const EMPIRE_DNA_META = {
     NONE:      { label: 'No DNA read',   strategy: 'No behavioral read yet — negotiate at fair value and watch for tells.' },
 };
 
-// buildEmpireGrudges — aggregate per-league logged trade grudges (od_grudges_v1_<lid>) into one
-// cross-league list. Grudges are keyed by Sleeper user_id, so a grudge with an owner applies
-// wherever you face them. Feeds calcGrudgeTax inside buildEmpireMoves.
 // buildEmpireIndex — the dynasty market as a desk + how your portfolio is levered to it.
 // Per position class: market avg DHQ (across scored players), your exposure %, and β =
 // (your value share of the class) / (the market's value share) — >1 means overweight/levered.
@@ -1367,16 +1361,21 @@ function buildScoutBoard(input) {
   };
 }
 
+// The negotiation view may aggregate personal outcomes across the same
+// manager’s leagues, but only from the current signed-in scope.
 function buildEmpireGrudges(allLeagues) {
-    const out = [];
-    (allLeagues || []).forEach(l => {
-        const lid = l && (l.id || l.league_id);
-        if (!lid || typeof localStorage === 'undefined') return;
+    const out = [], seen = new Set();
+    for (const league of allLeagues || []) {
+        const id = league?.league_id || league?.id;
+        if (!id || typeof localStorage === 'undefined') continue;
         try {
-            const arr = JSON.parse(localStorage.getItem('od_grudges_v1_' + lid) || '[]');
-            if (Array.isArray(arr)) out.push(...arr);
-        } catch (e) { /* ignore malformed */ }
-    });
+            const key = window.OD?.leagueNoteKey?.('grudges', id, league);
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            const rows = JSON.parse(localStorage.getItem(key) || '[]');
+            if (Array.isArray(rows)) out.push(...rows.filter(r => r && r.myOwnerId != null && r.theirOwnerId != null));
+        } catch { /* Other leagues are independent. */ }
+    }
     return out;
 }
 
@@ -2204,7 +2203,8 @@ function EmpireDashboard({ allLeagues, playersData, playersLoaded, sleeperUserId
     const rolodex = useMemo(() => buildEmpireRolodex(enabledLeagues, sleeperUserId), [enabledLeagues, scoreKey]);
     const actionQueue = useMemo(() => buildEmpireActionQueue(model, rolodex), [model, rolodex]);
     const briefText = useMemo(() => buildEmpireBrief(model, userName), [model, userName]);
-    const empireGrudges = useMemo(() => buildEmpireGrudges(enabledLeagues), [enabledLeagues]);
+    const noteAccount = window.App?.AccountSession?.identity?.() || window.OD?.getCurrentUserId?.() || sleeperUserId;
+    const empireGrudges = useMemo(() => buildEmpireGrudges(enabledLeagues), [enabledLeagues, noteAccount]);
     const moves = useMemo(() => buildEmpireMoves({leagues:enabledLeagues,model,leagueIntel,playersData,
         myUserId:sleeperUserId,normPos,week:markData?.week}),
         [enabledLeagues,model,leagueIntel,playersData,sleeperUserId,normPos,markData?.week]);

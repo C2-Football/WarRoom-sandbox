@@ -8,7 +8,7 @@
     "test:gold-master-x": "node tests/gold-master-remediation.cjs",
     "test:gold-master-e": "node tests/gold-master-loading.cjs && node tests/gold-master-decisions.cjs && node tests/gold-master-portfolio.cjs",
     "test:gold-master-d": "node tests/gold-master-sports.cjs && node tests/overview-postseason.cjs",
-    "test:gold-master-c": "node tests/gold-master-routes.cjs && node tests/gold-master-selection.cjs && node tests/gold-master-entry.cjs && node tests/standalone-trade-continuity.cjs",
+    "test:gold-master-c": "node tests/gold-master-routes.cjs && node tests/gold-master-selection.cjs && node tests/gold-master-entry.cjs && node tests/standalone-trade-continuity.cjs && node tests/private-trade-notes.cjs && node tests/assessment-target.cjs",
     "test:gold-master-b": "node tests/gold-master-assets.cjs && node tests/gold-master-identity.cjs && node tests/gold-master-values.cjs && node tests/gold-master-budgets.cjs",
     "test:gold-master-a": "node tests/gold-master-competition.cjs && node tests/season-forecast.cjs && node tests/gold-master-scoring.cjs && node tests/gold-master-eligibility.cjs",
     "test:core": "node tests/run.js",

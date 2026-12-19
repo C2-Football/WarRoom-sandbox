@@ -53,7 +53,8 @@
 //   Key methods (all async, all optional-chained before calling):
 //     .loadDisplayName() → string | null
 //     .saveDisplayName(name)
-//     .loadTargets(leagueId) → { targets, startingBudget }
+//     .loadTargets(leagueId, account) → { targets, startingBudget, revision } | null
+//     .saveTargets(leagueId, account, plan, revision) → updated revision
 //     .loadPlayerTags(leagueId) → { [pid]: tag }
 //     .checkUsersAccess(usernames[]) → Set<string>
 //     .createGiftUser({ … })
@@ -607,7 +608,7 @@ const { useState, useEffect, useMemo, useRef, useCallback } = React;
         GM_STRATEGY:      (leagueId) => `wr_gm_strategy_${leagueId}`,
         COMMISH_SCHEDULE: (leagueId) => `wr_commish_schedule_${leagueId}`,
         CHAT:             (leagueId) => `wr_chat_${leagueId}`,
-        SAVED_TRADES:     (leagueId) => `wr_saved_trades_${leagueId}`,
+        SAVED_TRADES:     (leagueId, league) => window.OD?.leagueNoteKey?.('saved', leagueId, league) || null,
         WELCOMED:         (leagueId) => `wr_welcomed_v2_${leagueId}`,
         // Draft
         BIGBOARD:         (leagueId) => `wr_bigboard_${leagueId}`,
