@@ -146,8 +146,9 @@ test('explicit review is recorded on an anomalous import and verifies through th
 test('market version participates in Alex and Trade Finder invalidation; source inputs survive serialization',()=>{
  const Babel=require('@babel/standalone'),source=fs.readFileSync('js/trade-calc.js','utf8');let key,loop;
  Babel.packages.traverse.default(Babel.packages.parser.parse(source,{plugins:['jsx']}),{FunctionDeclaration(p){if(p.node.id?.name==='tcTradeVerdictKey')key=source.slice(p.node.start,p.node.end);},VariableDeclarator(p){if(p.node.id.name==='finderLoopKey')loop=source.slice(p.node.init.start,p.node.init.end);}});
- const b={finderActive:true,effPartnerId:null,partnerBoard:[{}],finderQuery:{intent:'best'},effMode:'fillNeed',finderFocusKey:null,finderTuningHash:'t',finderBoardSig:'a',finderMarketKey:'v1'};vm.createContext(b);vm.runInContext(key,b);
+ const b={finderActive:true,focusError:null,effPartnerId:null,partnerBoard:[{}],finderQuery:{intent:'best'},effMode:'fillNeed',finderFocusKey:null,finderTuningHash:'t',finderBoardSig:'a',finderMarketKey:'v1'};vm.createContext(b);vm.runInContext(key,b);
  assert.notEqual(b.tcTradeVerdictKey({marketKey:'v1'}),b.tcTradeVerdictKey({marketKey:'v2'}));const first=vm.runInContext(loop,b);b.finderMarketKey='v2';assert.notEqual(vm.runInContext(loop,b),first);
+ b.focusError='Pick unavailable';assert.equal(vm.runInContext(loop,b),null,'A removed focus cannot trigger a league search');
 });
 test('unmapped published leaders still anchor the CBS scale',async()=>{
  const f=fixture();f.chart.rows[0].values['1QB-4']=150;delete f.players.QB0;const s=await snap(f),input=M.input(s,f.league,8,now);
