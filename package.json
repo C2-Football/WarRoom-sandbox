@@ -48,7 +48,7 @@
     "test:dashboard-builder-browser": "node tests/dashboard-builder-browser.cjs",
     "test:dashboard-reminder-browser": "node tests/dashboard-reminder-browser.cjs",
     "test:dashboard-league": "node tests/dashboard-league-layout.cjs && node tests/dashboard-league-data.cjs && node tests/dashboard-league-widgets.cjs",
-    "test:fa-market": "node tests/fa-market-data.cjs && node tests/free-agency-roster.js && node tests/waiver-lineups.cjs && node tests/waiver-outlooks.cjs && node tests/waiver-qb-role.cjs && node tests/waiver-evidence.cjs && node tests/waiver-plans.cjs && node tests/mission-market.cjs && node tests/waiver-mobile-controls.cjs && node tests/weekly-waivers-mobile.cjs",
+    "test:fa-market": "node tests/fa-market-data.cjs && node tests/free-agency-roster.js && node tests/waiver-lineups.cjs && node tests/waiver-outlooks.cjs && node tests/waiver-qb-role.cjs && node tests/waiver-evidence.cjs && node tests/waiver-plans.cjs && node tests/faab-planner.cjs && node tests/mission-market.cjs && node tests/waiver-mobile-controls.cjs && node tests/weekly-waivers-mobile.cjs",
     "test:roster-lenses": "node tests/roster-lens-basis.cjs && node tests/roster-lineup-lens.cjs && node tests/taxi-activation.cjs && node tests/roster-waiver-lens.cjs && node tests/roster-trade-lens.cjs && node tests/trade-advice.cjs && node tests/roster-lenses-ui.cjs",
     "test:stats": "node tests/scoring-visuals.cjs && node tests/league-stats.js && node tests/league-stats-review.cjs && node tests/league-stats-tab.js && node tests/stats-mobile.cjs",
     "test:player-comparison": "node tests/player-comparison.cjs",

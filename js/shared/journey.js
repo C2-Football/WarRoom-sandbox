@@ -4,7 +4,7 @@
 (function (root) {
     'use strict';
     const views = {
-        'league-team': ['history'], fa: ['claims', 'market', 'coverage'], trades: ['log', 'desk', 'builder', 'dna'],
+        'league-team': ['history'], fa: ['claims', 'market', 'coverage', 'planner'], trades: ['log', 'desk', 'builder', 'dna'],
         compare: ['players', 'teams', 'group', 'division', 'league'], lineup: ['matchup', 'odds'],
     };
     const token = value => /^[a-z0-9_-]{1,80}$/i.test(value || '') ? String(value) : '';

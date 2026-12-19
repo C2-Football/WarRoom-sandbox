@@ -295,13 +295,14 @@
 -// Get FAAB recommendation for a player based on league history
 -function livFAABRange(pos){
 -  if(!LI_LOADED||!pos)return null;
+-  const market=LI.faabByPos?.[pos];
+-  if(!market||market.count<3||!market.avg)return null;
+-  return{low:Math.round(market.avg*0.7),high:Math.round(market.avg*1.3),avg:Math.round(market.avg),count:market.count};
 +// Descriptive middle 50% of completed, same-season winning bids.
 +function livFAABRange(pos,league){
 +  if(!pos || !leagueIntelReady() || (league && (String(league.league_id ?? league.id)!==String(LI.sourceLeagueId)
 +      || String(league.season)!==String(LI.season)))) return null;
-   const market=LI.faabByPos?.[pos];
--  if(!market||market.count<3||!market.avg)return null;
--  return{low:Math.round(market.avg*0.7),high:Math.round(market.avg*1.3),avg:Math.round(market.avg),count:market.count};
++  const market=LI.faabByPos?.[window.App.FaabPolicy?.position(pos) || pos];
 +  if(!market || market.count < 5 || market.low == null || market.high == null) return null;
 +  return market;
  }

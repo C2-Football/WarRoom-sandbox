@@ -64,7 +64,7 @@
         const league = (opts && opts.league) || {};
         const myId = String(opts && opts.myRosterId != null ? opts.myRosterId : '');
         const playersData = opts && opts.playersData;
-        const pos = String((opts && opts.targetPos) || '').toUpperCase();
+        const pos = policy()?.position(opts?.targetPos);
         const strength = Math.max(0, Math.min(1, Number(opts && opts.targetStrength) || 0.5));
 
         const rosters = league.rosters || [];
@@ -78,8 +78,9 @@
         const blocked = eligibility?.ok === false ? eligibility.reason : myLeft == null ? 'Remaining FAAB is unavailable.'
             : !snapshot.bidEligible ? minBid == null ? 'Minimum bid unavailable.' : myLeft < minBid ? 'Remaining FAAB is below the minimum bid.' : 'Waivers unavailable.' : null;
         const allBids = extractBids(opts?.txns,budget,league);
-        const bids = allBids.filter(b => playersData?.[b.pid]?.position === pos);
-        const coldStart = bids.length < 5;
+        const bids = policy().groups(allBids, playersData).get(pos) || [];
+        const range = policy().summarize(bids.map(row => row.bid));
+        const coldStart = range.median == null;
         const pctsSorted = bids.map(b => b.pct).sort((a, b) => a - b);
         const P = coldStart ? DEFAULT_PCTS : {
             p25: quantile(pctsSorted, 0.25), p50: quantile(pctsSorted, 0.5),
@@ -124,7 +125,7 @@
             .sort((a, b) => b.estBid - a.estBid);
 
         // Descriptive history only: no calibrated bidding/participation model.
-        const ladder = !blocked && !coldStart ? [...new Set([P.p25,P.p50,P.p75].map(p => Math.min(myLeft, Math.max(minBid, Math.round(p * budget / 100)))))].map(bid => ({ bid, basis: 'historical winning bids' })) : [];
+        const ladder = !blocked && !coldStart ? [...new Set([range.low,range.median,range.high].map(bid => Math.min(myLeft, Math.max(minBid, bid))))].map(bid => ({ bid, basis: 'historical winning bids' })) : [];
         // ── Horizon-aware spend cap ──────────────────────────────────
         // Holding budget back only makes sense if you will be alive to spend
         // it. In a CHOPPED league the survival horizon is short and shrinking,
@@ -142,7 +143,7 @@
             return SPEND_CAP;
         })();
         const cap = myLeft == null ? null : Math.min(myLeft, Math.max(minBid, Math.round(myLeft * horizonCap)));
-        const rec = !blocked && !coldStart ? { bid: Math.min(cap, Math.max(minBid, Math.round(P.p50 * budget / 100))), capped: P.p50 * budget / 100 > cap, basis: 'Budget-limited historical median; not a prediction of a winning bid.' } : null;
+        const rec = !blocked && !coldStart ? { bid: Math.min(cap, Math.max(minBid, range.median)), capped: range.median > cap, basis: 'Budget-limited historical median; not a prediction of a winning bid.' } : null;
 
         const spentPct = r => leftOf(r) == null ? null : Math.round((budget-leftOf(r))/budget*100);
         // Average over LIVE teams only — a chopped team's spend is frozen, so
@@ -184,7 +185,7 @@
             budget, minBid:snapshot.minBid, minimumSource:snapshot.minimumSource, planningFloor:minBid, myLeft, pacing,
             mySpentPct: spentPct(mine),
             leagueSpentPct: leagueSpent,
-            marketBid:blocked || coldStart ? null : marketBid, medianBid:coldStart ? null : Math.round((P.p50 / 100) * budget),
+            marketBid:blocked || coldStart ? null : marketBid, medianBid:range.median,
             ladder, rec, rivals,
             comps: bids.filter(b => b.won).slice(0, 8),
         };

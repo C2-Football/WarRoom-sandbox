@@ -29,7 +29,8 @@ section('js/free-agency.js', 'function seasonPpgFor(', '        function ageCurv
 root.useMemo = fn => fn();
 root.selectedYear = 2026;
 section('draft-warroom.html', 'function draftProduction(id)', '            function getPts(id)');
-const standalone = read('free-agency.html').split('            const observation = useMemo(')[1].split('            function rosterStatusClass')[0];
+assert.match(read('free-agency.html'), /EntryIntent\.forward\('waivers'/);
+assert.doesNotMatch(read('free-agency.html'), /function getStats|\.calcPPG\(/, 'the handoff has no parallel season scoring');
 const leaders = read('js/tabs/league-central.js').split('const buildLeaderRows = ')[1].split('\n\n    React.useEffect')[0];
 run('globalThis.leaders = ' + leaders, 'js/tabs/league-central.js');
 const rules = { rec: 1, rec_yd: 0.1, bonus_rec_te: 0.5, sack: 1, idp_sack: 3, fum_lost: -1 };
@@ -51,9 +52,7 @@ for (const [pos, raw, points, ppg] of [
 ]) {
     const statsData = { p: raw }, playersData = { p: { position: pos } };
     Object.assign(root, { statsData, playersData, leagueInfo: league });
-    const single = run('(() => { const observation = useMemo(' + standalone + ' return getStats("p"); })()', 'free-agency.html');
-    assert.equal(single.pts, points?.toFixed(1) ?? '—');
-    assert.equal(single.avg, ppg?.toFixed(1) ?? '—');
+    assert.equal(root.seasonPpgFor('p'),ppg,'Waivers uses the scoped league scorer');
     const row = App.LeagueStats.buildRows({ playersData, statsByPid: statsData, league })[0];
     const comparison = App.PlayerComparison.summarize({ pid: 'p', season: 2026, position: pos, statsData, scoring: rules });
     const totals = [root.draftProduction('p').points, row.fantasyPoints, App.calcRawPts(raw, rules, pos), root.scorePts(raw, pos, 2026), root.leaders(statsData, 'season')[0]?.pts ?? null];

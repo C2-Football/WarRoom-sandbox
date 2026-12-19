@@ -90,7 +90,42 @@
         return { sampleSize:bids.length, low:bids.length>=5 ? Math.floor(quantile(.25)) : null,
             median:bids.length>=5 ? Math.round(quantile(.5)) : null, high:bids.length>=5 ? Math.ceil(quantile(.75)) : null };
     }
-    const api = Object.freeze({ amount, read, rate, toDhq, plannedBid, transfer, isComplete, completed, summarize });
+    function position(raw) {
+        const key = String(raw || '').trim().toUpperCase();
+        if (!key) return '';
+        if (['K','PK'].includes(key)) return 'K';
+        if (['D/ST','D-ST','DST','DEF'].includes(key)) return 'DEF';
+        return root.App?.WaiverDropPolicy?.positionOf?.(key) || root.App?.normPos?.(key) ||
+            ({ DE:'DL', DT:'DL', CB:'DB', S:'DB', EDGE:'DL', FS:'DB', SS:'DB', OLB:'LB', ILB:'LB' }[key] || key);
+    }
+    // Use the same sample in the market, claim editor, planner and league detail.
+    // No quantile is actionable below five completed, position-matched claims.
+    function groups(rows, players) {
+        const byPosition = new Map();
+        for (const row of rows) {
+            const pos = position(players?.[row.pid]?.position);
+            if (!pos) continue;
+            if (!byPosition.has(pos)) byPosition.set(pos, []);
+            byPosition.get(pos).push(row);
+        }
+        return byPosition;
+    }
+    function history(txns, league, roster, players) {
+        const { budget, remaining, minBid, minimumSource } = read(league, roster);
+        const samples = groups(completed(txns, league, budget), players);
+        const ranges = new Map();
+        return pos => {
+            const key = position(pos);
+            if (!ranges.has(key)) ranges.set(key, Object.freeze({
+                ...summarize((samples.get(key) || []).map(row => row.bid)),
+                budget, remaining, minBid, minimumSource,
+                basis:'Middle 50% of completed winning bids at this position in this league; descriptive history, not a predicted winning bid.'
+            }));
+            return ranges.get(key);
+        };
+    }
+    const api = Object.freeze({ amount, read, rate, toDhq, plannedBid, transfer, isComplete, completed, summarize,
+        position, groups, history });
     (root.App = root.App || {}).FaabPolicy = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

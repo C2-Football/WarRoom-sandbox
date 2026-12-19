@@ -69,7 +69,6 @@ const sharedLoader = read(ROOT, 'js/shared/shared-loader.js');
 const rootIndex = read(ROOT, 'index.html');
 const standalonePages = [
   'draft-warroom.html',
-  'free-agency.html',
   'trade-calculator.html',
   'draft-war-room/index.html',
   'draft-war-room/player-detail.html',
@@ -131,6 +130,7 @@ test('War Room root uses shared-loader for ReconAI shared modules', () => {
 });
 
 test('standalone pages use shared-loader instead of hardcoded remote shared scripts', () => {
+  ok(!read(ROOT, 'free-agency.html').includes('rookie-data.js'), 'Waiver redirect cannot load a second rookie engine');
   standalonePages.forEach(page => {
     const html = read(ROOT, page);
     ok(html.includes('shared-loader.js'), `${page} missing shared-loader`);

@@ -24,7 +24,7 @@
         weight:     { label: 'Weight (lbs)',            shortLabel: 'Wt',     width: '42px', sortKey: 'weight',  group: 'scout' },
         depthChart: { label: 'NFL Depth Chart Position',shortLabel: 'Depth',  width: '50px', group: 'scout'   },
         injury:     { label: 'Injury Status',           shortLabel: 'Inj',    width: '46px', sortKey: 'injury',  group: 'stats' },
-        faab:       { label: 'Suggested FAAB Bid',      shortLabel: 'FAAB bid', width: '94px', group: 'stats'   },
+        faab:       { label: 'Position bid history',    shortLabel: 'Bid history', width: '94px', group: 'stats'   },
         // Usage stats — beyond PPG, and POSITION-SPECIFIC: each row pulls its
         // own position's top 2 signature stats (window.App.StatCatalog.
         // getSignatureStats — targets/snap%/RZ for a WR, CMP%/YPA for a QB,
@@ -334,6 +334,23 @@
         }
         return PV?.getValue?.(pid, { skin }) ?? null;
     }
+    function waiverPlayerName(p, pid) {
+        const full = (p?.full_name || [p?.first_name,p?.last_name].filter(Boolean).join(' ')).trim();
+        if (full) return full;
+        if (window.App?.WaiverDropPolicy?.positionOf(p) === 'DEF' && (p?.team || pid)) return (p?.team || pid) + ' D/ST';
+        return pid ? 'Player ' + pid : 'Unknown';
+    }
+
+    function waiverPool(permissions, mine) {
+        const own = new Set([...(mine?.players || []),...(mine?.reserve || []),...(mine?.ir || []),...(mine?.taxi || [])].map(String));
+        const has = pid => !permissions?.ok || own.has(String(pid)) || (permissions.owners[String(pid)] || 0) >= permissions.copies;
+        return { has, available(pid, p) {
+            return !has(pid) && !!p?.team && !['FA','FA*'].includes(p.team)
+                && !['Inactive','Retired'].includes(p.status) && p.active !== false
+                && !!(p.full_name || p.first_name || p.last_name || window.App.WaiverDropPolicy.positionOf(p) === 'DEF');
+        }};
+    }
+
     function buildFreeAgencyActionBoard(args = {}) {
         const playersData = args.playersData || {};
         const statsData = args.statsData || {};
@@ -353,7 +370,7 @@
         // gate their own display, this nulls the rec payloads at the source.
         const faIsPro = typeof window.wrIsPro === 'function' ? window.wrIsPro() : true;
 
-        const normPos = window.App?.normPos || (p => p);
+        const normPos = window.App.WaiverDropPolicy.positionOf;
 
         const options = waiverRosterOptions({...args,scoringHorizon:faIsPro});
         const faValue = pid => waiverValue(pid, currentLeague, leagueSkin, options);
@@ -371,14 +388,7 @@
             : new Set();
 
         const isDraftProspect = (pid, p) => isRookieWaiverLockedCandidate(pid, p, { rookiesLocked, prospectNames, statsData, prevStatsData });
-        function playerName(p, pid) {
-            if (!p) return pid ? 'Player ' + pid : 'Unknown';
-            const full = p.full_name || ((p.first_name || '') + ' ' + (p.last_name || '')).trim();
-            if (full) return full;
-            const pos = (normPos?.(p.position) || p.position || '').toUpperCase();
-            if ((pos === 'DEF' || pos === 'DST') && (p.team || pid)) return (p.team || pid) + ' D/ST';
-            return pid ? 'Player ' + pid : 'Unknown';
-        }
+        const playerName = waiverPlayerName;
         function seasonPpgFor(pid) {
             const rate = window.App?.calcPPG?.(statsData[pid], scoring, playersData[pid]?.position, { season: currentLeague.season, nativeOnly: window.App.LeagueStats?.nativeOnly?.(currentLeague) });
             return Number.isFinite(rate) ? +rate.toFixed(1) : null;
@@ -404,17 +414,12 @@
             if (valueYrs >= 1) return { label: valueYrs + 'yr value', short: 'Vet', color: 'var(--k-f0a500, #f0a500)', peakYrs, valueYrs };
             return { label: 'short term', short: 'Post', color: 'var(--k-e74c3c, #e74c3c)', peakYrs, valueYrs };
         }
-        function faabSuggest() {
-            // Player scores do not translate into dollars. The bid panel uses
-            // observed league transactions and keeps unknown prices unknown.
-            return null;
-        }
         function decorateFaCandidate(x, fit) {
             const pos = x.pos || normPos(x.p?.position) || x.p?.position || '';
 
             const ppg = x.ppg != null ? x.ppg : seasonPpgFor(x.pid);
             const win = leagueSkin?.type === 'dynasty' ? windowRead(pos,x.p?.age) : {label:'This season',short:'Season',color:'var(--silver)',peakYrs:null,valueYrs:null};
-            const faab = x.faab || faabSuggest(x.dhq, pos, x.p?.age);
+            const faab = null; // Attach bid evidence only in the current league view.
             const formatReasons = leagueProfile && typeof window.App?.Intelligence?.buildPlayerFormatReasons === 'function'
                 ? window.App.Intelligence.buildPlayerFormatReasons({ player: x.p, pos, profile: leagueProfile }).slice(0, 2)
                 : [];
@@ -456,18 +461,9 @@
             return { ...x, name: playerName(x.p, x.pid), pos, ppg, faab, fit, fitScore: fit.score, peakYrs: win.peakYrs, valueYrs: win.valueYrs, windowLabel: win.label, windowShort: win.short, windowColor: win.color, formatReasons, playerContext, intelligence, why };
         }
 
-        // Multi-copy leagues (MFL rostersPerPlayer): a player is only off the wire
-        // once ALL copies are rostered. Count occurrences across rosters and gate on
-        // the copy cap (copies===1 ⇒ identical to the old gone-on-first-roster Set).
-        const faCopies = Math.max(1, Number(currentLeague?.settings?.player_copies) || 1);
-        const faRosteredCount = {};
-        // Dedupe per roster — taxi/reserve ids are also in players[], so a raw count
-        // would double-count a taxi/IR stash toward the copy cap.
-        (currentLeague?.rosters || []).forEach(r => new Set((r.players || []).concat(r.taxi || [], r.reserve || [], r.ir || []).map(String)).forEach(k => { faRosteredCount[k] = (faRosteredCount[k] || 0) + 1; }));
-        const rostered = { has: (pid) => (faRosteredCount[String(pid)] || 0) >= faCopies };
+        const rostered = waiverPool(eligibility,myRoster);
         const availablePlayers = Object.entries(playersData || {})
-            .filter(([pid,p]) => !rostered.has(pid) && p?.team && !['FA','FA*'].includes(p.team) && !['Inactive','Retired'].includes(p.status)
-                && p.active !== false && (p.full_name || p.first_name || p.last_name) && !isDraftProspect(pid,p))
+            .filter(([pid,p]) => rostered.available(pid,p) && !isDraftProspect(pid,p))
             .map(([pid,p])=>({pid,p,dhq:faValue(pid),pos:normPos(p.position) || p.position}))
             .filter(x=>x.dhq != null && x.dhq > 0)
             .sort((a,b)=>b.dhq-a.dhq || a.pid.localeCompare(b.pid));
@@ -516,21 +512,10 @@
     // newly-eligible UDFAs (undrafted rookies signed to an NFL team) become claimable
     // and the craze board ranks them by roster fit with league-history-anchored FAAB.
 
-    // Blend the model FAAB bid with this league's own positional FAAB history so the
-    // suggestion reflects how this league actually bids, not just a generic dhq/250.
-    function blendFaabWithHistory(faab, range) {
-        if (!faab && !range) return null;
-        if (!faab) return { sug: range.avg, lo: range.low, hi: range.high, leagueAvg: range.avg, leagueCount: range.count };
-        if (!range) return { ...faab, leagueAvg: null, leagueCount: 0 };
-        return {
-            sug: Math.round((faab.sug + range.avg) / 2),
-            lo: Math.min(faab.lo, range.low),
-            hi: Math.max(faab.hi, range.high),
-            leagueAvg: range.avg,
-            leagueCount: range.count,
-            scarcity: faab.scarcity,
-            modeMultiplier: faab.modeMultiplier,
-        };
+    function historicalRange(range) {
+        const count = range?.sampleSize ?? range?.count;
+        if (!(count >= 5) || range?.low == null || range.high == null) return null;
+        return { lo: range.low, hi: range.high, median: range.median ?? null, leagueCount: count };
     }
 
     // Tier the post-unlock free-agent pool into the craze board. Composes the existing
@@ -559,7 +544,7 @@
             .map(x => {
                 const prospect = prospectByName.get(faNormName(x.name)) || null;
                 const range = livRange ? livRange(x.pos,currentLeague) : null;
-                return { ...x, prospect, nflTeam: x.p.team, faab: window.App?.FaabPolicy?.read(currentLeague,args.myRoster).bidEligible ? blendFaabWithHistory(x.faab, range) : null, tierLabel: prospect?.tierLabel || null };
+                return { ...x, prospect, nflTeam: x.p.team, faab: window.App?.FaabPolicy?.read(currentLeague,args.myRoster).bidEligible ? historicalRange(range) : null, tierLabel: prospect?.tierLabel || null };
             });
 
         const posList = (args.leaguePositions && args.leaguePositions.length) ? args.leaguePositions : leaguePlayablePositions(currentLeague.roster_positions);
@@ -617,7 +602,7 @@
     window.App.buildFreeAgencyActionBoard = buildFreeAgencyActionBoard;
     window.App.buildUdfaCrazeBoard = buildUdfaCrazeBoard;
     window.App.observeUdfaCrazeFlip = observeUdfaCrazeFlip;
-    window.App.blendFaabWithHistory = blendFaabWithHistory;
+    window.App.waiverHistoricalRange = historicalRange;
     window.App.getFreeAgencyBriefTarget = function getFreeAgencyBriefTarget(args) {
         const board = buildFreeAgencyActionBoard(args);
         const first = board.priorityAdds[0];
@@ -731,31 +716,17 @@
     // ── FAAB Command (redraft add-ons batch) ─────────────────────────
     // Describe observed winning bids without claiming a price or win probability.
     function waiverBidEvidence(txns, league, roster, players, pos) {
-        const policy=window.App.FaabPolicy;
-        const {budget,remaining,minBid,minimumSource}=policy.read(league,roster);
-        const bids=policy.completed(txns,league,budget).filter(row=>players?.[row.pid]?.position===pos).map(row=>row.bid);
-        return { ...policy.summarize(bids), budget, remaining, minBid, minimumSource,
-            basis:'Middle 50% of completed winning bids at this position in this league; descriptive history, not a predicted winning bid.' };
+        return window.App.FaabPolicy.history(txns,league,roster,players)(pos);
     }
 
-    function FaabCommandCard({ league, myRoster, playersData, targets }) {
+    function FaabCommandCard({ historyFor, history, targets, titled = true }) {
         const [pick,setPick] = useState(0);
-        const [history,setHistory] = useState(null);
-        const lid = String(league?.league_id || league?.id || '');
         const target = targets?.[pick] || targets?.[0];
-        useEffect(() => {
-            let active=true;
-            setHistory(null);
-            if (!window.WrTxns?.fetchLeagueTxns || !lid) { setHistory({lid,error:true,txns:[]}); return; }
-            Promise.resolve(window.WrTxns.fetchLeagueTxns(lid)).then(txns => {
-                if (active) setHistory({lid,txns:txns || []});
-            }).catch(() => { if (active) setHistory({lid,error:true,txns:[]}); });
-            return () => { active=false; };
-        },[lid]);
-        if (!target || !(Number(league?.settings?.waiver_budget)>0)) return null;
-        const evidence=waiverBidEvidence(history?.lid===lid ? history.txns : [],league,myRoster,playersData,target.pos);
+        if (!target) return null;
+        const evidence=historyFor(target.pos);
+        if (!(evidence.budget>0)) return null;
         return <div className="fa-hq-command">
-            <div className="fa-hq-command-head"><b>League bid history</b><span>{evidence.remaining == null ? 'Remaining budget unavailable' : '$'+evidence.remaining+' remaining'}</span></div>
+            {titled && <div className="fa-hq-command-head"><b>League bid history</b></div>}
             {targets.length>1 && <div className="fa-hq-command-picks">{targets.map((t,i)=><button key={t.pid} className={i===pick?'is-active':''} onClick={()=>setPick(i)}>{t.name}</button>)}</div>}
             {!history ? <p role="status">Loading bids…</p> : history.error ? <p role="alert">Bid history unavailable.</p>
                 : evidence.low == null ? <p>{target.pos} · {evidence.sampleSize} completed bids · 5 needed</p>
@@ -784,7 +755,7 @@
 
     function FreeAgencyTab({ standardLeague = false, playersData, statsData, prevStatsData, statsSeason, priorStatsSeason, myRoster, currentLeague, leagueSkin, sleeperUserId, timeRecomputeTs, viewMode, briefDraftInfo, initialView = 'market', onViewChange, accountLoading = false }) {
         const routeSection = initialView === 'targets' ? 'watchlist'
-            : ['watchlist', 'claims', 'coverage'].includes(initialView) ? initialView : 'market';
+            : ['watchlist', 'claims', 'coverage', 'planner'].includes(initialView) ? initialView : 'market';
         const [localSection, setLocalSection] = React.useState(routeSection);
         const faSection = onViewChange ? routeSection : localSection;
         const setFaSection = onViewChange || setLocalSection;
@@ -815,13 +786,24 @@
             window.addEventListener('storage', refresh);
             return () => { window.removeEventListener('wr:waiver-plans-changed', refresh); window.removeEventListener('storage', refresh); };
         }, [claimScope, claimAccount]);
-        const [bidHistory, setBidHistory] = useState(null);
+        const [historyState, setBidHistory] = useState(null);
+        const historyScope = [acquisitionLeagueId, currentLeague?.season, claimAccount].join(':');
+        const bidHistory = historyState?.scope === historyScope ? historyState : null;
         useEffect(() => {
             let alive = true;
             setBidHistory(null);
-            if (window.WrTxns?.fetchLeagueTxns && acquisitionLeagueId) Promise.resolve(window.WrTxns.fetchLeagueTxns(acquisitionLeagueId)).then(txns => { if (alive) setBidHistory({ leagueId: acquisitionLeagueId, txns: txns || [] }); }).catch(() => { if (alive) setBidHistory({ leagueId: acquisitionLeagueId, txns: [], error: true }); });
+            const publish = (txns,error=false) => {
+                if (alive) setBidHistory({ scope:historyScope, leagueId:acquisitionLeagueId, txns, error });
+            };
+            if (!window.WrTxns?.fetchLeagueTxns || !acquisitionLeagueId) publish([],true);
+            else {
+                Promise.resolve().then(() => window.WrTxns.fetchLeagueTxns(acquisitionLeagueId,{requireComplete:true,season:currentLeague.season}))
+                    .then(txns => publish(txns || [])).catch(() => publish([],true));
+            }
             return () => { alive = false; };
-        }, [acquisitionLeagueId]);
+        }, [historyScope, acquisitionLeagueId]);
+        const historyFor = useMemo(() => window.App.FaabPolicy.history(bidHistory?.txns || [],currentLeague,myRoster,playersData),
+            [bidHistory,currentLeague,myRoster,playersData]);
         const activeVotes = missionVotes.key === preferenceKey ? missionVotes.values : readWaiverPreferences(preferenceKey);
         const [acquisitionContext, setAcquisitionContext] = useState(null);
         const [notebookRevision, setNotebookRevision] = useState(0);
@@ -872,9 +854,7 @@
         const valueLabel = skinVocabulary.valueLabel || FA_COLUMNS.dhq.label;
         const valueShortLabel = skinVocabulary.valueShortLabel || FA_COLUMNS.dhq.shortLabel;
         const valueKpiLabel = (valueShortLabel === 'DHQ' ? 'DHQ VALUE' : valueShortLabel.toUpperCase());
-        const [faTargets, setFaTargets] = useState([]);
         const [faFilter, setFaFilter] = useState('');
-        const [faBudget, setFaBudget] = useState({ total: 0, spent: 0 });
         const [faSort, setFaSort] = useState({ key: 'dhq', dir: -1 });
         useEffect(() => {
             const supported = ['proj', 'ppg', 'dhq', 'age', 'season', 'bye', 'matchup'];
@@ -892,13 +872,17 @@
         useEffect(() => {
             const receive = event => {
                 const next = window.WR?.PlayerNotebook?.contextFor(event?.detail || window.WR?.acquisitionContext, acquisitionLeagueId);
-                if (!next) { if (!event) setAcquisitionContext(null); return; }
+                if (!next || (next.source === 'faab-planner' && (!claimScope || next.scope !== claimScope))) {
+                    if (!event) { setAcquisitionContext(null); setPlannedBid(''); }
+                    return;
+                }
                 const latest = claimData.current;
                 const saved = next.pid ? window.WR?.WaiverPlans?.get(latest.currentLeague, next.pid) : null;
                 const draft = window.App.WaiverDropPolicy.planFor(next, saved, latest.playersData, latest.myRoster, latest.currentLeague);
                 window.App.WaiverDropPolicy.draftCurrent(draft,latest.playersData,latest.myRoster,latest.currentLeague);
                 setAcquisitionContext(draft);
-                setPlannedBid(saved?.bid == null ? '' : String(saved.bid));
+                const maxBid = next.source === 'faab-planner' ? next.bid : saved?.bid;
+                setPlannedBid(maxBid == null ? '' : String(maxBid));
                 setMissionNotice(draft.reviewSavedDrop ? 'Review the drop before updating your saved plan.' : '');
                 // The acquisition action already selected Claim plans in the router.
                 // Replaying its draft on mount must never take over Back or Watchlist.
@@ -1020,7 +1004,7 @@
             setVisibleFaCols(prev => prev.some(k => FA_PRO_COLS.has(k)) ? prev.filter(k => !FA_PRO_COLS.has(k)) : prev);
         }, [isPro, visibleFaCols]);
 
-        const normPos = window.App.normPos;
+        const normPos = window.App.WaiverDropPolicy.positionOf;
         const rosterState = window.App?.getRosterDataState?.({ roster: myRoster, currentLeague, rosters: currentLeague?.rosters, leagueSkin: resolvedLeagueSkin }) || { isUsable: true };
 
         const rookiesLocked = rookiesLockedForWaivers(currentLeague, briefDraftInfo);
@@ -1063,25 +1047,9 @@
             } catch (e) { return null; }
         }, [isPro, crazeOpen, crazeTick, playersData, statsData, myRoster, currentLeague, timeRecomputeTs]);
 
-        // Load FA targets from Supabase/localStorage
-        useEffect(() => {
-            if (window.OD?.loadTargets) {
-                window.OD.loadTargets(currentLeague.league_id || currentLeague.id).then(data => {
-                    if (data) { setFaTargets(data.targets || []); setFaBudget({ total: data.startingBudget || 200, spent: 0 }); }
-                }).catch(err => window.wrLog('fa.loadTargets', err));
-            }
-        }, []);
-
-        // Find available (unrostered) players
-        const rostered = useMemo(() => {
-            // Copy-aware availability — see buildFreeAgencyActionBoard above. A player
-            // counts as rostered only when every copy the league allows is taken.
-            const copies = Math.max(1, Number(currentLeague?.settings?.player_copies) || 1);
-            const count = {};
-            // Dedupe per roster — taxi/reserve ids are also in players[].
-            (currentLeague.rosters || []).forEach(r => new Set((r.players || []).concat(r.taxi || [], r.reserve || [], r.ir || []).map(String)).forEach(k => { count[k] = (count[k] || 0) + 1; }));
-            return { has: (pid) => (count[String(pid)] || 0) >= copies };
-        }, [currentLeague]);
+        const ownership = useMemo(() => window.App?.RecommendationEligibility?.check(currentLeague,myRoster,'ownership'),
+            [currentLeague, myRoster, timeRecomputeTs]);
+        const rostered = useMemo(() => waiverPool(ownership,myRoster), [ownership,myRoster]);
 
         // Positions this league actually rosters (gates D/ST, K, IDP out of the wire
         // for formats that don't use them — e.g. no D/ST recs in an IDP-only league).
@@ -1095,10 +1063,9 @@
         }, [currentLeague]);
 
         const availablePlayers = useMemo(() => {
-            if (!rosterState.isUsable || !window.App?.RecommendationEligibility?.check(currentLeague,myRoster,'ownership')?.ok) return [];
+            if (!rosterState.isUsable || !ownership?.ok) return [];
             return Object.entries(playersData)
-                .filter(([pid, p]) => !rostered.has(pid) && p.team && p.status !== 'Inactive' && p.status !== 'Retired' && p.active !== false && !isDraftProspect(pid, p)
-                    && (p.full_name || p.first_name || p.last_name)
+                .filter(([pid, p]) => rostered.available(pid,p) && !isDraftProspect(pid,p)
                     && (!leaguePosSet || leaguePosSet.has(normPos(p.position) || p.position)))
                 .map(([pid, p]) => {
                     const dhq = waiverValue(pid,currentLeague,resolvedLeagueSkin);
@@ -1332,10 +1299,8 @@
             return Math.max(0, curve.decline[1] - (age || 25));
         };
         const {budget,remaining,isFAAB:hasFAAB} = window.App.FaabPolicy.read(currentLeague,myRoster);
-        function faabSuggest() {
-            // Player scores do not translate into dollars. The bid panel uses
-            // observed league transactions and keeps unknown prices unknown.
-            return null;
+        function historyRange(pos) {
+            return isPro && hasFAAB ? historicalRange(historyFor(pos)) : null;
         }
 
         // Selected player detail
@@ -1347,7 +1312,7 @@
         const selPpg = selObserved?.ppg == null ? '—' : selObserved.ppg.toFixed(1);
         const selPeakYrs = selPlayer ? peakYearsFor(selPos, selPlayer.age) : 0;
         const selValueYrs = selPlayer ? valueYearsFor(selPos, selPlayer.age) : 0;
-        const selFaab = faSelectedPid ? faabSuggest(selDhq, selPos, selPlayer?.age) : null;
+        const selFaab = faSelectedPid ? historyRange(selPos) : null;
         const selInitials = selPlayer ? ((selPlayer.first_name||'?')[0] + (selPlayer.last_name||'?')[0]).toUpperCase() : '';
 
         function openFaPlayer(pid, plan) {
@@ -1361,15 +1326,7 @@
             }
         }
 
-        function playerName(p, pid) {
-            if (!p) return pid ? 'Player ' + pid : 'Unknown';
-            const full = p.full_name || ((p.first_name || '') + ' ' + (p.last_name || '')).trim();
-            if (full) return full;
-            // Team defenses carry a team abbr but often no full/first/last name in the feed.
-            const pos = (window.App?.normPos?.(p.position) || p.position || '').toUpperCase();
-            if ((pos === 'DEF' || pos === 'DST') && (p.team || pid)) return (p.team || pid) + ' D/ST';
-            return pid ? 'Player ' + pid : 'Unknown';
-        }
+        const playerName = waiverPlayerName;
 
         function windowRead(pos, age) {
             const peakYrs = peakYearsFor(pos, age);
@@ -1540,7 +1497,7 @@
                     </main>
                     <aside className="fa-hq-panel">
                         <div className="fa-hq-panel-head"><span>Bid planning</span><em>{hasFAAB ? remaining == null ? 'Remaining budget unavailable' : '$' + remaining + ' remaining' : 'League waiver rules apply'}</em></div>
-                        {topAdds.length > 0 && <FaabCommandCard league={currentLeague} myRoster={myRoster} playersData={playersData} targets={topAdds.map(x => ({ pid: x.pid, name: x.name, pos: x.pos, dhq: x.dhq, valueRange: x.faab }))} />}
+                        {topAdds.length > 0 && <FaabCommandCard historyFor={historyFor} history={bidHistory} targets={topAdds} />}
                         <button type="button" onClick={doGenerateWaiverTake} disabled={waiverTakeLoading}>{waiverTakeLoading ? 'Alex is thinking…' : visibleWaiverRecommendations.length ? 'Refresh Alex’s take' : 'Ask Alex about this plan'}</button>
                         {waiverTakeError && <p role="alert" style={{ color: 'var(--bad)', fontSize: '.8rem' }}>{waiverTakeError}</p>}
                         {visibleWaiverRecommendations.length > 0 && <details style={{ marginTop: 10 }}><summary>Alex’s reasoning{waiverTakeCacheAgeMin != null ? ' · ' + Math.round(waiverTakeCacheAgeMin) + 'm ago' : ''}</summary><button type="button" onClick={doClearWaiverTake}>Clear take</button>{visibleWaiverRecommendations.slice(0, 3).map(rec => <InsightCard key={rec.name} compact severity="opportunity" title={rec.name} body={rec.reason} feedback={{ given: waiverTakeFeedback[rec.name] || null, onUp: () => sendWaiverTakeFeedback(rec, 'up'), onDown: () => sendWaiverTakeFeedback(rec, 'down') }} />)}</details>}
@@ -1581,7 +1538,6 @@
                 setAcquisitionContext(next);
             };
             const name = targetPlayer ? playerName(targetPlayer, acquisitionContext.pid) : acquisitionContext.pid;
-            const suggestion = target ? faabSuggest(target.dhq, target.pos || normPos(target.p.position), target.p.age) : null;
             return <section className="fa-acquisition-plan mc-claim-editor" style={{ marginBottom: 12, padding: 14, border: '1px solid var(--acc-line2, rgba(212,175,55,.35))', borderRadius: 10, background: 'var(--acc-fill1, rgba(212,175,55,.04))' }}>
                 <div className="mc-claim-editor-head" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}><strong style={{ color: 'var(--gold)' }}>{target ? 'Waiver plan · ' + name : 'Improve ' + (acquisitionContext.position || 'your team')}{acquisitionContext.week ? ' · Week ' + acquisitionContext.week : ''}</strong><button type="button" onClick={() => { window.WR.acquisitionContext = null; setAcquisitionContext(null); setPlannedBid(''); setMissionNotice(''); setFaFilter(''); }}>{_faPhone ? 'Back to plans' : 'Close editor'}</button></div>
                 {!validDraft && !protectedDrop && <p role="alert">Claim changed. Reopen the player in Market.</p>}
@@ -1591,13 +1547,12 @@
                 {(!_faPhone || target) && <div className="mc-claim-editor-fields" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 }}>
                     <label className="mc-claim-drop-field" style={{ color: 'var(--silver)', fontSize: '.8rem' }}>Possible drop <select value={dropId} onChange={e => setDrop(e.target.value)} style={{ marginLeft: 7, maxWidth: '100%', minHeight: 36 }}><option value="">Keep open / no drop selected</option>{ownedIds.map(id => <option key={id} value={id}>{playerName(playersData[id] || {}, id)}{playersData[id]?.position ? ' · ' + window.App.WaiverDropPolicy.positionOf(playersData[id]) : ''}{window._playerTags?.[id] === 'untouchable' ? ' · Untouchable' : ''}</option>)}</select></label>
                     {target && hasFAAB && <label>Maximum bid <input type="number" min={minBid ?? 0} max={balance == null ? undefined : balance} step="1" value={plannedBid} onChange={e => setPlannedBid(e.target.value)} aria-label="Planned maximum waiver bid" />{_faPhone && <small>{balance == null ? 'Remaining budget unavailable' : '$' + balance + ' remaining'}</small>}</label>}
-                    {target && suggestion && <span style={{ color: 'var(--gold)', fontSize: '.8rem' }}>Historical bid range ${suggestion.lo}–${suggestion.hi}</span>}
                     {target && <button type="button" onClick={() => openFaPlayer(target.pid)}>{_faPhone ? 'Player details' : 'Player details & notebook'}</button>}
                 </div>}
                 {protectedDrop && <p role="alert" style={{ color: 'var(--warn)', fontSize: '.8rem' }}>{protectedDrop}. Choose another player.</p>}
                 {conflict && dropId && <p role="status" style={{ color: 'var(--warn)' }}>Manual choice · {window.App.WaiverDropPolicy.positionOf(playersData[dropId]) || 'Unknown'} for {window.App.WaiverDropPolicy.positionOf(role)}. Check your depth before releasing {playerName(playersData[dropId] || {}, dropId)}.</p>}
                 {acquisitionContext.dropPid && !ownedIds.includes(acquisitionContext.dropPid) && <p role="status" style={{ color: 'var(--warn)', fontSize: '.8rem' }}>The earlier drop candidate is no longer on your roster. No drop is selected.</p>}
-                {target && isPro && !_faPhone && <FaabCommandCard league={currentLeague} myRoster={myRoster} playersData={playersData} targets={[{ pid: target.pid, name, pos: target.pos || normPos(target.p.position), dhq: target.dhq, valueRange: suggestion }]} />}
+                {target && isPro && !_faPhone && <FaabCommandCard historyFor={historyFor} history={bidHistory} targets={[{ pid: target.pid, name, pos: target.pos || normPos(target.p.position) }]} />}
                 {target && <button type="button" className="mc-claim-save" disabled={!validDraft || !!protectedDrop} onClick={() => {
                     if (!validDraft || !checkDraft()) { setMissionNotice('Claim changed. Reopen the player in Market.'); return; }
                     const latest=typeof claimData!=='undefined' && claimData.current;
@@ -1620,7 +1575,7 @@
                     setMissionNotice(saved ? 'Plan saved.' : 'Could not save the plan on this device. Your edits remain open.');
                 }}>{window.WR?.WaiverPlans?.get(currentLeague, target.pid) ? 'Update claim plan' : 'Save claim plan'}</button>}
                 {missionNotice && validDraft && !protectedDrop && <p role="status">{missionNotice}</p>}
-                {target && hasFAAB && isPro && _faPhone && <details className="mc-claim-bid-evidence"><summary>League bid history</summary><FaabCommandCard league={currentLeague} myRoster={myRoster} playersData={playersData} targets={[{ pid: target.pid, name, pos: target.pos || normPos(target.p.position), dhq: target.dhq, valueRange: suggestion }]} /></details>}
+                {target && hasFAAB && isPro && _faPhone && <details className="mc-claim-bid-evidence"><summary>League bid history</summary><FaabCommandCard titled={false} historyFor={historyFor} history={bidHistory} targets={[{ pid: target.pid, name, pos: target.pos || normPos(target.p.position) }]} /></details>}
                 {target && window.WR?.PlayerNotebook?.NotebookEditor && (_faPhone ? <details className="mc-claim-player-notes"><summary>Player notes</summary>{React.createElement(window.WR.PlayerNotebook.NotebookEditor, { pid: target.pid, leagueId: acquisitionLeagueId, leagueName: currentLeague.name || 'This league', compact: true })}</details> : React.createElement(window.WR.PlayerNotebook.NotebookEditor, { pid: target.pid, leagueId: acquisitionLeagueId, leagueName: currentLeague.name || 'This league', compact: true }))}
             </section>;
         }
@@ -1817,7 +1772,8 @@
                 }
                 setMissionNotice(ok ? 'Local plan removed.' : 'Could not remove the plan on this device.');
             };
-            return <section className="mc-waiver-claims"><header className="mc-claims-heading"><div><h2>Claim plans</h2><small>{claimPlans.length > 0 && claimPlans.length + ' saved · '}{budgetLabel}</small></div>{!acquisitionContext && claimPlans.length > 0 && <button type="button" onClick={() => setFaSection('market')}>Add player</button>}</header><p className="mc-claims-scope">Saved on this device. Submit claims on your league platform.</p>
+            return <section className="mc-waiver-claims"><header className="mc-claims-heading"><div><h2>Claim plans</h2><small>{claimPlans.length > 0 && claimPlans.length + ' saved · '}{budgetLabel}</small></div>{hasFAAB ? <button className="fb-link" type="button" onClick={()=>setFaSection('planner')}>FAAB planner ›</button>
+                : !acquisitionContext && claimPlans.length > 0 && <button type="button" onClick={() => setFaSection('market')}>Add player</button>}</header><p className="mc-claims-scope">Saved on this device. Submit claims on your league platform.</p>
                 {renderAcquisitionPlan()}
                 {!acquisitionContext && missionNotice && <p className="mc-claim-notice" role="status">{missionNotice}</p>}
                 {(!_faPhone || !acquisitionContext) && <div className="mc-claim-list" aria-label="Saved local claim plans">{claimPlans.length ? claimPlans.map((plan, index) => {
@@ -1848,6 +1804,31 @@
             );
         }
 
+        if (faSection === 'planner') {
+            const Planner = window.WR.FaabPlannerView;
+            const historyStatus = !isPro ? 'off' : bidHistory ? bidHistory.error ? 'error' : 'ready'
+                : window.WrTxns?.fetchLeagueTxns ? 'loading' : 'unavailable';
+            const review = (target,row) => {
+                const latest = claimData.current;
+                const scope = claimStore?.scope(latest.currentLeague);
+                if (!scope || scope !== claimScope || !window.App.FaabPolicy.read(latest.currentLeague,latest.myRoster).bidEligible) return;
+                const saved = claimStore.get(latest.currentLeague,target.playerId);
+                const request = { source:'faab-planner', pid:target.playerId, position:row.pos,
+                    scope, leagueId:acquisitionLeagueId, bid:target.cost, dropPid:null };
+                const draft = window.App.WaiverDropPolicy.planFor(request,saved,latest.playersData,latest.myRoster,latest.currentLeague);
+                window.App.WaiverDropPolicy.draftCurrent(draft,latest.playersData,latest.myRoster,latest.currentLeague);
+                window.WR.acquisitionContext = request;
+                setAcquisitionContext(draft); setPlannedBid(target.cost==null ? '' : String(target.cost));
+                setMissionNotice(draft.reviewSavedDrop ? 'Review the saved drop before updating.' : '');
+                setFaSection('claims');
+            };
+            return <div className="fa-page wr-fade-in"><Planner key={claimScope || acquisitionLeagueId}
+                league={currentLeague} roster={myRoster} loading={accountLoading} ownership={ownership}
+                candidates={availablePlayers} playerName={playerName} positions={leaguePlayablePositions(currentLeague.roster_positions)}
+                historyFor={historyFor} historyStatus={historyStatus} claims={claimPlans} metric={valueShortLabel}
+                week={marketIsCurrent ? marketWeek : null} onCard={pid=>openFaPlayer(pid)}
+                onReview={review} onBack={()=>setFaSection('market')} onClaims={()=>setFaSection('claims')} /></div>;
+        }
         if (faSection === 'watchlist') return <div className="fa-page wr-fade-in">
             {renderMissionTabs()}{renderSavedTargets(accountLoading)}
         </div>;
@@ -1968,8 +1949,8 @@
                 switch (k) {
                     case 'dhq': return { label: valueShortLabel, value: x.dhq > 0 ? x.dhq.toLocaleString() : '—', strong: true };
                     case 'faab': {
-                        const f = faabSuggest(x.dhq, x.pos, p.age);
-                        return { label: 'BID', value: f ? '$' + f.lo + '-' + f.hi : '—', tone: f ? 'gold' : 'mute' };
+                        const f = historyRange(x.pos);
+                        return { label: 'HISTORY', value: f ? '$' + f.lo + '-' + f.hi : '—', tone: f ? 'gold' : 'mute' };
                     }
                     case 'ppg': {
                         const read = marketPpgRead(x.pid, x.pos);
@@ -2231,7 +2212,7 @@
                             {renderMissionTabs()}
                             {faSection === 'claims' ? renderMissionClaims() : faSection === 'coverage' ? renderMissionCoverage() : <>
                                 {renderMissionWaiverBoard()}{renderCrazePanel()}
-                                <div className="mc-market-summary"><strong><span>{sortedPlayers.length.toLocaleString()} {sortedPlayers.length === 1 ? 'player' : 'players'}</span></strong>{hasFAAB && <span>{_faBalance == null ? 'Budget unknown' : '$' + _faBalance + ' left'}</span>}</div>
+                                <div className="mc-market-summary"><strong><span>{sortedPlayers.length.toLocaleString()} {sortedPlayers.length === 1 ? 'player' : 'players'}</span></strong>{hasFAAB && <button type="button" className="fb-link" onClick={()=>setFaSection('planner')}>{_faBalance == null ? '' : '$' + _faBalance + ' left · '}FAAB planner ›</button>}</div>
                                 {_faToolsEl}{_faPanelEl}
                                 <div className="mc-market-table" aria-label="Available player comparison">{_faMarketHeader}{_faMktRowNodes}</div>
                                 {morePlayers}
@@ -2302,7 +2283,8 @@
                     <div className="fa-market-search">
                         <input aria-label="Search available players" value={faSearch} onChange={e => setFaSearch(e.target.value)} placeholder="Search player, team, college..." />
                     </div>
-                    {hasFAAB && <div className="fa-market-budget" aria-label="Remaining FAAB budget"><span>FAAB remaining</span><strong>{remaining == null ? 'Unavailable' : '$' + remaining.toLocaleString()} <small>/ ${budget.toLocaleString()}</small></strong></div>}
+                    {hasFAAB && <div className="fa-market-budget"><button type="button" className="fb-link" onClick={()=>setFaSection('planner')}>FAAB planner ›</button>
+                        <strong>{remaining == null ? 'Balance unknown' : '$' + remaining.toLocaleString() + ' left'}</strong></div>}
                 </div>
 
                 <div className="fa-market-toolbar wr-module-toolbar fa-market-positions">
@@ -2505,7 +2487,7 @@
                                 const statSource = marketStatSource(pid);
                                 const ppgRead = marketPpgRead(pid, pos);
                                 const ppg = ppgRead.value;
-                                const faab = faabSuggest(dhq, pos, p.age);
+                                const faab = historyRange(pos);
 		                                const peakYrs = peakYearsFor(pos, p.age);
 		                                const valueYrs = valueYearsFor(pos, p.age);
 		                                const peakLabel = peakYrs >= 4 ? 'Rising' : peakYrs >= 1 ? 'Prime' : valueYrs >= 1 ? 'Vet' : 'Post';
@@ -2606,16 +2588,9 @@
                         </div>)}
                     </div>
 
-                    {/* FAAB Recommendation */}
-                    {selFaab && <div style={{ background: 'var(--acc-fill1, rgba(212,175,55,0.06))', border: '1px solid var(--acc-line1, rgba(212,175,55,0.25))', borderRadius: 'var(--card-radius, 10px)', padding: '14px', marginBottom: '16px' }}>
-                        <div style={{ fontFamily: 'var(--font-body)', fontSize: 'var(--text-body, 1rem)', color: 'var(--gold)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '6px' }}>FAAB Recommendation</div>
-                        <div style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: '1.8rem', fontWeight: 600, color: 'var(--gold)' }}>{'$' + selFaab.lo + ' \u2013 $' + selFaab.hi}</div>
-                        <div style={{ fontSize: 'var(--text-body, 1rem)', color: 'var(--silver)', marginTop: '4px' }}>Suggested: <strong style={{ color: 'var(--white)' }}>{'$' + selFaab.sug}</strong> of ${remaining} remaining</div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px' }}>
-                            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: selFaab.confCol }} />
-                            <span style={{ fontSize: 'var(--text-body, 1rem)', color: selFaab.confCol, fontWeight: 600 }}>{selFaab.conf}</span>
-                            <span style={{ fontSize: 'var(--text-label, 0.75rem)', color: 'var(--silver)', opacity: 0.6 }}>{selFaab.competitors} other team{selFaab.competitors !== 1 ? 's' : ''} need {selPos}</span>
-                        </div>
+                    {selFaab && <div className="fa-hq-command-head">
+                        <b>{selPos} winning bids</b>
+                        <span>${selFaab.lo}–${selFaab.hi} · {selFaab.leagueCount} claims</span>
                     </div>}
 
                     {/* Roster Fit — a fills-your-need read, Pro (raw stats below stay free) */}

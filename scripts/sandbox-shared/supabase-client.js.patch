@@ -1,6 +1,107 @@
 --- a/supabase-client.js
 +++ b/supabase-client.js
-@@ -862,17 +862,22 @@
+@@ -776,53 +776,55 @@
+ // ══════════════════════════════════════════════════════════════════
+ // FREE AGENCY TARGETS (War Room)
+ // ══════════════════════════════════════════════════════════════════
+-const FA_LS_KEY = id => `od_fa_targets_v1_${id}`;
+-
+-async function dbLoadTargets(owner, leagueId) {
+-    const db = getClient();
+-    if (!db || !isConfigured() || !(owner.userId || owner.username)) return null;
+-    const { data, error } = await applyOwnerFilter(db.from('fa_targets').select('*'), owner)
++// Only the signed-in account may sync. The HQ planner owns its separately
++// scoped offline data. Old league-only device entries cannot prove ownership.
++function faTargetSession(leagueId, account) {
++    const owner = getOwnerIdentity();
++    const actual = owner.userId ? 'account:' + owner.userId
++        : owner.username && window.S?.user?.user_id && window.S.user.username === owner.username
++            ? 'sleeper:' + window.S.user.user_id : null;
++    if (!account || actual !== account || !String(leagueId || '').trim()) throw new Error('Account changed.');
++    const token = getSessionToken();
++    const db = token && isConfigured() && getClient();
++    if (!db) throw new Error('Plan sync unavailable.');
++    return { owner, db, current: () => {
++        const next = getOwnerIdentity();
++        if (getSessionToken() !== token || owner.userId !== next.userId || owner.username !== next.username
++            || (!owner.userId && ('sleeper:' + window.S?.user?.user_id !== account || window.S?.user?.username !== owner.username)))
++            throw new Error('Account changed.');
++    }};
++}
++
++window.OD.loadTargets = async function(leagueId, account) {
++    const { owner, db, current } = faTargetSession(leagueId, account);
++    const { data, error } = await applyOwnerFilter(db.from('fa_targets').select('targets,starting_budget,updated_at'), owner)
+         .eq('league_id', leagueId).maybeSingle();
+-    if (error) { console.warn('[FW] fa load error', error); return null; }
++    current();
++    if (error) throw new Error('Could not read saved plan.');
+     if (!data) return null;
+-    return { startingBudget: data.starting_budget, targets: data.targets || [] };
+-}
+-
+-async function dbSaveTargets(owner, leagueId, faData) {
+-    const db = getClient();
+-    if (!db || !isConfigured() || !(owner.userId || owner.username)) return;
+-    await ensureUser(owner.username);
+-    const { error } = await db.from('fa_targets').upsert(
+-        { ...ownerCols(owner), league_id: leagueId, starting_budget: faData.startingBudget, targets: faData.targets, updated_at: new Date().toISOString() },
+-        { onConflict: ownerConflict(owner, 'username,league_id', 'user_id,league_id') }
+-    );
+-    if (error) console.warn('[FW] fa save error', error);
+-}
+-
+-window.OD.loadTargets = async function(leagueId) {
+-    let local = null;
+-    try { const raw = localStorage.getItem(FA_LS_KEY(leagueId)); if (raw) local = JSON.parse(raw); } catch {}
+-    const owner = getOwnerIdentity();
+-    if (isConfigured() && hasOwnerIdentity()) { const remote = await dbLoadTargets(owner, leagueId); if (remote !== null) return remote; }
+-    return local || { startingBudget: 1000, targets: [] };
+-};
+-
+-window.OD.saveTargets = function(leagueId, data) {
+-    localStorage.setItem(FA_LS_KEY(leagueId), JSON.stringify(data));
+-    try {
+-        (data?.targets || []).forEach(target => {
+-            const pid = target.pid || target.playerId || target.id || target.name || null;
+-            window.OD.trackWaiverTargetSaved?.(pid, {
+-                leagueId,
+-                metadata: {
+-                    bid: target.bid || target.faab || target.amount || null,
+-                    priority: target.priority || target.tier || null,
+-                },
+-            });
+-        });
+-    } catch (_err) {}
+-    const owner = getOwnerIdentity();
+-    if (isConfigured() && hasOwnerIdentity()) dbSaveTargets(owner, leagueId, data).catch(console.warn);
++    if (!data.updated_at || !Array.isArray(data.targets)) throw new Error('Saved plan unavailable.');
++    return { startingBudget:data.starting_budget, targets:data.targets, revision:data.updated_at };
++};
++
++window.OD.saveTargets = async function(leagueId, account, plan, revision) {
++    const { owner, db, current } = faTargetSession(leagueId, account);
++    // Match the exact observed revision. Inserting a previously absent row
++    // relies on the existing unique owner/league key to detect concurrent creates.
++    if (revision !== null && !revision) throw new Error('Missing plan revision.');
++    if (owner.username && revision === null) await ensureUser(owner.username);
++    current();
++    const payload = { starting_budget:plan.startingBudget, targets:plan.targets,
++        updated_at:new Date(Math.max(Date.now(), (Date.parse(revision) || 0) + 1)).toISOString() };
++    const table = db.from('fa_targets');
++    const query = revision === null ? table.insert({ ...ownerCols(owner), league_id:leagueId, ...payload })
++        : applyOwnerFilter(table.update(payload), owner).eq('league_id',leagueId).eq('updated_at',revision);
++    const { data, error } = await query.select('updated_at').maybeSingle();
++    current();
++    if (error || !data?.updated_at) {
++        const conflict = !data && (!error || error.code === '23505');
++        throw Object.assign(new Error('Could not sync plan.'), { code:conflict ? 'PLAN_CHANGED' : 'SYNC_UNAVAILABLE' });
++    }
++    return data.updated_at;
+ };
+
+ // ══════════════════════════════════════════════════════════════════
+@@ -862,17 +864,22 @@
  // GIFT USERS + PASSWORD (War Room)
  // ══════════════════════════════════════════════════════════════════
 

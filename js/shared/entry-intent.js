@@ -109,6 +109,10 @@
     }
     function forward(tool, prefix = '') {
         const state = read();
+        if (tool === 'waivers' && state.tool === tool && state.league && state.season) {
+            location.replace(prefix + hub({league:state.league,season:state.season,tab:'fa',view:'planner'}));
+            return true;
+        }
         if (state.tool === tool && state.league && state.season && username()) return false;
         location.replace(prefix + back(tool, state.league, state.season));
         return true;

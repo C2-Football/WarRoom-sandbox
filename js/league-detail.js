@@ -3735,10 +3735,9 @@
                 <div className="wr-content-frame" data-view={viewTab}>
                 {standardLeague && !loading && !workspaceOptions.spectator && !retainTeamSource
                     && isSleeper && currentLeague?.season && window.WR?.EntryIntent
-                    && ['fa', 'trades', 'draft', 'compare'].includes(viewTab) && (
+                    && ['trades', 'draft', 'compare'].includes(viewTab) && (
                     <nav aria-label="Specialist tools" style={{display:'flex', justifyContent:'flex-end', columnGap:16, flexWrap:'wrap', paddingInline:12}}>
                         {({
-                            fa: [['waivers', 'FAAB planner']],
                             trades: [['trade', 'Trade research']],
                             draft: [['draft', 'Draft board'], ['scouting', 'CSV scouting']],
                             compare: [['comparison', 'Weekly projections & history']]

@@ -44,7 +44,7 @@
         const c = ctx();
         const season = opts.season || c.season;
         const key = KEY(lid, season);
-        const maxWeek = c.offseason ? 18 : Math.min(18, Math.max(0, c.week || 18));
+        const maxWeek = c.offseason || String(season)!==c.season ? 18 : Math.min(18, Math.max(0, c.week || 18));
         const cached = st?.get(key, null);
         const hasCache = !!cached && Array.isArray(cached.txns);
         const result = (status, row, error = null, failedWeeks = []) => ({

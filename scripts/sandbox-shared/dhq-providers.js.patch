@@ -55,16 +55,18 @@
          // draft_slot: this team's position in THIS draft's snake order
          // (1-indexed) — Sleeper's own field, not derived. teamCount rides
          // alongside so a consumer can bucket it into thirds correctly even
-@@ -98,14 +99,16 @@
+@@ -98,37 +99,38 @@
    },
 
    async getTransactions(chainEntry, currentSeason) {
 -    const S = window.App.S || window.S;
 -    const pPos = window.App.pPos || window.pPos || (id => S?.players?.[id]?.position || '');
+-    const posMapLocal = p => { if (['DE','DT'].includes(p)) return 'DL'; if (['CB','S'].includes(p)) return 'DB'; return p; };
+-    const positions = ['QB','RB','WR','TE','DL','LB','DB'];
 +    const S = this._state || window.App.S || window.S;
 +    const pPos = id => S?.players?.[id]?.position || '';
-     const posMapLocal = p => { if (['DE','DT'].includes(p)) return 'DL'; if (['CB','S'].includes(p)) return 'DB'; return p; };
-     const positions = ['QB','RB','WR','TE','DL','LB','DB'];
++    const positions = ['QB','RB','WR','TE','DL','LB','DB','K','DEF'];
++    let complete = true;
      const trades = [];
      const faab = [];
 -    const seasonNum = parseInt(chainEntry.season);
@@ -76,8 +78,13 @@
      const weeks = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18];
 
      await Promise.all(weeks.map(w =>
-@@ -113,22 +116,17 @@
-         .then(r => r.ok ? r.json() : []).catch(() => [])
+       fetch(`${SLEEPER_BASE}/league/${chainEntry.id}/transactions/${w}`)
+-        .then(r => r.ok ? r.json() : []).catch(() => [])
++        .then(async r => {
++          const rows = r.ok ? await r.json() : null;
++          if (!Array.isArray(rows)) { complete = false; return []; }
++          return rows;
++        }).catch(() => { complete = false; return []; })
          .then(txns => txns.forEach(t => {
            if (t.status === 'failed') return;
 -          if (isFaabSeason && t.type === 'waiver' && (t.settings?.waiver_bid || 0) > 0) {
@@ -100,14 +107,14 @@
          }))
      ));
 +    const policy = window.App.FaabPolicy;
-+    if (league && policy) for (const {pid,bid} of policy.completed(claims,league,policy.read(league).budget)) {
-+      const pos = posMapLocal(pPos(pid));
++    if (complete && league && policy) for (const {pid,bid} of policy.completed(claims,league,policy.read(league).budget)) {
++      const pos = policy.position(pPos(pid));
 +      if (positions.includes(pos)) faab.push({season:chainEntry.season,pid,pos,bid});
 +    }
      return { trades, faab };
    },
 
-@@ -152,13 +150,9 @@
+@@ -152,13 +154,9 @@
        fetch(`${SLEEPER_BASE}/league/${chainEntry.id}/transactions/${w}`)
          .then(r => r.ok ? r.json() : []).catch(() => [])
          .then(txns => txns.forEach(t => {
@@ -124,7 +131,7 @@
          }))
      ));
      return trades;
-@@ -173,7 +167,7 @@
+@@ -173,7 +171,7 @@
    name: 'mfl',
 
    _getMflConfig() {
@@ -133,7 +140,7 @@
      // Extract raw MFL league ID from our prefixed ID (mfl_41969_2026 → 41969)
      // Also handles hash fragments like mfl_41969#0_2026
      const rawId = (S?.mflLeagueId || '').replace(/^mfl_/, '').replace(/#.*$/, '') || S?.currentLeagueId?.replace(/^mfl_(\d+)[#_].*$/, '$1') || '';
-@@ -251,8 +245,8 @@
+@@ -251,8 +249,8 @@
        const units = data?.draftResults?.draftUnit;
        if (!units) return [];
        const unitArr = Array.isArray(units) ? units : [units];
@@ -144,7 +151,7 @@
        const picks = [];
        unitArr.forEach(unit => {
          const dpicks = unit?.draftPick || [];
-@@ -284,7 +278,7 @@
+@@ -284,7 +282,7 @@
        const data = await this._mflGet(this._mflUrl(yr, 'transactions', mflId, apiKey));
        const txnArr = data?.transactions?.transaction || [];
        const txns = Array.isArray(txnArr) ? txnArr : [txnArr];
@@ -153,7 +160,7 @@
        const trades = [];
 
        txns.filter(t => t?.type === 'TRADE').forEach(t => {
-@@ -311,10 +305,10 @@
+@@ -311,10 +309,10 @@
            (giveStr || '').split(',').map(s => s.trim()).forEach(item => {
              if (item.startsWith('FP_')) {
                const p = item.split('_'); // FP_<owner>_<year>_<round>

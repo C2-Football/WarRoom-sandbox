@@ -6,7 +6,7 @@
     },
     "dhq-engine.js": {
       "source": "de7949563f73dff15f0fdbf68d7a289e1eef8550993623d12bb64d5965019f75",
-      "result": "62aa59bf216a2258114d4feafadb34032d5ed0eca8c7f9bfa7ca7ed9b8450dee"
+      "result": "05f395ea165ba76ae75cf1ab68e189611d53da538b791b05c864bfe272c8c97d"
     },
     "player-modal.js": {
       "source": "e55220d27d7af83f914b1c7aaa533800ada7de7805c64460ec2befb2109c0876",
@@ -30,7 +30,7 @@
     },
     "dhq-providers.js": {
       "source": "34f7123df6862be5ef10855fdad387f0a946976400e8723c2fae0f2dbe5e817f",
-      "result": "3e69281a5ecaf9a83c213325e7117d90dd794bb5186781a9ac5a78ca8d3212cf"
+      "result": "a90d00b8be5fc44196267be81cd44ad3ec002579d2df2defe83672c45563e9a5"
     },
     "espn-api.js": {
       "source": "b8797e4368adc085862407e9911f22badb5fc01e3c5de82137bf8ab791713274",
@@ -70,7 +70,7 @@
     },
     "supabase-client.js": {
       "source": "14e7cead8c865da2d5d1435ee14673830abce92fae62ae92677a2de527569aae",
-      "result": "9c710e551e0b21e7dba2816901c18efef99142bd96a1633ab56cbb90f497e25d"
+      "result": "f55c903bae99e63f61ad97ec89533986e0a30ecfeed8c9a38a329de08623d452"
     },
     "assistant-tutorial.js": {
       "source": "105d520709324c7123ce97069e6585f9ee336e8229942cea031a43da6a2bb70a",

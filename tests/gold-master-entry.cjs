@@ -35,7 +35,8 @@ for (const [address, tool, owner] of tools) {
         const specialist = old.entry.toolUrl(tool, '1234567891011121314', 2025, 2023);
         const pages = fixture(specialist, {od_auth_v1: JSON.stringify({sleeperUsername:'connected',username:'old'})});
         vm.runInContext(script, pages.context);
-        assert.deepEqual(pages.redirects, []);
+        const planner = tool === 'waivers';
+        assert.deepEqual(pages.redirects, planner ? [expected + '&view=planner'] : []);
         const route = pages.entry.read();
         assert.equal(pages.entry.username(),'connected');
         assert.equal(route.stats,'2023');
@@ -44,8 +45,11 @@ for (const [address, tool, owner] of tools) {
         assert.equal(pages.entry.matchLeague([{league_id:'different'},{league_id:route.league}],route.league).league_id,route.league);
         const missing = fixture(specialist);
         vm.runInContext(script, missing.context);
-        assert.deepEqual(missing.redirects, [prefix + expected]);
-        assert(source('js/league-detail.js').includes("['"+tool+"',"));
+        assert.deepEqual(missing.redirects, [prefix + expected + (planner ? '&view=planner' : '')]);
+        if (planner) {
+            assert(source('js/free-agency.js').includes("setFaSection('planner')"));
+            assert(!source('free-agency.html').includes('text/babel'));
+        } else assert(source('js/league-detail.js').includes("['"+tool+"',"));
     });
 }
 test('Return addresses are rebuilt from navigation fields and remain local across account screens', () => {
@@ -57,6 +61,7 @@ test('Return addresses are rebuilt from navigation fields and remain local acros
         'index.html#league=123&season=2026&tab=compare&view=players',
         'index.html#wire=all&topic=playoffs', 'index.html#commissioner', 'index.html#empire',
         'index.html?entry=fa&season=2026',
+        'index.html#league=123&season=2026&tab=fa&view=planner',
     ];
     for (const address of cases) {
         const {entry} = fixture(address);

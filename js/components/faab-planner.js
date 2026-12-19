@@ -1,0 +1,274 @@
+/* global React */
+// In-app FAAB planner. Prices are entered by the manager, never inferred from a player score.
+(function (root) {
+    'use strict';
+    const { useMemo, useEffect, useState, useRef } = React;
+    const board = root.WR.FaabPlanner;
+    const amount = raw => root.App.FaabPolicy.amount(raw);
+    const cash = n => n == null ? '—' : (n < 0 ? '−' : '') + '$' + Math.abs(n).toLocaleString();
+    const after = n => n < 0 ? cash(-n) + ' over' : cash(n);
+    function Dollars({ label, value, placeholder='—', onEdit, disabled }) {
+        const [error, setError] = useState(false);
+        const [raw, setRaw] = useState(null);
+        useEffect(() => { setError(false); setRaw(null); }, [value]);
+        return <span className="fb-amount">
+            <input aria-label={label} type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off"
+                placeholder={placeholder} value={raw ?? (value == null ? '' : String(value))} disabled={disabled}
+                aria-invalid={error || undefined}
+                onChange={e => {
+                    const next=e.target.value;
+                    const invalid=next!=='' && amount(next)==null;
+                    setError(invalid);
+                    setRaw(invalid ? next : null);
+                    if (!invalid) onEdit(next === '' ? null : amount(next));
+                }}
+                onKeyDown={e=>{ if (e.key === 'Escape') { setError(false); setRaw(null); } }} />
+            {error && <small role="alert">Use whole dollars. Change not saved.</small>}
+        </span>;
+    }
+
+    function Planner({ league, roster, candidates, playerName, historyFor, historyStatus, claims, positions,
+        onReview, onCard, onBack, onClaims, ownership, week, metric, loading }) {
+        const key = board.scope(league);
+        const ledger = root.App.FaabPolicy.read(league,roster);
+        const [record,setRecord] = useState(null);
+        const [notice,setNotice] = useState('');
+        const [retry,setRetry] = useState(0);
+        const [query,setQuery] = useState('');
+        const [position,setPosition] = useState('');
+        const [manual,setManual] = useState('');
+        const [manualPos,setManualPos] = useState('');
+        const [expand,setExpand] = useState(false);
+        const [unlimited,setUnlimited] = useState(false);
+        const current = useRef(null);
+        const drag = useRef(null);
+        const opening = loading || !key || !ledger.isFAAB;
+        const byId = useMemo(() => new Map(candidates.map(row => [String(row.pid),row])), [candidates]);
+        useEffect(() => {
+            let active = true;
+            setNotice('');
+            current.current = null;
+            setRecord(null);
+            if (opening) return;
+            const load = async () => {
+                try {
+                    const next = await board.open(league,key);
+                    if (active && next.key===board.scope(league)) { current.current=next; setRecord(next); }
+                } catch (_) {
+                    if (active) setNotice('Saved plan unavailable. No changes made.');
+                }
+            };
+            load();
+            const refresh = e => {
+                if (e.key === key || !e.key || board.scope(league) !== key) setRetry(n => n+1);
+            };
+            root.addEventListener('storage',refresh);
+            return () => { active=false; current.current=null; root.removeEventListener('storage',refresh); };
+        },[key,opening,retry]);
+
+        function commit(plan, resolution=false) {
+            const previous = current.current;
+            if (blocked || !previous || previous.key !== key || (!resolution && previous.status === 'conflict')) return;
+            if (!plan) { setNotice('Duplicate target or invalid bid.'); return; }
+            if (plan === previous.plan && !resolution) return;
+            setNotice('');
+            try {
+                const {initial,done} = board.save(league,previous,plan);
+                current.current = initial; setRecord(initial);
+                done.then(next => {
+                    if (current.current === initial && next && key === board.scope(league)) {
+                        current.current=next; setRecord(next);
+                    }
+                }).catch(() => { if (current.current===initial) setNotice('Sync interrupted. Review the device plan.'); });
+            } catch (_) { setNotice('Change not saved. Reload the plan before editing.'); }
+        }
+
+        const blocked = ledger.disabled ? 'Waiver additions are disabled.'
+            : !ownership?.ok ? ownership?.reason || 'League rosters unavailable.' : null;
+        const failure = loading ? 'Loading league…' : !ledger.isFAAB
+            ? ledger.budget === 0 ? 'Priority waivers' : 'FAAB rules unavailable.'
+            : !key ? 'Sign in to open your plan.' : null;
+        const heading = <header className="fb-head"><h2>FAAB planner</h2><button type="button" onClick={onBack}>Available players</button></header>;
+        if (failure || !record || record.key !== key) return <section className="faab-board">
+            {heading}<p role="status">{failure || notice || 'Loading plan…'}</p>
+            {notice && <button type="button" onClick={()=>setRetry(n=>n+1)}>Retry</button>}
+        </section>;
+        const {plan,status} = record;
+        const locked = !!blocked || status==='conflict';
+        const {targets,limit,total,overflow,unpriced,after:balance,actualAfter} = board.evaluate(plan,ledger);
+        const ids = new Set(targets.map(row=>row.playerId));
+        const claimIndex = new Map(claims.map(c=>[String(c.pid),c]));
+        const saved = claims.filter(c => !ids.has(String(c.pid)) && byId.has(String(c.pid)));
+        const phrase = query.trim().toLowerCase();
+        const matches = candidates.filter(row => !ids.has(String(row.pid)) && (!position || row.pos===position)
+            && (!phrase || [playerName(row.p,row.pid),row.p.team,row.pos].join(' ').toLowerCase().includes(phrase)));
+        const toRow = (row, cost=null) => ({
+            name:playerName(row.p,row.pid), playerId:String(row.pid), pos:row.pos, cost,
+        });
+        const add = row => { commit(board.add(plan,toRow(row,claimIndex.get(String(row.pid))?.bid ?? null))); };
+        const update = (index,cost) => commit({...plan, targets:plan.targets.map((t,i)=>i===index ? {...t,cost} : t)});
+        const range = (pos) => {
+            if (historyStatus !== 'ready') return null;
+            const h = historyFor(pos);
+            return h?.low == null ? null : h;
+        };
+        const warn = unpriced ? unpriced + ' without bids' : '';
+        const named = total > 0 || targets.length > unpriced || !targets.length;
+        const metrics = <div className="fb-budget" aria-live="polite" aria-atomic="true">
+            <div><span>Available</span><strong>{cash(ledger.remaining)}</strong></div>
+            <div><span>{unpriced ? 'Set bids' : 'Planned'}</span><strong>{named ? cash(total) : '—'}</strong></div>
+            <div data-over={actualAfter<0}><span>{unpriced ? 'After set bids' : 'If all win'}</span><strong>{named ? after(actualAfter) : '—'}</strong></div>
+        </div>;
+        const limitBar = ledger.remaining>0 && total!=null && named ? <div className="fb-track" aria-hidden="true">
+            <span data-over={actualAfter<0} style={{width:Math.min(100,total*100/ledger.remaining)+'%'}}/>
+        </div> : null;
+        const statuses = { saved:'Saved', device:'On this device', saving:'Saving…', pending:'On this device', offline:'Sync unavailable' };
+        const notes = <div className="fb-sync">
+            {blocked && <span role="status">{blocked}</span>}
+            {notice && <span role="alert">{notice} <button type="button" onClick={()=>setRetry(n=>n+1)}>Reload</button></span>}
+            {overflow && <span role="alert">Total exceeds supported amounts.</span>}
+            {warn && <span>{warn}</span>}
+            {ledger.remaining==null && <span>Balance unavailable</span>}
+            {ledger.minimumSource==='invalid' && <span>Minimum unavailable</span>}
+            {ledger.minBid!=null && <span>{ledger.minimumSource==='strategy' ? 'GM minimum' : 'League minimum'} {cash(ledger.minBid)}</span>}
+            <span role="status">{statuses[status]}</span>
+            {status==='offline' && <button type="button" onClick={()=>setRetry(n=>n+1)}>Retry sync</button>}
+            {status==='pending' && !blocked && <button type="button" onClick={()=>commit(plan,true)}>Sync plan</button>}
+        </div>;
+        const conflict = status==='conflict' && <div className="fb-conflict">
+            <strong role="alert">Account plan changed</strong>
+            <details><summary>Account · {record.other.plan.targets.length} targets</summary>
+                {record.other.plan.targets.map(t=><div key={t.id}>{t.name} · {cash(t.cost)}</div>)}
+                <div>Limit {cash(record.other.plan.startingBudget)}</div>
+            </details>
+            <button type="button" disabled={!!blocked} onClick={()=>commit(record.other.plan,true)}>Use account plan</button>
+            <button type="button" disabled={!!blocked} onClick={()=>commit(plan,true)}>Keep device plan</button>
+        </div>;
+        const targetList = <div className="fb-list">
+            <div className="fb-lane"><h3>Targets{targets.length ? ' · ' + targets.length : ''}</h3>
+                {plan.startingBudget!=null && <b data-over={balance<0}>{after(balance)} {balance>=0 && 'in plan'}</b>}
+                <button type="button" aria-expanded={expand} aria-controls="fb-cap"
+                    onClick={()=>setExpand(!expand)}>{plan.startingBudget == null ? 'Set limit' : 'Limit ' + cash(limit)}</button>
+            </div>
+            {expand && <div className="fb-limit" id="fb-cap">
+                <label>Plan limit <Dollars value={plan.startingBudget} label="Plan limit" placeholder={ledger.remaining==null?'—':String(ledger.remaining)}
+                    disabled={locked} onEdit={value=>commit({...plan,startingBudget:value})} /></label>
+                {plan.startingBudget!=null && <button type="button" disabled={locked} onClick={()=>commit({...plan,startingBudget:null})}>Use balance</button>}
+                {plan.startingBudget!=null && ledger.remaining!=null && limit>ledger.remaining && <span role="status">Limit exceeds balance</span>}
+            </div>}
+            {targets.length===0 && <p className="fb-empty">No targets</p>}
+            <ol>{targets.map((target,i) => {
+                const row = byId.get(target.playerId);
+                const name = row ? playerName(row.p,row.pid) : target.name;
+                const pos = row?.pos || target.pos;
+                const history = row && range(pos);
+                const unavailable = !!target.playerId && !row;
+                const observed = root.App.FaabPolicy.plannedBid(league,roster,target.cost);
+                const eligible = !locked && row && !row.unconfirmed && observed.ok && ledger.bidEligible;
+                const hasClaim=claimIndex.has(target.playerId);
+                return <li key={target.id} draggable={!locked} onDragStart={e=>{
+                    if (e.target.closest('input')) { e.preventDefault(); return; }
+                    drag.current=i; e.dataTransfer.setData('text/plain',String(i)); e.dataTransfer.effectAllowed='move';
+                }} onDragOver={e=>{ if (drag.current!=null) e.preventDefault(); }} onDragEnd={()=>{drag.current=null;}}
+                onDrop={e=>{ if(drag.current==null) return; e.preventDefault(); commit(board.move(plan,drag.current,i)); drag.current=null; }}>
+                    <div className="fb-line">
+                        <span className="fb-index">{i+1}</span>
+                        <div className="fb-info">
+                            {row ? <button type="button" className="fb-name" onClick={()=>onCard(row.pid)}>{name}</button> : <strong>{name}</strong>}
+                            <span>{[pos,row?.p.team,row?.p.injury_status, !target.playerId ? 'Manual' : null,
+                                unavailable ? (ownership?.ok ? 'No longer available' : 'Availability unknown') : row?.unconfirmed ? 'Role unconfirmed' : null].filter(Boolean).join(' · ')}</span>
+                        </div>
+                        <label className="fb-price">$<Dollars label={'Bid for '+name} value={target.cost}
+                            disabled={locked} onEdit={cost=>update(i,cost)} /></label>
+                    </div>
+                    {history && <div className="fb-quote">{pos} · {cash(history.low)}–{cash(history.high)} · {history.sampleSize} winning bids</div>}
+                    {!locked && !observed.ok && target.cost!=null && <span role="status" className="fb-limit-note">{observed.reason}</span>}
+                    <div className="fb-actions">
+                        {targets.length>1 && <>
+                            <button type="button" aria-label={'Move '+name+' up'} disabled={locked || i===0}
+                                onClick={()=>commit(board.move(plan,i,i-1))}>↑</button>
+                            <button type="button" aria-label={'Move '+name+' down'} disabled={locked || i===targets.length-1}
+                                onClick={()=>commit(board.move(plan,i,i+1))}>↓</button>
+                        </>}
+                        {target.cost!=null && target.after!=null && <span data-over={target.after<0}>{after(target.after)}{target.after>=0 && ' left'}</span>}
+                        {eligible && <button type="button" className="fb-review" onClick={()=>onReview(target,row)}>
+                            {hasClaim ? 'Review plan' : 'Plan claim'}</button>}
+                        <button type="button" aria-label={'Remove '+name} disabled={locked}
+                            onClick={()=>commit({...plan, targets:plan.targets.filter((_,j)=>j!==i)})}>×</button>
+                    </div>
+                </li>;
+            })}</ol>
+            {targets.length>0 && <div className="fb-lane">
+                <button type="button" onClick={onClaims}>Claim plans</button>
+            </div>}
+        </div>;
+        const selector = !locked && <div className="fb-picker">
+            <div className="fb-lane"><h3>Add target</h3>
+                {saved.length>0 && <button type="button" onClick={()=>{
+                    const merged = saved.reduce((result,c) => board.add(result,toRow(byId.get(String(c.pid)),c.bid)) || result,plan);
+                    commit(merged);
+                }}>Import claims · {saved.length}</button>}
+            </div>
+            <div className="fb-filter">
+                <input type="search" placeholder="Player or team" aria-label="Search available players" value={query}
+                    onChange={e=>{setQuery(e.target.value); setUnlimited(false);}} />
+                <select aria-label="Position" value={position} onChange={e=>{ setPosition(e.target.value);setUnlimited(false); }}>
+                    <option value="">All</option>{positions.map(pos=><option key={pos} value={pos}>{pos}</option>)}
+                </select>
+            </div>
+            {matches.length===0 && <p className="fb-empty">No matching players</p>}
+            <ul>{matches.slice(0,unlimited ? 60 : 6).map(row=>{
+                const name=playerName(row.p,row.pid);
+                const price=range(row.pos);
+                const claim=claimIndex.get(String(row.pid));
+                return <li key={row.pid} className="fb-candidate">
+                    <button type="button" className="fb-info" onClick={()=>onCard(row.pid)}>
+                        <strong>{name}</strong>
+                        <span>{[row.pos,row.p.team,row.p.injury_status || (row.unconfirmed ? 'Role unconfirmed' : null),
+                            claim?.bid!=null ? 'Claim '+cash(claim.bid) : null].filter(Boolean).join(' · ')}</span>
+                    </button>
+                    <span className="fb-market">
+                        {row.proj!=null && week ? <b>W{week} · {row.proj.toFixed(1)}</b>
+                            : row.dhq!=null && <b>{metric} · {Math.round(row.dhq).toLocaleString()}</b>}
+                        {price && <span>{row.pos} median {cash(price.median)}</span>}
+                    </span>
+                    <button type="button" className="fb-add" aria-label={'Add '+name+' to plan'} onClick={()=>add(row)}>+</button>
+                </li>;
+            })}</ul>
+            {matches.length>6 && <button type="button" onClick={()=>setUnlimited(!unlimited)}>
+                {unlimited?'Show fewer':'Show '+Math.min(60,matches.length)+' players'}</button>}
+            <details><summary>Manual target</summary>
+                <form className="fb-filter" onSubmit={e=>{
+                    e.preventDefault();
+                    const next = board.add(plan,{name:manual,pos:manualPos});
+                    if (!next) { setNotice('Enter a new target name.'); return; }
+                    commit(next); setManual(''); setManualPos('');
+                }}>
+                    <input type="text" placeholder="Name" aria-label="Manual target name" maxLength={100}
+                        value={manual} onChange={e=>setManual(e.target.value)}/>
+                    <select value={manualPos} aria-label="Manual target position" onChange={e=>setManualPos(e.target.value)}>
+                        <option value="">Pos</option>{positions.map(pos=><option key={pos}>{pos}</option>)}
+                    </select>
+                    <button type="submit" disabled={!manual.trim()}>Add</button>
+                </form>
+            </details>
+        </div>;
+        const prices = historyStatus!=='off' && <details className="fb-evidence">
+            <summary>League bid history · {league.season}</summary>
+            {historyStatus==='ready' ? <table>
+                <thead><tr><th scope="col">Pos</th><th scope="col">Wins</th><th scope="col">Median</th><th scope="col">Middle 50%</th></tr></thead>
+                <tbody>{positions.map(pos=>{
+                    const h=historyFor(pos);
+                    return <tr key={pos}><th scope="row">{pos}</th><td>{h.sampleSize}</td><td>{cash(h.median)}</td>
+                        <td>{h.low==null ? '—' : cash(h.low)+'–'+cash(h.high)}</td></tr>;
+                })}</tbody></table>
+                : <span role="status">{historyStatus==='loading' ? 'Loading bids…' : 'Complete history unavailable'}</span>}
+            {historyStatus==='ready' && <p>Five completed winning bids per position required. Historical prices only.</p>}
+        </details>;
+        return <section className="faab-board" aria-label="FAAB planner">
+            {heading}{metrics}{limitBar}{notes}{conflict}
+            <div className="fb-layout">{targetList}{selector}</div>{prices}
+        </section>;
+    }
+    root.WR.FaabPlannerView = Planner;
+})(window);

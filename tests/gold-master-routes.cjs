@@ -43,7 +43,7 @@ test('legacy destinations and supported subviews round-trip across shell and boo
     assert.equal(routes.parse('', '?leagueId=' + id + '&tab=brief', 'lenses').tab, 'dashboard');
     assert.equal(routes.parse('#league=' + id + '&tab=watchlist', '?league=other', 'lenses').tab, 'targets');
     assert.equal(routes.parse('#league=' + id, '', 'lenses').useStartView, true);
-    for (const [tab, names] of Object.entries({ compare: ['teams','players','group','division','league'], trades: ['desk','builder','log','dna'], fa: ['claims','market','coverage'] })) {
+    for (const [tab, names] of Object.entries({ compare: ['teams','players','group','division','league'], trades: ['desk','builder','log','dna'], fa: ['claims','market','coverage','planner'] })) {
         for (const view of names) assert.deepEqual(roundTrip(tab, { view }).context, { view });
         assert.equal(roundTrip(tab, { view: 'other' }).context, undefined);
     }

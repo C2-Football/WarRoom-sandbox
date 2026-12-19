@@ -209,12 +209,14 @@ console.log('\nWar Room post-draft protocol contract');
     ctx.S.drafts = allDone; eq(A.rookiesLockedForWaivers(league, null), false, 'all complete → unlocked');
   });
 
-  test('blendFaabWithHistory anchors model bid to league avg', () => {
-    const blended = A.blendFaabWithHistory({ sug: 10, lo: 7, hi: 14 }, { low: 20, high: 40, avg: 30, count: 9 });
-    eq(blended.sug, 20, 'avg of 10 and 30');
-    eq(blended.leagueAvg, 30, 'surfaces league avg');
-    eq(A.blendFaabWithHistory(null, { low: 5, high: 15, avg: 10, count: 4 }).sug, 10, 'history-only');
-    eq(A.blendFaabWithHistory({ sug: 8, lo: 5, hi: 12 }, null).sug, 8, 'model-only');
+  test('UDFA prices are descriptive and require five position bids', () => {
+    const range = A.waiverHistoricalRange({ low: 20, high: 40, median: 30, count: 9 });
+    eq(range.median, 30, 'observed median');
+    eq(range.leagueCount, 9, 'sample count');
+    eq(A.waiverHistoricalRange({ low: 5, high: 15, median: 10, count: 4 }), null, 'insufficient evidence');
+    eq(A.waiverHistoricalRange(null), null, 'no history');
+    eq(A.waiverHistoricalRange({low:0,high:0,median:0,sampleSize:5}).median,0,'confirmed zero wins');
+    ok(!('sug' in range), 'a range is not a winning price');
   });
 
   test('observeUdfaCrazeFlip fires craze-open on lock→unlock transition', () => {
