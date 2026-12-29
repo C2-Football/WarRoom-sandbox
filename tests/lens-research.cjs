@@ -218,12 +218,133 @@ async function main() {
         const result = await s.builder.request({ ...s.options, prompt: 'Compare player production' });
         assert.equal(planning, 2); assert.equal(s.reads.length, 1); assert.equal(result.layout[0].composition.datasets[0].rows[0].ppg, 18.3);
     });
-    await test('empty plans and failed web-only research cannot manufacture an empty generic lens', async () => {
+    await test('ambiguous surnames and punctuated initials reach the planner beyond the roster sample; a short answer resumes the question', async () => {
+        const s = setup(), roster = Array.from({ length: 110 }, (_, i) => 'r' + i);
+        const playersData = Object.fromEntries(roster.map(id => [id, { full_name: 'Roster ' + id }]));
+        Object.assign(playersData, { a: { full_name: 'A.J. Brown' }, b: { full_name: 'Marquise Brown' }, c: { full_name: 'Ja’Marr Chase Jr.' }, d: { full_name: 'Justin Jefferson' }, e: { full_name: 'Ryan Jeff' } });
+        const dataContext = { ...s.options.dataContext, playersData, myRoster: { players: roster } };
+        const prompt = 'Compare '.padEnd(3950, ' ') + 'Brown vs Jamarr Chase and Jefferson?', clarification = 'Which Brown do you mean, A.J. or Marquise?';
+        const turns = [];
+        s.window.OD.callAI = async args => {
+            if (args.context.callType === 'lens-compose') return response(design());
+            turns.push(JSON.parse(args.context.messages[0].content));
+            return response(turns.length === 1 ? { version: 1, clarification } : plan);
+        };
+        const first = await s.builder.request({ ...s.options, dataContext, prompt });
+        const ids = turns[0].knownPlayers.map(player => player.id);
+        assert(ids.length <= 100 && ['a','b','c','d'].every(id => ids.includes(id)) && !ids.includes('e'));
+        assert.equal(first.reply, clarification);
+        assert.equal(first.conversationOnly, true);
+        assert.equal(s.reads.length, 0);
+        const messages = [{ role: 'user', content: prompt }, { role: 'assistant', content: first.reply }];
+        const second = await s.builder.request({ ...s.options, dataContext, prompt: 'AJ Brown', messages });
+        assert.deepEqual(turns[1].conversation, messages);
+        assert.equal(turns[1].knownPlayers[0].id, 'a');
+        assert.equal(s.reads.length, 1); assert.equal(second.layout.length, 1);
+    });
+    await test('a missing reuse flag gets one contextual repair; a saved lens retains the previous query across edits', async () => {
+        const s = setup(), first = await s.builder.request(s.options);
+        let planning = 0;
+        s.window.OD.callAI = async args => {
+            if (args.context.callType === 'lens-compose') return response(design());
+            const payload = JSON.parse(args.context.messages[0].content);
+            assert.equal(payload.previousRequest, s.options.prompt);
+            assert.deepEqual(payload.availableEvidence[0].query, plan.needs[0]);
+            return response(++planning === 1 ? { version: 1, needs: [] } : { version: 1, reuseEvidence: true });
+        };
+        const result = await s.builder.request({ ...s.options, prompt: 'Make that a bar chart', layout: first.layout });
+        assert.equal(result.layout[0].id, first.layout[0].id);
+        assert.equal(planning, 2); assert.equal(s.reads.length, 1);
+    });
+    await test('an unusable reuse plan on a blank lens retries with the actual question and default columns', async () => {
+        const s = setup(), prompt = 'Who should I look at?' + ' More detail.'.repeat(200);
+        let planning = 0;
+        s.window.OD.callAI = async args => {
+            assert.equal(JSON.parse(args.context.messages[0].content).request, prompt);
+            if (args.context.callType === 'lens-compose') return response(design());
+            return response(++planning === 1 ? { version: 1, reuseEvidence: true } : { ...plan, needs: [{ ...plan.needs[0], columns: [] }] });
+        };
+        const result = await s.builder.request({ ...s.options, prompt });
+        assert.equal(result.layout[0].composition.research.prompt, prompt);
+        assert.equal(planning, 2); assert.equal(s.reads[0][0].columns, undefined);
+        await assert.rejects(s.builder.request({ ...s.options, prompt: 'x'.repeat(4001) }), /4,000/);
+    });
+    await test('vague or qualified questions with empty plans ask for direction without overriding the request', async () => {
+        for (const prompt of ['Build something', 'Which players on my team are struggling?', 'Find the best players on bad teams to trade for, only QBs under 24']) {
+            const s = setup();
+            s.window.OD.callAI = async args => { s.calls.push(args); return response({ version: 1, needs: [], researchQuestion: null, reuseEvidence: false }); };
+            const result = await s.builder.request({ ...s.options, prompt });
+            assert.equal(s.calls.length, 2); assert.equal(s.reads.length, 0);
+            assert.equal(result.conversationOnly, true); assert.match(result.reply, /\?/);
+            assert.equal(result.layout.length, 0);
+        }
+    });
+    await test('empty and unavailable data never repurpose a previous visual to answer another question', async () => {
+        const s = setup(), first = await s.builder.request(s.options);
+        for (const status of ['empty', 'unavailable']) {
+            s.window.WR.LensData.resolve = async () => ({ datasets: [{ ...clean(evidence.datasets[0]), status, rows: [] }], sources: [] });
+            const result = await s.builder.request({ ...s.options, prompt: 'Only week 7', layout: first.layout });
+            assert.equal(result.conversationOnly, true); assert.match(result.reply, /\?/);
+            assert.deepEqual(clean(result.layout), clean(first.layout));
+        }
+        assert.equal(s.calls.filter(call => call.context.callType === 'lens-compose').length, 1);
+    });
+    await test('a mixed refresh removes outdated rows for the failed comparison and still charts the fresh data', async () => {
+        const s = setup(), first = await s.builder.request(s.options);
+        s.window.WR.LensData.resolve = async () => {
+            const fresh = clean(evidence);
+            fresh.datasets[0].id = 'current';
+            fresh.datasets.push({ ...fresh.datasets[0], id: 'targets', rows: [], status: 'unavailable' });
+            return fresh;
+        };
+        s.window.OD.callAI = async args => {
+            if (args.context.callType === 'lens-plan') return response({ ...plan, needs: [...plan.needs, { ...plan.needs[0], id: 'current' }] });
+            const payload = JSON.parse(args.context.messages[0].content);
+            assert.deepEqual(payload.unavailableDatasetIds, ['targets']);
+            assert.deepEqual(payload.datasets.map(item => item.id), ['current']);
+            const answer = design();
+            answer.composition.blocks.forEach(block => { if (block.datasetId) block.datasetId = 'current'; });
+            return response(answer);
+        };
+        const result = await s.builder.request({ ...s.options, prompt: 'Refresh both groups', layout: first.layout });
+        assert.deepEqual(clean(result.layout[0].composition.datasets).map(item => item.id), ['current']);
+        assert.match(result.layout[0].composition.research.notes, /No matching data for targets/);
+    });
+    await test('reporting without chartable rows returns only grounded facts and links, preserving new and existing layouts', async () => {
+        const s = setup(), first = await s.builder.request(s.options);
+        const url = 'https://www.nfl.com/news/real-update';
+        const researchQuestion = 'Latest public reporting on Real Player';
+        for (const layout of [[], first.layout]) {
+            s.window.OD.callAI = async args => {
+                const ctx = args.context;
+                if (ctx.callType === 'lens-plan') return response({ version: 1, researchQuestion });
+                assert.equal(ctx.callType, 'lens-sources'); assert.equal(ctx.useWebSearch, true);
+                assert(!JSON.stringify(ctx).includes(league.league_id));
+                return { ...response({ facts: [
+                    { text: 'Limited in practice.', sourceUrls: [url] },
+                    { text: 'Unverified', sourceUrls: ['https://fake.example'] },
+                    { text: 'Untrusted', sourceUrls: ['javascript:alert(1)'] },
+                ] }), grounding: { sources: [{ title: 'Team report', url }, { title: 'Unsafe', url: 'javascript:alert(1)' }] } };
+            };
+            const result = await s.builder.request({ ...s.options, layout, prompt: 'Any news on him?' });
+            assert.equal(result.reply, 'Limited in practice. [1]');
+            assert.equal(result.conversationOnly, true); assert.equal(result.sources.length, 1);
+            assert.equal(result.sources[0].url, url);
+            assert.deepEqual(clean(result.layout), clean(layout));
+        }
+        assert.equal(s.reads.length, 1); assert.equal(s.storage.size, 0);
+    });
+    await test('failed and private web-only requests offer a next step in the conversation', async () => {
         const s = setup();
-        s.window.OD.callAI = async () => response({ version: 1, needs: [], researchQuestion: null, reuseEvidence: false });
-        await assert.rejects(s.builder.request({ ...s.options, prompt: 'Build something' }), /needs a data question/);
-        s.window.OD.callAI = async args => args.context.callType === 'lens-plan' ? response({ version: 1, needs: [], researchQuestion: 'Latest public reporting', reuseEvidence: false }) : response({ facts: [] });
-        await assert.rejects(s.builder.request({ ...s.options, prompt: 'Latest public reporting' }), /could not verify/);
+        const dataContext = { ...s.options.dataContext, currentLeague: { ...league, users: [{ username: 'jAx' }, { metadata: { team_name: 'Team 00' } }] } };
+        for (const researchQuestion of ['Latest public reporting', 'Find private.owner@example.com', 'Find @jax and his records', 'Find Team 00 highlights']) {
+            s.window.OD.callAI = async args => { s.calls.push(args); return args.context.callType === 'lens-plan' ? response({ version: 1, needs: [], researchQuestion }) : response({ facts: [] }); };
+            const result = await s.builder.request({ ...s.options, dataContext, prompt: 'Any news?' });
+            assert.equal(result.conversationOnly, true); assert.equal(result.layout.length, 0);
+            assert.match(result.reply, researchQuestion.startsWith('Find') ? /private league details/ : /couldn’t verify/);
+            assert(!result.reply.includes('@'));
+        }
+        assert.equal(s.calls.filter(args => args.context.useWebSearch).length, 1);
     });
     await test('private details in a proposed web query never reach the web-enabled call', async () => {
         const s = setup();

@@ -16,8 +16,7 @@
         'Your league changed. Open Build with Alex again.',
         'Alex’s research tools are still loading. Please try again.',
         'The lens renderer is still loading. Please try again.',
-        'Alex needs a data question to build this lens. Name the players, team, league comparison, or reporting you want to see.',
-        'Alex could not verify the reporting needed for this lens. Try again or choose connected league data.',
+        'Describe your question in 4,000 characters or fewer.',
         'This lens has too much evidence for one edit. Ask Alex for a narrower comparison or start another lens.',
         'A dashboard can contain up to 24 sections.',
     ]);
@@ -317,7 +316,7 @@
                     }),
                 ]);
                 if (!mountedRef.current || sequence !== requestRef.current) return;
-                const nextLayout = normalizeLayout ? normalizeLayout(result.layout) : result.layout;
+                const nextLayout = result.conversationOnly ? draft : normalizeLayout ? normalizeLayout(result.layout) : result.layout;
                 if (!same(draft, nextLayout)) {
                     setHistory(previous => [...previous.slice(-19), copy(draft)]);
                     setDraft(copy(nextLayout));
@@ -325,7 +324,8 @@
                 } else {
                     setStatus('Preview unchanged.');
                 }
-                setMessages([...conversation, { role: 'user', content: prompt }, { role: 'assistant', content: result.reply }]);
+                if (result.conversationOnly) setTab('edit');
+                setMessages([...conversation, { role: 'user', content: prompt }, { role: 'assistant', content: result.reply, sources: result.sources }]);
                 setInput('');
             } catch (failure) {
                 if (!mountedRef.current || sequence !== requestRef.current) return;
@@ -427,7 +427,7 @@
 
         const suggestions = focusedLabel
             ? ['Move this section to the top', 'Show more detail in this section', 'Remove this section']
-            : ['Find the best players on struggling teams I could target in a trade', 'Explore how player production has changed week by week', 'Build a visual report of my league’s strengths and weaknesses'];
+            : ['Find the best players on struggling teams I could target in a trade', 'Where am I thin?', 'Which free agents are getting the most targets?'];
         const chooseSuggestion = prompt => { editPrompt(prompt); setTab('edit'); inputRef.current?.focus(); };
         const changeTab = next => { if (next === 'preview') inputRef.current?.blur(); setTab(next); setDiscardOpen(false); };
         const tabKeyDown = event => {
@@ -471,12 +471,15 @@
                                     {messages.map((message, index) => <div key={index} className={'alex-builder-message alex-builder-message-' + message.role}>
                                         <strong>{message.role === 'user' ? 'You' : 'Alex'}</strong>
                                         <p>{message.content}</p>
+                                        {message.sources?.length > 0 && <ol aria-label="Reporting sources">{message.sources.map(source => <li key={source.id}>
+                                            <a href={source.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--gold, #d4af37)', textDecoration: 'underline' }}>{source.title}</a>
+                                        </li>)}</ol>}
                                     </div>)}
                                 </div>
                             </div>
                             <form className="alex-builder-composer" onSubmit={submit}>
                                 <label htmlFor={id + '-prompt'}>{lensName ? 'Describe your lens' : 'Describe your dashboard'}</label>
-                                <textarea ref={inputRef} id={id + '-prompt'} value={input} onChange={event => editPrompt(event.target.value)} maxLength={2000} rows={2} disabled={busy || saving} onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) submit(event); }} />
+                                <textarea ref={inputRef} id={id + '-prompt'} value={input} onChange={event => editPrompt(event.target.value)} placeholder={dataContext ? (messages.length ? 'Ask a follow-up or start a new question' : 'Ask about a player, your roster or the league') : undefined} maxLength={dataContext ? 4000 : 2000} rows={2} disabled={busy || saving} onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) submit(event); }} />
                                 {busy
                                     ? <button type="button" className="alex-builder-button" onClick={cancelRequest}>Cancel request</button>
                                     : <button type="submit" className="alex-builder-button alex-builder-primary" disabled={!input.trim() || saving}>{error?.request ? 'Retry request' : 'Update preview'}</button>}

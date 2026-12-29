@@ -133,7 +133,7 @@
     async function request(options) {
         const { prompt, messages = [], catalog: available, league, focusId, signal } = options || {};
         const text = typeof prompt === 'string' ? prompt.trim() : '';
-        if (!text || text.length > 2000) fail('Describe your change in 2,000 characters or fewer.');
+        if (!text || text.length > (options?.dataContext ? 4000 : 2000)) fail(options?.dataContext ? 'Describe your question in 4,000 characters or fewer.' : 'Describe your change in 2,000 characters or fewer.');
         const layout = validateLayout(options.layout, available);
         if (!root.OD || typeof root.OD.callAI !== 'function') fail('Alex is unavailable right now. Your saved dashboard is unchanged.');
         if (signal?.aborted) throw abortError();
