@@ -6,7 +6,7 @@
   body:has(.wr-mission-v8) .wr-dev-banner{display:none!important;}
   body:has(.wr-mission-v8) .wr-sheet-backdrop{background:rgba(6,12,24,.6)!important;backdrop-filter:blur(10px)!important;-webkit-backdrop-filter:blur(10px)!important;}
   body:has(.wr-mission-v8) .wr-sheet{border-color:var(--gx-edge)!important;background:linear-gradient(145deg,rgba(42,61,92,.97),rgba(21,34,55,.98))!important;box-shadow:inset 0 1px rgba(255,255,255,.13),0 -18px 60px rgba(0,0,0,.46)!important;}
-  /* The Wire and Studio own their light-paper palettes, including inside a themed sheet. */
+  /* The Wire and Studio use the HQ palette even inside a themed sheet. */
   body:has(.wr-mission-v8) .wr-sheet :is(header,.wr-sheet-head):where(:not(.wr-journal *, .wr-wire-studio, .wr-wire-studio *)){border-color:rgba(183,206,255,.18)!important;background:rgba(255,255,255,.025)!important;}
   body:has(.wr-mission-v8) .wr-sheet :is(h1,h2,h3,strong):where(:not(.wr-journal *, .wr-wire-studio, .wr-wire-studio *)){color:var(--cx-ink)!important;}
   body:has(.wr-mission-v8) .wr-sheet :is(p,small):where(:not(.wr-journal *, .wr-wire-studio, .wr-wire-studio *)){color:var(--cx-muted)!important;}

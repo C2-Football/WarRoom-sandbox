@@ -177,9 +177,22 @@ function renderedColors(page, scope, selectors) {
       if (placeholder) color[3] *= Number(style.opacity);
       const foreground = composite(color, background);
       const outline = composite(parse(style.outlineColor), background);
-      return { selector, foreground: style.color, background, ratio: ratio(foreground, background), backgroundLuminance: luminance(background), outlineRatio: ratio(outline, background), outlineWidth: parseFloat(style.outlineWidth), focusVisible: node.matches(':focus-visible') };
+      return { selector, foreground: style.color, background, ratio: ratio(foreground, background), outlineRatio: ratio(outline, background), outlineWidth: parseFloat(style.outlineWidth), focusVisible: node.matches(':focus-visible') };
     });
   }, { scope, selectors });
+}
+
+async function verifyWireSurface(locator, failures, token, label) {
+  const sample = await locator.evaluate((node, value) => {
+    const probe = document.createElement('span');
+    probe.style.backgroundColor = value;
+    node.parentElement.appendChild(probe);
+    const expected = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const { backgroundColor, colorScheme } = getComputedStyle(node);
+    return { expected, backgroundColor, colorScheme };
+  }, token);
+  pushIf(failures, sample.colorScheme !== 'dark' || sample.backgroundColor !== sample.expected, `${label} must match Dynasty HQ: ${JSON.stringify(sample)}`);
 }
 
 async function verifyStudioContrast(page, failures) {
@@ -218,7 +231,9 @@ async function verifyStudioContrast(page, failures) {
     await teamButton.click();
     await studio.getByRole('combobox', { name: 'Race scenario team', exact: true }).waitFor({ state: 'visible' });
     const [selectColor] = await colors(['.wr-wire-studio select']);
-    pushIf(failures, selectColor.missing || selectColor.ratio < 4.5 || selectColor.backgroundLuminance < .7, `Studio phone select must retain a legible light surface: ${JSON.stringify(selectColor)}`);
+    await verifyWireSurface(studio, failures, 'var(--sl-page, var(--dhq-bg))', 'Wire Studio');
+    await verifyWireSurface(studio.getByRole('combobox', { name: 'Race scenario team' }), failures, 'var(--sl-raised, var(--dhq-raised))', 'Studio team picker');
+    pushIf(failures, selectColor.missing || selectColor.ratio < 4.5, `Studio phone select contrast: ${JSON.stringify(selectColor)}`);
     // Opening a scenario moves focus to its panel on the next animation frame.
     // Use the real keyboard return path before sampling the team's focus ring.
     await studio.locator('.wr-studio-scenario:focus').waitFor();
@@ -255,9 +270,14 @@ async function verifyJournalContrast(page, failures) {
       await page.emulateMedia({ colorScheme });
       await journal.getByRole('button', { name: 'Front page', exact: true }).click();
       await search.waitFor();
-      const front = await renderedColors(page, scope, ['.wr-journal-masthead h3', '.wr-wire-search input::placeholder', '.wr-journal-nav button[aria-pressed=true]']);
-      await journal.getByRole('button', { name: 'League rules', exact: true }).click();
-      const rules = await renderedColors(page, scope, ['.wr-wire-bylaws-editor h3', '.wr-wire-bylaws-editor header p']);
+      await verifyWireSurface(journal, failures, 'var(--sl-page, var(--dhq-bg))', 'The Wire');
+      await verifyWireSurface(search, failures, 'var(--sl-panel, var(--dhq-surface))', 'Wire search');
+      const front = await renderedColors(page, scope, ['.wr-journal-bar h2', '.wr-wire-search input::placeholder', '.wr-journal-nav button[aria-pressed=true]']);
+      const sections = journal.getByLabel('More Wire sections');
+      if (await sections.isVisible()) await sections.selectOption('rules');
+      else await journal.getByRole('button', { name: 'League rules', exact: true }).click();
+      await journal.locator('.wr-wire-bylaws-editor h3').waitFor();
+      const rules = await renderedColors(page, scope, ['.wr-wire-bylaws-editor h3', '.wr-wire-bylaws-editor :is(p, label)']);
       for (const sample of [...front, ...rules]) {
         pushIf(failures, sample.missing || sample.ratio < 4.5, `Wire ${width}px ${colorScheme} contrast: ${sample.selector} ${JSON.stringify(sample)}`);
       }
@@ -365,6 +385,7 @@ async function main() {
   try {
     const context = await browser.newContext();
     await context.addInitScript(user => {
+      if (location.origin === 'null') return;
       localStorage.setItem('wr_tutorial_done_v1', '1');
       localStorage.setItem('dynastyhq_username', user);
     }, USER);

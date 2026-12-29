@@ -190,7 +190,7 @@
   .empire-root .empire-empty strong { display:block; font-size:20px; line-height:1.4; margin-bottom:8px; }
   .empire-root .empire-asset-search { padding:12px; font-size:14px; }
 
-  .wr-wire-portfolio .wr-all-wire-coverage { width:100%; box-sizing:border-box; margin:18px 0; padding:12px 0; border-block:1px solid #9d9d9d; }
+  .wr-wire-portfolio .wr-all-wire-coverage { width:100%; box-sizing:border-box; margin:18px 0; padding:12px 0; border-block:1px solid var(--rule); }
   .wr-wire-portfolio .wr-all-wire-coverage > summary { display:list-item; min-height:44px; align-content:center; cursor:pointer; font-size:14px; font-weight:600; }
   .wr-wire-portfolio .wr-all-wire-coverage[open] > summary { margin-bottom:12px; }
   .wr-wire-portfolio .wr-all-wire-progress summary { min-height:44px; font-size:14px; }

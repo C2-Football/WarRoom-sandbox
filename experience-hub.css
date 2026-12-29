@@ -105,7 +105,7 @@
 /* The league list stays searchable without stretching the home screen. */
 .hub-more-leagues { display: none; }
 .hub-wire-entry { display: flex; align-items: center; gap: 14px; margin-top: 16px; padding: 16px; min-height: 76px; background: var(--ov-1, #ffffff04); color: var(--white); border: 1px solid var(--ov-6, #ffffff18); border-radius: var(--card-radius, 10px); font-family: var(--font-body); cursor: pointer; }
-.hub-wire-icon { display: grid; place-items: center; width: 40px; height: 40px; flex: none; background: #e9e3d4; color: #27231b; font: 700 24px Georgia, serif; border-radius: var(--card-radius-sm, 8px); }
+.hub-wire-icon { display: grid; place-items: center; width: 40px; height: 40px; flex: none; background: var(--dhq-raised); color: var(--dhq-accent); font: 700 24px Georgia, serif; border-radius: var(--card-radius-sm, 8px); }
 .hub-wire-entry > span:nth-child(2) { display: grid; gap: 4px; min-width: 0; }
 .hub-wire-entry strong { font-size: 16px; }
 .hub-wire-entry > span:nth-child(2) > span { font-size: 14px; line-height: 1.4; color: var(--silver); }
