@@ -1744,7 +1744,7 @@
         }
 
         // Signed-in experience hub. Keep product entry points and league selection distinct.
-        function FranchisePicker({ leagues, onSelect }) {
+        function FranchisePicker({ leagues, onSelect, accountLink }) {
             const entry = window.WR?.EntryIntent?.read().entry;
             const title = { fa: 'Waivers', trades: 'Trades', compare: 'Compare', draft: 'Draft' }[entry];
             const isPaid = canEnterEmpire();
@@ -1815,7 +1815,12 @@
                             </button>
                         </section>}
                     </div>
-                    <footer className="hub-footer"><span>Dynasty HQ</span><button type="button" data-settings-origin="footer" onClick={event => { cancelLinkedLeagueRoute(true); openAccountSettings(event); }}>Account & settings</button><a href={distPrefix + (window.WR?.EntryIntent?.plan().path || 'onboarding.html?manage=true')}>Plans & billing</a><a href={distPrefix + (window.WR?.EntryIntent?.withReturn('ai-settings.html') || 'ai-settings.html')}>AI settings</a></footer>
+                    <footer className="hub-footer">
+                        <span>Dynasty HQ</span>
+                        <button type="button" data-settings-origin="footer" onClick={event => { cancelLinkedLeagueRoute(true); openAccountSettings(event); }}>Account & settings</button>
+                        {accountLink}
+                        <a href={distPrefix + (window.WR?.EntryIntent?.withReturn('ai-settings.html') || 'ai-settings.html')}>AI settings</a>
+                    </footer>
                 </main>
             );
         }
@@ -1954,6 +1959,10 @@
         const resumeLeague = allLeagues.find(l => String(l.id) === lastLeagueId);
         const distPrefix = (window.location.pathname || '').includes('/dist-preview/') ? '../' : '';
         const iconSrc = distPrefix + 'icon-192.png';
+        const plan = window.WR?.EntryIntent?.plan();
+        const accountLink = plan?.tier === 'guest'
+            ? <a className="hub-signin" href={distPrefix + plan.path}>Sign in</a>
+            : <a href={distPrefix + (plan?.path || 'onboarding.html?manage=true')}>Plans & billing</a>;
         // `loading` starts true and only resolves via loadSleeperData, which never
         // runs without a username — so treat the hub as syncing only when a Sleeper
         // fetch is actually in flight (a signed-out user goes straight to connect).
@@ -1991,7 +2000,8 @@
                         </div>
                     </a>
                     <div className="hub-account-controls">
-                        <a href={distPrefix + (window.WR?.EntryIntent?.plan().path || 'onboarding.html?manage=true')}>Plans & billing</a><a href={distPrefix + (window.WR?.EntryIntent?.withReturn('ai-settings.html') || 'ai-settings.html')}>AI settings</a>
+                        {accountLink}
+                        <a href={distPrefix + (window.WR?.EntryIntent?.withReturn('ai-settings.html') || 'ai-settings.html')}>AI settings</a>
                         <button type="button" data-settings-origin="header" aria-label="Account & settings" onClick={event => { cancelLinkedLeagueRoute(true); openAccountSettings(event); }}><span className="hub-account-avatar" aria-hidden="true">{initialsFor(String(displayName))}</span><span className="hub-account-label">Account & settings</span></button>
                     </div>
                 </header>
@@ -2003,7 +2013,7 @@
                      Shows once we're past the initial no-cache sync, and stays
                      mounted behind the Add-a-league modal so connecting never
                      blanks it out. ── */}
-                {FranchisePicker({ leagues: allLeagues, onSelect: handleSelectLeague })}
+                {FranchisePicker({ leagues: allLeagues, onSelect: handleSelectLeague, accountLink })}
 
                 {/* ── Add-a-league / connect — pops up over the franchise picker.
                      This is the only entry to the platform connectors now; the

@@ -261,6 +261,17 @@ async function runCase(name, fn, failures) {
   }
 }
 
+async function assertAccountMode(page, mode) {
+  const [active, other] = mode === 'signup' ? ['Signup', 'Signin'] : ['Signin', 'Signup'];
+  const urlMode = new URL(page.url()).searchParams.get('mode') || 'signin';
+  expect(urlMode === mode, `URL must reflect ${mode}`);
+  expect(await page.locator(`#panel${active}`).isVisible() && await page.locator('form:visible').count() === 1,
+    `only the ${mode} form should be visible`);
+  expect(await page.locator(`#tab${other}`).isVisible() && await page.locator(`#tab${active}`).isHidden(),
+    `${mode} should offer one switch to ${other}`);
+  await assertNoHorizontalOverflow(page, `${mode} narrow phone`);
+}
+
 async function testLandingAuth(context, baseUrl, failures) {
   const page = await newPage(context, failures);
   await page.setViewportSize({ width: 320, height: 740 });
@@ -268,7 +279,17 @@ async function testLandingAuth(context, baseUrl, failures) {
   await assertNoHorizontalOverflow(page, 'landing narrow phone');
   await page.getByRole('link', { name: 'Start free', exact: true }).click();
   await page.waitForURL('**/login.html?mode=signup');
-  await assertNoHorizontalOverflow(page, 'signup narrow phone');
+  await assertAccountMode(page, 'signup');
+  expect(await page.locator('input:focus').count() === 0, 'direct signup must not focus an input on arrival');
+  await page.locator('#tabSignin').click();
+  await assertAccountMode(page, 'signin');
+  await page.locator('#showPassword').click();
+  expect(await page.locator('#password').getAttribute('type') === 'text', 'password visibility toggle');
+  await page.locator('#tabSignup').click();
+  expect(await page.locator('#password').getAttribute('type') === 'password', 'leaving sign-in must mask its password');
+  await assertAccountMode(page, 'signup');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await assertAccountMode(page, 'signup');
   await page.getByLabel('Email', { exact: true }).fill('qa@example.com');
   await page.locator('#signupPassword').fill('synthetic-password-1');
   await page.locator('#displayName').fill('QA User');
@@ -282,7 +303,11 @@ async function testLandingAuth(context, baseUrl, failures) {
 
 async function testSigninAndReset(context, baseUrl, network, failures) {
   const page = await newPage(context, failures);
-  await page.goto(`${baseUrl}/login.html`, { waitUntil: 'domcontentloaded', timeout: 12000 });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto(`${baseUrl}/landing.html`, { waitUntil: 'domcontentloaded', timeout: 12000 });
+  await page.getByRole('link', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL('**/login.html');
+  await assertAccountMode(page, 'signin');
   await page.locator('#identifier').fill('isolated@example.test');
   await page.locator('#password').fill('synthetic-invalid-password');
   await page.locator('#btnSignin').click();
@@ -301,6 +326,16 @@ async function testSigninAndReset(context, baseUrl, network, failures) {
   await page.locator('#btnReset').click();
   await page.getByRole('status').filter({ hasText: 'Reset request received.' }).waitFor();
   expect(await page.locator('#btnReset').isEnabled(), 'reset request must release its busy state');
+
+  // A gift remains addressed to its recipient even across a mode change and refresh.
+  await page.evaluate(() => sessionStorage.setItem('tl-pending-invite-v1', 'stale-seat'));
+  await page.goto(baseUrl + '/login.html?for=recipient');
+  await page.locator('#tabSignup').click();
+  await page.reload();
+  await assertAccountMode(page, 'signup');
+  expect(await page.locator('#btnGoogle').isVisible(), 'a previous invitation cannot hijack a gift');
+  await page.locator('#tabSignin').click();
+  expect(await page.locator('#identifier').inputValue() === 'recipient', 'gift recipient must survive switching forms');
   await page.close();
 }
 
@@ -322,7 +357,7 @@ async function testOnboardingFreeFlow(context, baseUrl, failures) {
   await page.waitForTimeout(250);
   await assertNoHorizontalOverflow(page, 'onboarding mobile step 1');
   await page.locator('#step3.active').waitFor({ state: 'attached', timeout: 4000 });
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Sleeper', exact: true }).click();
   await page.locator('#sleeperUsernameInput').fill('bigloco');
   await page.locator('#sleeperBtn').click();
   await page.waitForURL('**/index.html', { waitUntil: 'commit', timeout: 15000 });
@@ -396,7 +431,7 @@ async function testSubscriptionGating(context, baseUrl, failures) {
     }, { tier, user, token: QA_TOKEN });
     const response = await page.goto(baseUrl + '/dist-preview/?dev=true&user=' + user + '#league=' + leagueId + '&tab=stats', { waitUntil: 'domcontentloaded', timeout: 45000 });
     expect(response?.ok(), 'compiled launch preview returned HTTP ' + response?.status() + ' for ' + tier);
-    await page.getByRole('region', { name: 'Player statistics' }).waitFor({ timeout: 45000 });
+    await page.locator('section[aria-label="Player statistics"]').waitFor({ timeout: 45000 });
     const access = await page.evaluate(() => ({
       analytics: window.canAccess('analytics-full'),
       warRoom: window.canAccess('war-room-core'),

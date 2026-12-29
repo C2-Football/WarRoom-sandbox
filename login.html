@@ -3,320 +3,244 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#08080B">
+  <meta name="theme-color" content="#101a28">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://sxshiqyxhhifvtfqawbq.supabase.co; frame-ancestors 'none'; base-uri 'self'; object-src 'none';">
-  <title>Dynasty HQ — Sign in</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;600;700&amp;family=Rajdhani:wght@600;700&amp;display=swap" rel="stylesheet">
+  <title>Dynasty HQ · Sign in</title>
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="stylesheet" href="app-surfaces.css?v=20261212office1">
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.101.1/dist/umd/supabase.min.js"></script>
   <style>
-    :root {
-      color-scheme: dark;
-      --gold: #D4AF37;
-      --gold-bright: #F0CD58;
-      --black: #08080B;
-      --off-black: #15151B;
-      --charcoal: #27262E;
-      --white: #F5F2EA;
-      --silver: #BDB8AD;
-      --muted: #77736B;
-      --good: #2ECC71;
-      --bad: #E74C3C;
-      --sat: env(safe-area-inset-top, 0px);
-      --sar: env(safe-area-inset-right, 0px);
-      --sab: env(safe-area-inset-bottom, 0px);
-      --sal: env(safe-area-inset-left, 0px);
-    }
-
     * { box-sizing: border-box; }
-    html, body { margin: 0; min-height: 100%; }
+    [hidden] { display: none !important; }
     body {
+      margin: 0;
       min-height: 100vh;
+      min-height: 100svh;
       display: grid;
       place-items: center;
-      padding: max(28px, var(--sat)) max(20px, var(--sar)) max(28px, var(--sab)) max(20px, var(--sal));
-      overflow-x: hidden;
-      color: var(--white);
-      background:
-        radial-gradient(circle at 75% 18%, rgba(53, 91, 148, .16), transparent 28rem),
-        radial-gradient(circle at 18% 88%, rgba(154,196,240, .11), transparent 32rem),
-        var(--black);
-      font-family: 'Inter', sans-serif;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      z-index: -1;
-      pointer-events: none;
-      opacity: .25;
-      background-image:
-        linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
-      background-size: 64px 64px;
-      mask-image: linear-gradient(to bottom, #000, transparent 94%);
-    }
-
-    button, input { font: inherit; }
-    button { cursor: pointer; }
-    button:disabled { cursor: wait; opacity: .62; transform: none !important; }
-    :focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 3px; }
-
-    .auth-shell { width: min(100%, 450px); }
-    .back-link {
-      display: inline-flex;
-      margin-bottom: 14px;
-      color: var(--muted);
-      font: 600 11px/1.4 'JetBrains Mono', monospace;
-      letter-spacing: .06em;
-      text-decoration: none;
-      text-transform: uppercase;
-    }
-    .back-link:hover { color: var(--gold); }
-
-    .login-container {
-      position: relative;
-      overflow: hidden;
-      width: 100%;
-      padding: 34px;
-      border: 1px solid rgba(154,196,240, .45);
-      border-radius: 14px;
-      background: linear-gradient(145deg, rgba(27,27,34,.97), rgba(10,10,14,.98));
-      box-shadow: 0 28px 90px rgba(0,0,0,.55), inset 0 1px rgba(255,255,255,.035);
-    }
-
-    .login-container::after {
-      content: '';
-      position: absolute;
-      inset: 55% -35% -35% 20%;
-      z-index: 0;
-      pointer-events: none;
-      background: radial-gradient(circle, rgba(154,196,240,.1), transparent 68%);
-    }
-    .login-container > * { position: relative; z-index: 1; }
-
-    .logo-section { text-align: center; margin-bottom: 14px; }
-    .logo-section img {
-      width: 78px;
-      height: 78px;
-      border: 1px solid rgba(154,196,240,.35);
-      border-radius: 14px;
-      filter: drop-shadow(0 0 16px rgba(154,196,240,.25));
-    }
-
-    .login-title-row { margin-bottom:18px; display: flex; align-items: center; justify-content: center; gap: 10px; }
-    .login-title {
-      margin: 0;
-      color: var(--gold);
-      font: 700 30px/1 'Rajdhani', sans-serif;
-      letter-spacing: .14em;
-      text-align: center;
-      text-transform: uppercase;
-    }
-    .beta-tag {
-      padding: 3px 8px;
-      font: 700 10px/1.4 'JetBrains Mono', monospace;
-      letter-spacing: .08em;
-      text-transform: uppercase;
-      color: var(--gold-bright);
-      background: rgba(154,196,240, .12);
-      border: 1px solid rgba(154,196,240, .4);
-      border-radius: 999px;
-    }
-    .login-subtitle { margin: 8px 0 24px; color: var(--silver); font-size: 14px; text-align: center; }
-
-    .message {
-      display: none;
-      margin-bottom: 14px;
-      padding: 11px 13px;
-      border: 1px solid rgba(231,76,60,.5);
-      border-radius: 7px;
-      color: #FF8B7F;
-      background: rgba(231,76,60,.1);
-      font-size: 13px;
+      padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+               max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+      background: radial-gradient(ellipse at 50% 0%, #1b3048, transparent 65%), var(--dhq-bg);
+      font-size: 1rem;
       line-height: 1.45;
     }
-    .message.show { display: block; }
-    .message.success { color: #69E6A0; border-color: rgba(46,204,113,.5); background: rgba(46,204,113,.1); }
-
-    .oauth-btn {
-      width: 100%;
-      min-height: 47px;
+    .auth-shell { width: min(100%, 26rem); min-width: 0; }
+    .back-link {
       display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      margin-bottom: 10px;
-      border-radius: 7px;
-      font-size: 14px;
+      width: fit-content;
+      gap: 12px;
+      margin: 0 auto 24px;
+      color: var(--dhq-ink);
+      text-decoration: none;
       font-weight: 700;
-      transition: transform .18s ease, opacity .18s ease, box-shadow .18s ease;
     }
-    .oauth-btn:hover { transform: translateY(-1px); }
-    .oauth-google { color: #3c4043; background: #fff; border: 1px solid #dadce0; }
-    .oauth-google:hover { box-shadow: 0 3px 12px rgba(0,0,0,.35); }
-    .oauth-apple { color: #fff; background: #000; border: 1px solid #444; }
-    .oauth-mark { width: 20px; font-size: 16px; font-weight: 800; text-align: center; }
-
+    .back-link img { border-radius: 10px; }
+    .wordmark { font-size: 1.125rem; letter-spacing: .075em; text-transform: uppercase; }
+    .wordmark span { color: var(--dhq-accent); }
+    .login-container {
+      padding: clamp(20px, 6vw, 32px);
+      border: 1px solid var(--dhq-line);
+      border-radius: 18px;
+    }
+    h1 { margin: 0; font-size: 1.75rem; letter-spacing: -.035em; line-height: 1.2; }
+    .login-subtitle { margin: 8px 0; color: var(--dhq-muted); }
+    .switch-mode {
+      margin: 0 0 16px;
+      color: var(--dhq-muted);
+      font-size: .9375rem;
+    }
+    button, input { font: inherit; }
+    button {
+      padding: 0;
+      cursor: pointer;
+      border: 0;
+      background: transparent;
+      font-weight: 600;
+      color: var(--dhq-accent);
+    }
+    button:disabled { cursor: wait; opacity: .65; }
+    .text-btn:hover, .back-link:hover { color: var(--dhq-ink); text-decoration: underline; text-underline-offset: 3px; }
+    .text-btn { font-size: .9375rem; }
+    .switch-mode .text-btn { text-decoration: underline; text-underline-offset: 3px; }
+    .message {
+      margin-bottom: 18px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: .9375rem;
+      overflow-wrap: anywhere;
+      color: #ffb8b6;
+      background: #452a36;
+    }
+    .message:empty { display: none; }
+    .message.success { color: #a0f0ce; background: #163c38; }
+    .auth-panel { display: grid; gap: 16px; }
+    .form-group { min-width: 0; }
+    .form-label { display: block; margin-bottom: 7px; }
+    .optional { color: var(--dhq-dim); font-weight: 400; }
+    .form-input {
+      display: block;
+      width: 100%;
+      height: 48px;
+      padding: 0 13px;
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      font-size: max(16px, 1rem);
+      color: var(--dhq-ink);
+    }
+    .form-input:focus { outline: 2px solid var(--dhq-accent); outline-offset: 1px; }
+    .signin-password { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; align-items: center; }
+    .signin-password .password-field { grid-column: 1 / -1; min-width: 0; }
+    #btnReset { grid-area: 1 / 2; justify-self: end; font-size: .875rem; margin: -10px 0 0; }
+    .password-field { position: relative; }
+    .password-field input { padding-right: 48px; }
+    .reveal-password {
+      position: absolute;
+      right: 2px;
+      top: 2px;
+      width: 44px;
+      border-radius: 7px;
+      color: var(--dhq-muted);
+      display: grid;
+      place-items: center;
+    }
+    .reveal-password:hover { color: var(--dhq-ink); }
+    .reveal-password[aria-pressed="false"] .slash { display: none; }
+    .login-btn {
+      min-height: 48px;
+      margin-top: 6px;
+      padding: 12px;
+      border-radius: 9px;
+      color: var(--dhq-bg);
+      background: var(--dhq-accent);
+      font-weight: 700;
+    }
+    .login-btn:hover:enabled { background: var(--forge-bright); }
     .auth-or {
       display: flex;
       align-items: center;
-      gap: 11px;
-      margin: 16px 0;
-      color: var(--muted);
-      font: 600 10px/1 'JetBrains Mono', monospace;
-      letter-spacing: .1em;
-      text-transform: uppercase;
+      gap: 14px;
+      margin: 20px 0 16px;
+      color: var(--dhq-dim);
+      font-size: .875rem;
     }
-    .auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: rgba(154,196,240,.22); }
-
-    .auth-tabs {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      margin-bottom: 20px;
-      overflow: hidden;
-      border: 1px solid rgba(154,196,240,.25);
-      border-radius: 7px;
-      background: var(--black);
+    .auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: var(--dhq-line); }
+    .providers { display: flex; flex-wrap: wrap; gap: 12px; }
+    .oauth-btn {
+      flex: 1 1 6.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      color: var(--dhq-ink);
+      font-size: .9375rem;
+      padding: 12px 6px;
     }
-    .auth-tab {
-      min-height: 44px;
-      border: 0;
-      color: var(--silver);
-      background: transparent;
-      font: 700 11px/1 'JetBrains Mono', monospace;
-      letter-spacing: .06em;
-      text-transform: uppercase;
+    .oauth-btn:hover:enabled { background: var(--dhq-raised); border-color: var(--dhq-dim); }
+    @media (max-width: 359px) {
+      .login-container { padding-inline: 16px; }
+      .switch-mode, .text-btn { font-size: .875rem; }
+      h1 { font-size: 1.5rem; }
     }
-    .auth-tab.active { color: var(--black); background: var(--gold); }
-
-    .auth-panel[hidden] { display: none; }
-    .oauth-btn[hidden], .auth-or[hidden] { display: none; }
-    .form-group { margin-bottom: 14px; }
-    .form-label {
-      display: block;
-      margin-bottom: 7px;
-      color: var(--gold);
-      font: 700 11px/1.3 'JetBrains Mono', monospace;
-      letter-spacing: .06em;
-      text-transform: uppercase;
+    @media (max-height: 680px) {
+      .back-link { margin-bottom: 12px; }
+      .login-container { padding-block: 18px; }
+      .switch-mode { margin-bottom: 8px; }
+      .auth-or { margin-block: 12px; }
     }
-    .optional { color: var(--muted); font-weight: 500; text-transform: none; }
-    .form-input {
-      width: 100%;
-      min-height: 47px;
-      padding: 0 13px;
-      border: 1px solid rgba(154,196,240,.28);
-      border-radius: 7px;
-      outline: none;
-      color: var(--white);
-      background: var(--black);
-      font-size: 16px;
-      transition: border-color .18s ease, box-shadow .18s ease;
-    }
-    .form-input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(154,196,240,.1); }
-    .form-input::placeholder { color: #55535B; }
-
-    .login-btn {
-      width: 100%;
-      min-height: 49px;
-      margin-top: 3px;
-      border: 1px solid var(--gold);
-      border-radius: 7px;
-      color: var(--black);
-      background: linear-gradient(135deg, var(--gold-bright), var(--gold));
-      font: 700 13px/1 'JetBrains Mono', monospace;
-      letter-spacing: .06em;
-      text-transform: uppercase;
-      box-shadow: 0 8px 26px rgba(154,196,240,.15);
-      transition: transform .18s ease, filter .18s ease;
-    }
-    .login-btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
-
-    .text-btn {
-      display: block;
-      width: 100%;
-      min-height: 44px;
-      margin-top: 6px;
-      border: 0;
-      color: var(--silver);
-      background: transparent;
-      font-size: 12px;
-      font-weight: 600;
-    }
-    .text-btn:hover { color: var(--gold); }
-    .helper-text { margin: 16px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; text-align: center; }
-    .footer { margin-top: 18px; color: #55535B; font-size: 11px; text-align: center; }
-
-    @media (max-width: 520px) {
-      .login-container { padding: 26px 20px; }
-      .login-title { font-size: 26px; }
-      .logo-section img { width: 68px; height: 68px; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { transition-duration: .01ms !important; }
+    @media (max-height: 610px) {
+      body { padding-block: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom)); }
+      .back-link { margin-bottom: 8px; }
+      .login-container { padding-block: 14px; }
+      .switch-mode { margin-bottom: 4px; }
+      .auth-panel { gap: 12px; }
+      .login-btn { margin-top: 0; }
+      .login-btn, .oauth-btn { padding-block: 10px; }
+      .auth-or { margin-block: 8px; }
     }
   </style>
-<link rel="stylesheet" href="app-surfaces.css?v=20261212office1">
 </head>
 <body>
   <main class="auth-shell">
-    <a class="back-link" href="landing.html">← Back to Dynasty HQ</a>
+    <a class="back-link" href="landing.html" aria-label="Back to Dynasty HQ">
+      <img src="icon-192.png" width="44" height="44" alt="">
+      <span class="wordmark">Dynasty <span>HQ</span></span>
+    </a>
     <section class="login-container" aria-labelledby="loginTitle">
-      <div class="logo-section"><img src="icon-192.png" alt="Dynasty HQ"></div>
-      <div class="login-title-row">
-        <h1 class="login-title" id="loginTitle">Dynasty HQ</h1>
-        <span class="beta-tag">Beta</span>
-      </div>
+      <h1 id="loginTitle">Welcome back</h1>
       <p class="login-subtitle" hidden></p>
-
+      <p class="switch-mode">
+        <span id="modePrompt">New here?</span>
+        <button type="button" id="tabSignup" class="text-btn" aria-controls="panelSignup">Create an account</button>
+        <button type="button" id="tabSignin" class="text-btn" aria-controls="panelSignin" hidden>Sign in</button>
+      </p>
       <div id="message" class="message" role="status" aria-live="polite"></div>
 
-      <button type="button" id="btnGoogle" class="oauth-btn oauth-google"><span class="oauth-mark" aria-hidden="true">G</span>Continue with Google</button>
-      <button type="button" id="btnApple" class="oauth-btn oauth-apple"><span class="oauth-mark" aria-hidden="true">●</span>Continue with Apple</button>
-      <div class="auth-or">or use your account</div>
-
-      <div class="auth-tabs" role="tablist" aria-label="Account access">
-        <button type="button" class="auth-tab active" id="tabSignin" role="tab" aria-selected="true" aria-controls="panelSignin">Sign in</button>
-        <button type="button" class="auth-tab" id="tabSignup" role="tab" aria-selected="false" aria-controls="panelSignup">Create account</button>
-      </div>
-
-      <form id="panelSignin" class="auth-panel" role="tabpanel" aria-labelledby="tabSignin">
+      <form id="panelSignin" class="auth-panel" aria-label="Sign in">
         <div class="form-group">
           <label class="form-label" for="identifier">Email or Sleeper username</label>
           <input type="text" id="identifier" class="form-input" autocomplete="username" autocapitalize="none" spellcheck="false" required>
         </div>
-        <div class="form-group">
+        <div class="form-group signin-password">
           <label class="form-label" for="password">Password</label>
-          <input type="password" id="password" class="form-input" autocomplete="current-password" required>
+          <div class="password-field">
+            <input type="password" id="password" class="form-input" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+            <button type="button" id="showPassword" class="reveal-password" aria-label="Show password" aria-pressed="false" aria-controls="password">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                <path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/>
+              </svg>
+            </button>
+          </div>
+          <button type="button" id="btnReset" class="text-btn">Forgot password?</button>
         </div>
         <button type="submit" id="btnSignin" class="login-btn">Sign in</button>
-        <button type="button" id="btnReset" class="text-btn">Forgot password?</button>
       </form>
 
-      <form id="panelSignup" class="auth-panel" role="tabpanel" aria-labelledby="tabSignup" hidden>
-        <div class="form-group">
-          <label class="form-label" for="displayName">Display name <span class="optional">(optional)</span></label>
-          <input type="text" id="displayName" class="form-input" placeholder="How your league sees you" autocomplete="name">
-        </div>
+      <form id="panelSignup" class="auth-panel" aria-label="Create account" hidden>
         <div class="form-group">
           <label class="form-label" for="signupEmail">Email</label>
-          <input type="email" id="signupEmail" class="form-input" placeholder="you@example.com" autocomplete="email" required>
+          <input type="email" id="signupEmail" class="form-input" autocomplete="email" autocapitalize="none" spellcheck="false" required>
         </div>
         <div class="form-group">
-          <label class="form-label" for="signupPassword">Password</label>
-          <input type="password" id="signupPassword" class="form-input" placeholder="At least 8 characters" autocomplete="new-password" minlength="8" required>
+          <label class="form-label" for="signupPassword">Password <span class="optional">(at least 8 characters)</span></label>
+          <div class="password-field">
+            <input type="password" id="signupPassword" class="form-input" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="8" required>
+            <button type="button" id="showSignupPassword" class="reveal-password" aria-label="Show password" aria-pressed="false" aria-controls="signupPassword">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                <path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="displayName">Display name <span class="optional">(optional)</span></label>
+          <input type="text" id="displayName" class="form-input" autocomplete="nickname">
         </div>
         <button type="submit" id="btnSignup" class="login-btn">Create free account</button>
       </form>
 
+      <div class="auth-or">or continue with</div>
+      <div class="providers">
+        <button type="button" id="btnGoogle" class="oauth-btn" aria-label="Continue with Google">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.09-1.92 3.28-4.74 3.28-8.09z"/>
+            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+            <path fill="#FBBC05" d="M5.84 14.1a6.6 6.6 0 0 1 0-4.2V7.06H2.18a11 11 0 0 0 0 9.88z"/>
+            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.2 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06L5.84 9.9C6.71 7.31 9.14 5.38 12 5.38z"/>
+          </svg>
+          Google
+        </button>
+        <button type="button" id="btnApple" class="oauth-btn" aria-label="Continue with Apple">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M17.1.9c.2 2.8-2.1 5.4-4.9 5.3-.3-2.6 2.1-5 4.9-5.3ZM20.7 8.6c-3.8 2.3-3.3 7.1.8 8.7-.7 2.1-2.9 6-5 6-1.3 0-2.2-.9-4-.9-1.7 0-2.6.9-3.9.9-2.5 0-6-5.5-6-10.1C2.6 9.4 5 6.4 8.3 6.4c1.7 0 2.9 1 4.1 1 1.3 0 2.7-1.2 4.6-1.2 1.6 0 3 .9 3.7 2.4Z"/>
+          </svg>
+          Apple
+        </button>
+      </div>
     </section>
-    <footer class="footer">© 2026 C2Football. All rights reserved.</footer>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.101.1/dist/umd/supabase.min.js"></script>
   <script src="js/shared/dashboard-reminders.js?v=20261023reminders3"></script>
   <script src="js/shared/entry-intent.js?v=20261214gmx1"></script>
   <script src="js/shared/account-storage.js?v=20261023reminders3"></script>
@@ -337,7 +261,8 @@
     const giftRecipient = loginParams.get('for') || '';
     const giftEntry = loginParams.getAll('for').length === 1
       && /^[A-Za-z0-9_.-]{1,64}$/.test(giftRecipient)
-      && !['duat','duat_invite','tl_invite','vault','return','upgrade','mode','password'].some(key => loginParams.has(key));
+      && (!loginParams.has('mode') || (loginParams.getAll('mode').length === 1 && loginParams.get('mode') === 'signup'))
+      && !['duat','duat_invite','tl_invite','vault','return','upgrade','password'].some(key => loginParams.has(key));
     if (giftEntry) document.getElementById('identifier').value = giftRecipient;
     const duatInvite = loginParams.get('duat_invite') || !giftEntry && !returnTo && !upgradeOffer && pendingInvite('duat-pending-invite');
     const vaultInvite = loginParams.get('tl_invite') || !giftEntry && !returnTo && !upgradeOffer && pendingInvite('tl-pending-invite-v1');
@@ -363,18 +288,11 @@
       document.querySelector('.login-subtitle').textContent = 'Use email and password for ' + GAME_NAME + '. No Sleeper account or subscription required.';
       document.querySelector('.back-link').href = WARROOM_URL;
       document.querySelector('.back-link').textContent = '← Back to ' + GAME_NAME;
-      document.querySelector('label[for="identifier"]').textContent = 'Email';
-      document.getElementById('identifier').type = 'email';
-      document.getElementById('identifier').placeholder = 'you@example.com';
-      // The current OAuth flow does not issue the app-account session used by
-      // Vault multiplayer. Keep that choice out of this scoped beta entry.
-      document.getElementById('btnGoogle').hidden = true;
-      document.getElementById('btnApple').hidden = true;
-      document.querySelector('.auth-or').hidden = true;
+      document.querySelector('.back-link').setAttribute('aria-label', 'Back to ' + GAME_NAME);
     }
 
-    if (upgradeOffer && !GAME_LOGIN) {
-      // Checkout requires the app account, not an OAuth-only or Sleeper session.
+    // Games and checkout both require an email-backed app account.
+    if (GAME_LOGIN || upgradeOffer) {
       document.querySelector('label[for="identifier"]').textContent = 'Email';
       document.getElementById('identifier').type = 'email';
       document.getElementById('identifier').placeholder = 'you@example.com';
@@ -399,11 +317,11 @@
     function showMessage(message, type = 'error') {
       messageEl.textContent = message;
       messageEl.classList.toggle('success', type === 'success');
-      messageEl.classList.add('show');
+      messageEl.scrollIntoView?.({ block: 'nearest' });
     }
 
     function clearMessage() {
-      messageEl.classList.remove('show', 'success');
+      messageEl.classList.remove('success');
       messageEl.textContent = '';
     }
 
@@ -419,7 +337,7 @@
     function setAccountPending(pending) {
       accountRequestPending = pending;
       for (const id of ['identifier', 'password', 'displayName', 'signupEmail', 'signupPassword',
-        'tabSignin', 'tabSignup', 'btnReset', 'btnSignin', 'btnSignup', 'btnGoogle', 'btnApple']) {
+        'showPassword', 'showSignupPassword', 'tabSignin', 'tabSignup', 'btnReset', 'btnSignin', 'btnSignup', 'btnGoogle', 'btnApple']) {
         document.getElementById(id).disabled = pending;
       }
     }
@@ -427,20 +345,47 @@
     signinForm.addEventListener('input', changeIntent);
     signupForm.addEventListener('input', changeIntent);
 
-    function switchMode(mode) {
+    function setPasswordVisible(input, button, visible) {
+      input.type = visible ? 'text' : 'password';
+      button.setAttribute('aria-pressed', String(visible));
+    }
+
+    const passwordFields = [
+      [document.getElementById('password'), document.getElementById('showPassword')],
+      [document.getElementById('signupPassword'), document.getElementById('showSignupPassword')],
+    ];
+    for (const [input, button] of passwordFields) {
+      button.addEventListener('click', () => setPasswordVisible(input, button, input.type === 'password'));
+    }
+
+    function switchMode(mode, initial = false) {
       if (accountRequestPending) return;
       changeIntent();
       const signin = mode === 'signin';
       signinForm.hidden = !signin;
       signupForm.hidden = signin;
-      document.getElementById('tabSignin').classList.toggle('active', signin);
-      document.getElementById('tabSignup').classList.toggle('active', !signin);
-      document.getElementById('tabSignin').setAttribute('aria-selected', String(signin));
-      document.getElementById('tabSignup').setAttribute('aria-selected', String(!signin));
-      (signin ? document.getElementById('identifier') : document.getElementById('signupEmail')).focus();
+      document.getElementById('tabSignin').hidden = signin;
+      document.getElementById('tabSignup').hidden = !signin;
+      document.getElementById('modePrompt').textContent = signin ? 'New here?' : 'Already have an account?';
+      document.getElementById('loginTitle').textContent = GAME_LOGIN ? GAME_NAME : signin ? 'Welcome back' : 'Create your account';
+      document.title = (GAME_LOGIN ? GAME_NAME : 'Dynasty HQ') + (signin ? ' · Sign in' : ' · Create account');
+      if (initial) return;
+
+      for (const [input, button] of passwordFields) setPasswordVisible(input, button, false);
+      // Retain the original league, invite or checkout while switching forms.
+      if (window.history) {
+        const url = new URL(window.location.href);
+        if (signin) url.searchParams.delete('mode');
+        else url.searchParams.set('mode', 'signup');
+        url.searchParams.delete('password');
+        window.history.replaceState(window.history.state, '', url);
+      }
+      document.getElementById(signin ? 'identifier' : 'signupEmail').focus();
     }
 
-    if (new URLSearchParams(window.location.search).get('password') === 'changed') {
+    if (loginParams.get('mode') === 'signup') switchMode('signup', true);
+
+    if (loginParams.get('password') === 'changed' && !signinForm.hidden) {
       showMessage('Password changed. Sign in with your new password.', 'success');
     }
 
@@ -581,13 +526,16 @@
     document.getElementById('btnApple').addEventListener('click', () => startOAuth('apple'));
     document.getElementById('tabSignin').addEventListener('click', () => switchMode('signin'));
     document.getElementById('tabSignup').addEventListener('click', () => switchMode('signup'));
-    if (new URLSearchParams(window.location.search).get('mode') === 'signup') switchMode('signup');
     document.getElementById('btnReset').addEventListener('click', async (event) => {
       const button = event.currentTarget;
       if (button.disabled || accountRequestPending || signinForm.hidden) return;
       changeIntent();
       const email = document.getElementById('identifier').value.trim();
-      if (!email) { showMessage('Enter your email first, then request a reset link.'); return; }
+      if (!email) {
+        showMessage('Enter your email first, then request a reset link.');
+        document.getElementById('identifier').focus();
+        return;
+      }
       if (!email.includes('@')) { showMessage('Password reset links are available for email accounts.'); return; }
       const version = accountRequestVersion;
       const isCurrent = () => version === accountRequestVersion && !signinForm.hidden
@@ -636,6 +584,11 @@
             && window.App.AccountSession.identityOf(session)) {
           window.location.href = destination();
           return;
+        }
+        // The external provider SDK is deferred so email access is ready immediately.
+        if (!GAME_LOGIN && !upgradeOffer && !window.supabase && window.document?.readyState === 'loading') {
+          await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+          if (!mayRestore()) return;
         }
         const db = getSbClient();
         if (db && !GAME_LOGIN && !upgradeOffer) {
