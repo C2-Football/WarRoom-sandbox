@@ -36,7 +36,8 @@
                 return new Promise((resolve,reject) => {
                     const tx = db.transaction('forecasts', 'readwrite'), store = tx.objectStore('forecasts');
                     let inserted = false;
-                    const request = store.get(record.id);
+                    // Never deserialize an entire season forecast just to test membership.
+                    const request = store.getKey(record.id);
                     request.onsuccess = () => { if (!request.result) {store.add(record); inserted = true;} };
                     tx.oncomplete = () => resolve(inserted);
                     tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error || new Error('Forecast write aborted'));
@@ -102,6 +103,11 @@
                 // than a git SHA that may not match cached browser code.
                 const wp = root.App.WeeklyProj, ss = root.App.StartSit;
                 const runtime = clone({marketAdapter: String(root.App.RedraftMarket?.blend), marketFormat: String(root.App.RedraftMarket?.format), price: String(root.App.PlayerValue?.computePrices), baseline: String(wp?.buildBaseline), seasonBaseline: String(wp?.buildSeasonBaseline), project: String(ss?.projectPlayerWeek), score: String(ss?.scoreProjection), canonicalScorer: String(root.calcFantasyPts), scoringRules: String(root.calcFantasyPts?.detailed), availability: String(root.App.AvailabilityForecast.forecast), dynasty: String(root.App.PlayerValue?.projectPlayerValue)});
+                if (ctx._feedCapture) {
+                    // Yield after freezing the observation, before canonicalizing
+                    // thousands of rows. Explicit captures remain immediate.
+                    await new Promise(resolve => root.setTimeout(resolve, 0));
+                }
                 const inputHash = await hash(frozen);
                 const runtimeHash = await hash(runtime);
                 const configHash = await hash(config);
@@ -116,7 +122,36 @@
         async function exportLeague(leagueId) {return JSON.stringify({schemaVersion: SCHEMA_VERSION, exportedAt: now(), records: await read(leagueId)}, null, 2);}
         return {capture, read, exportLeague, status};
     }
+    // Both provider signals can arrive together. Let them settle for one
+    // frame and read the latest inputs once. Never price a different account,
+    // league or week because the user navigated while the timer was pending.
+    let pendingFeed = null;
+    function feedScope() {
+        const s = root.S;
+        return JSON.stringify([root.OD?.getCurrentUserId?.(), s?.platform, s?.myUserId, s?.user?.user_id,
+            s?.currentLeagueId, s?.season, root.App.WeeklyProj?.currentWeek?.()]);
+    }
+    function onFeed(event) {
+        const {leagueId, season, week} = event.detail || {};
+        const state = root.S;
+        if (!state?.currentLeagueId || leagueId != null && String(leagueId) !== String(state.currentLeagueId)) return;
+        if (season != null && String(season) !== String(state.season)) return;
+        if (week != null && Number(week) !== Number(root.App.WeeklyProj?.currentWeek?.())) return;
+        const scope = feedScope();
+        if (pendingFeed?.scope === scope && pendingFeed.state === state) return;
+        const request = pendingFeed = {scope, state};
+        root.setTimeout(() => {
+            if (pendingFeed !== request) return;
+            pendingFeed = null;
+            if (state === root.S && scope === feedScope()) captureBoard(true);
+        }, 16);
+    }
     function captureCurrent() {
+        // An explicit capture already observes all currently available feeds.
+        pendingFeed = null;
+        return captureBoard(false);
+    }
+    function captureBoard(fromFeed) {
         const s = root.S, pv = root.App?.PlayerValue, skin = root.App?.LeagueSkin?.getCurrent?.();
         if (!s?.currentLeagueId || !pv?.computePrices) return null;
         const league = (s.leagues || []).find(l => String(l.league_id || l.id) === String(s.currentLeagueId));
@@ -126,7 +161,7 @@
         return pv.computePrices({leagueId: s.currentLeagueId, league: {...league, season: s.season}, skin,
             week: root.App.WeeklyProj?.currentWeek?.(), playersData: s.players, statsData: s.statsData,
             priorData: s.priorData, projectionsData: s.projectionsData,
-            perTeamSlots: pv.slotsFromRoster(league.roster_positions), _captureForecast: true});
+            perTeamSlots: pv.slotsFromRoster(league.roster_positions), _captureForecast: true, _feedCapture: fromFeed});
     }
     // Outcomes require explicit completed-week certification. Missing players in
     // a complete week count as zero; missing or incomplete WEEK data never does.
@@ -151,8 +186,8 @@
     const api = {...createLedger(), captureCurrent, createLedger, evaluate, canonical, SCHEMA_VERSION, BASELINE_VERSION};
     root.App = root.App || {}; root.App.ForecastLedger = api;
     if (root.addEventListener) {
-        root.addEventListener('wr:weekly-points-loaded', captureCurrent);
-        root.addEventListener('wr:projections-loaded', captureCurrent);
+        root.addEventListener('wr:weekly-points-loaded', onFeed);
+        root.addEventListener('wr:projections-loaded', onFeed);
     }
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

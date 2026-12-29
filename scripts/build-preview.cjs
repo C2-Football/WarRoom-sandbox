@@ -116,6 +116,7 @@ function build() {
 })();`
   );
 
+  html = require('./boot-preloads.cjs').preloadBootAssets(html);
   fs.writeFileSync(path.join(OUT_DIR, 'index.html'), html, 'utf8');
   console.log(`Compiled ${compiled.length} Babel scripts into ${path.relative(ROOT, OUT_DIR)}/`);
 }

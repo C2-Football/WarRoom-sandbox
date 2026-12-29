@@ -8,7 +8,7 @@
 //
 // Data source:
 //   GET /stats/nfl/regular/{season}/{week}  — player + team stats
-//   18 parallel fetches, sessionStorage-cached per week (24hr TTL)
+//   18 parallel fetches, sessionStorage-cached per week (1hr TTL)
 //
 // Rank convention (per position):
 //   1  = best defense (fewest fantasy pts allowed = hardest matchup)
@@ -62,21 +62,35 @@
     // The cache key MUST carry it: preseason week 2 and regular week 2 are
     // completely different payloads under the same (season, week) pair, so a
     // type-blind key would serve one as the other.
+    // Weekly form and SOS often ask for the same game logs in one render.
+    // Share only the network read and JSON parse. Form must not inherit the
+    // hour-long SOS cache, and errors must not suppress the next attempt.
+    const weekReads = new Map();
+    function readWeekStats(season, week, type = 'regular') {
+        const url = `${SLEEPER_BASE}/stats/nfl/${type}/${season}/${week}`;
+        const pending = weekReads.get(url);
+        if (pending) return pending;
+        const request = (async () => {
+            const resp = await fetch(url);
+            return resp.ok ? resp.json() : null;
+        })().catch(e => {
+            window.wrLog?.('sos.fetchWeek', e);
+            return null;
+        }).finally(() => {
+            if (weekReads.get(url) === request) weekReads.delete(url);
+        });
+        weekReads.set(url, request);
+        return request;
+    }
     async function fetchWeeklyStats(season, week, seasonType) {
         const type = (seasonType === 'pre' || seasonType === 'post') ? seasonType : 'regular';
         const cacheKey = `wr_sos_wk_${season}_${type}_${week}`;
         const cached = getCached(cacheKey);
         if (cached) return cached;
-        try {
-            const resp = await fetch(`${SLEEPER_BASE}/stats/nfl/${type}/${season}/${week}`);
-            if (!resp.ok) return {};
-            const data = await resp.json();
-            setCache(cacheKey, data);
-            return data;
-        } catch (e) {
-            window.wrLog?.('sos.fetchWeek', e);
-            return {};
-        }
+        const generation = _generation;
+        const data = await readWeekStats(season, week, type);
+        if (data && generation === _generation) setCache(cacheKey, data);
+        return data || {};
     }
 
     // ── Derive weekly schedule from team-level stats ──────────────────────────
@@ -194,6 +208,7 @@
     let _generation = 0, _initializedAt = 0;
     function invalidate() {
         _generation++; _initPromise = null; _defenseRankings = null; _schedule = null; _initSeason = null; _initializedAt = 0;
+        weekReads.clear();
         window.App.SOS.ready = false;
         try { Object.keys(sessionStorage).filter(k => k.startsWith('wr_sos_')).forEach(k => sessionStorage.removeItem(k)); } catch (_) { /* no storage */ }
     }
@@ -245,6 +260,7 @@
             Array.from({ length: NFL_WEEKS }, (_, i) => fetchWeeklyStats(season, i + 1))
         );
 
+        if (generation !== _generation) return;
         // If this season hasn't started yet (all empty), try season - 1
         const hasData = allWeekData.some(wd => Object.keys(wd).length > 10);
         if (!hasData) {
@@ -342,6 +358,7 @@
         initialize, invalidate,
         getPlayerSOS,
         getTeamSOS,
+        readWeekStats,
         getWeekStats: fetchWeeklyStats,   // public accessor over the cached weekly stats (reused by the game-log engine)
         get defenseRankings() { return _defenseRankings; },
         get schedule()        { return _schedule; },

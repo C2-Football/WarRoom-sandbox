@@ -83,7 +83,14 @@
         return String(lg?.season || s.nflState?.season || new Date().getFullYear());
     }
     function providerKey(season, week) { return String(root.S?.currentLeagueId || '') + '|' + season + '|' + week; }
-    function invalidate() { _generation++; _providers.clear(); _ctx.byTeamWeek = {}; _ctx.byPid = {}; }
+    let historyInvalidatedAt = 0;
+    function invalidate() {
+        _generation++;
+        historyInvalidatedAt = Date.now();
+        _providers.clear();
+        _ctx.byTeamWeek = {};
+        _ctx.byPid = {};
+    }
     function freshness(week, season = providerSeason()) {
         const row = _providers.get(providerKey(season, week));
         return { fetchedAt: row?.fetchedAt ?? null, providerAsOf: row?.providerAsOf ?? null,
@@ -178,10 +185,16 @@
             try { const response = await fetcher(url); return response.ok ? await response.json() : null; }
             catch (_) { return null; }
         };
+        const shared = fetcher === root.fetch;
+        const league = shared && root.S?.leagues?.find(l => String(l.league_id || l.id) === String(leagueId)
+            && String(l.season) === String(season));
+        const loaded = league ? App.LeagueLiveTable?.loadedWeeks?.(league, weeks.length + 1, historyInvalidatedAt) : null;
         await Promise.all(weeks.map(async week => {
+            const rows = loaded?.find(w => w.week === week)?.rows;
             const [raw, matchups] = await Promise.all([
-                get('https://api.sleeper.app/v1/stats/nfl/regular/' + season + '/' + week),
-                get('https://api.sleeper.app/v1/league/' + leagueId + '/matchups/' + week),
+                shared && App.SOS?.readWeekStats ? App.SOS.readWeekStats(season, week)
+                    : get('https://api.sleeper.app/v1/stats/nfl/regular/' + season + '/' + week),
+                rows || get('https://api.sleeper.app/v1/league/' + leagueId + '/matchups/' + week),
             ]);
             const rawReady = raw && !Array.isArray(raw) && Object.keys(raw).length > 0;
             const matchupReady = Array.isArray(matchups) && matchups.length > 0;

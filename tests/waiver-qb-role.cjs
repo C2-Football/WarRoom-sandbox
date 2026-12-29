@@ -53,3 +53,35 @@ for (const type of ['keeper','dynasty']) assert.equal(c.waiverValue('stafford',h
 assert.equal(c.waiverValue('stafford',here,{type:'redraft'}),3000,'An unrelated future year does not block season-only values');
 delete window.App.LI._projectedYear;
 assert.equal(c.waiverValue('stafford',here,{type:'keeper'}),3000);
+
+// Profile builds scale with boards instead of player count. Only the
+// priority list gets published, even though every eligible player ranks.
+delete window.App.PlayerValue.quote;
+let profileReads = 0, contexts = 0;
+window.App.LeagueSkin = {build({league}) {
+    profileReads++;
+    return {type: league.settings.type === 2 ? 'dynasty' : 'redraft'};
+}};
+window.App.Intelligence = {
+    buildPlayerContext({pid}) { contexts++; return {pid}; },
+    buildWaiverRecommendation({pid,playerContext}) { return {pid,playerContext}; }
+};
+for (let i=0; i<20; i++) {
+    const pid='available-'+i;
+    players[pid]={...players.starter,full_name:'Available '+i};
+    scores[pid]=7000+i;
+}
+const args = {currentLeague:league,leagueSkin:{type:'redraft'},myRoster:roster,playersData:players};
+const full = c.buildFreeAgencyActionBoard(args);
+assert.ok(full.actionBoardPlayers.length > 5);
+assert.equal(contexts,full.actionBoardPlayers.length);
+profileReads=0;
+contexts=0;
+const tab = c.buildFreeAgencyActionBoard({...args,priorityContextOnly:true});
+assert.equal(profileReads,2,'one for board pricing and one for the independent roster check');
+assert.equal(contexts,5);
+assert.deepEqual(tab.priorityAdds,full.priorityAdds);
+assert.deepEqual(tab.actionBoardPlayers.map(p=>[p.pid,p.fit,p.dhq]),full.actionBoardPlayers.map(p=>[p.pid,p.fit,p.dhq]));
+assert(!tab.actionBoardPlayers.some(p=>p.pid==='mendoza'));
+assert(build(2).actionBoardPlayers.some(p=>p.pid==='mendoza'),'new league uses its own format');
+console.log('PASS bounded profile reads per waiver board, complete rankings, unchanged priority recommendations and league switching');

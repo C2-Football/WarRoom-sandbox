@@ -7,6 +7,15 @@
     const pendingReads = new Map();
     const HISTORY_TTL = 60000;
 
+    // During league open, let weekly form use weeks that the active standings
+    // request has already validated. Never wait for a worker or reuse settled
+    // history, a canceled request, a custom feed, or a pre-refresh request.
+    function loadedWeeks(league, week, invalidatedAt) {
+        const active = pendingReads.get(App.LeagueLiveScores.scoreScope(league) + '|' + week);
+        if (!active || active.signal?.aborted || active.fetcher !== root.fetch || active.startedAt <= invalidatedAt) return [];
+        return active.priorWeeks.slice();
+    }
+
     async function loadHistory({ league, week, signal, force = false, fetcher = root.fetch, now = Date.now }) {
         const start = Math.max(1, Number(league.settings?.start_week) || 1);
         const scope = App.LeagueLiveScores.scoreScope(league);
@@ -17,10 +26,10 @@
         canceled();
         const cached = historyCache.get(key);
         if (!force && cached && now() >= cached.updatedAt && now() - cached.updatedAt < HISTORY_TTL) return cached;
-        const token = {};
+        const priorWeeks = [];
+        const token = { priorWeeks, signal, fetcher, startedAt: Date.now() };
         pendingReads.set(key, token);
         const weeks = Array.from({ length: Math.max(0, week - start) }, (_, i) => start + i);
-        const priorWeeks = [];
         let cursor = 0;
         async function worker() {
             while (cursor < weeks.length) {
@@ -126,5 +135,5 @@
             refresh: () => setRevision(n => n + 1),
         };
     }
-    App.LeagueLiveTable = { loadHistory, startedRosters, useContext };
+    App.LeagueLiveTable = { loadHistory, loadedWeeks, startedRosters, useContext };
 })(typeof window !== 'undefined' ? window : globalThis);

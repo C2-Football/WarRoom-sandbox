@@ -612,7 +612,7 @@ function rewriteHtmlForCompile(html) {
     /\bdata-wr-defer\b/i.test(tag)
       ? tag.replace(/type=["']text\/babel["']/i, 'type="text/wr-deferred"')
       : tag.replace(/\s+type=["']text\/babel["']/i, ''));
-  return html;
+  return require('./boot-preloads.cjs').preloadBootAssets(html);
 }
 function transpileFile(absPath) {
   const stat = fs.statSync(absPath);

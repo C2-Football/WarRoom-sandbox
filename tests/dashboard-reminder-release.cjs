@@ -23,6 +23,7 @@ const run = () => spawnSync(process.execPath, ['scripts/build-deploy.cjs'], {
 try {
     fs.symlinkSync(path.join(root, 'node_modules'), path.join(fixture, 'node_modules'), 'dir');
     write('scripts/build-deploy.cjs', fs.readFileSync(path.join(root, 'scripts/build-deploy.cjs')));
+    write('scripts/boot-preloads.cjs', fs.readFileSync(path.join(root, 'scripts/boot-preloads.cjs')));
     write('scripts/build-lens-visuals.cjs', fs.readFileSync(path.join(root, 'scripts/build-lens-visuals.cjs')));
     write('index.html', '<!doctype html><title>Worker release fixture</title><link rel="stylesheet" href="lens-composition.css"><script type="text/wr-lens-runtime" data-lens-visuals-runtime src="js/vendor/lens-visuals.js"></script>');
     write('reminder-unsubscribe.html', '<!doctype html><script src="js/shared/reminder-unsubscribe.js"></script>');

@@ -189,6 +189,8 @@ function processEntry(entry, html) {
     return hash ? `<link${before}href=${quote}${href.split('?')[0]}?v=${hash}${quote}${after}>` : match;
   });
 
+  if (entry === 'index.html') html = require('./boot-preloads.cjs').preloadBootAssets(html);
+
   // Safety net: the deploy must ship NO in-browser Babel (match real script tags,
   // not the word "text/babel" appearing inside a comment/string).
   if (/<script\b[^>]*\btype=["']text\/babel["']/i.test(html)) {

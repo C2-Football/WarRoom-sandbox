@@ -153,3 +153,118 @@ test('initial route reports an unconnected account and allows late provider hydr
     assert.equal(second.selectedLeague.provider, 'espn'); assert.equal(second.selectedLeague.season, '2026');
     assert.equal(second.leagueRouteStatus.status, 'idle'); assert.equal(delayed.requests.length, 1);
 });
+
+const detail = fs.readFileSync(require('node:path').join(__dirname, '../js/league-detail.js'), 'utf8');
+const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+function leagueLoad(id = 'sleeper') {
+    const calls = [], commits = [];
+    const provider = { id, async hydrate(target, ctx) {
+        calls.push(ctx);
+        return { rosters: target.rosters, leagueUsers: target.users };
+    } };
+    const ctx = vm.createContext({
+        window: { WR: { Sync: { registerRevalidator: fn => { ctx.refresh = fn; } } } },
+        loadSeqRef: { current: 0 }, currentLeague: { ...league, rosters, users: [user] },
+        activeYear: '2026', sleeperUserId: user.user_id, STATS_YEAR: '2025', SLEEPER_BASE_URL: 'fixture',
+        resolvePlatformProvider: () => provider, setTimeout, console, setError: assert.fail,
+        setMyRoster() {}, setStandings() {}, setLoading() {}, setLoadStage() {},
+        fetchJSON: async () => ({ week: 17 }), fetchAllPlayers: () => new Promise(resolve => { ctx.release = resolve; }),
+        applyHydrated: (data, options) => commits.push({ data, options }),
+    });
+    vm.runInContext(detail.slice(detail.indexOf('    async function hydrateLeagueData('), detail.indexOf('    function LeagueSidebarSearch('))
+        + detail.slice(detail.indexOf('        async function loadLeagueDetails()'), detail.indexOf('        // ── applyHydrated')), ctx);
+    return { ctx, calls, commits };
+}
+
+test('Sleeper loads league data while the player directory is pending, then publishes both together', async () => {
+    const {ctx, calls, commits} = leagueLoad();
+    const work = ctx.loadLeagueDetails();
+    await nextTurn();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].currentWeek, 17);
+    assert.equal(calls[0].currentSeason, league.season);
+    assert.equal(commits.length, 0);
+    const players = {p1: {position:'QB'}};
+    ctx.release(players);
+    await work;
+    assert.equal(commits[0].options.sleeperPlayers, players);
+    assert.equal(commits[0].data.rosters, rosters);
+
+    ctx.fetchJSON = async () => ({ display_week: 18 });
+    ctx.fetchAllPlayers = async () => { throw Error('offline'); };
+    await ctx.refresh();
+    assert.equal(calls[1].forceActivity, true);
+    assert.equal(calls[1].currentWeek, 18);
+    assert.equal(commits[1].options.sleeperPlayers, players);
+    assert.equal(commits[1].options.background, true);
+});
+
+test('A superseded league cannot publish while its player download finishes', async () => {
+    const {ctx, calls, commits} = leagueLoad();
+    const work = ctx.loadLeagueDetails();
+    await nextTurn();
+    assert.equal(calls.length, 1);
+    ctx.loadSeqRef.current++;
+    ctx.release({});
+    await work;
+    assert.equal(commits.length, 0);
+    assert.equal(ctx.refresh, undefined);
+});
+
+test('Other providers wait for the player directory to translate their native IDs', async () => {
+    for (const id of ['mfl','espn','yahoo']) {
+        const {ctx, calls} = leagueLoad(id);
+        const players = {p1: {position:'QB'}};
+        const work = ctx.loadLeagueDetails();
+        await nextTurn();
+        assert.equal(calls.length, 0);
+        ctx.release(players);
+        await work;
+        assert.equal(calls[0].sleeperPlayers, players);
+    }
+});
+
+test('One Sleeper draft response supports live header and upcoming Brief, ignoring canceled requests', async () => {
+    const start = detail.lastIndexOf('        useEffect(() => {', detail.indexOf('            // MFL leagues 404'));
+    const effect = detail.slice(start, detail.indexOf('        useEffect(() => {', start + 1));
+    const live = {status:'drafting'}, next = {status:'pre_draft'};
+    const requests = [];
+    let header, brief;
+    const ctx = vm.createContext({
+        currentLeague: league, isSleeper: true, useEffect: fn => fn(),
+        window: { Sleeper: { fetchDrafts: () => new Promise(resolve => requests.push(resolve)) } },
+        setHeaderDraftInfo: row => { header = row; }, setBriefDraftInfo: row => { brief = row; },
+    });
+    const cancel = vm.runInContext(effect, ctx);
+    assert.equal(requests.length, 1);
+    cancel();
+    ctx.currentLeague = {league_id:'new'};
+    vm.runInContext(effect, ctx);
+    requests[1]([live,next]);
+    await nextTurn();
+    requests[0]([{status:'complete'}]);
+    await nextTurn();
+    assert.equal(header, live);
+    assert.equal(brief, next);
+});
+
+test('Power rankings build one price map for all teams and refresh it on the next pass', () => {
+    const start = detail.indexOf('function computeRankings()');
+    const end = detail.indexOf('setRankedTeams(ranked);', start);
+    assert.ok(start >= 0 && end > start);
+    let reads = 0, result;
+    const scope = {
+        window: { App: { PlayerValue: { valueMap() { return { p: ++reads * 10, q: 15 }; } } } },
+        currentLeague: { rosters: [{ owner_id: 'a', players: ['p'] }, { owner_id: 'b', players: ['q'] }] },
+        standings: [{ userId: 'a' }, { userId: 'b' }],
+        setRankedTeams: rows => { result = rows; }
+    };
+    const compute = vm.runInNewContext('(' + detail.slice(start, end) + 'setRankedTeams(ranked); })', scope);
+    compute();
+    assert.equal(reads, 1);
+    assert.equal(result[0].userId, 'b');
+    compute();
+    assert.equal(reads, 2);
+    assert.equal(result[0].userId, 'a');
+    assert.equal(result[0].totalDHQ, 20);
+});

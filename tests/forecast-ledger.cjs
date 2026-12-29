@@ -7,7 +7,9 @@ const {webcrypto} = require('node:crypto');
 const {engine} = require('../scripts/audit-football-logic.cjs');
 const ROOT = path.resolve(__dirname,'..');
 function setup() {
-    const e = engine(); e.crypto = webcrypto; e.TextEncoder = TextEncoder;
+    const e = engine(), listeners = {};
+    e.addEventListener = (name, listener) => { listeners[name] = listener; };
+    e.crypto = webcrypto; e.TextEncoder = TextEncoder;
     vm.runInContext(fs.readFileSync(path.join(ROOT,'reconai-shared/utils.js'),'utf8'),e);
     for (const file of ['availability-forecast.js','forecast-ledger.js']) vm.runInContext(fs.readFileSync(path.join(ROOT,'js/shared',file),'utf8'),e);
     e.S = {currentLeagueId: 'L', season: 2026, nflState: {season: 2026}};
@@ -16,7 +18,24 @@ function setup() {
     const journal = e.App.ForecastLedger.createLedger({store,now:()=> '2026-09-06T12:00:00Z'});
     const ctx = {leagueId:'L',skin:{type:'redraft'},league:{season:'2026',total_rosters:12,roster_positions:['QB','RB','WR','TE'],scoring_settings:{rec:1}},playersData:{a:{team:'IND',position:'WR'},b:{team:null,position:'RB'},zero:{team:'IND'},missing:{team:'IND'}},statsData:{a:{gp:1,rec:10}}};
     const result = {week:1,remainingWeeks:16,points:{a:160,b:160,zero:0,missing:0},values:{a:5000,b:5000,zero:0,missing:0}};
-    return {e,journal,saved,ctx,result,healthy:{a:10,b:10,zero:0}};
+    return {e,journal,saved,ctx,result,listeners,healthy:{a:10,b:10,zero:0}};
+}
+function feedHarness() {
+    const {e, journal, ctx, saved, listeners} = setup();
+    const timers = [], writes = [];
+    e.setTimeout = fn => timers.push(fn);
+    ctx.playersData.b.team = 'KC';
+    ctx.statsData.b = {gp: 1, rec: 1};
+    e.S = {...e.S, currentWeek: 1, players: ctx.playersData, statsData: ctx.statsData,
+        leagues: [{...ctx.league, league_id: 'L'}]};
+    e.App.LeagueSkin = {getCurrent: () => ({type: 'dynasty'})};
+    e.App.ForecastLedger.capture = (...args) => {
+        const write = journal.capture(...args);
+        writes.push(write);
+        return write;
+    };
+    const emit = (name, detail = {leagueId: 'L', season: '2026'}) => listeners[name]({detail});
+    return {e, emit, timers, writes, saved};
 }
 let n=0;async function test(name,fn){await fn();n++;console.log('PASS '+name);}
 async function main(){
@@ -123,6 +142,57 @@ await test('Changed availability is compared on the same sample, without promoti
     assert.equal(scored.baseline.mae,16);assert.equal(scored.challenger.mae,24);assert.equal(result.points.a,160);
     assert.equal(e.App.ForecastLedger.evaluate(r,outcomes,{evaluatedAt:'2026-09-07'}).ready,false);
     assert.equal(e.App.ForecastLedger.evaluate(r,[...outcomes,outcomes[0]],{evaluatedAt:'2027-02-02'}).ready,false);
+});
+await test('Adjacent feed events price once, freeze the latest inputs, and preserve later corrections', async () => {
+    const {e, emit, timers, writes, saved} = feedHarness();
+    emit('wr:weekly-points-loaded');
+    e.S.statsData.a.rec = 11;
+    emit('wr:projections-loaded');
+    assert.equal(writes.length, 0);
+    assert.equal(timers.length, 1);
+    timers.shift()();
+    assert.equal(writes.length, 1);
+    e.S.statsData.a.rec = 12;
+    e.S.players.a.injury_status = 'Out';
+    e.S.leagues[0].scoring_settings.rec = 2;
+    e.App.LI = {playerScores: {a: 7300}};
+    timers.shift()(); // resume hashing the frozen first observation
+    await writes[0];
+    emit('wr:projections-loaded');
+    while (timers.length) timers.shift()();
+    await Promise.all(writes);
+    const [initial, updated] = [...saved.values()];
+    assert.equal(saved.size, 2);
+    assert.equal(initial.rows[0].inputs.currentStats.rec, 11);
+    assert.equal(initial.rows[0].inputs.player.injury_status, null);
+    assert.equal(initial.config.scoring.rec, 1);
+    assert.equal(updated.rows[0].inputs.currentStats.rec, 12);
+    assert.equal(updated.rows[0].inputs.player.injury_status, 'Out');
+    assert.equal(updated.config.scoring.rec, 2);
+    assert.equal(updated.rows[0].baseline.currentDynastyValue, 7300);
+});
+await test('Late signals and changes to the account, league, season or week cannot trigger stale forecasts', () => {
+    const {e, emit, timers, writes} = feedHarness();
+    for (const detail of [{leagueId:'other'}, {season:2025}, {week:2}]) emit('wr:projections-loaded', detail);
+    assert.equal(timers.length, 0);
+    e.S.leagues.push({...e.S.leagues[0], league_id: 'other'});
+    let account = 'first';
+    e.OD = {getCurrentUserId: () => account};
+    for (const change of [() => account = 'second', () => e.S.currentWeek++, () => e.S.season++, () => e.S.currentLeagueId = 'other']) {
+        emit('wr:weekly-points-loaded', {});
+        change();
+        timers.shift()();
+        assert.equal(writes.length, 0);
+    }
+});
+await test('Explicit board captures remain immediate and supersede queued notifications', async () => {
+    const {e, emit, timers, writes} = feedHarness();
+    emit('wr:weekly-points-loaded');
+    assert(e.App.ForecastLedger.captureCurrent());
+    assert.equal(writes.length, 1);
+    while (timers.length) timers.shift()();
+    assert.equal(writes.length, 1);
+    assert((await writes[0]).inserted);
 });
 await test('Dynasty production shadow neither rewrites DHQ nor populates ROS cache',()=>{
     const {e,ctx}=setup();e.App.LeagueSkin={getCurrent:()=>({type:'dynasty'})};e.S={...e.S,currentWeek:1,players:ctx.playersData,statsData:ctx.statsData,leagues:[{...ctx.league,league_id:'L'}]};e.App.LI={playerScores:{a:7000}};

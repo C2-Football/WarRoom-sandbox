@@ -78,3 +78,25 @@ test('A CSS error mid-load cannot replay a script. Retry fetches only the failed
     await retry;
     assert.ok(ready('duat'));
 });
+
+test('Startup hints overlap the parser-blocking files and preserve lazy modules and stylesheet order', () => {
+    const { preloadBootAssets } = require('../scripts/boot-preloads.cjs');
+    const body = `<body><script>WRShared.loadMany(WR_SHARED_FILES);</script>
+      <script src="https://cdn.example.com/react.js"></script>
+      <script data-wire-status="hash" src="js/shared/league-wire-updates.js?v=123"></script>
+      <script type="text/wr-deferred" data-wr-defer="draft" src="js/draft.js?v=234"></script>
+      <script type="text/wr-lens-runtime" src="js/vendor/lens-visuals.js"></script>
+      <link rel="wr-pending" href="vault.css" data-wr-styles="timeleague">
+      <link rel="stylesheet" href="duat.css" data-wr-styles="duat">
+      <link rel="stylesheet" href="../league.css?v=456">
+      <script src="./compiled/js/app.js?v=567"></script></body>`;
+    const html = preloadBootAssets('<head><script src="js/early.js"></script></head>' + body);
+    assert.ok(html.endsWith('</head>' + body));
+    assert.deepEqual(html.match(/<link rel="preload"[^>]*>/g), [
+        '<link rel="preload" as="script" href="js/shared/league-wire-updates.js?v=123">',
+        '<link rel="preload" as="style" href="../league.css?v=456">',
+        '<link rel="preload" as="script" href="./compiled/js/app.js?v=567">',
+    ]);
+    const standalone = '<head></head><body><script src="single.js"></script></body>';
+    assert.equal(preloadBootAssets(standalone), standalone);
+});

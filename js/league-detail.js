@@ -249,6 +249,31 @@
         return fallback;
     }
 
+    // Sleeper already uses the IDs in the player directory, so its league reads
+    // need only the week. Other providers need the directory to translate IDs.
+    async function hydrateLeagueData(provider, league, activeYear, currentLoad, previous) {
+        const players = fetchAllPlayers().catch(() => previous?.sleeperPlayers || {});
+        const state = await fetchJSON(`${SLEEPER_BASE_URL}/state/nfl`).catch(() => ({}));
+        const nflState = previous && !Object.keys(state || {}).length
+            ? window.S?.nflState || previous.nflState : state;
+        const currentWeek = nflState?.week || nflState?.display_week
+            || (previous ? window.S?.currentWeek || previous.currentWeek : league.settings?.leg || 1);
+        const crosswalkPlayers = provider.id === 'sleeper' ? undefined : await players;
+        if (!currentLoad()) return null;
+        const [sleeperPlayers, hydrated] = await Promise.all([
+            players,
+            provider.hydrate(league, {
+                sleeperPlayers: crosswalkPlayers,
+                currentWeek,
+                currentSeason: league.season || activeYear,
+                prevSeason: STATS_YEAR,
+                nflState,
+                ...(previous && { forceActivity: true }),
+            }),
+        ]);
+        return { sleeperPlayers, hydrated, nflState, currentWeek };
+    }
+
     function LeagueSidebarSearch({ players, workspaceOptions, onSelect }) {
         const [query, setQuery] = React.useState('');
         const input = React.useRef(null);
@@ -635,6 +660,7 @@
         const [tradeSubTab, setTradeSubTab] = useState(null); // when set, TradeCalcTab opens this sub-tab
         const [selectedPlayerPid, setSelectedPlayerPid] = useState(null);
         const [headerDraftInfo, setHeaderDraftInfo] = useState(null);
+        const [briefDraftInfo, setBriefDraftInfo] = useState(null);
         const [headerClockNow, setHeaderClockNow] = useState(Date.now());
 
         // ── TIME CONTEXT — the temporal lens of the entire app ──
@@ -654,6 +680,8 @@
 
         useEffect(() => {
             const leagueId = currentLeague?.league_id || currentLeague?.id;
+            setHeaderDraftInfo(null);
+            setBriefDraftInfo(null);
             if (!leagueId) return;
             let cancelled = false;
             // MFL leagues 404 on the Sleeper drafts endpoint (the id is 'mfl_<id>_<year>').
@@ -681,6 +709,9 @@
                 .then(rows => {
                     if (cancelled) return;
                     const drafts = Array.isArray(rows) ? rows : [];
+                    // The Brief prefers the upcoming draft even when the header
+                    // links to a live draft. Both use the same Sleeper response.
+                    if (isSleeper) setBriefDraftInfo(drafts.find(d => d.status === 'pre_draft') || drafts[0] || null);
                     // Draft-of-record rule (draft/state.js selectCurrentDraft):
                     // live > unsuperseded latest complete ('review') > next
                     // pre_draft — so a just-completed draft keeps a header entry
@@ -703,7 +734,7 @@
                 })
                 .catch(() => { if (!cancelled) setHeaderDraftInfo(null); });
             return () => { cancelled = true; };
-        }, [currentLeague?.league_id, currentLeague?.id]);
+        }, [currentLeague?.league_id, currentLeague?.id, isSleeper]);
 
         useEffect(() => {
             if (!headerDraftInfo?.start_time || headerDraftInfo.status !== 'pre_draft') return;
@@ -1712,7 +1743,6 @@
         }
         const [showNotifications, setShowNotifications] = useState(false);
         // showAlerts removed — alerts now live on Brief tab
-        const [briefDraftInfo, setBriefDraftInfo] = useState(null);
         const [sidebarOpen, setSidebarOpen] = useState(false);
         // The league title opens the selector directly. Season, status, and
         // additional controls remain in League options in the phone menu. The compact
@@ -1807,19 +1837,6 @@
             return () => window.removeEventListener('wr:gm-mode-changed', onGmChanged);
         }, [gmStrategy, currentLeague?.league_id, currentLeague?.id]);
 
-        // Fetch draft info for Brief tab (Sleeper only — other platforms don't have this endpoint)
-        useEffect(() => {
-            if (!isSleeper) return;
-            if (!currentLeague?.id && !currentLeague?.league_id) return;
-            fetch('https://api.sleeper.app/v1/league/' + (currentLeague.league_id || currentLeague.id) + '/drafts')
-                .then(r => r.ok ? r.json() : [])
-                .then(drafts => {
-                    const upcoming = drafts.find(d => d.status === 'pre_draft') || drafts[0];
-                    if (upcoming) setBriefDraftInfo(upcoming);
-                })
-                .catch(err => window.wrLog('flashBrief.draftFetch', err));
-        }, [currentLeague, isSleeper]);
-
         // Auto-generate notifications from league data
         const notifications = useMemo(() => {
             const notes = [];
@@ -1898,10 +1915,10 @@
                 const allAssess = (typeof window.assessAllTeamsFromGlobal === 'function' ? window.assessAllTeamsFromGlobal() : []);
                 const assessMap = {};
                 allAssess.forEach(a => { if (a?.rosterId) assessMap[a.rosterId] = a; });
+                // One format-aware price map serves every roster in this pass.
+                const vmap = window.App?.PlayerValue?.valueMap?.() || window.App?.LI?.playerScores || {};
                 const ranked = standings.map(t => {
                     const r = currentLeague.rosters.find(r => r.owner_id === t.userId);
-                    // Format-aware roster sum: ROS in redraft, dynasty elsewhere.
-                    const vmap = (window.App?.PlayerValue?.valueMap ? window.App.PlayerValue.valueMap() : null) || window.App?.LI?.playerScores || {};
                     const totalDHQ = r?.players?.reduce((s, pid) => s + (vmap[pid] || 0), 0) || 0;
                     let healthScore = 0;
                     let tierColor = 'var(--silver)';
@@ -2061,31 +2078,9 @@
                 }
                 setLoadStage('Loading ' + provider.displayName + ' data...');
 
-                // Pre-fetch two things ALL providers need as hydrate context:
-                //   1. The Sleeper player DB — source of truth for player
-                //      names, positions, teams. Non-Sleeper platforms use
-                //      this to build their crosswalk to resolve native IDs
-                //      to Sleeper IDs.
-                //   2. NFL state — gives us the current week, needed for
-                //      bucketing transactions and fetching matchups.
-                const [sleeperPlayers, nflState] = await Promise.all([
-                    fetchAllPlayers().catch(() => ({})),
-                    fetchJSON(`${SLEEPER_BASE_URL}/state/nfl`).catch(() => ({})),
-                ]);
-                const currentWeek = nflState?.week || nflState?.display_week || (currentLeague.settings?.leg || 1);
-
-                // Hydrate the league through the provider — single call
-                // that replaces the old per-platform fetch pipelines.
-                if (!currentLoad()) return;
-                const hydrated = await provider.hydrate(currentLeague, {
-                    sleeperPlayers,
-                    currentWeek,
-                    currentSeason: currentLeague.season || activeYear,
-                    prevSeason: STATS_YEAR,
-                    nflState,
-                });
-
-                if (!currentLoad()) return;
+                const initial = await hydrateLeagueData(provider, currentLeague, activeYear, currentLoad);
+                if (!initial || !currentLoad()) return;
+                const { sleeperPlayers, nflState, currentWeek, hydrated } = initial;
                 applyHydrated(hydrated, { provider, sleeperPlayers, nflState, currentWeek, myRosterData, background: false });
 
                 // Register the background revalidator (audit:refresh-stale step 4).
@@ -2099,22 +2094,11 @@
                     const bgLeagueId = currentLeague.id || currentLeague.league_id;
                     window.WR.Sync.registerRevalidator(async () => {
                         if (!currentLoad()) return;
-                        const [bgPlayers, bgStateRaw] = await Promise.all([
-                            fetchAllPlayers().catch(() => sleeperPlayers),                 // memoized player DB
-                            fetchJSON(`${SLEEPER_BASE_URL}/state/nfl`).catch(() => ({})),  // always fresh — week-rollover source
-                        ]);
-                        const bgNfl = (bgStateRaw && Object.keys(bgStateRaw).length) ? bgStateRaw : (window.S?.nflState || nflState);
-                        const bgWeek = bgNfl?.week || bgNfl?.display_week || window.S?.currentWeek || currentWeek;
-                        if (!currentLoad()) return;
-                        const bgHydrated = await provider.hydrate(currentLeague, {
-                            sleeperPlayers: bgPlayers,
-                            currentWeek: bgWeek,
-                            currentSeason: currentLeague.season || activeYear,
-                            prevSeason: STATS_YEAR,
-                            nflState: bgNfl,
-                            forceActivity:true,
+                        const refreshed = await hydrateLeagueData(provider, currentLeague, activeYear, currentLoad, {
+                            sleeperPlayers, nflState, currentWeek,
                         });
-                        if (!currentLoad()) return;
+                        if (!refreshed || !currentLoad()) return;
+                        const { sleeperPlayers: bgPlayers, nflState: bgNfl, currentWeek: bgWeek, hydrated: bgHydrated } = refreshed;
                         if (window.S?.currentLeagueId && String(window.S.currentLeagueId) !== String(bgLeagueId)) return;
                         // Integrity gate (background only): hydrate's inner fetches
                         // degrade to {}/[] on failure, so a network blip could

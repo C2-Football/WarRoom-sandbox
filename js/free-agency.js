@@ -239,8 +239,8 @@
     // A season projection or dynasty score does not establish a starting job.
     // Keep backups searchable; they are watchlist/speculative decisions, not
     // automatic current-season lineup upgrades or coverage recommendations.
-    function waiverRoleRead(player, league, skin) {
-        const type = window.App?.LeagueSkin?.build?.({ league })?.type
+    function waiverRoleRead(player, league, skin, leagueType) {
+        const type = leagueType || window.App?.LeagueSkin?.build?.({ league })?.type
             || skin?.type || ({ 0: 'redraft', 1: 'keeper', 2: 'dynasty', 3: 'chopped' })[league?.settings?.type] || 'unknown';
         const seasonal = ['redraft', 'keeper', 'chopped', 'best_ball'].includes(type);
         if (!seasonal || player?.position !== 'QB') return { eligible: true, reason: null };
@@ -292,7 +292,7 @@
             valuesByPid:priceUnavailable ? {} : intel?.playerScores,rosState:args.rosState};
         const rosState = args.scoringHorizon && type !== 'chopped' && !priceUnavailable ? lens?.seasonBoard?.(model) : null;
         const rosProject = rosState ? lens.verifiedRos({...model,rosState,conditionalPids,rosEvidenceByPid},week) : null;
-        return { week, priceUnavailable, allowPartialWeekly:true, rosState, rosProject, conditionalPids, protectedPids: [...(gm?.untouchable || []), ...(args.protectedPids || [])],
+        return { week, leagueType:type, priceUnavailable, allowPartialWeekly:true, rosState, rosProject, conditionalPids, protectedPids: [...(gm?.untouchable || []), ...(args.protectedPids || [])],
             projectionEvidence:pid=>evidence.get(pid) || null,
             project(pid) {
                 if (memo.has(pid)) return memo.get(pid);
@@ -315,7 +315,7 @@
     }
     function waiverValue(pid, league, skin, options) {
         const PV=window.App?.PlayerValue;
-        const type=window.App?.LeagueSkin?.build?.({league})?.type || skin?.type || ({0:'redraft',1:'keeper',2:'dynasty',3:'chopped'})[league?.settings?.type];
+        const type=options?.leagueType || window.App?.LeagueSkin?.build?.({league})?.type || skin?.type || ({0:'redraft',1:'keeper',2:'dynasty',3:'chopped'})[league?.settings?.type];
         // Trade and future-year scenarios never price a current waiver move.
         if ((!type || type === 'keeper' || type === 'dynasty') && window.App?.LI?._projectedYear) return null;
         if (PV?.quote && options?.rosState && ['keeper','redraft','best_ball'].includes(type)) {
@@ -413,16 +413,20 @@
             if (valueYrs >= 1) return { label: valueYrs + 'yr value', short: 'Vet', color: 'var(--k-f0a500, #f0a500)', peakYrs, valueYrs };
             return { label: 'short term', short: 'Post', color: 'var(--k-e74c3c, #e74c3c)', peakYrs, valueYrs };
         }
-        function decorateFaCandidate(x, fit) {
+        // The market list publishes recommendation context for the priority
+        // adds only. Other callers (including UDFA) can promote any row.
+        const priorityCount = 5;
+        function decorateFaCandidate(x, fit, index) {
+            const includeContext = !args.priorityContextOnly || index < priorityCount;
             const pos = x.pos || normPos(x.p?.position) || x.p?.position || '';
 
             const ppg = x.ppg != null ? x.ppg : seasonPpgFor(x.pid);
             const win = leagueSkin?.type === 'dynasty' ? windowRead(pos,x.p?.age) : {label:'This season',short:'Season',color:'var(--silver)',peakYrs:null,valueYrs:null};
             const faab = null; // Attach bid evidence only in the current league view.
-            const formatReasons = leagueProfile && typeof window.App?.Intelligence?.buildPlayerFormatReasons === 'function'
+            const formatReasons = includeContext && leagueProfile && typeof window.App?.Intelligence?.buildPlayerFormatReasons === 'function'
                 ? window.App.Intelligence.buildPlayerFormatReasons({ player: x.p, pos, profile: leagueProfile }).slice(0, 2)
                 : [];
-            const playerContext = typeof window.App?.Intelligence?.buildPlayerContext === 'function'
+            const playerContext = includeContext && typeof window.App?.Intelligence?.buildPlayerContext === 'function'
                 ? window.App.Intelligence.buildPlayerContext({
                     id: 'waiver_context_' + x.pid,
                     pid: x.pid,
@@ -439,7 +443,7 @@
                 : null;
             const whyBase = fit.score > 0 ? 'Compare the proposed drop and confirm player locks on your league platform before submitting.' : 'No measured lineup benefit.';
             const why = fit.label;
-            const intelligence = typeof window.App?.Intelligence?.buildWaiverRecommendation === 'function'
+            const intelligence = includeContext && typeof window.App?.Intelligence?.buildWaiverRecommendation === 'function'
                 ? window.App.Intelligence.buildWaiverRecommendation({
                     id: 'waiver_' + x.pid,
                     pid: x.pid,
@@ -469,7 +473,7 @@
         const gmFa = getGmFaFilters(currentLeague);
         const positions = new Set(rosterRead.rows.map(row=>row.pos));
         const recPool = (args.skipGmFilters ? availablePlayers : applyGmFaFilters(availablePlayers,gmFa))
-            .filter(x=>positions.has(x.pos) && waiverRoleRead(x.p,currentLeague,leagueSkin).eligible);
+            .filter(x=>positions.has(x.pos) && waiverRoleRead(x.p,currentLeague,leagueSkin,options.leagueType).eligible);
         const horizons = { week:[], season:[], dynasty:[], both:[] };
         const fallback = [];
         const dynasty = leagueSkin?.type === 'dynasty' || Number(currentLeague?.settings?.type) === 2;
@@ -498,8 +502,8 @@
         const actionBoardPlayers = [...horizons.week,...horizons.season,...horizons.dynasty,...fallback].filter(row=>{
             if (seen.has(row.pid)) return false;
             seen.add(row.pid); return true;
-        }).map(row=>decorateFaCandidate(row,row.fit));
-        const priorityAdds=actionBoardPlayers.slice(0,5);
+        }).map((row,index)=>decorateFaCandidate(row,row.fit,index));
+        const priorityAdds=actionBoardPlayers.slice(0,priorityCount);
         if (!args.readOnly && faIsPro && typeof window.App?.Intelligence?.publishRecommendations === 'function') {
             window.App.Intelligence.publishRecommendations('waiver', priorityAdds.map(x => x.intelligence).filter(Boolean), { surface: 'free-agency-action-board' });
         }
@@ -1073,11 +1077,14 @@
 
         const availablePlayers = useMemo(() => {
             if (!rosterState.isUsable || !ownership?.ok) return [];
+            // Building the league profile walks rosters. Reuse it for this
+            // list only, so switching leagues always gets the new format.
+            const priceOptions = {leagueType:window.App?.LeagueSkin?.build?.({league:currentLeague})?.type};
             return Object.entries(playersData)
                 .filter(([pid, p]) => rostered.available(pid,p) && !isDraftProspect(pid,p)
                     && (!leaguePosSet || leaguePosSet.has(normPos(p.position) || p.position)))
                 .map(([pid, p]) => {
-                    const dhq = waiverValue(pid,currentLeague,resolvedLeagueSkin);
+                    const dhq = waiverValue(pid,currentLeague,resolvedLeagueSkin,priceOptions);
                     let proj = null, matchup = null;
                     const WP = window.App && window.App.WeeklyProj;
                     if (marketIsCurrent && WP?.projectPlayer) {
@@ -1104,7 +1111,7 @@
         const gmFa = useMemo(() => getGmFaFilters(currentLeague), [currentLeague, gmFilterTick]);
         const waiverBoard = useMemo(() => buildFreeAgencyActionBoard({
             currentLeague, myRoster, playersData, statsData, prevStatsData, leagueSkin: resolvedLeagueSkin, rosterState, briefDraftInfo,
-            week:marketWeek, projectionsData:window.S?.projectionsData,
+            week:marketWeek, projectionsData:window.S?.projectionsData, priorityContextOnly:true,
         }), [currentLeague,myRoster,playersData,statsData,prevStatsData,resolvedLeagueSkin,timeRecomputeTs,marketDataVersion,gmFilterTick,ownershipRevision,
             marketWeek,briefDraftInfo,rosterState.isUsable,isPro,window.S?.projectionsData]);
         // Rankings, player cards and claim handoffs share one legal transaction.
