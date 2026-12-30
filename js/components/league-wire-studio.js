@@ -197,7 +197,12 @@ function WrWireStudioTeamName({ team, ownerFirst = false }) {
 function WrWireStudioBracket({ data, league, initialRoundId, ownerFirst = false }) {
     const rounds = data.rounds || [];
     const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
-    const [roundIndex, setRoundIndex] = React.useState(() => Math.max(0, rounds.findIndex(round => round.id === initialRoundId)));
+    const requestedRound = initialRoundId == null ? -1 : rounds.findIndex(round => round.id === initialRoundId);
+    const [roundIndex, setRoundIndex] = React.useState(() => {
+        if (requestedRound >= 0) return requestedRound;
+        const next = rounds.findIndex(r => r.games?.some(g => !g.winnerId));
+        return next >= 0 ? next : data.paths?.some(p => p.champion) ? rounds.length - 1 : 0;
+    });
     // Use the same weekly score subscription as Overview. Only official
     // advancement can replace a weekly score with a final round total.
     const live = window.App?.LeagueLiveScores;
@@ -207,7 +212,7 @@ function WrWireStudioBracket({ data, league, initialRoundId, ownerFirst = false 
         && Number(window.S.nflState.season) === Number(league.season) && liveRound.games?.some(game => !game.winnerId)
         && window.WrWirePlayoffs?.openingField?.(league, data));
     const board = live?.useScores?.({ league, week, enabled });
-    const [showAll, setShowAll] = React.useState(false);
+    const [showAll, setShowAll] = React.useState(() => requestedRound < 0 && rounds.length > 1 && !!window.matchMedia?.('(min-width: 920px)').matches);
     const [activeGame, setActiveGame] = React.useState(null);
     const index = Math.min(roundIndex, Math.max(0, rounds.length - 1));
     const anchor = gameId => `wr-studio-game-${uid}-${gameId}`;
@@ -225,10 +230,20 @@ function WrWireStudioBracket({ data, league, initialRoundId, ownerFirst = false 
     const routineNotes = new Set(['A current-field matchup; playoff qualification and this assignment are not final.', 'A provisional field; later-round participants have not been decided.', 'Waiting for the previous round or an official matchup assignment.']);
     const shortRound = label => label === 'Championship' ? 'Final' : label;
     return <div className="wr-studio-bracket">
-        <div className="wr-studio-view-heading"><h3 className="wr-wire-sr-only">The playoff bracket</h3>{rounds.length > 1 && <button className="wr-studio-all-rounds" type="button" aria-pressed={showAll} onClick={() => setShowAll(value => !value)}>{showAll ? 'One round' : 'All rounds'}</button>}</div>
-        {!rounds.length && <p>No verified playoff matchups are available for this season yet.</p>}
-        {rounds.length > 1 && <nav className="wr-studio-round-nav" aria-label="Bracket rounds">{rounds.map((round, i) => <button key={round.id || i} type="button" aria-pressed={!showAll && index === i} onClick={() => { setRoundIndex(i); setShowAll(false); setActiveGame(null); }}><span>{shortRound(round.label)}</span><small>{round.weeks?.length ? 'Wk ' + round.weeks.join('–') : 'Timing unverified'}</small></button>)}</nav>}
-        <div className={'wr-studio-rounds' + (showAll ? ' is-overview' : ' is-focused')}>{rounds.map((round, i) => <section key={round.id || i} className="wr-studio-round" hidden={!showAll && index !== i} aria-label={round.label}>
+        <div className="wr-studio-bracket-controls">
+            <div className="wr-studio-view-heading">
+                <h3 className="wr-wire-sr-only">The playoff bracket</h3>
+                {rounds.length > 1 && <button className="wr-studio-all-rounds" type="button" aria-pressed={showAll} onClick={() => setShowAll(value => !value)}>{showAll ? 'One round' : 'All rounds'}</button>}
+            </div>
+            {!rounds.length && <p>No verified playoff matchups are available for this season yet.</p>}
+            {rounds.length > 1 && <nav className="wr-studio-round-nav" aria-label="Bracket rounds">
+                {rounds.map((round, i) => <button key={round.id || i} type="button" aria-pressed={!showAll && index === i} onClick={() => { setRoundIndex(i); setShowAll(false); setActiveGame(null); }}>
+                    <span>{shortRound(round.label)}</span>
+                    <small>{round.weeks?.length ? 'Wk ' + round.weeks.join('–') : 'Timing unverified'}</small>
+                </button>)}
+            </nav>}
+        </div>
+        <div className={'wr-studio-rounds' + (showAll ? ' is-overview' : ' is-focused')}>{rounds.map((round, i) => <section key={round.id || i} className="wr-studio-round" data-title={round.label==='Championship' || undefined} hidden={!showAll && index !== i} aria-label={round.label}>
             <header className={!showAll && rounds.length > 1 ? 'wr-wire-sr-only' : undefined}><h4>{round.label}</h4><small>{round.weeks?.length ? (round.weeks.length>1 ? 'Weeks ' : 'Week ') + round.weeks.join('–') : 'Week unverified'}</small></header>
             {round.byes?.length > 0 && <div className="wr-studio-byes"><strong>{data.provisional ? 'Current byes' : 'First-round byes'}{data.provisional && <small>Would enter {rounds[i + 1]?.label || 'the next round'}</small>}</strong><div>{round.byes.map(team => <span key={team.id}><WrWireStudioTeamName team={team} ownerFirst={ownerFirst} /></span>)}</div></div>}
             <div className="wr-studio-round-games">{(round.games || []).map((game, n) => {

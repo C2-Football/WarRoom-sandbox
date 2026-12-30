@@ -388,3 +388,277 @@
  .wr-wire-portfolio .wr-all-wire-stories{margin-top:10px}
  .wr-wire-portfolio .wr-all-wire-stories>.wr-all-wire-story:first-child{padding-top:10px}
 }
+
+/* Postseason edition. The round selector stays in the same place as games change. */
+.wr-journal .wr-hunt.wr-play {
+    container: playoff / inline-size;
+    padding: 0;
+    margin: 0 0 20px;
+    border: 0;
+    background: none;
+    font: 14px/1.4 var(--font-body,system-ui,sans-serif);
+    font-variant-numeric: tabular-nums;
+}
+.wr-play-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0 18px }
+.wr-play-head > div { min-width:0 }
+.wr-play .wr-play-head small { display:flex; align-items:center; gap:10px; color:var(--wire-warning); letter-spacing:.15em; font-size:12px }
+.wr-play-head small::before { content:''; width:28px; height:2px; flex:none; background:currentColor }
+.wr-journal .wr-play .wr-play-head h3 { margin:6px 0 0; font:700 clamp(28px,3.7cqi,48px)/1.08 Georgia,serif; letter-spacing:-.035em; text-wrap:balance }
+.wr-play .wr-play-head button {
+    margin:0; padding:10px 15px; border:1px solid var(--rule); border-radius:var(--card-radius-sm,8px);
+    background:var(--panel); color:var(--accent); font-size:14px; flex:none;
+}
+.wr-play-head button span[aria-hidden] { margin-left:8px }
+.wr-play .wr-play-head button:hover,.wr-play .wr-play-rounds button:hover { background:var(--raised); color:var(--ink) }
+.wr-play-rounds { display:flex; gap:8px; margin-bottom:18px }
+.wr-play .wr-play-rounds button {
+    flex:1; min-width:0; display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap;
+    gap:3px 10px; color:var(--muted); background:transparent; margin:0; padding:12px 14px;
+    font-size:15px; border-radius:0; border-bottom:2px solid var(--rule);
+}
+.wr-play-rounds button small { color:inherit; font-size:13px }
+.wr-play .wr-play-rounds button[aria-pressed="true"] {
+    color:var(--ink); background:linear-gradient(transparent,color-mix(in srgb,var(--accent) 10%,transparent));
+    border-color:var(--wire-warning);
+}
+.wr-play :is(button,summary):focus-visible { outline:2px solid var(--wire-focus); outline-offset:-2px }
+.wr-play-games { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:16px; margin-bottom:16px }
+.wr-play-game {
+    --home:var(--accent); --away:var(--wire-warning);
+    display:flex; flex-direction:column; min-width:0; container: fixture / inline-size;
+    border:1px solid var(--rule); border-radius:var(--card-radius-lg,14px);
+    background:linear-gradient(110deg,color-mix(in srgb,var(--home) 7%,transparent),transparent 45%,transparent 55%,color-mix(in srgb,var(--away) 5%,transparent)),var(--panel);
+    padding:16px 20px;
+}
+.wr-play-game.is-title { border-color:color-mix(in srgb,var(--wire-warning) 45%,var(--rule)); padding:20px 26px }
+.wr-play-game-meta {
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    font:700 11px/1.4 system-ui,sans-serif; color:var(--muted); letter-spacing:.11em; text-transform:uppercase;
+}
+.wr-play-game-meta [data-result] { color:var(--wire-positive) }
+.wr-play-game-meta span:first-child { color:var(--ink) }
+.wr-play-game.is-title .wr-play-game-meta span:first-child { color:var(--wire-warning) }
+.wr-play-pair {
+    flex:1; display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center;
+    margin:20px 0; gap:16px;
+}
+.wr-play-versus { grid-column:2; grid-row:1; color:var(--muted); font:italic 700 17px Georgia,serif }
+.wr-play-team { display:flex; gap:12px; align-items:center; min-width:0; text-align:left; --side:var(--home) }
+.wr-play-team:last-child { flex-direction:row-reverse; text-align:right; --side:var(--away) }
+.wr-play-mark {
+    display:inline-grid; place-items:center; flex:none; width:40px; height:40px;
+    background:color-mix(in srgb,var(--side,var(--accent)) 14%,var(--paper));
+    border:1px solid color-mix(in srgb,var(--side,var(--accent)) 46%,transparent); border-radius:50%;
+    color:var(--side,var(--accent)); font:800 15px/1 system-ui,sans-serif; letter-spacing:-.04em;
+}
+.wr-play-identity { flex:1; min-width:0 }
+.wr-play-identity strong { display:block; color:var(--ink); font:700 clamp(17px,3.3cqi,26px)/1.17 var(--font-body,system-ui,sans-serif); letter-spacing:-.025em; text-wrap:balance }
+.wr-play-identity > div { display:flex; align-items:center; gap:4px 8px; flex-wrap:wrap; color:var(--muted); margin-top:5px; font-size:14px }
+.wr-play-team:last-child .wr-play-identity > div { justify-content:flex-end }
+.wr-play-identity small { display:block; margin-top:3px; color:var(--muted); font-size:13px; text-wrap:balance }
+.wr-play-identity b { color:var(--wire-positive); font-size:13px }
+.wr-play-total { font:700 clamp(28px,5cqi,60px)/1 system-ui,sans-serif; font-variant-numeric:tabular-nums; letter-spacing:-.055em; white-space:nowrap }
+.is-winner .wr-play-total { color:var(--wire-positive) }
+.wr-play-game.is-title .is-winner :is(.wr-play-total,.wr-play-identity b) { color:var(--wire-warning) }
+.wr-play-comparison { display:grid; gap:9px; color:var(--muted); font-size:13px; text-align:center; text-wrap:balance }
+.wr-play-comparison > span:last-child { height:5px; border-radius:99px; background:var(--away); overflow:hidden }
+.wr-play-comparison i { display:block; background:var(--home); height:100%; box-shadow:2px 0 var(--panel) }
+.wr-play p.wr-play-detail,.wr-play p.wr-play-note { font:14px/1.5 var(--font-body,system-ui,sans-serif); text-wrap:pretty; margin:0 0 12px; color:var(--muted) }
+.wr-play-game p.wr-play-detail { border-top:1px solid var(--rule); padding-top:12px; text-align:center; margin:0 }
+.wr-play-game p.wr-play-note { margin:10px 0 0; color:var(--wire-warning) }
+.wr-play-byes { display:flex; align-items:center; flex-wrap:wrap; gap:12px 24px; padding:6px 0 18px }
+.wr-play-byes > b { color:var(--wire-warning); font:700 12px/1.4 system-ui,sans-serif; text-transform:uppercase; letter-spacing:.08em }
+.wr-play-byes > span { display:flex; align-items:center; gap:9px; font-weight:650; min-width:0 }
+.wr-play-byes .wr-play-mark { width:30px; height:30px; font-size:12px }
+.wr-play-road { margin:24px 0 }
+.wr-play-road h4 { font:700 23px/1.2 Georgia,serif; letter-spacing:-.02em; margin:0 0 16px }
+.wr-play-road > div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:32px }
+.wr-play-road h5 { font:700 16px/1.4 var(--font-body,system-ui,sans-serif); margin:0; color:var(--accent) }
+.wr-play-road section:last-child h5 { color:var(--wire-warning) }
+.wr-play-road ol { margin:6px 0 0; list-style:none; padding:0 }
+.wr-play-road li { display:grid; grid-template-columns:minmax(7em,.4fr) minmax(0,1fr) auto; align-items:baseline; gap:3px 8px; padding:10px 0; border-top:1px solid var(--rule) }
+.wr-play-road li b { white-space:nowrap; font-size:13px }
+.wr-play-road small { font-size:13px }
+.wr-hunt.wr-play > details { border:0; border-top:1px solid var(--rule); padding:0; background:transparent; margin:0 }
+.wr-hunt.wr-play > details > summary {
+    color:var(--muted); font:600 14px/1.5 system-ui,sans-serif; padding:12px 0;
+}
+.wr-play details > summary::marker { color:var(--accent); font-size:12px }
+@container fixture (min-width:850px) {
+    .wr-play-pair { gap:26px; margin:26px 0 30px }
+    .wr-play-team { gap:18px }
+    .wr-play-mark { width:62px; height:62px; font-size:22px }
+    .wr-play-versus { font-size:26px }
+}
+@container fixture (max-width:740px) {
+    .wr-play-pair { gap:8px; align-items:start; margin:16px 0 }
+    .wr-play-team,.wr-play-team:last-child { flex-direction:column; text-align:center; gap:8px; height:100% }
+    .wr-play-team .wr-play-identity > div,.wr-play-team:last-child .wr-play-identity > div { justify-content:center }
+    .wr-play-versus { align-self:center; font-size:14px }
+    .wr-play-identity { width:100% }
+    .wr-play-identity strong { font-size:clamp(16px,4.3cqi,22px) }
+    .wr-play-total { display:block; font-size:clamp(24px,8cqi,38px) }
+    .wr-play-versus[data-score] { align-self:end; font:500 clamp(24px,8cqi,38px)/1 system-ui,sans-serif }
+}
+@container playoff (min-width:690px) {
+    .wr-play-games[data-count="4"] { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+@container playoff (max-width:910px) {
+    .wr-play-road > div { gap:18px }
+    .wr-play-road li { grid-template-columns:minmax(0,1fr) auto }
+    .wr-play-road small { grid-column:1/-1 }
+}
+@container playoff (max-width:665px) {
+    .wr-play-head { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 8px; padding:6px 0 12px }
+    .wr-play-head > div { display:contents }
+    .wr-play-head .wr-play-more { display:none }
+    .wr-journal .wr-play .wr-play-head h3 { grid-column:1/-1; grid-row:2; margin-top:0; font-size:clamp(24px,8cqi,32px) }
+    .wr-play-head button { grid-column:2; grid-row:1 }
+    .wr-play-head small::before { width:18px }
+    .wr-play .wr-play-head button { padding:8px 0; background:transparent; border:0; font-size:13px }
+    .wr-play .wr-play-head small { font-size:11px }
+    .wr-play-rounds { gap:4px; margin-bottom:12px }
+    .wr-play .wr-play-rounds button { flex-direction:column; align-items:center; justify-content:center; padding:9px 2px; font-size:13px }
+    .wr-play-rounds button small { font-size:12px }
+    .wr-play-games { gap:12px }
+    .wr-play-game,.wr-play-game.is-title { padding:14px }
+    .wr-play-road > div { grid-template-columns:minmax(0,1fr) }
+    .wr-play-road li { padding:8px 0 }
+    .wr-play-byes { gap:10px 14px }
+    .wr-play-byes > b { width:100% }
+}
+
+.wr-portfolio-races > header { padding-top:12px }
+.wr-portfolio-races > header h3 { font-size:clamp(23px,3vw,34px); letter-spacing:-.03em }
+.wr-portfolio-races > div > button {
+    padding:18px; border:1px solid var(--rule); border-radius:var(--card-radius-lg,14px);
+}
+.wr-portfolio-races > div > button small { color:var(--wire-warning); font:700 11px/1.5 system-ui,sans-serif; letter-spacing:.12em; text-transform:uppercase }
+.wr-portfolio-races > div > button strong { font:700 22px/1.2 Georgia,serif; margin:10px 0 4px; letter-spacing:-.022em }
+.wr-portfolio-races > div > button .wr-portfolio-open { margin-top:14px; padding:12px 0 0; border-top:1px solid var(--rule); color:var(--accent); font-weight:650 }
+.wr-portfolio-races > div > button:is(:hover,:focus-visible) { border-color:var(--accent) }
+
+/* The same knockout tree runs left to right on a wide desk and converges
+   from both ends on phones. Each link shares a track with its source. */
+.wr-play-tree {
+    --branch:color-mix(in srgb,var(--accent) 60%,var(--rule));
+    --gap:clamp(34px,5cqi,78px);
+    display:grid; grid-template-columns:minmax(0,1fr) var(--gap) minmax(0,1fr);
+    grid-template-rows:auto repeat(2,minmax(122px,1fr));
+}
+.wr-play-tree[data-rounds="3"] {
+    grid-template-columns:minmax(0,1fr) var(--gap) minmax(0,1fr) var(--gap) minmax(0,1fr);
+    grid-template-rows:auto repeat(4,minmax(122px,1fr));
+}
+.wr-play-tree .wr-tree-heading {
+    grid-row:1; display:flex; align-items:baseline; justify-content:space-between; gap:6px; flex-wrap:wrap;
+    margin:0 0 6px; padding:6px 0 10px; border-bottom:1px solid var(--rule);
+    color:var(--ink); font:700 clamp(15px,1.4cqi,19px)/1.25 var(--font-body,system-ui,sans-serif);
+}
+.wr-play-tree .wr-tree-heading:last-of-type { color:var(--wire-warning); border-color:currentColor }
+.wr-play-tree .wr-tree-heading small { color:var(--muted); font-size:13px; letter-spacing:0; text-transform:none }
+.wr-play .wr-play-tree button {
+    --side:var(--accent); --win:var(--wire-positive);
+    grid-column:var(--col); grid-row:var(--row)/span var(--span); align-self:center;
+    position:relative; display:grid; min-width:0; text-align:left; margin:6px 0;
+    padding:9px clamp(10px,1.2cqi,16px); color:var(--ink); background:var(--panel);
+    border:1px solid var(--rule); border-radius:var(--card-radius,10px);
+    font:600 clamp(14px,1.28cqi,18px)/1.22 var(--font-body,system-ui,sans-serif);
+    overflow-wrap:anywhere; letter-spacing:-.015em;
+}
+.wr-tree-meta,.wr-tree-team { display:flex; align-items:center; gap:8px; min-width:0 }
+.wr-tree-meta {
+    justify-content:space-between; flex-wrap:wrap; gap:2px 6px;
+    color:var(--muted); font:650 11px/1.3 var(--font-body,system-ui,sans-serif);
+    text-transform:uppercase; letter-spacing:.09em; padding-bottom:3px;
+}
+.wr-tree-meta [data-result] { color:var(--win) }
+.wr-tree-team { padding:6px 0 }
+.wr-tree-mobile { display:none }
+.wr-tree-team + .wr-tree-team { border-top:1px solid var(--rule) }
+.wr-tree-name { flex:1; min-width:0 }
+.wr-tree-name b { display:block; color:var(--win); font-size:12px; margin-top:3px; letter-spacing:.015em }
+.wr-tree-team .wr-play-mark { width:26px; height:26px; font-size:11px }
+.wr-tree-score { font-size:1.08em; font-variant-numeric:tabular-nums; white-space:nowrap }
+.wr-tree-win { color:var(--win); font-size:.88em; white-space:nowrap }
+.wr-tree-team.is-winner { --side:var(--win); color:var(--ink) }
+.wr-tree-team.is-winner .wr-tree-score { color:var(--win) }
+.wr-play .wr-play-tree .wr-tree-bye { background:transparent; border-style:dashed }
+.wr-play .wr-play-tree button[data-slots="1"] {
+    --win:var(--wire-warning); padding:clamp(12px,1.5cqi,20px);
+    border-color:color-mix(in srgb,var(--win) 65%,var(--rule));
+    background:linear-gradient(120deg,color-mix(in srgb,var(--win) 7%,transparent),transparent),var(--panel);
+    font-size:clamp(16px,1.55cqi,22px);
+}
+.wr-tree-game[data-slots="1"] .wr-tree-meta { color:var(--wire-warning); margin-bottom:5px }
+.wr-tree-game[data-slots="1"] .wr-tree-team { padding:12px 0 }
+.wr-tree-game[data-slots="1"] .wr-tree-score { font-size:1.32em }
+.wr-play .wr-play-tree button:hover { background:var(--raised); border-color:var(--accent) }
+.wr-play .wr-play-paths { display:flex; justify-content:flex-end }
+.wr-play .wr-play-paths button { margin:0 0 8px; padding:6px 0; color:var(--accent); font-size:14px; background:none }
+.wr-play .wr-play-paths button:hover { text-decoration:underline }
+.wr-tree-link {
+    grid-row:var(--row)/span var(--span); grid-column:calc(var(--col) + 1);
+    position:relative; color:var(--branch); pointer-events:none;
+}
+.wr-tree-link span { position:absolute; box-sizing:border-box }
+.wr-tree-link span:first-child { left:0; width:calc(50% + 1px); height:calc(50% + 1px); border-right:2px solid }
+.wr-tree-link[data-side="first"] span:first-child { bottom:0; border-top:2px solid }
+.wr-tree-link[data-side="second"] span:first-child { top:0; border-bottom:2px solid }
+.wr-tree-link span:last-child { right:0; width:calc(50% + 1px); height:2px; background:currentColor; bottom:-1px }
+.wr-tree-link[data-side="second"] span:last-child { top:-1px; bottom:auto }
+@container playoff (max-width:920px) {
+    .wr-tree-team .wr-play-mark { display:none }
+}
+@container playoff (max-width:710px) {
+    .wr-play-tree,.wr-play-tree[data-rounds="3"] {
+        grid-template-columns:repeat(2,minmax(0,1fr));
+        grid-template-rows:auto 20px auto 20px auto;
+    }
+    .wr-play-tree[data-rounds="3"] { grid-template-rows:auto 22px auto 18px auto 18px auto 22px auto }
+    .wr-play-tree .wr-tree-heading { display:none }
+    .wr-tree-mobile { display:inline }
+    .wr-play-tree [data-slots="4"][data-place="0"] { --place:1; --line:2; --lane:1 }
+    .wr-play-tree [data-slots="4"][data-place="1"] { --place:1; --line:2; --lane:2 }
+    .wr-play-tree [data-slots="4"][data-place="2"] { --place:9; --line:8; --lane:1 }
+    .wr-play-tree [data-slots="4"][data-place="3"] { --place:9; --line:8; --lane:2 }
+    .wr-play-tree [data-slots="2"][data-place="0"] { --place:3; --line:4 }
+    .wr-play-tree [data-slots="2"][data-place="1"] { --place:7; --line:6 }
+    .wr-play-tree [data-slots="1"] { --place:5 }
+    .wr-play-tree[data-rounds="2"] [data-place="0"][data-slots="2"] { --place:1; --line:2 }
+    .wr-play-tree[data-rounds="2"] [data-place="1"][data-slots="2"] { --place:5; --line:4 }
+    .wr-play-tree[data-rounds="2"] [data-slots="1"] { --place:3 }
+    .wr-play .wr-play-tree button {
+        grid-row:var(--place); grid-column:var(--lane,1/-1);
+        margin:0 6%; padding:7px 12px; font-size:15px; align-self:stretch;
+    }
+    .wr-play .wr-play-tree button[data-slots="1"] { padding:10px 14px; margin:0 }
+    .wr-tree-game[data-slots="1"] .wr-tree-team { padding:7px 0 }
+    .wr-tree-game[data-slots="1"] .wr-tree-meta { margin-bottom:0 }
+    .wr-play .wr-play-tree button[data-slots="4"] { margin:0 4px 0 0; padding:7px 8px; font-size:14px; align-content:center }
+    .wr-play .wr-play-tree button[data-slots="4"]:is([data-place="1"],[data-place="3"]) { margin:0 0 0 4px }
+    .wr-play-tree [data-slots="4"] .wr-tree-team { gap:4px; font-size:13px }
+    .wr-tree-meta { font-size:10px; letter-spacing:.055em }
+    .wr-tree-team { gap:5px; padding:5px 0 }
+    .wr-tree-link { grid-row:var(--line); grid-column:var(--lane,1/-1) }
+    .wr-tree-link[data-slots] span:first-child { display:none }
+    .wr-tree-link[data-slots] span:last-child {
+        display:block; top:0; left:calc(50% - 1px); width:2px; height:100%; bottom:auto;
+    }
+    .wr-tree-link[data-slots="4"] span:first-child {
+        display:block; top:0; left:calc(50% - 3px); width:calc(50% + 3px); height:calc(50% + 1px);
+        border:0; border-left:2px solid; border-bottom:2px solid;
+    }
+    .wr-tree-link[data-slots="4"] span:last-child { left:calc(100% - 1px); top:50%; height:50% }
+    .wr-tree-link[data-slots="4"][data-side="second"] span:first-child { left:0; border-left:0; border-right:2px solid }
+    .wr-tree-link[data-slots="4"][data-side="second"] span:last-child { left:-1px }
+    .wr-tree-link[data-slots="4"]:is([data-place="2"],[data-place="3"]) span:first-child {
+        top:auto; bottom:0; border-bottom:0; border-top:2px solid;
+    }
+    .wr-tree-link[data-slots="4"]:is([data-place="2"],[data-place="3"]) span:last-child { top:0 }
+}
+
+@container playoff (max-width:335px) {
+    .wr-play-tree [data-slots="4"] .wr-tree-team { flex-direction:column; align-items:start; gap:2px }
+    .wr-play-tree [data-slots="4"] .wr-tree-name { max-width:100% }
+}

@@ -241,3 +241,51 @@
 .wr-studio-team-picker > span::after { content:""; flex:none; width:8px; height:8px; border:solid currentColor; border-width:0 2px 2px 0; transform:translateY(-2px) rotate(45deg); }
 .wr-wire-studio .wr-studio-team-picker > select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
 .wr-studio-team-picker:focus-within { outline:3px solid var(--wire-focus); outline-offset:2px; }
+
+/* Keep the whole bracket visible on wide displays and one legible round on phones. */
+.wr-studio-bracket-controls { display:flex; align-items:center; gap:12px; margin-bottom:14px }
+.wr-studio-bracket-controls .wr-studio-view-heading,.wr-studio-bracket-controls .wr-studio-round-nav { margin:0 }
+.wr-studio-bracket-controls .wr-studio-round-nav { flex:1; min-width:0; padding:0; border:none; background:transparent; gap:6px }
+.wr-studio-bracket-controls .wr-studio-round-nav button { border-bottom:2px solid var(--ws-line); border-radius:0; color:var(--ws-muted) }
+.wr-studio-bracket-controls .wr-studio-round-nav button::after { display:none }
+.wr-studio-bracket-controls .wr-studio-round-nav button[aria-pressed=true] { border-color:var(--ws-gold); color:var(--ws-ink); background:var(--ws-panel) }
+.wr-studio-bracket-controls .wr-studio-all-rounds { color:var(--ws-accent); background:transparent; border-radius:var(--card-radius-sm,8px) }
+.wr-studio-bracket-controls .wr-studio-all-rounds[aria-pressed=true] { background:var(--wire-selected); color:var(--wire-on-selected) }
+.wr-studio-bracket-controls:not(:has(button)) { margin:0 }
+.wr-studio-rounds .wr-studio-bracket-game { border-radius:var(--card-radius,10px) }
+.wr-studio-rounds .wr-studio-round[data-title] .wr-studio-bracket-game { border-color:color-mix(in srgb,var(--ws-gold) 55%,var(--ws-line)) }
+.wr-studio-rounds .wr-studio-round { --advancing:var(--wire-positive) }
+.wr-studio-rounds .wr-studio-round[data-title] { --advancing:var(--ws-gold) }
+.wr-studio-rounds .wr-studio-round .wr-studio-bracket-team.is-winner :is(strong,small) { color:var(--advancing) }
+.wr-studio-rounds .wr-studio-bracket-team.is-winner { box-shadow:inset 3px 0 var(--advancing); padding-left:10px }
+.wr-studio-rounds .wr-studio-bracket-game > .wr-studio-game-heading { font-size:12px; letter-spacing:.025em }
+.wr-studio-rounds.is-focused .wr-studio-round-games > :only-child { grid-column:1/-1 }
+.wr-studio-rounds.is-overview .wr-studio-round > header h4 { font:700 19px/1.2 Georgia,serif; letter-spacing:-.02em }
+.wr-studio-rounds.is-overview .wr-studio-round[data-title] h4 { color:var(--ws-gold) }
+@media(max-width:520px) {
+    .wr-studio-bracket-controls { flex-direction:column; gap:6px; align-items:stretch }
+    .wr-studio-bracket-controls .wr-studio-round-nav { flex:auto }
+    .wr-studio-bracket-controls .wr-studio-view-heading { justify-content:flex-end }
+}
+@media(min-width:920px) {
+    .wr-studio-panel:has(.wr-studio-bracket) {
+        display:grid;
+        grid-template-columns:minmax(220px,30%) minmax(0,1fr) auto;
+        align-content:start;
+        column-gap:20px;
+    }
+    .wr-studio-panel:has(.wr-studio-bracket) > * { grid-column:1/-1 }
+    .wr-studio-panel:has(.wr-studio-bracket) > .wr-studio-editions { grid-column:1; margin-bottom:12px }
+    .wr-studio-panel:has(.wr-studio-bracket) > .wr-studio-editions + .wr-studio-edition-status { grid-column:2; align-self:center; margin:0 }
+
+    /* In the overview each round selector doubles as its column heading. */
+    .wr-studio-bracket:has(.is-overview),.wr-studio-bracket:has(.is-overview) .wr-studio-bracket-controls { display:contents }
+    .wr-studio-bracket:has(.is-overview) .wr-studio-view-heading { grid-column:3; justify-self:end; align-self:center }
+    .wr-studio-bracket:has(.is-overview) .wr-studio-round-nav { grid-column:1/-1; gap:16px; margin-bottom:12px }
+    .wr-studio-bracket:has(.is-overview) .wr-studio-round-nav button { display:flex; align-items:center; justify-content:space-between; color:var(--ws-ink); padding:6px 0 }
+    .wr-studio-bracket:has(.is-overview) .wr-studio-round-nav button span { font:700 20px/1.25 Georgia,serif }
+    .wr-studio-bracket:has(.is-overview) .wr-studio-round-nav button:last-child { color:var(--ws-gold); border-color:var(--ws-gold) }
+    .wr-studio-bracket:has(.is-overview) .wr-studio-round-nav button small { color:var(--ws-muted); font-size:13px }
+    .wr-studio-rounds.is-overview { grid-column:1/-1 }
+    .wr-studio-rounds.is-overview .wr-studio-round > header { display:none }
+}

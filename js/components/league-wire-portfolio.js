@@ -130,9 +130,13 @@ function WrAllLeaguesWire({ leagues = [], accountId = '', initialTopic = 'all', 
         {!selectedRace && <div>{visibleRaces.map(({ league, id, entry, phase }) => {
             const race = entry?.race;
             const cutoff = race?.rows?.slice(race.slots-1,race.slots+1);
+            const weeks = phase === 'Postseason' && window.App.PlayoffSeeding?.roundWeeks?.(league.settings)?.flat();
             return <button type="button" key={id} onClick={() => { setLeagueFilter(id); changeTopic('playoffs'); }}>
-                {!allPostseason && phase === 'Postseason' && <small>{phase}</small>}<strong>{league.name}</strong>
-                {phase === 'Postseason' ? <span aria-hidden="true">→</span> : race?.supported && !race.seedingRule && cutoff?.length === 2 ?
+                <small>{league.season} · {phase}</small><strong>{league.name}</strong>
+                {phase === 'Postseason' ? <>
+                    <span>{league.settings.playoff_teams} playoff spots{weeks?.length > 0 && ' · '+(weeks.length === 1 ? 'Week '+weeks[0] : 'Weeks '+weeks[0]+'–'+weeks.at(-1))}</span>
+                    <span className="wr-portfolio-open">View bracket <b aria-hidden="true">→</b></span>
+                </> : race?.supported && !race.seedingRule && cutoff?.length === 2 ?
                     cutoff.map((team,i) => <span key={team.id || i}><em>#{race.slots+i}</em>{team.name}<b>{team.record}</b></span>)
                     : <span>{entry?.currentError || (race?.rows?.length ? '→' : race?.reason || 'Loading standings…')}</span>}
             </button>;

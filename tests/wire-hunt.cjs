@@ -167,6 +167,105 @@ assert.match(thisWeek({matchupWeek:6}), /No championship games this week/);
 assert.doesNotMatch(thisWeek({matchupWeek:6}), /Team 1|last meeting/);
 assert.doesNotMatch(thisWeek({}, {provisional:true,message:'Provisional field'}), /last meeting|first-round bye/);
 assert.match(thisWeek({}, {rounds:[],message:'Bracket unavailable'}), /Bracket unavailable/);
+
+// Read the visible scoreboard separately from aria labels and hidden record/score prefixes.
+function visible(node) {
+    if (Array.isArray(node)) return node.map(visible).filter(Boolean).join(' ');
+    if (typeof node === 'string' || typeof node === 'number') return String(node).trim();
+    return node?.children && node.props?.className !== 'wr-wire-sr-only' && !node.props?.hidden ? visible(node.children) : '';
+}
+const scoredGame = (id,left,right,x,y) => ({id,status:'final',winnerId:String(x>y?left:right),
+    teams:[{...team(left),points:x},{...team(right),points:y}]});
+const opener = {...weekRound,byes:[team(3),team(4),team(5)],games:[scoredGame('A',1,2,100,101)]};
+const semis = {label:'Semifinals',weeks:[6],byes:[],games:[scoredGame('B',2,4,132,121),scoredGame('C',3,5,115,90)]};
+const titleGame = scoredGame('D',3,2,100,102.005);
+const titleRound = {label:'Championship',weeks:[7,8],byes:[],games:[titleGame]};
+const bracket = {rounds:[opener,semis,titleRound],paths:[
+    {team:team(2),champion:true,rounds:[
+        {label:opener.label,outcome:'advanced',opponent:team(1),points:[101,100]},
+        {label:semis.label,outcome:'advanced',opponent:team(4),points:[132,121]}]},
+    {team:team(3),rounds:[{label:opener.label,bye:true},
+        {label:semis.label,outcome:'advanced',opponent:team(5),points:[115,90]}]},
+]};
+const fiveTeamLeague = {...postseasonLeague,settings:{...postseasonLeague.settings,playoff_teams:5,playoff_round_type:1},
+    rosters:[...league.rosters,{roster_id:5,owner_id:'o5'},{roster_id:6,owner_id:'o6'}]};
+const finishedRace = {...editionRace,slots:5,remainingWeeks:0,
+    rows:[...editionRace.rows,...[5,6].map(id=>({...team(id),record:'0–3',wins:0,losses:3,ties:0}))]};
+// Game C feeds the first place in the final, despite being listed second.
+// Its two byes must follow it to the top of the visible tree.
+const connected = {...bracket,rounds:[opener,
+    {...semis,games:[{...semis.games[0],fromGames:[{id:'A',side:0}]},semis.games[1]]},
+    {...titleRound,games:[{...titleGame,fromGames:[{id:'C',side:0},{id:'B',side:1}]}]}]};
+const treeView = (data = connected, props = {}) =>
+    render(true,[null,data,null,null,false],{league:fiveTeamLeague,race:finishedRace,...props});
+const tree = treeView();
+assert.match(tree, /"className":"wr-play-tree"/);
+assert.doesNotMatch(tree, /"className":"wr-play-games"/);
+assert.equal((tree.match(/"className":"wr-tree-game"/g)||[]).length,4);
+assert.equal((tree.match(/"className":"wr-tree-bye"/g)||[]).length,3);
+assert.deepEqual([...tree.matchAll(/"data-to":"(.)"/g)].map(m=>m[1]),['C','C','B','B','D','D']);
+assert.match(visible(JSON.parse(tree)),/First-round bye.*Team 3.*First-round bye.*Team 5.*Game A.*Game C.*Game B.*Team 2 Champion 102\.00/);
+// A recorded result alone must not predict the next draw in a reseeded league.
+const unassigned = treeView(bracket);
+assert.equal((unassigned.match(/"className":"wr-tree-link"/g)||[]).length,3,'Only the three named byes have destinations');
+assert.match(unassigned,/Lines appear as next-round matchups are confirmed/);
+for (const props of [{teamFilter:'2'},{matchupWeek:6},{search:'Team 2'}]) {
+    assert.doesNotMatch(treeView(connected,props),/wr-play-tree/);
+}
+assert.doesNotMatch(treeView({...connected,provisional:true}),/wr-play-tree|102\.00/);
+assert.doesNotMatch(treeView({...connected,rounds:[titleRound]}),/wr-play-tree/);
+assert.doesNotMatch(treeView({...connected,rounds:[opener,semis,{...titleRound,games:[{...titleGame,status:'pending'}]}]}),/102\.00/);
+console.log('PASS Wire knockout bracket: real routes, byes, unassigned draws, filtered views and unverified scores');
+const scoreboard = (round = null,props = {},data = bracket) =>
+    render(true,[null,data,null,round,true],{league:fiveTeamLeague,race:finishedRace,...props});
+// Keep the postseason desk focused on the bracket and round scores, even
+// when the app loads the regular-season widgets and records an elimination.
+global.WrWireMatchupCompare = 'team-comparison';
+global.WrWireAccuracy = 'forecast-scorecard';
+const afterLoss = {...connected, paths:[...connected.paths,{team:team(1),rounds:[
+    {label:opener.label,outcome:'eliminated',opponent:team(2),points:[100,101]}]}]};
+for (const view of [treeView(afterLoss),scoreboard(0,{},afterLoss),scoreboard(2,{},afterLoss)]) {
+    assert.doesNotMatch(view,/team-comparison|Elimination notebook|forecast-scorecard/);
+    assert.match(view,/Bracket details & team paths/);
+}
+delete global.WrWireMatchupCompare;
+delete global.WrWireAccuracy;
+const screen = (...args) => visible(JSON.parse(scoreboard(...args)));
+const title = screen();
+assert.match(title,/2026 champion Team 2.*Weeks 7–8 total Final.*Team 3 .*100\.00.*Team 2 .*Champion 102\.00/);
+assert.match(title,/Title decided by 2\.00 points/, 'the margin agrees with both displayed scores');
+assert.match(title,/Road to the final Team 3 First round Bye Semifinals Beat Team 5 115\.00–90\.00.*Team 2 First round Beat Team 1.*Semifinals Beat Team 4/);
+assert.match(scoreboard(),/Regular season record .*Playoff points /);
+assert.deepEqual([...scoreboard(0).matchAll(/"aria-pressed":(true|false)/g)].map(m=>m[1]),['true','false','false']);
+assert.match(screen(0),/Game A Final.*Team 2 .*Advanced 101\.00 Winning margin · 1\.00 point First-round byes.*Team 3.*Team 4.*Team 5/);
+assert.doesNotMatch(screen(0),/2026 champion|Road to the final|Weeks 7–8 total/);
+assert.match(screen(1,{teamFilter:'2'}),/Game B Final.*132\.00.*121\.00/);
+assert.doesNotMatch(screen(1,{teamFilter:'2'}),/Game C|Team 5|First-round byes/);
+assert.doesNotMatch(screen(0,{teamFilter:'4'}),/Game A|Team 3|Team 5/);
+assert.match(screen(0,{teamFilter:'4'}),/First-round bye.*Team 4/);
+assert.match(screen(0,{matchupWeek:8}),/Championship · Week 8.*Weeks 7–8 total Final/);
+assert.doesNotMatch(screen(0,{matchupWeek:8}),/Game A|Road to the final/);
+const provisional = screen(null,{}, {...bracket,provisional:true,message:'Provisional field'});
+assert.match(provisional,/Provisional field/);
+assert.doesNotMatch(provisional,/Team [1-5]|2026 champion|Road to the final|102\.00|Advanced/);
+const withTitle = game => screen(null,{}, {...bracket,rounds:[opener,semis,{...titleRound,games:[game]}]});
+const partial = withTitle({...titleGame,status:'pending',note:'Final score unavailable',teams:[team(3),{...team(2),points:102}]});
+assert.match(partial,/Result confirmed.*Team 2 .*Champion.*Final score unavailable/);
+assert.doesNotMatch(partial,/Weeks 7–8 total|102\.00|Title decided by/);
+assert.doesNotMatch(withTitle({...titleGame,teams:[team(3),{...team(2),points:102}]}),/Weeks 7–8 total|102\.00|Title decided by/);
+assert.doesNotMatch(withTitle({...titleGame,status:'pending'}),/Weeks 7–8 total|102\.00|Title decided by/);
+assert.doesNotMatch(withTitle(scoredGame('D',3,2,100,100)),/Title decided by/);
+const scheduled = {...semis,games:[{id:'B',teams:[team(2),team(4)],status:'scheduled'}]};
+const future = {...titleRound,games:[{id:'D',teams:[{id:null,name:'To be decided'},team(3)],status:'pending',fromGames:[{id:'B',side:0}]}]};
+const inProgress = {rounds:[opener,scheduled,future],paths:[
+    {team:team(2),rounds:[bracket.paths[0].rounds[0]]},{team:team(4),rounds:[{label:opener.label,bye:true}]}]};
+const upcoming = screen(null,{},inProgress);
+assert.match(upcoming,/Game B Scheduled.*Team 2 .*Beat Team 1.*Team 4 .*First-round bye/);
+assert.doesNotMatch(upcoming,/Game A|Advanced|Winning margin/);
+assert.match(screen(2,{},inProgress),/Matchup pending.*Winner of Game B.*Team 3/);
+assert.doesNotMatch(screen(2,{},inProgress),/Road to the final|Team 2|Team 4/);
+console.log('PASS Wire postseason scoreboard: round selection, filtered games and byes, title routes, verified totals and missing scores');
+
 const tiedRace={...editionRace,rows:[1,2,3,4].map(id=>({...team(id),record:id===4?'6–7':'7–6',wins:id===4?6:7,ties:0})),
     seedReport:{winnerId:'1',comparison:[team(1),team(2),team(3)],rosterIds:['1','2','3'],finalWeek:{paths:[],twoWinners:[]}}};
 const lead=render(false,[null,null,null],{race:tiedRace,openForecast(){},showRuleStory:false});

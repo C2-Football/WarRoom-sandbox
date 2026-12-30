@@ -179,3 +179,33 @@ details.wr-accuracy li { margin: 14px 0; }
  .wr-score-reconciliation tbody th{grid-column:1/-1;border-bottom:0;padding-top:10px}
  .wr-score-reconciliation td,.wr-score-reconciliation th{padding-inline:1px;font-size:.8125rem}
 }
+
+/* The race uses the same type hierarchy and selection rules as the bracket. */
+.wr-journal .wr-hunt:has(> .wr-field-desk:first-child) { padding:0; border:none; background:none }
+.wr-journal .wr-hunt .wr-field-heading { padding-top:14px; gap:8px 20px }
+.wr-journal .wr-hunt .wr-field-heading h4 { font:700 clamp(26px,3.7cqi,48px)/1.08 Georgia,serif; letter-spacing:-.035em }
+.wr-field-heading > span { font-size:13px }
+.wr-field-desk .wr-field-nav { gap:6px; padding:18px 0 10px }
+.wr-field-desk .wr-field-nav button {
+    flex:1 1 0; min-height:44px; border-radius:0; background:transparent; color:var(--muted);
+    border:0; border-bottom:2px solid var(--rule); font-size:14px;
+}
+.wr-field-desk .wr-field-nav button:hover { background:var(--raised) }
+.wr-field-desk .wr-field-nav button[aria-pressed=true] { color:var(--ink); background:var(--panel); border-color:var(--wire-warning) }
+.wr-hunt .wr-field-standings .wr-field-group h5 { font:700 20px/1.25 Georgia,serif; margin-bottom:6px; letter-spacing:-.02em }
+.wr-field-standings .wr-field-group button.wr-field-row { padding:9px 0; font-size:14px }
+.wr-field-standings .wr-field-columns { min-height:32px; font-size:12px }
+.wr-field-standings .wr-field-columns span { white-space:normal; letter-spacing:normal }
+.wr-field-standings .wr-field-rank { color:var(--accent); background:var(--raised); min-width:24px; padding:4px; border-radius:var(--card-radius-xs,5px) }
+.wr-field-standings .wr-field-name small { margin-top:2px; font-size:12px }
+.wr-field-standings .wr-field-meter > span { height:6px }
+@container (min-width:850px) {
+    .wr-field-standings { display:grid; grid-template-columns:repeat(auto-fit,minmax(390px,1fr)); gap:8px 36px }
+    .wr-field-standings > .wr-field-group:only-child { grid-column:1/-1 }
+}
+@container (max-width:660px) {
+    .wr-field-standings .wr-field-columns { font-size:11px }
+    .wr-field-desk .wr-field-nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .wr-field-desk .wr-field-nav button { font-size:13px; padding:7px 2px }
+    .wr-field-desk .wr-field-nav button:last-child:nth-child(odd) { grid-column:1/-1 }
+}
