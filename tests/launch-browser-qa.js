@@ -275,7 +275,7 @@ async function assertAccountMode(page, mode) {
 async function testLandingPreview(context, baseUrl, failures) {
   const page = await newPage(context, failures);
   // This journey verifies the local artwork. Other media stay blocked in the fixture.
-  await page.route(baseUrl + '/**/*.{jpg,png}', route => route.continue());
+  await page.route(baseUrl + '/**/*.png', route => route.continue());
   await page.setViewportSize({ width: 568, height: 320 });
   await page.goto(baseUrl + '/landing.html');
   for (const action of await page.locator('.actions > *').all()) {
@@ -285,6 +285,13 @@ async function testLandingPreview(context, baseUrl, failures) {
   await page.setViewportSize({ width: 320, height: 740 });
   const demo = page.getByRole('button', { name: 'Try the demo' });
   await page.locator('.page img').evaluateAll(images => Promise.all(images.map(image => image.decode())));
+  const comparison = page.getByRole('button', { name: /Enlarge sample player comparison/ });
+  await comparison.click();
+  const screenshot = page.locator('#comparison img');
+  await screenshot.evaluate(image => image.decode());
+  expect(await screenshot.isVisible() && await screenshot.evaluate(image => image.currentSrc.endsWith('player-comparison-mobile.png')),
+    'the full comparison must open with the phone screenshot');
+  await page.getByRole('button', { name: 'Close comparison' }).click();
   await demo.click();
   const rows = page.locator('#rankings tbody');
   const superflex = await rows.innerText();

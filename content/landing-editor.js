@@ -1,7 +1,7 @@
 /* ===== inline copy editor — click text to edit it, auto-saves on your device, one-click download ===== */
 (function(){
   // Only stable copy can be edited. Never store calculator markup or billing controls.
-  var EXCL='#editbar,script,style,svg,noscript,#demo,.switch,.price,.close',
+  var EXCL='#editbar,script,style,svg,noscript,.preview,#comparison,#demo,.switch,.price,.close',
       CARDSEL='.tier';
   function ownText(el){var t='';for(var n=el.firstChild;n;n=n.nextSibling){if(n.nodeType===3)t+=n.nodeValue;}return t;}
   function nodes(root){root=root||document;var out=[];(function visit(el){

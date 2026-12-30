@@ -15,7 +15,6 @@
 </head>
 <body>
   <div class="page">
-    <img class="stadium" src="content/dynasty-stadium.jpg" alt="" fetchpriority="high" width="1672" height="941">
     <header>
       <div class="brand"><img src="icon-192.png" alt="" width="48" height="48">Dynasty <span>HQ</span></div>
       <nav aria-label="Account">
@@ -24,18 +23,29 @@
       </nav>
     </header>
     <main>
-      <h1>Build your <em>dynasty.</em></h1>
-      <p class="lead">Get rankings, trade values, and draft advice tailored to your league’s scoring.</p>
-      <div class="actions">
-        <a class="btn primary" href="login.html?mode=signup">Start free
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
-        </a>
-        <button class="btn try" data-open="demo" aria-haspopup="dialog">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z" fill="currentColor" stroke="none"/></svg>
-          Try the demo
-        </button>
+      <div class="pitch">
+        <h1>Build your <em>dynasty.</em></h1>
+        <p class="lead">Get rankings, trade values, and draft advice tailored to your league’s scoring.</p>
+        <div class="actions">
+          <a class="btn primary" href="login.html?mode=signup">Start free
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+          </a>
+          <button class="btn try" data-open="demo" aria-haspopup="dialog">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z" fill="currentColor" stroke="none"/></svg>
+            Try the demo
+          </button>
+        </div>
+        <p class="note">Free for one Sleeper league.</p>
       </div>
-      <p class="note">Free for one Sleeper league.</p>
+      <button class="preview" data-open="comparison" aria-haspopup="dialog" aria-label="Enlarge sample player comparison of Bijan Robinson and Jahmyr Gibbs">
+        <span class="preview-label">Sample player comparison
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 5h5v-5"/></svg>
+        </span>
+        <picture class="preview-crop">
+          <source media="(max-width: 959px)" srcset="content/player-comparison-mobile.png" width="820" height="1722">
+          <img src="content/player-comparison.png" alt="" width="1020" height="1648" fetchpriority="high">
+        </picture>
+      </button>
     </main>
     <footer>
       <span>© 2026 C2Football · Beta</span>
@@ -45,6 +55,19 @@
       </a>
     </footer>
   </div>
+
+  <dialog id="comparison" aria-labelledby="comparison-title">
+    <div class="heading">
+      <h2 id="comparison-title">Player comparison</h2>
+      <button class="close" aria-label="Close comparison" autofocus>×</button>
+    </div>
+    <p>Sample league · 2025 season</p>
+    <picture>
+      <source media="(max-width: 959px)" srcset="content/player-comparison-mobile.png" width="820" height="1722">
+      <img src="content/player-comparison.png" width="1020" height="1648"
+        alt="Dynasty HQ ranks Bijan Robinson first at 8,451 and Jahmyr Gibbs second at 8,294 among the sample league’s running backs. They averaged 22.0 and 21.7 points per game, respectively.">
+    </picture>
+  </dialog>
 
   <dialog id="plans" aria-labelledby="plans-title">
     <div class="heading">
