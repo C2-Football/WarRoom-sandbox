@@ -272,6 +272,48 @@ async function assertAccountMode(page, mode) {
   await assertNoHorizontalOverflow(page, `${mode} narrow phone`);
 }
 
+async function testLandingPreview(context, baseUrl, failures) {
+  const page = await newPage(context, failures);
+  // This journey verifies the local artwork. Other media stay blocked in the fixture.
+  await page.route(baseUrl + '/**/*.{jpg,png}', route => route.continue());
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.goto(baseUrl + '/landing.html');
+  for (const action of await page.locator('.actions > *').all()) {
+    const bounds = await action.boundingBox();
+    expect(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 320, 'main actions must fit in short landscape');
+  }
+  await page.setViewportSize({ width: 320, height: 740 });
+  const demo = page.getByRole('button', { name: 'Try the demo' });
+  await page.locator('.page img').evaluateAll(images => Promise.all(images.map(image => image.decode())));
+  await demo.click();
+  const rows = page.locator('#rankings tbody');
+  const superflex = await rows.innerText();
+  await page.locator('select[name="sf"]').selectOption('1qb');
+  expect(superflex && await rows.innerText() !== superflex, 'format should change sample rankings');
+  await page.getByText('League settings', { exact: true }).click();
+  await page.locator('select[name="kick"]').selectOption('std');
+  await page.locator('select[name="kick"]').selectOption('off');
+  expect(await page.locator('select[name="k"]').inputValue() === '0', 'turning off kickers should clear their slot');
+  await page.getByText('Starting lineup', { exact: true }).click();
+  await page.locator('select[name="qb"]').selectOption('0');
+  await page.locator('select[name="position"]').selectOption('QB');
+  expect(await rows.locator('td[colspan="4"]').count() === 1, 'no QB rankings when the lineup cannot start one');
+  await page.getByRole('button', { name: 'Strategy', exact: true }).click();
+  await page.locator('#goal').selectOption('win_now');
+  expect(await page.locator('#floor').textContent() === '55/100', 'win-now demo should use the shared GM threshold');
+  await page.keyboard.press('Escape');
+  expect(await demo.evaluate(button => document.activeElement === button), 'demo should return keyboard focus');
+  await page.getByRole('button', { name: 'Plans', exact: true }).click();
+  for (const [period, amount] of [['annual', '$99.99'], ['monthly', '$9.99']]) {
+    await page.locator(`[data-bill="${period}"]`).click();
+    const upgrade = new URL(await page.locator('#upgrade').getAttribute('href'), page.url());
+    expect(await page.locator('#amount').textContent() === amount && upgrade.searchParams.get('billing') === period,
+      'plan price and upgrade route should match ' + period);
+  }
+  await page.getByRole('button', { name: 'Close plans' }).click();
+  await page.close();
+}
+
 async function testLandingAuth(context, baseUrl, failures) {
   const page = await newPage(context, failures);
   await page.setViewportSize({ width: 320, height: 740 });
@@ -484,6 +526,7 @@ async function main() {
   try {
     // Each journey has independent browser storage and explicitly intercepted mutations.
     const cases = [
+      ['landing demos and pricing', (ctx) => testLandingPreview(ctx, baseUrl, failures)],
       ['arrival and signup', (ctx) => testLandingAuth(ctx, baseUrl, failures)],
       ['signin and reset recovery', (ctx) => testSigninAndReset(ctx, baseUrl, network, failures)],
       ['onboarding free flow', (ctx) => testOnboardingFreeFlow(ctx, baseUrl, failures)],
@@ -510,7 +553,7 @@ async function main() {
     process.exit(1);
   }
 
-  console.log('\nPASS launch browser QA - 6 flows');
+  console.log('\nPASS launch browser QA - 7 flows');
 }
 
 main().catch(err => {

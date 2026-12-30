@@ -1,0 +1,21 @@
+#editbar{position:fixed;left:14px;bottom:14px;z-index:60;display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:calc(100vw - 28px);background:rgba(8,9,12,.93);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.14);border-radius:7px;padding:8px 10px;box-shadow:0 10px 34px rgba(0,0,0,.5)}
+#editbar button{font:700 11px/1 ui-monospace,Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;color:#e8eaf0;background:#14161c;border:1px solid rgba(255,255,255,.16);border-radius:5px;padding:8px 11px;cursor:pointer}
+#editbar button#ed-toggle{background:var(--gold);color:#08090c;border-color:var(--gold)}
+#editbar #ed-hint{font:400 11px ui-sans-serif,system-ui,sans-serif;color:#9aa0ad}
+body.editing .ed-box{outline:1px dashed var(--line);outline-offset:3px;border-radius:2px;cursor:text}
+body.editing .ed-box:hover{outline-color:var(--gold);background:rgba(232,178,58,.05)}
+body.editing [contenteditable="true"]:focus{outline:2px solid var(--gold);background:rgba(232,178,58,.07)}
+body.moving .ed-box{cursor:move;outline-style:solid;background:rgba(232,178,58,.04)}
+body.moving .ed-box:hover{outline-color:var(--gold);background:rgba(232,178,58,.09)}
+#editbar #ed-move.on{background:var(--gold);color:#08090c;border-color:var(--gold)}
+body.editing .ed-card{outline:1px dashed rgba(245,204,92,.32);outline-offset:5px;border-radius:9px}
+body.editing .ed-card:hover{outline-color:var(--gold)}
+body.editing .ed-sel{outline:2px solid var(--gold)!important;outline-offset:5px;box-shadow:0 0 0 4px rgba(232,178,58,.12)}
+body.moving .ed-card{cursor:move}
+body.editing .ed-card.ed-del{opacity:.45;text-decoration:none;outline:1px dashed #d9534f!important}
+#editbar .ed-fmt{display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap;padding-left:8px;margin-left:2px;border-left:1px solid rgba(255,255,255,.16)}
+#editbar .ed-fmt button{min-width:32px;padding:7px 8px;text-transform:none;font-size:12.5px}
+#editbar .ed-fmt button[data-act="gold"]{color:var(--gold)}
+#editbar .ed-fmt button.on{background:var(--gold);color:#08090c;border-color:var(--gold)}
+body.editing .ed-del{opacity:.45;text-decoration:line-through;outline:1px dashed #d9534f!important;outline-offset:3px}
+@media print{#editbar{display:none}}
