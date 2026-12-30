@@ -292,6 +292,17 @@ async function testLandingPreview(context, baseUrl, failures) {
   expect(await screenshot.isVisible() && await screenshot.evaluate(image => image.currentSrc.endsWith('player-comparison-mobile.png')),
     'the full comparison must open with the phone screenshot');
   await page.getByRole('button', { name: 'Close comparison' }).click();
+  const samples = ['rankings', 'owners', 'stats', 'newspaper'];
+  expect(await page.locator('#features button').count() === samples.length, 'show the four main features');
+  for (const sample of samples) {
+    const card = page.locator(`[data-sample="${sample}"]`);
+    await card.click();
+    expect(await page.locator(`#demo #${sample}`).isVisible(), `show the ${sample} example`);
+    expect(await page.locator('#demo button[aria-pressed=true]').getAttribute('aria-controls') === sample,
+      'the selected tab should match the feature');
+    await page.keyboard.press('Escape');
+    expect(await card.evaluate(button => document.activeElement === button), 'return focus to the feature');
+  }
   await demo.click();
   const rows = page.locator('#rankings tbody');
   const superflex = await rows.innerText();

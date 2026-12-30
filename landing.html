@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#050b14">
   <title>Dynasty HQ | Fantasy Football Rankings, Trades &amp; Drafts</title>
-  <meta name="description" content="Get fantasy football rankings, trade values, and draft advice tailored to your league’s scoring. Start free with one Sleeper league.">
+  <meta name="description" content="Get custom fantasy football rankings, scout trade partners with Owner DNA, ask AI about player stats, and read The Wire, your league’s own newspaper.">
   <link rel="icon" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="stylesheet" href="css/landing.css">
@@ -25,7 +25,7 @@
     <main>
       <div class="pitch">
         <h1>Build your <em>dynasty.</em></h1>
-        <p class="lead">Get rankings, trade values, and draft advice tailored to your league’s scoring.</p>
+        <p class="lead">Know who to draft, what to&nbsp;offer, and who’s likely to trade.</p>
         <div class="actions">
           <a class="btn primary" href="login.html?mode=signup">Start free
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
@@ -46,6 +46,37 @@
           <img src="content/player-comparison.png" alt="" width="1020" height="1648" fetchpriority="high">
         </picture>
       </button>
+
+      <section class="features" id="features" aria-label="Explore Dynasty HQ">
+        <button data-sample="rankings" aria-haspopup="dialog">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M3 20V10h6v10m0 0V4h6v16m0 0v-7h6v7M2 20h20"/>
+          </svg>
+          <strong>Custom rankings</strong>
+          <span>See player values based on your league’s scoring.</span>
+        </button>
+        <button data-sample="owners" aria-haspopup="dialog">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M3 3c0 11 18 7 18 18M3 21C3 10 21 14 21 3M4 6h16M7 9h10M7 15h10M4 18h16"/>
+          </svg>
+          <strong>Owner DNA</strong>
+          <span>Use past trades to predict what each manager wants.</span>
+        </button>
+        <button data-sample="stats" aria-haspopup="dialog">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M3 4v16h18M6 15l4-5 4 3 6-8m-5 0h5v5"/>
+          </svg>
+          <strong>AI stat tracking</strong>
+          <span>Ask Alex to compare targets, carries, and points.</span>
+        </button>
+        <button data-sample="newspaper" aria-haspopup="dialog">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M3 19V4h14v14a2 2 0 0 0 4 0V7h-4M3 18a2 2 0 0 0 2 2h14M6.5 8h7M6.5 12h2m3 0h2m-7 4h2m3 0h2"/>
+          </svg>
+          <strong>The Wire</strong>
+          <span>Your league’s own newspaper, with recaps and rivalries.</span>
+        </button>
+      </section>
     </main>
     <footer>
       <span>© 2026 C2Football · Beta</span>
@@ -105,11 +136,13 @@
     <div class="body">
       <div class="switch" role="group" aria-label="Choose a demo">
         <button aria-controls="rankings" aria-pressed="true">Rankings</button>
+        <button aria-controls="owners" aria-pressed="false">Owner DNA</button>
+        <button aria-controls="stats" aria-pressed="false">AI stats</button>
+        <button aria-controls="newspaper" aria-pressed="false">The Wire</button>
         <button aria-controls="strategy" aria-pressed="false">Strategy</button>
         <button aria-controls="draft" aria-pressed="false">Draft</button>
-        <button aria-controls="owners" aria-pressed="false">Owner DNA</button>
       </div>
-      <p class="disclosure">Demo player set · Not live projections</p>
+      <p class="disclosure" id="demo-note">Demo player set · Not live projections</p>
       <div id="rankings"></div>
       <div id="strategy" hidden>
         <div class="controls">
@@ -145,7 +178,25 @@
         </dl>
         <p>Nacua is the last receiver in the top tier. Two running backs are projected to go before your next pick.</p>
       </div>
-      <div id="owners" hidden>
+      <div id="stats" hidden data-note="Sample report from Alex · Week 8">
+        <h3>Which receivers on waivers got the most targets?</h3>
+        <table aria-label="Available receivers by targets">
+          <thead><tr><th scope="col">Player</th><th scope="col">Catches</th><th scope="col">Targets</th></tr></thead>
+          <tbody>
+            <tr><td>Josh Downs</td><td>7</td><td>10</td></tr>
+            <tr><td>Michael Wilson</td><td>5</td><td>8</td></tr>
+            <tr><td>Jalen Tolbert</td><td>4</td><td>6</td></tr>
+          </tbody>
+        </table>
+        <p>Downs led this group in targets and caught seven of ten passes.</p>
+      </div>
+      <article id="newspaper" hidden data-note="Sample edition · Gridiron Dynasty · Week 8">
+        <div class="masthead">The Wire</div>
+        <h3>One catch puts the Archers in first</h3>
+        <p>St. Louis trailed by 1.4 points on Monday night. Then came a nine-yard catch worth 1.9 points under the league’s scoring rules.</p>
+        <p>The Archers edged the Kings 116.9–116.4 and took first place at 7–1. The rivals meet again in Week 13.</p>
+      </article>
+      <div id="owners" hidden data-note="Sample trade history">
         <h3>Who are you trading with?</h3>
         <label>League manager
           <select id="manager">
@@ -221,7 +272,10 @@
     if (location.hash !== '#edit') loadEditor();
 
     const demoButtons = document.querySelectorAll('#demo [aria-controls]');
+    const demoNote = byId('demo-note');
+    const defaultNote = demoNote.textContent;
     function showDemo(id) {
+      demoNote.textContent = byId(id).dataset.note || defaultNote;
       for (const button of demoButtons) {
         const panel = byId(button.getAttribute('aria-controls'));
         panel.hidden = panel.id !== id;
@@ -234,9 +288,9 @@
     const manager = byId('manager');
     manager.onchange = () => {
       byId('scout').textContent = [
-        'Marcus looks for a clear gain in every deal. Show him where he comes out ahead.',
-        'Theo wants to win the trade. Lead with the upgrade he’ll get in his starting lineup.',
-        'Dana is attached to her roster. Start with a fair offer for a player she can replace.'
+        'Marcus traded for picks in four of his last five deals. A first-round pick may get his attention if you want a veteran.',
+        'Theo traded away picks for starters in three straight deals. Offer a player who can help him win this week.',
+        'Dana traded for receivers under 25 in three of her last four deals. A young receiver could be the key to getting her running back.'
       ][manager.selectedIndex];
     };
     manager.onchange();
@@ -275,7 +329,16 @@
       dialog.scrollTop = 0;
     }
     for (const button of document.querySelectorAll('[data-open]')) {
-      button.onclick = () => openDialog(byId(button.dataset.open));
+      button.onclick = () => {
+        if (button.dataset.open === 'demo') showDemo('rankings');
+        openDialog(byId(button.dataset.open));
+      };
+    }
+    for (const button of document.querySelectorAll('[data-sample]')) {
+      button.onclick = () => {
+        showDemo(button.dataset.sample);
+        openDialog(byId('demo'));
+      };
     }
     for (const dialog of document.querySelectorAll('dialog')) {
       dialog.querySelector('.close').onclick = () => dialog.close();
@@ -284,7 +347,7 @@
     // Keep bookmarks to sections from the long-form page working.
     const sections = new Map([
       ['pricing', 'plans'], ['plans', 'plans'], ['about', 'story'],
-      ['engine', 'rankings'], ['features', 'rankings'], ['demo', 'rankings'],
+      ['engine', 'rankings'], ['demo', 'rankings'],
       ['strategy', 'strategy'], ['psych', 'owners'], ['draft', 'draft']
     ]);
     function visitSection() {
