@@ -31,7 +31,7 @@ const props={onCreate:input=>{solo=input;},onCreateOnline:async input=>{online=i
 const render=()=>{stateIndex=0;refIndex=0;effects=[];return Builder(props);};
 (async()=>{
     let tree=render();
-    while(tree.props['data-setup-step']<4){button(tree,'Next →').props.onClick();tree=render();}
+    while(tree.props['data-setup-step']<5){button(tree,'Next →').props.onClick();tree=render();}
     await button(tree,'START SOLO DRAFT').props.onClick();
     assert.equal(solo.seats[0].name,'Northern Lights');
     assert.equal(solo.seats[0].backdrop,'aurora');

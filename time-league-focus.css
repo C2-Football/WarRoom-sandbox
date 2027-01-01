@@ -291,7 +291,8 @@
 @media (min-width:768px) {
     .tl-root.tl-play .tl-league-menu-body { max-height:calc(100dvh - 125px); overflow-y:auto; overscroll-behavior:contain; }
 }
-@media (min-width:768px) and (max-width:900px) {
+/* Above 700px navigation moves to the top. No bottom dock remains. */
+@media (min-width:701px) and (max-width:900px) {
     .tl-root.tl-play .tl-week-action-row { bottom:0; }
     .tl-root.tl-play .tl-week-action-menu { bottom:106px; max-height:calc(100dvh - 146px); }
     .tl-root.tl-play.tl-has-week-actions .tl-main { padding-bottom:120px; }

@@ -54,6 +54,24 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
 
 (async () => {
     const originalLeague = league;
+    const viewButton = (tree, name) => walk(byClass(tree, 'tl-lineup-views')).find(node => node.type === 'button' && node.children.includes(name));
+    for (const [name, id] of [['List', 'list'], ['Boxes', 'boxes'], ['Depth chart', 'field']]) {
+        reset();
+        const start = render();
+        assert(viewButton(start, 'List').props['aria-pressed'], 'List is available even without browser storage');
+        viewButton(start, name).props.onClick();
+        const changed = render();
+        assert(viewButton(changed, name).props['aria-pressed']);
+        assert.equal(byClass(changed, 'tl-roster-layout')[0].props['data-lineup-view'], id);
+        const starters = byClass(changed, 'tl-starting-lineup');
+        assert.equal(byClass(starters, 'tl-roster-open-slot').length, 4);
+        if (id !== 'list') assert.equal(byClass(starters, 'tl-lineup-tile').length, 6);
+        if (id === 'field') assert.deepEqual(byClass(starters, 'tl-lineup-tile').map(tile => tile.props['data-slot']).sort(),
+            ['DEF', 'FLEX', 'QB', 'SUPER_FLEX', 'TE', 'WR'], 'All custom starters have a place in the formation');
+        button(changed, 'Fill open TE slot').props.onClick();
+        assert.deepEqual(choices(render()), ['Start Shannon Sharpe at TE'], 'The same eligible players are offered from every view');
+        assert.equal(applied.length, 0, 'Changing the layout and inspecting a slot never mutate the team');
+    }
     reset();
     let fillControl = button(render(), 'Fill empty slots');
     assert(!fillControl.props.disabled);
@@ -102,9 +120,10 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     reset(); applied = [];
 
     assert(byClass(render(), 'tl-lineup-ytd').length === entries.length, 'Starters and bench each show a YTD points column');
-    const signals = byClass(render(), 'tl-roster-signals');
-    assert.equal(signals.length, entries.length, 'Every starter and bench player has an always-visible metric group');
-    assert(signals.every(row => text(row).includes('Avg pts / game') && text(row).includes('2.1') && text(row).includes('W3') && byClass(row, 'tl-outlook-label').some(label => label.props['aria-label'] === 'W3 game rating')));
+    const rows = byClass(render(), 'tl-decision-row');
+    assert.equal(rows.length, entries.length, 'Starters and bench share the same compact signals');
+    assert(rows.every(row => text(byClass(row, 'tl-lineup-ppg')).includes('2.1') &&
+        byClass(row, 'tl-roster-week-rating').some(label => label.props.title.startsWith('W3 game rating') && text(label).includes('★'))));
     assert.equal(byClass(render(), 'tl-roster-mobile-detail').length, 0, 'Primary player signals never require opening a details element');
     let compareControl = walk(render()).find(node => node.type === 'button' && node.children?.[0] === 'Compare players');
     compareControl.props.onClick(); render();
@@ -277,7 +296,7 @@ const choices = tree => byClass(tree, 'tl-roster-candidate').map(node => node.pr
     assert(!scope.includes('NFL GP'), 'Recorded games are not claimed to be verified official participation');
     const currentKey = S.gameLogKey(entries[0].identity, 1994, 3), currentLog = logs.get(currentKey);
     logs.delete(currentKey); tree = render();
-    assert(text(byClass(tree, 'tl-roster-signals')).includes('No recorded game'));
+    assert(byClass(tree, 'tl-roster-week-rating').some(label => label.props.title.includes('No recorded game') && text(label).includes('No game')));
     assert(text(byClass(tree, 'tl-roster-game-warning')).includes('Steve Young') && text(byClass(tree, 'tl-roster-game-warning')).includes('0 pts'), 'The compact warning names current zero-game starters and their actual points');
     assert(!E.lineupProblems(league, league.teams[0].teamId).some(problem => /no recorded|zero points/i.test(problem)), 'A missing game does not become a new lineup blocker');
     button(tree, 'Compare replacements for Steve Young').props.onClick();

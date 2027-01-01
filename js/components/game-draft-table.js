@@ -118,7 +118,7 @@
     function GameDraftTable({ rows = [], columns = [], positionOptions = [], selectedId, onSelect, queuedIds = [], onToggleQueue, onDraft,
         draftLabel = 'Draft', filterControls, title = 'Available players', statusText, emptyText = 'No players match these filters.',
         pageSize = 24, defaultSort = 'rank', query: controlledQuery, onQueryChange, className = '', hasExternalFilters = false, onClearFilters, externalFilterKey = '',
-        preferenceKey = '', workspaceKey = '', scoutingForRow, enableComparison = true, countNoun = 'available', restoreQuery = false, compactTools = false, boardContext = null }) {
+        preferenceKey = '', workspaceKey = '', scoutingForRow, enableComparison = true, countNoun = 'available', restoreQuery = false, compactTools = false, boardContext = null, toolbarAction = null }) {
         const prefKey = storageKey('preferences', preferenceKey), workKey = storageKey('research', workspaceKey);
         const defaults = { sortKey: defaultSort, direction: columns.find(column => column.key === defaultSort)?.defaultDirection || 'asc' };
         const [preferenceState, setPreferences] = React.useState(() => ({ key: prefKey, value: readSaved(prefKey, preferences, defaults) }));
@@ -213,6 +213,7 @@
                 !compactTools && sortTools, !compactTools && filterControls),
             h('div', { className: 'game-draft-visibility' },
                 onToggleQueue && h('button', { type: 'button', 'aria-pressed': queueOnly, onClick: () => setQueueOnly(!queueOnly) }, `★ My queue (${queue.size})`),
+                toolbarAction,
                 !compactTools && draftedToggle,
                 activeFilters && h('button', { type: 'button', onClick: clear }, 'Clear filters'),
                 enableComparison && h('button', { type: 'button', ref: compareLauncher, 'aria-disabled': !workspace.compareIds.length, disabled: compactTools && !workspace.compareIds.length,

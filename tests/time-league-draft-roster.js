@@ -142,8 +142,10 @@ test('mobile keeps totals visible with details collapsed while desktop can open 
     isDesktop = false; let tree = render({ league, team });
     assert(byClass(tree, 'tl-draft-roster-counts'));
     assert(!byClass(tree, 'tl-draft-roster-details').props.open);
-    isDesktop = true; tree = render({ league, team });
+    isDesktop = true; tree = render({ league, team }, false);
     assert.equal(byClass(tree, 'tl-draft-roster-details').props.open, true);
+    isDesktop = false; tree = render({ league, team }, false);
+    assert.equal(byClass(tree, 'tl-draft-roster-details').props.open, false, 'Folding the screen makes room to pick without a reload');
     delete global.matchMedia;
     assert.doesNotThrow(() => render({ league, team }), 'Server rendering and older browsers do not require matchMedia');
 });

@@ -1637,11 +1637,12 @@
         }, [onlineMeta?.rowId, league?.weekStage, league?.gateStartedAt, league?.settings.advancementMode, cards, logIndex, eraFactors, dispatchGate, authRequired]);
 
         useEffect(() => {
-            if (!league || (tab !== 'draft' && league.phase !== 'draft') || draftModuleState !== 'idle') return;
+            // Only the post-draft recap uses the shared Dynasty HQ grid.
+            if (!league?.seasonsRevealed || tab !== 'draft' || draftModuleState !== 'idle') return;
             if (!window.wrLoadDraft || window.DraftCC?.DraftGridPanel) { setDraftModuleState('ready'); return; }
             setDraftModuleState('loading');
             window.wrLoadDraft().then(() => setDraftModuleState('ready')).catch(() => setDraftModuleState('error'));
-        }, [tab, league?.phase, Boolean(league), draftModuleState]);
+        }, [tab, league?.seasonsRevealed, draftModuleState]);
 
         const createLeague = useCallback((input) => {
             const createdAt = new Date().toISOString();
@@ -1974,7 +1975,7 @@
                 ['home', 'gameday'].includes(activeTab) && addPlayoffCounts.length > 0 && h('section', { className: 'tl-card tl-week-gate' },
                     h('div', null, h('strong', null, 'Finish with a playoff?'), h('p', null, 'Keep regular-season results and reopen this season for a seeded championship. This replaces the standings-only title.')),
                     addPlayoffCounts.map(count => h('button', { key: count, className: 'tl-btn', disabled: saving || (onlineMeta && onlineMeta.role !== 'commissioner'), onClick: () => handleUpdate(Engine.startPlayoffs(league, count), { type: 'start-playoffs', count }) }, `Add ${count}-team playoffs`))),
-                activeTab === 'draft' && draftModuleState === 'error' && h('p', { role: 'status' }, 'The draft grid could not load. ', h('button', { className: 'tl-btn', onClick: () => setDraftModuleState('idle') }, 'Retry draft module')),
+                activeTab === 'draft' && league.seasonsRevealed && draftModuleState === 'error' && h('p', { role: 'status' }, 'The draft grid could not load. ', h('button', { className: 'tl-btn', onClick: () => setDraftModuleState('idle') }, 'Retry draft module')),
                 activeTab === 'home' && !homePlayback && HomePanel ? h(HomePanel, { league, onlineMeta, onNavigate: navigateTab,
                         onInspectScore: inspectScore, onOpenMail: openMail, onOpenTrade: openTrade,
                         seatTeamId: responseTeam, cards, logIndex, eraFactors, throughWeek: mailThroughWeek }) : null,

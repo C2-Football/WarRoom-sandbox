@@ -8,7 +8,9 @@
     const label = slot => ({ DEF: 'D/ST', SUPER_FLEX: 'Super flex', FLEX: 'Flex', BN: 'Bench' }[slot] || slot);
 
     function WrTimeLeagueDraftRoster({ league, team, onScout, highlightIdentity }) {
-        const [initiallyOpen] = React.useState(() => Boolean(window.matchMedia?.('(min-width: 900px)').matches));
+        // The panel subscribes to viewport changes. Reset the default only
+        // when crossing the breakpoint where the roster gets its own column.
+        const wide = Boolean(window.matchMedia?.('(min-width: 1100px)').matches);
         if (!league || !team) return null;
         const roster = team.roster || [];
         const slots = Roster.expandRosterSlots(league.settings.rosterSlots).filter(slot => SLOTS.has(slot));
@@ -31,7 +33,7 @@
         const latest = (league.draftPicks || []).reduce((last, pick) => !last || pick.overall > last.overall ? pick : last, null);
         const highlighted = highlightIdentity || (latest?.teamId === team.teamId ? latest.identity : null);
         return h('section', { className: 'tl-draft-roster', 'aria-label': `My draft: ${team.name}` },
-            h('details', { className: 'tl-draft-roster-details', open: initiallyOpen },
+            h('details', { className: 'tl-draft-roster-details', open: wide },
                 h('summary', null, h('span', null, 'My team'),
                     h('span', { className: 'tl-draft-roster-progress' }, h('strong', { className: 'tabular' }, roster.length + '/' + slots.length)),
                     h('span', { className: 'tl-draft-roster-chevron', 'aria-hidden': 'true' }, '⌄')),

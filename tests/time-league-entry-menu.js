@@ -101,7 +101,7 @@ function activeStep(tree, expected) {
     assert.equal(steps[0].props.id, `vault-setup-${expected}`);
 }
 function start(draw) { let tree = draw(); button(tree, 'Start new').props.onClick(); return draw(); }
-function review(draw, tree) { for (let i = wizard(tree).props['data-setup-step']; i < 4; i++) { button(tree, 'Next →').props.onClick(); tree = draw(); } return tree; }
+function review(draw, tree) { for (let i = wizard(tree).props['data-setup-step']; i < 5; i++) { button(tree, 'Next →').props.onClick(); tree = draw(); } return tree; }
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log('ok ' + name); };
 (async () => {
@@ -168,54 +168,86 @@ const test = async (name, fn) => { await fn(); passed++; console.log('ok ' + nam
     await test('partial budgets stay editable and cannot authorize a different amount', async () => {
         const created = []; const draw = mount({ onCreate: input => created.push(input) });
         let tree = start(draw);
-        for (let i = 0; i < 2; i++) { button(tree, 'Next →').props.onClick(); tree = draw(); }
+        for (let i = 0; i < 3; i++) { button(tree, 'Next →').props.onClick(); tree = draw(); }
         button(tree, 'Auction').props.onClick(); tree = draw();
         const budget = () => field(tree, 'Auction budget per team');
         for (const raw of ['', '49', '50.5', '1001', '2', '27']) {
             change(budget(), raw); tree = draw();
             assert.equal(String(budget().props.value), raw);
-            button(tree, 'Next →').props.onClick(); tree = draw(); activeStep(tree, 2);
+            button(tree, 'Next →').props.onClick(); tree = draw(); activeStep(tree, 3);
             assert.equal(budget().props['aria-invalid'], true);
         }
         change(budget(), '275'); tree = draw();
         assert.equal(budget().props.value, 275);
         for (let i = 0; i < 2; i++) { button(tree, 'Next →').props.onClick(); tree = draw(); }
-        activeStep(tree, 4);
-        button(tree, 'Step 3: Draft').props.onClick(); tree = draw();
+        activeStep(tree, 5);
+        button(tree, 'Step 4: Draft').props.onClick(); tree = draw();
         change(budget(), '1'); tree = draw();
-        button(tree, 'Step 5: Review').props.onClick(); tree = draw(); activeStep(tree, 2);
+        button(tree, 'Step 6: Review').props.onClick(); tree = draw(); activeStep(tree, 3);
         change(budget(), '275'); tree = draw();
-        button(tree, 'Step 5: Review').props.onClick(); tree = draw(); activeStep(tree, 4);
+        button(tree, 'Step 6: Review').props.onClick(); tree = draw(); activeStep(tree, 5);
         assert.equal(created.length, 0);
         await button(tree, 'START SOLO DRAFT').props.onClick();
         assert.equal(created[0].settings.draftAuctionBudget, 275);
     });
     await test('wizard exposes one step, protects creation before Review and retains complete choices through Back', async () => {
         const created = []; const draw = mount({ onCreate: input => created.push(input) });
-        let tree = start(draw); activeStep(tree, 0); assert(button(tree, 'Step 5: Review').props.disabled);
+        let tree = start(draw); activeStep(tree, 0); assert(button(tree, 'Step 6: Review').props.disabled);
         assert(!button(tree, 'START SOLO DRAFT')); await button(tree, 'START SOLO DRAFT', false).props.onClick(); assert.equal(created.length, 0);
         button(tree, 'Next →').props.onClick(); tree = draw(); activeStep(tree, 1);
+        assert(field(tree, 'Roster positions') && field(tree, 'Scoring settings'));
+        change(labeledSelect(tree, 'Roster size'), 'compact'); change(labeledSelect(tree, 'Scoring'), 'ppr'); tree = draw();
+        button(tree, 'Next →').props.onClick(); tree = draw(); activeStep(tree, 2);
         button(tree, 'Decade Draft').props.onClick(); tree = draw(); button(tree, '1990s').props.onClick(); tree = draw(); button(tree, '2000s').props.onClick(); tree = draw();
-        button(tree, 'Next →').props.onClick(); tree = draw(); activeStep(tree, 2); button(tree, 'Auction').props.onClick(); tree = draw();
+        button(tree, 'Next →').props.onClick(); tree = draw(); activeStep(tree, 3); button(tree, 'Auction').props.onClick(); tree = draw();
         change(field(tree, 'Draft order mode'), 'manual'); tree = draw(); change(field(tree, 'Draft position for My old club'), '1');
         change(field(tree, 'Draft clock duration'), '0'); change(field(tree, 'AI draft pace'), '4'); change(field(tree, 'Auction budget per team'), '350'); tree = draw();
-        button(tree, 'Next →').props.onClick(); tree = draw(); activeStep(tree, 3);
+        button(tree, 'Next →').props.onClick(); tree = draw(); activeStep(tree, 4);
         change(placeholder(tree, 'My Vault Season'), 'Retained archive'); change(placeholder(tree, 'Name your team'), 'Retained Comets'); button(tree, 'Choose fixture helmet').props.onClick(); tree = draw();
         button(tree, 'Remove last team').props.onClick(); tree = draw(); button(tree, 'Remove last team').props.onClick(); tree = draw();
-        button(tree, 'Next →').props.onClick(); tree = draw(); activeStep(tree, 4);
-        change(labeledSelect(tree, 'Roster size'), 'compact'); change(labeledSelect(tree, 'Scoring'), 'ppr'); tree = draw();
-        assert(text(tree).includes('Retained Comets')); assert(text(tree).includes('Compact · Full PPR'));
-        button(tree, '← Back').props.onClick(); tree = draw(); activeStep(tree, 3); assert.equal(placeholder(tree, 'Name your team').props.value, 'Retained Comets');
-        button(tree, '← Back').props.onClick(); tree = draw(); activeStep(tree, 2); assert.equal(field(tree, 'Draft clock duration').props.value, 0); assert.equal(field(tree, 'Auction budget per team').props.value, 350); assert.equal(field(tree, 'Draft position for Retained Comets').props.value, 1);
+        button(tree, 'Next →').props.onClick(); tree = draw(); activeStep(tree, 5);
+        assert(text(tree).includes('Retained Comets')); assert(text(tree).includes('1 QB · 1 RB · 1 WR · 1 Flex · 2 Bench') && text(tree).includes('Full PPR'));
+        button(tree, '← Back').props.onClick(); tree = draw(); activeStep(tree, 4); assert.equal(placeholder(tree, 'Name your team').props.value, 'Retained Comets');
+        button(tree, '← Back').props.onClick(); tree = draw(); activeStep(tree, 3); assert.equal(field(tree, 'Draft clock duration').props.value, 0); assert.equal(field(tree, 'Auction budget per team').props.value, 350); assert.equal(field(tree, 'Draft position for Retained Comets').props.value, 1);
         tree = review(draw, tree); await button(tree, 'START SOLO DRAFT').props.onClick();
         assert.equal(created.length, 1); const payload = created[0]; assert.equal(payload.name, 'Retained archive'); assert.equal(payload.seats.length, 2); assert.equal(payload.seats[0].name, 'Retained Comets'); assert.deepEqual(payload.seats[0].helmet, helmet);
         assert.equal(payload.settings.draftFormat, 'auction'); assert.equal(payload.settings.draftAiSeconds, 4); assert.equal(payload.settings.draftPickSeconds, 0); assert.equal(payload.settings.draftAuctionBudget, 350); assert.deepEqual(payload.settings.draftTeamOrder, ['t2', 't1']); assert.deepEqual(payload.settings.eraRules.decades, ['1990s', '2000s']); assert.equal(payload.settings.scoring.reception, 1); assert.equal(payload.settings.rosterSlots.BN, 2);
     });
+    await test('position and scoring edits survive review, reject invalid counts and launch with the edited settings', async () => {
+        let created;
+        const draw = mount({ onCreate: value => { created = value; } });
+        let tree = start(draw);
+        const next = () => { button(tree, 'Next →').props.onClick(); tree = draw(); };
+        next();
+        const position = slot => field(tree, slot);
+        const edit = (slot, value) => { change(position(slot), value); tree = draw(); };
+        assert(!find(field(tree, 'Roster positions'), node => node.type === 'details'));
+        edit('RB', ''); next(); activeStep(tree, 1); assert(position('RB').props['aria-invalid']);
+        for (const slot of ['QB','RB','WR','TE','Flex','K','D/ST']) edit(slot, '0');
+        next(); activeStep(tree, 1); assert(text(tree).includes('Add at least one starter'));
+        edit('QB', '1'); edit('Superflex', '1'); edit('WR', '3');
+        const points = key => find(tree, node => node.props.id === 'vault-rule-points-' + key);
+        change(points('rec'), '0.75'); tree = draw();
+        change(points('passTd'), '6'); tree = review(draw, draw());
+        assert(text(tree).includes('0.75 per catch') && text(tree).includes('6 per pass TD'));
+        button(tree, 'Edit positions & scoring').props.onClick(); tree = draw(); activeStep(tree, 1);
+        assert.equal(position('WR').props.value, 3);
+        change(points('passTd'), ''); tree = draw();
+        button(tree, 'Step 6: Review').props.onClick(); tree = draw(); activeStep(tree, 1);
+        change(points('passTd'), '5'); tree = draw();
+        button(tree, 'Step 6: Review').props.onClick(); tree = draw();
+        await button(tree, 'START SOLO DRAFT').props.onClick();
+        assert.equal(created.settings.rosterSlots.SUPER_FLEX, 1);
+        assert.equal(created.settings.rosterSlots.RB, 0);
+        assert.deepEqual(created.settings.scoring.stats, { rec: 0.75, passTd: 5 });
+    });
     await test('returning through Menu preserves the already mounted wizard and its current step', () => {
         const draw = mount(); let tree = start(draw);
+        button(tree, 'Next →').props.onClick(); tree = draw();
         button(tree, 'Next →').props.onClick(); tree = draw(); button(tree, 'All-Era Classic').props.onClick(); tree = draw();
         button(tree, 'Next →').props.onClick(); tree = draw(); change(field(tree, 'Draft clock duration'), '90'); tree = draw();
-        button(tree, '← Back').props.onClick(); tree = draw(); button(tree, '← Back').props.onClick(); tree = draw(); button(tree, '← Menu').props.onClick(); tree = draw();
+        for (let i = 0; i < 3; i++) { button(tree, '← Back').props.onClick(); tree = draw(); }
+        button(tree, '← Menu').props.onClick(); tree = draw();
         assert.equal(tree.props['data-entry-view'], 'menu'); assert(!wizard(tree)); assert(walk(tree).some(node => String(node.props.className || '').includes('tl-wizard')));
         button(tree, 'Settings').props.onClick(); tree = draw(); button(tree, '← Menu').props.onClick(); tree = draw(); button(tree, 'Start new').props.onClick(); tree = draw();
         activeStep(tree, 0); tree = review(draw, tree); assert.equal(field(tree, 'Draft clock duration', false).props.value, 90); assert(text(tree).includes('All-Era Classic'));
@@ -227,10 +259,10 @@ const test = async (name, fn) => { await fn(); passed++; console.log('ok ' + nam
         const first = create(); await create(); assert.equal(calls, 1); tree = draw(); assert(wizard(tree).props['aria-busy']); assert(button(tree, 'CREATING LEAGUE').props.disabled);
         resolve(); await first; tree = draw(); assert.equal(wizard(tree).props['aria-busy'], false);
         tree = draw({ onCreate: () => { throw new Error('This browser could not save.'); } }); await button(tree, 'START SOLO DRAFT').props.onClick(); tree = draw();
-        activeStep(tree, 4); assert(text(find(tree, node => node.props.role === 'alert')).includes('could not save')); assert(!button(tree, 'START SOLO DRAFT').props.disabled);
+        activeStep(tree, 5); assert(text(find(tree, node => node.props.role === 'alert')).includes('could not save')); assert(!button(tree, 'START SOLO DRAFT').props.disabled);
         let retry; tree = draw({ onCreate: value => { retry = value; } }); await button(tree, 'START SOLO DRAFT').props.onClick(); assert.deepEqual(retry, input[0]);
     });
-    await test('friends failure and retry retain five-step choices and open only the successful returned room', async () => {
+    await test('friends failure and retry retain six-step choices and open only the successful returned room', async () => {
         user = 'fixture-account'; let calls = 0, resolve; const opened = [];
         const draw = mount({ onlineIndexState: 'ready', onOpenOnline: id => opened.push(id), onCreateOnline: () => { calls++; return new Promise(done => { resolve = done; }); } });
         let tree = start(draw); button(tree, 'Play with Friends').props.onClick(); tree = review(draw, draw()); const create = button(tree, 'CREATE & INVITE').props.onClick;

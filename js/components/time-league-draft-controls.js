@@ -129,8 +129,6 @@
     }
 
     function WrTimeLeagueAuctionPanel({ league, cards, currentTeamId, onlineMeta = null, saving = false, onAction }) {
-        const [query, setQuery] = useState('');
-        const [target, setTarget] = useState('');
         const [bidEdit, setBidEdit] = useState(null);
         const lotHeading = useRef(null);
         const previousLot = useRef(league.draftAuction?.nomination?.identity);
@@ -142,8 +140,6 @@
         const localTeamId = localViewer.leagueId === league.leagueId && humanTeams.some(team => team.teamId === localViewer.teamId) ? localViewer.teamId : currentTeamId;
         const ownerId = onlineMeta ? onlineMeta.seatTeamId : localTeamId || humanTeams[0]?.teamId;
         const viewer = league.teams.find(team => team.teamId === ownerId && team.manager === 'human');
-        const nominatorSeat = Engine.currentDraftSeat(league);
-        const nominator = league.teams.find(team => team.teamId === nominatorSeat?.teamId);
         const highTeam = league.teams.find(team => team.teamId === nomination?.highTeamId);
         const card = nomination && cards?.get(nomination.identity);
         const landing = highTeam && Engine.auctionLandingSlot?.(league, highTeam, nomination?.position);
@@ -162,8 +158,6 @@
             const opened = nomination && previousLot.current !== nomination.identity;
             previousLot.current = nomination?.identity;
             if (!opened) return;
-            setQuery('');
-            setTarget('');
             if (!humanTeams.some(team => team.teamId === nomination.nominatedBy) ||
                 (onlineMeta && nomination.nominatedBy !== onlineMeta.seatTeamId)) return;
             const heading = lotHeading.current;
@@ -189,22 +183,15 @@
             return () => window.clearInterval(timer);
         }, [nominationKey, untimed, clock.status, aiDelayElapsed]);
         const enabled = league.phase === 'draft' && !saving && clock.status === 'running';
-        const isNominating = !nomination && viewer && nominator?.teamId === viewer.teamId;
         const canBid = Boolean(nomination && viewer && card && nomination.highTeamId !== viewer.teamId && maximum >= minimum && Engine.auctionCanBid(league, viewer.teamId, card));
-        const eligible = useMemo(() => {
-            if (!isNominating || !cards) return [];
-            const term = query.trim().toLowerCase();
-            return Engine.eraEligibleCards(league, cards).filter(item => Engine.auctionCanBid(league, viewer.teamId, item) && (!term || item.name.toLowerCase().includes(term))).slice(0, 30);
-        }, [isNominating, league, cards, query, viewer?.teamId]);
-        const selected = eligible.find(item => item.identity === target);
         const validBid = Number.isInteger(amount) && amount >= minimum && amount <= maximum;
         if (league.settings.draftFormat !== 'auction') return null;
         return h('section', { className: 'tl-auction-room', 'aria-label': 'Auction floor' },
             h('div', { className: 'tl-auction-stage' },
-                !onlineMeta && humanTeams.length > 1 && h('label', { className: 'tl-field' }, h('span', { className: 'tl-label' }, 'You are bidding as'),
+                nomination && !onlineMeta && humanTeams.length > 1 && h('label', { className: 'tl-field' }, h('span', { className: 'tl-label' }, 'You are bidding as'),
                     h('select', { className: 'tl-select', 'aria-label': 'Local auction manager', value: ownerId, disabled: saving, onChange: event => {
                         if (!humanTeams.some(team => team.teamId === event.target.value)) return;
-                        setLocalViewer({ leagueId: league.leagueId, teamId: event.target.value }); setTarget(''); setQuery(''); setAmount(minimum);
+                        setLocalViewer({ leagueId: league.leagueId, teamId: event.target.value }); setAmount(minimum);
                     } }, humanTeams.map(team => h('option', { key: team.teamId, value: team.teamId }, team.name)))),
                 nomination && h('div', { className: 'tl-auction-lot' },
                         h('div', null, h('span', { className: 'tl-pill' }, nomination.position), h('h2', { ref: lotHeading, tabIndex: -1 }, nomination.name)),
@@ -212,14 +199,6 @@
                             h('span', null, 'High bid'), h('strong', { className: 'tabular' }, `$${nomination.highBid}`),
                             h('span', null, highTeam?.name || 'No bidder'),
                             destination && h('small', { className: 'tl-auction-role' }, `→ ${destination}`))),
-                isNominating && h('form', { className: 'tl-auction-nominate', onSubmit: event => { event.preventDefault(); if (enabled && selected && validBid) onAction({ type: 'auction-nominate', teamId: viewer.teamId, identity: selected.identity, amount }); } },
-                    h('div', { className:'tl-auction-buying-power' }, h('span', null, 'Max bid'), h('strong', { className: 'tabular' }, '$' + maximum), h('small', null, '$1 reserved per open spot')),
-                    h('label', null, h('input', { className: 'tl-input', type: 'search', 'aria-label':'Find a player to nominate', placeholder: 'Search players…', value: query, onChange: event => { setQuery(event.target.value); setTarget(''); } })),
-                    h('select', { className: 'tl-select', 'aria-label': 'Choose nomination', value: target, onChange: event => setTarget(event.target.value), disabled: !enabled },
-                        h('option', { value: '' }, eligible.length ? 'Choose a player' : 'No eligible players'), eligible.map(item => h('option', { key: item.identity, value: item.identity }, `${item.name} · ${item.position}`))),
-                    h('div', { className: 'tl-auction-bid-input' },
-                        h('label', null, h('span', null, 'Opening bid'), h('input', { className: 'tl-input', 'aria-label': 'Opening bid', type: 'number', min: 1, max: maximum, step: 1, value: amount, onChange: event => setAmount(event.target.value === '' ? '' : Number(event.target.value)) })),
-                        h('button', { type: 'submit', className: 'tl-btn primary', disabled: !enabled || !selected || !validBid }, 'Nominate'))),
                 nomination && h('div', { className: 'tl-auction-response' },
                     viewer && h('div', { className: 'tl-auction-buying-power' }, h('span', null, 'Max bid'), h('strong', { className: 'tabular' }, `$${maximum}`), h('small', null, '$1 reserved per open spot')),
                     canBid && h('form', { className: 'tl-auction-bid-input', onSubmit: event => { event.preventDefault(); if (enabled && validBid) onAction({ type: 'auction-bid', teamId: viewer.teamId, amount }); } },

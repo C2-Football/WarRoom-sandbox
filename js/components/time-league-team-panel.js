@@ -255,10 +255,6 @@
                 h('span', { className: 'tabular' }, value))));
     }
 
-    /** Slot | Player | Pts | Move — mirrors the column rhythm of War Room's real
-     * Game Day Central lineup table (js/tabs/lineup.js), minus the projection/
-     * matchup/form columns that don't apply to fixed historical stat lines. */
-    const LINEUP_GRID = '42px minmax(0,1fr) 62px 62px 66px';
     const slotName = slot => ({ BN: 'Bench', SUPER_FLEX: 'Super flex', FLEX: 'Flex', DEF: 'D/ST' }[slot] || slot);
 
     function WaiverBatchReceipt({ league, team, onNavigate, compact = false }) {
@@ -321,6 +317,43 @@
             notice && h('p', { className: 'tl-acq-notice', role: 'status', 'aria-atomic': true }, notice));
     }
 
+    const LINEUP_VIEWS = [
+        ['list', 'List', 'M3 5h2m4 0h12M3 12h2m4 0h12M3 19h2m4 0h12'],
+        ['boxes', 'Boxes', 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'],
+        ['field', 'Depth chart', 'M2 4h5v5H2zM17 4h5v5h-5zM9.5 9.5h5v5h-5zM2 16h5v5H2zM17 16h5v5h-5z'],
+    ];
+    const LINEUP_VIEW_KEY = 'vault-lineup-view-v1';
+    function readLineupView() {
+        try {
+            const view = window.localStorage.getItem(LINEUP_VIEW_KEY);
+            if (LINEUP_VIEWS.some(([id]) => id === view)) return view;
+        } catch { /* A local preference is optional. */ }
+        return 'list';
+    }
+    // Place the outside receivers and backs on either side of the inside
+    // positions. Flex and special teams share the last line. Extra starters
+    // wrap, so custom counts never collide or discard an open position.
+    function lineupFormation(slots) {
+        const group = ids => slots.filter(item => ids.includes(item.slot));
+        const flank = (outside, inside) => {
+            const mid = Math.ceil(outside.length / 2);
+            return [...outside.slice(0, mid), ...inside, ...outside.slice(mid)];
+        };
+        const lines = [
+            ['receivers', flank(group(['WR']), group(['TE']))],
+            ['backs', flank(group(['RB']), group(['QB']))],
+            ['special', [...group(['K']), ...group(['FLEX', 'REC_FLEX', 'SUPER_FLEX']), ...group(['DEF'])]],
+        ];
+        const assigned = new Set(lines.flatMap(([, line]) => line));
+        lines.push(['other', slots.filter(item => !assigned.has(item))]);
+        return h('div', { className: 'tl-field-board' },
+            h('svg', { className: 'tl-field-routes', viewBox: '0 0 600 118', preserveAspectRatio: 'none', fill: 'none',
+                stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+                h('path', { d: 'M95 110 V52 L174 13 M158 13h16l-5 13 M300 110V17m-9 10 9-11 9 11 M505 110V47Q505 24 468 24h-41m12-9-13 9 13 9' })),
+            lines.map(([name, line]) => line.length > 0 && h('div', { key: name, className: 'tl-formation-line tl-formation-' + name },
+                line.map(item => item.node))));
+    }
+
     function RosterSection({ league, cards, archiveCards, team, apply, logIndex, eraFactors, onBrowseWaivers, throughWeek, onStats, onNavigate, onlineMeta, onReopenPlanning }) {
         const viewport = window.WR?.useViewport?.();
         const phone = viewport?.isPhone || false;
@@ -332,6 +365,12 @@
         const [moveChoice, setMoveChoice] = useState(null);
         const [moving, setMoving] = useState(false);
         const [comparisonOpen, setComparisonOpen] = useState(false);
+        const [lineupView, setLineupView] = useState(readLineupView);
+        const listView = lineupView === 'list';
+        const changeView = view => {
+            setLineupView(view);
+            try { window.localStorage.setItem(LINEUP_VIEW_KEY, view); } catch { /* Keep this session's choice. */ }
+        };
         const [undoMove, setUndoMove] = useState(null);
         const fillInFlightRef = React.useRef(false);
         const moveInFlightRef = React.useRef(false);
@@ -443,14 +482,20 @@
             const Stats = window.App.TimeLeaguePlayerStats;
             return new Map(team.roster.map(entry => [entry.entryId, league.seasonsRevealed && Stats ? Stats.totals(league, entry, logIndex, eraFactors, Stats.completedWeeks(league, throughWeek)).points : null]));
         }, [team.roster, revealed, league, throughWeek, logIndex, eraFactors]);
-        const capacity = Engine.rosterCapacity(league.settings);
+        // All three views, comparisons and moves read the same public numbers.
+        const playerInfo = useMemo(() => new Map(team.roster.map(entry => {
+            const read = scoutingRead(league, entry, cards, logIndex, eraFactors, throughWeek);
+            const average = averageRead(league, entry, cards, logIndex, eraFactors, throughWeek, read);
+            return [entry, { read, average }];
+        })), [league, team.roster, cards, logIndex, eraFactors, throughWeek]);
+        const estimateNotes = new Set();
+        const decisionRead = entry => playerInfo.get(entry).read;
         const PlayerComparison = window.App.GamePlayerComparison;
         const comparisonRows = comparisonOpen ? team.roster.map(entry => {
-            const read = scoutingRead(league, entry, cards, logIndex, eraFactors, throughWeek);
+            const { read, average } = playerInfo.get(entry);
             const outlook = read.status === 'ready' ? read.currentAvailable === false ? 'No game · 0 pts'
                 : read.currentAvailable ? read.currentStars == null ? 'Game available' : `${read.currentStars}/5 stars` : 'Unavailable'
                 : read.status === 'sealed' ? 'Sealed' : read.status === 'complete' ? 'Season complete' : 'Awaiting report';
-            const average = averageRead(league, entry, cards, logIndex, eraFactors, throughWeek, read);
             return { id: entry.entryId, name: entry.name, position: entry.position, slot: entry.slot, read, outlook, average };
         }) : [];
         const comparisonScouting = ({ position, slot, read, outlook, average }) => {
@@ -465,16 +510,15 @@
                 ...(average.estimated ? [['Est. PPG', average.basis ? `${average.average} · ${average.basis}` : average.average]] : []),
             ] };
         };
-        const weeksRemaining = Math.max(0, Engine.seasonEndWeek(league) - league.currentWeek + 1);
         const problems = Engine.lineupProblems(league, team.teamId);
         const noGameStarters = useMemo(() => {
             if (!participation.requiresLineup || !['claims', 'lineup', 'ready'].includes(league.weekStage)) return [];
             return team.roster.filter(entry => {
                 if (!Season.isStarterSlot(entry.slot)) return false;
-                const read = scoutingRead(league, entry, cards, logIndex, eraFactors, throughWeek);
+                const read = decisionRead(entry);
                 return read.status === 'ready' && read.currentAvailable === false;
             });
-        }, [league, team.roster, cards, logIndex, eraFactors, throughWeek, participation.requiresLineup]);
+        }, [league.weekStage, team.roster, playerInfo, participation.requiresLineup]);
         const slotMap = roster => new Map(roster.map(entry => [entry.entryId, entry.slot]));
         const matchesSlots = (roster, slots) => roster.length === slots.size && roster.every(entry => slots.get(entry.entryId) === entry.slot);
         const rosterIn = state => state.teams.find(item => item.teamId === team.teamId).roster;
@@ -527,54 +571,88 @@
             onDrop: (event) => { event.preventDefault(); const id = draggedId; setDraggedId(null); if (id) moveEntry(id, slot, targetEntryId); },
         });
         const entryRow = (entry, slotLabel) => {
-            const scouting = scoutingRead(league, entry, cards, logIndex, eraFactors, throughWeek);
-            const average = averageRead(league, entry, cards, logIndex, eraFactors, throughWeek, scouting);
+            const { read: scouting, average } = playerInfo.get(entry);
+            const onField = lineupView === 'field' && Season.isStarterSlot(slotLabel);
+            if (average.averageBasis && !onField) estimateNotes.add(average.averageBasis);
             const knownYear = concealed ? scouting.identifiedYear ?? identifiedYear(league, entry, cards, logIndex, eraFactors, throughWeek) : revealed ? entry.drawnSeason : null;
             const unresolved = concealed && knownYear == null;
             const fullEdition = knownYear ?? yearLabel(league, entry, cards, logIndex, eraFactors, throughWeek);
             const edition = unresolved ? window.App.TimeLeagueHiddenYears?.decadeFor(league, entry, cards) || 'Unknown decade' : fullEdition;
             const editionId = `vault-roster-edition-${league.leagueId}-${team.teamId}-${entry.entryId}`;
-            const rating = scouting.currentAvailable === false ? 'No game' : Number.isInteger(scouting.currentStars) ? `★ ${scouting.currentStars}/5` : null;
-            const editionDescription = `${fullEdition}${unresolved && Number.isInteger(scouting.candidateCount) ? ` · ${scouting.candidateCount} possible years` : ''}${phone && rating ? ` · ${rating}` : ''}`;
-            return h('div', { key: entry.entryId, className: 'tl-lineup-row tl-decision-row' + (draggedId === entry.entryId ? ' is-dragging' : ''), draggable: editable, onDragStart: (event) => { setDraggedId(entry.entryId); event.dataTransfer.setData('text/plain', entry.entryId); event.dataTransfer.effectAllowed = 'move'; }, onDragEnd: () => setDraggedId(null), ...dropProps(entry.slot, entry.entryId), style: { gridTemplateColumns: LINEUP_GRID } },
+            const rating = scouting.status === 'awaiting-week' ? null : scouting.currentAvailable === false
+                ? 'No game' : Number.isInteger(scouting.currentStars) ? `★ ${scouting.currentStars}/5` : null;
+            const weekRating = rating && (scouting.currentAvailable === false
+                ? `W${league.currentWeek} · No recorded game this week, 0 pts`
+                : `W${league.currentWeek} game rating · ${scouting.currentStars} of 5 stars this week`);
+            const ppgLabel = (average.estimated ? 'Archive est. / game' : 'Avg pts / game') + ' · ' + average.average;
+            const editionDescription = `${fullEdition}${unresolved && Number.isInteger(scouting.candidateCount) ? ` · ${scouting.candidateCount} possible years` : ''}${weekRating ? ` · ${weekRating}` : ''}`;
+            const drag = {
+                draggable: editable, onDragStart: event => {
+                    setDraggedId(entry.entryId);
+                    event.dataTransfer.setData('text/plain', entry.entryId);
+                    event.dataTransfer.effectAllowed = 'move';
+                },
+                onDragEnd: () => setDraggedId(null), ...dropProps(entry.slot, entry.entryId),
+            };
+            const dragClass = draggedId === entry.entryId ? ' is-dragging' : '';
+            const moveProps = { type: 'button', 'aria-label': 'Move ' + entry.name, 'aria-describedby': league.seasonsRevealed ? editionId : undefined, disabled: !editable || moving,
+                onClick: event => openMove({ entryId: entry.entryId }, event) };
+            const historyProps = { type: 'button', onClick: event => openDossier(entry.entryId, event),
+                'aria-label': "Explore " + entry.name + "'s history", 'aria-describedby': league.seasonsRevealed ? editionId : undefined,
+                'aria-pressed': selectedId === entry.entryId };
+            if (!listView) {
+                const slot = slotLabel === 'SUPER_FLEX' ? 'SFLX' : slotLabel === 'DEF' ? 'D/ST' : slotLabel;
+                return h('div', { key: entry.entryId, className: 'tl-lineup-tile' + dragClass,
+                    'data-slot': slotLabel, 'data-out': scouting.currentAvailable === false, ...drag },
+                    h('button', { ...moveProps, className: 'tl-tile-slot', title: slotName(slotLabel) + (editable ? ' · Move ' + entry.name : ' · Locked') },
+                        h('span', null, slot),
+                        editable && !onField && h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', 'aria-hidden': true, stroke: 'currentColor',
+                            fill: 'none', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }, h('path', { d: 'M4 8h16l-4-4M20 16H4l4 4' }))),
+                    h('button', { ...historyProps, className: 'tl-tile-player' },
+                        h('strong', null, entry.name),
+                        h('span', { id: editionId, 'aria-label': [slotName(slotLabel), entry.position, editionDescription].filter(Boolean).join(' · ') },
+                            slotLabel !== entry.position && h('b', null, entry.position),
+                            !onField && (league.seasonsRevealed ? edition : 'Sealed'),
+                            rating && h('em', { title: weekRating, 'aria-label': weekRating }, rating))),
+                    !onField && h('span', { className: 'tl-tile-average', title: average.averageTitle, 'aria-label': ppgLabel }, average.average, average.basis === 'Reference scoring' ? ' ref. est. PPG' : average.basis ? ' mixed est. PPG' : average.estimated ? ' est. PPG' : ' PPG'));
+            }
+            return h('div', { key: entry.entryId, className: 'tl-lineup-row tl-decision-row' + dragClass, 'data-slot': slotLabel, 'data-out': scouting.currentAvailable === false, ...drag },
                 h('span', { className: 'tl-lineup-slot', title: slotName(slotLabel) }, slotLabel === 'SUPER_FLEX' ? 'SFLX' : slotLabel),
-                h('button', { type:'button', className: 'tl-lineup-player tl-roster-player-link', onClick: event => openDossier(entry.entryId, event), 'aria-label':`Explore ${entry.name}'s history`, 'aria-describedby': league.seasonsRevealed ? editionId : undefined, 'aria-pressed':selectedId===entry.entryId },
+                h('button', { ...historyProps, className: 'tl-lineup-player tl-roster-player-link' },
                     h('span', { className: 'name' }, entry.name),
                     h('span', { className: `tl-pos-badge tl-pos-${entry.position}${slotLabel === entry.position ? ' is-slot-position' : ''}`, style: { marginLeft: 6 } }, entry.position),
                     league.seasonsRevealed
                         ? h('span', { className: `meta tl-roster-edition${knownYear != null ? ' is-known' : ''}`, id: editionId, title: editionDescription, 'aria-label': editionDescription }, edition,
                             knownYear == null && Number.isInteger(scouting.candidateCount) && h('span', { className: 'tl-roster-clue-count' }, ` · ${scouting.candidateCount} possible years`),
-                            phone && rating && h('span', { className: 'tl-roster-week-rating' }, ` · ${rating}`))
+                            rating && h('span', { className: 'tl-roster-week-rating', title: weekRating, 'aria-label': weekRating }, ` · ${rating}`))
                         : h('span', { className: 'tl-pill warn', style: { marginLeft: 6 } }, 'SEALED')),
                 h('span', { className: 'tl-lineup-pts tl-lineup-remaining tabular', title: remainingTitle(scouting) },
                     Number.isFinite(scouting.playableRemaining) ? fmt1(scouting.playableRemaining) : '—', h('small', null, remainingLabel(scouting))),
-                h('span', { className: 'tl-lineup-pts tl-lineup-ppg tabular', title: average.averageTitle },
+                h('span', { className: 'tl-lineup-pts tl-lineup-ppg tabular', title: average.averageTitle, 'aria-label': ppgLabel },
                     average.average, average.estimated && h('small', { className: 'tl-ppg-estimate' }, average.basis === 'Reference scoring' ? 'Ref. est.' : average.basis ? 'Mixed est.' : 'Est.')),
                 h('span', { className: 'tl-lineup-pts tl-lineup-ytd tabular', title: 'Player points through completed Vault weeks, including bench games' }, ytd.get(entry.entryId) == null ? '—' : fmt1(ytd.get(entry.entryId)), h('small', null, 'YTD PTS')),
-                h('button', { type: 'button', className: 'tl-btn tl-roster-move', 'aria-label': `Move ${entry.name}`, disabled: !editable || moving,
-                    onClick: event => openMove({ entryId: entry.entryId }, event) }, 'Move'),
-                h(PlayerSignals, { league, cards, entry, logIndex, eraFactors, throughWeek, className: 'tl-roster-signals', read: scouting, averageView: average }));
+                h('button', { ...moveProps, className: 'tl-btn tl-roster-move' }, 'Move'));
         };
-        const openRow = (slotLabel, key) => h('div', { key, className: 'tl-lineup-row open-slot', ...dropProps(slotLabel), style: { gridTemplateColumns: LINEUP_GRID } },
+        const openRow = (slotLabel, key) => h('div', { key, className: listView ? 'tl-lineup-row open-slot' : 'tl-lineup-tile is-empty', 'data-slot': slotLabel, ...dropProps(slotLabel) },
             h('span', { className: 'tl-lineup-slot', title: slotName(slotLabel) }, slotLabel === 'SUPER_FLEX' ? 'SFLX' : slotLabel),
             h('button', { type: 'button', className: 'tl-roster-open-slot', disabled: !editable || moving, 'aria-label': `Fill open ${slotName(slotLabel)} slot`, onClick: event => openMove({ slot: slotLabel }, event) },
-                h('span', null, '+ Add player'), h('small', null, Roster.SLOT_ELIGIBILITY[slotLabel].join(' · '))), h('span', null), h('span', null), h('span', null));
+                h('span', null, '+ Add player'), h('small', null, Roster.SLOT_ELIGIBILITY[slotLabel].join(' · '))));
 
         const starterRows = [];
         for (const slot of STARTER_SLOTS) {
             const count = league.settings.rosterSlots[slot] ?? 0;
             if (count <= 0) continue;
             const occupants = team.roster.filter((e) => e.slot === slot);
-            occupants.forEach((entry) => starterRows.push(entryRow(entry, slot)));
-            for (let i = occupants.length; i < count; i += 1) starterRows.push(openRow(slot, `${slot}-open-${i}`));
+            occupants.forEach((entry) => starterRows.push({ slot, node: entryRow(entry, slot) }));
+            for (let i = occupants.length; i < count; i += 1) starterRows.push({ slot, node: openRow(slot, `${slot}-open-${i}`) });
         }
         const bench = team.roster.filter((e) => e.slot === 'BN').sort((l, r) => (revealed ? cardSeasonPoints(cards, r) - cardSeasonPoints(cards, l) || l.entryId.localeCompare(r.entryId) : l.entryId.localeCompare(r.entryId)));
         const reserves = RESERVE_SLOTS.filter((slot) => (league.settings.rosterSlots[slot] ?? 0) > 0);
 
         const optimal = league.phase !== 'draft' && problems.length === 0;
         const headline = league.phase === 'draft' ? 'DRAFT IN PROGRESS' : participation.kind === 'observer' ? 'ROSTER DETAILS · NOT REQUIRED THIS ROUND' : optimal ? 'LINEUP IS VALID' : `${problems.length} ISSUE${problems.length === 1 ? '' : 'S'} TO FIX`;
-        const lineupHead = () => h('div', { className: 'tl-lineup-head', style: { gridTemplateColumns: LINEUP_GRID } },
-            h('span', null, 'Slot'), h('span', null, 'Player'), h('span', { style: { textAlign: 'right' } }, phone ? 'PPG' : 'LEFT'), h('span', { style: { textAlign: 'right' } }, 'YTD'), h('span', null));
+        const lineupHead = () => listView && h('div', { className: 'tl-lineup-head' },
+            h('span', null, 'Slot'), h('span', null, 'Player'), h('span', { style: { textAlign: 'right' } }, 'PPG'), h('span', { style: { textAlign: 'right' } }, 'Left'), h('span', { style: { textAlign: 'right' } }, 'YTD'), h('span', null));
 
         const report = selected && h(PlayerScoutingCard, { key: selected.entryId, league, entry: selected, cards, archiveCards, logIndex, eraFactors, throughWeek,
             onClose: () => setSelectedId(null), onMove: editable ? event => openMove({ entryId: selected.entryId }, event) : null });
@@ -584,11 +662,6 @@
                 h('div', { className: 'tl-wire-report' }, report))
             : h('aside', { className: 'tl-roster-dossier tl-scouting-card', ref: dossierRef, tabIndex: -1, 'aria-label': 'Historical player dossier' }, report));
         const movingEntry = team.roster.find(entry => entry.entryId === moveChoice?.entryId);
-        const readings = new Map();
-        const decisionRead = entry => {
-            if (!readings.has(entry)) readings.set(entry, scoutingRead(league, entry, cards, logIndex, eraFactors, throughWeek));
-            return readings.get(entry);
-        };
         const inactive = entry => decisionRead(entry).currentAvailable === false ? 2 : decisionRead(entry).currentAvailable === true ? 0 : 1;
         const sortCandidates = (a, b) => inactive(a) - inactive(b) || Number(b.slot === 'BN') - Number(a.slot === 'BN') || a.name.localeCompare(b.name);
         // Exact target IDs make swaps atomic even with a full bench or several occupants in one slot.
@@ -628,15 +701,17 @@
                         recoveryNeed && league.weekStage !== 'claims' ? h('p', { className: 'tl-hint' }, 'Acquisitions are closed. Close these choices and review the roster recovery notice to reopen planning before finding a replacement.')
                             : onBrowseWaivers && league.settings.waiversEnabled && (moveChoice.slot || (movingEntry && Season.isStarterSlot(movingEntry.slot))) && h('button', { type: 'button', className: 'tl-btn tl-roster-find-player', disabled: moving, onClick: () => { setMoveChoice(null); onBrowseWaivers(moveChoice.slot || movingEntry.slot, movingEntry?.entryId || null); } }, `Find eligible ${slotName(moveChoice.slot || movingEntry.slot)} free agents →`)),
                 moveNotice && h('p', { className: 'tl-hint', role: 'status' }, moveNotice)));
-        return h('div', { className: 'tl-roster-layout'+(selected?' has-selection':'') },
+        return h('div', { className: 'tl-roster-layout'+(selected?' has-selection':''), 'data-lineup-view': lineupView },
             h('div', { className: 'tl-roster-main' },
                 h(RosterPlanningRecovery, { league, team, onlineMeta, onReopenPlanning }),
                 league.weekStage === 'lineup' && h(WaiverBatchReceipt, { league, team, onNavigate, compact: true }),
                 h('div', { className: 'tl-roster-toolbar' },
-                    h('div', null, !phone && h('h2', null, 'My Roster'), h('p', null, phone
-                        ? `${team.roster.length}/${capacity} players`
-                        : `${team.name} · Week ${league.currentWeek} · ${team.roster.length}/${capacity} players · ${weeksRemaining} weeks left`)),
-                    h('div', { className: 'tl-roster-toolbar-actions' }, h('span', { className: `tl-roster-lineup-status ${optimal || participation.kind === 'observer' ? 'good' : 'warn'}` }, participation.kind === 'observer' ? 'No lineup required this round' : editable ? optimal ? 'Lineup legal' : `${problems.length} lineup issue${problems.length === 1 ? '' : 's'}` : league.phase === 'complete' ? 'Season complete' : 'Lineup locked'),
+                    h('div', { role: 'group', 'aria-label': 'Lineup view', className: 'tl-lineup-views' },
+                        LINEUP_VIEWS.map(([id, label, path]) => h('button', { key: id, type: 'button', 'aria-pressed': lineupView === id,
+                            onClick: () => changeView(id) },
+                            h('svg', { width: 17, height: 17, viewBox: '0 0 24 24', 'aria-hidden': true, fill: 'none', stroke: 'currentColor',
+                                strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }, h('path', { d: path })), label))),
+                    h('div', { className: 'tl-roster-toolbar-actions' },
                         PlayerComparison && h('button', { type: 'button', className: 'tl-btn', 'aria-expanded': comparisonOpen, onClick: () => setComparisonOpen(value => !value) }, comparisonOpen ? 'Hide comparison' : 'Compare players'),
                         onStats && h('button', { type: 'button', className: 'tl-btn', onClick: onStats }, 'Player stats'),
                         emptyCount > 0 && h('button', { type: 'button', className: 'tl-btn', 'aria-label': 'Fill empty slots', 'aria-describedby': fillHelpId,
@@ -645,8 +720,9 @@
                 noGameStarters.length > 0 && h('section', { className: 'tl-roster-game-warning', 'aria-label': 'Current no-game starters' },
                     h('h3', null, `W${league.currentWeek} · ${noGameStarters.length} starter${noGameStarters.length === 1 ? '' : 's'} with no game · 0 pts`),
                     h('ul', null, noGameStarters.map(entry => h('li', { key: entry.entryId },
-                        h('span', null, `${entry.name} · ${slotName(entry.slot)}`),
-                        editable && h('button', { type: 'button', className: 'tl-btn', disabled: moving, 'aria-label': `Compare replacements for ${entry.name}`, onClick: event => openMove({ entryId: entry.entryId }, event) }, 'Compare replacements'))))),
+                        editable ? h('button', { type: 'button', className: 'tl-btn', disabled: moving, 'aria-label': `Compare replacements for ${entry.name}`,
+                            title: 'Compare replacements', onClick: event => openMove({ entryId: entry.entryId }, event) }, entry.name, h('span', { 'aria-hidden': true }, '⇄'))
+                            : h('span', null, `${entry.name} · ${slotName(entry.slot)}`))))),
                 comparisonOpen && PlayerComparison && h('div', { className: 'tl-roster-comparison' }, h(PlayerComparison, {
                     emptyMessage: null, compactTools: true,
                     rows: comparisonRows, scoutingForRow: comparisonScouting,
@@ -658,23 +734,28 @@
                     canUndo && h('button', { type: 'button', className: 'tl-btn', disabled: moving, 'aria-label': 'Undo lineup move', onClick: applyUndo }, 'Undo')),
                 !optimal && problems.length > 0 && h('details', { className: 'tl-roster-help tl-roster-problems' }, h('summary', null, headline), problems.map((problem, i) => h('p', { key: i }, problem))),
                 h('div', { className: 'tl-lineup-table tl-starting-lineup', role: 'region', 'aria-label': 'Starting lineup' },
-                    h('div', { className: 'tl-lineup-table-title' }, 'Starting Lineup'),
+                    h('div', { className: 'tl-lineup-table-title' },
+                        h('span', null, 'Starters · ' + (starterRows.length - emptyCount) + '/' + starterRows.length),
+                        !listView && editable && h('span', { className: 'tl-tile-hint' }, 'Tap a position to move a player or a name to scout.'),
+                        h('span', { className: 'tl-roster-lineup-status ' + (optimal || participation.kind === 'observer' ? 'good' : 'warn') },
+                            participation.kind === 'observer' ? 'No lineup required this round' : editable ? optimal ? 'Lineup legal' : problems.length + ' lineup issue' + (problems.length === 1 ? '' : 's') : league.phase === 'complete' ? 'Season complete' : 'Lineup locked')),
                     lineupHead(),
-                    starterRows),
-                league.settings.rosterSlots.BN > 0 && h('details', { className: 'tl-lineup-table tl-reserve-lineup', open: !phone },
-                    h('summary', { className: 'tl-lineup-table-title', ...dropProps('BN') }, phone ? `Bench · ${bench.length}` : editable ? 'Bench · drop here' : 'Bench'),
+                    lineupView === 'field' ? lineupFormation(starterRows) : h('div', { className: 'tl-lineup-entries' }, starterRows.map(item => item.node))),
+                league.settings.rosterSlots.BN > 0 && h('details', { className: 'tl-lineup-table tl-reserve-lineup', open: !phone || !listView },
+                    h('summary', { className: 'tl-lineup-table-title', ...dropProps('BN') }, `Bench · ${bench.length}/${league.settings.rosterSlots.BN}`),
                     phone && bench.length > 0 && lineupHead(),
                     bench.length
-                        ? bench.map((entry) => entryRow(entry, 'BN'))
+                        ? h('div', { className: 'tl-lineup-entries' }, bench.map((entry) => entryRow(entry, 'BN')))
                         : h('p', { className: 'tl-empty', style: { padding: '10px 14px' } }, 'Bench is empty.')),
                 reserves.map((slot) => {
                     const occupants = team.roster.filter((e) => e.slot === slot);
                     const label = slot === 'IR' ? 'Injured Reserve' : 'Taxi Squad';
-                    return h('details', { key: slot, className: 'tl-lineup-table tl-reserve-lineup', open: !phone },
+                    return h('details', { key: slot, className: 'tl-lineup-table tl-reserve-lineup', open: !phone || !listView },
                         h('summary', { className: 'tl-lineup-table-title' }, phone ? `${label} · ${occupants.length}` : label),
                         phone && occupants.length > 0 && lineupHead(),
-                        occupants.length ? occupants.map((entry) => entryRow(entry, slot)) : h('p', { className: 'tl-empty', style: { padding: '10px 14px' } }, `No entries stashed at ${slot}.`));
-                })),
+                        occupants.length ? h('div', { className: 'tl-lineup-entries' }, occupants.map((entry) => entryRow(entry, slot))) : h('p', { className: 'tl-empty', style: { padding: '10px 14px' } }, `No entries stashed at ${slot}.`));
+                }),
+                [...estimateNotes].map(note => h('p', { key: note, className: 'tl-hint' }, note))),
             dossier,
             moveSheet);
     }

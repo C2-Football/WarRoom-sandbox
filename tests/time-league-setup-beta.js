@@ -36,16 +36,16 @@ const Builder = walk(Setup).find(node => node.type?.name === 'LeagueBuilder').ty
         onCreate: () => {}, onCreateOnline: input => { calls++; request = input; return new Promise(resolve => { resolveCreate = resolve; }); },
     };
     const draw = () => render(() => Builder(props));
-    const review = tree => { while (tree.props['data-setup-step'] < 4) { button(tree, 'Next →').props.onClick(); tree = draw(); } return tree; };
+    const review = tree => { while (tree.props['data-setup-step'] < 5) { button(tree, 'Next →').props.onClick(); tree = draw(); } return tree; };
     reset(); let tree = draw();
     assert(field(tree, 'Team 2 name'));
     assert(field(tree, 'Team 2 manager type'));
     assert(field(tree, 'Team 2 personality'));
     assert(!walk(tree).some(node => node.props.className === 'tl-persona-grid'), 'Setup must not expand a grid of every personality');
     const Guide = walk(tree).find(node => node.type?.name === 'PersonalityGuide').type;
-    const customRoster = walk(tree).find(node => node.type === 'details' && text(node.children[0]).startsWith('Customize roster'));
+    const customRoster = walk(tree).find(node => node.props['aria-label'] === 'Roster positions');
     const rosterLabels = walk(customRoster).filter(node => node.type === 'label').map(node => text(node.children[0]));
-    assert(!rosterLabels.includes('IR')); assert(!rosterLabels.includes('TAXI')); assert(rosterLabels.includes('SUPER_FLEX'));
+    assert(!rosterLabels.includes('IR')); assert(!rosterLabels.includes('TAXI')); assert(rosterLabels.includes('Superflex'));
 
     walk(tree).find(node => node.type?.name === 'PlayModeCard' && node.props.id === 'friends').props.onClick();
     tree = draw();

@@ -94,6 +94,39 @@
             return demand + (count > 0 && Roster.SLOT_ELIGIBILITY[slot].includes(position) ? count : 0);
         }, 0);
     }
+    function boardAction(label, shortLabel, path, props) {
+        return h('button', { type: 'button', 'aria-label': label, title: label, 'data-short': shortLabel, ...props },
+            h('svg', { 'aria-hidden': true, width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none',
+                stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }, h('path', { d: path })),
+            h('span', null, label));
+    }
+
+    // Move only the board. Browsing players and typing a search must never scroll
+    // the page back to the top when a computer manager makes a selection.
+    const useBoardLayout = React.useLayoutEffect || useEffect;
+    function followSelection(board, target) {
+        if (!board || !target) return;
+        const frame = board.getBoundingClientRect();
+        const cell = target.getBoundingClientRect();
+        const header = board.querySelector('th').getBoundingClientRect().height;
+        const gap = 4;
+        const stride = cell.width + gap;
+        const columns = Math.max(1, Math.floor((board.clientWidth - gap + 1) / stride));
+        const left = board.scrollLeft + cell.left - frame.left - board.clientLeft - gap;
+        // Align the columns after a resize or when following the next manager.
+        const start = Math.round(board.scrollLeft / stride) * stride;
+        board.scrollLeft = left < start - 1 || left + cell.width > start + board.clientWidth
+            ? left - Math.floor((columns - 1) / 2) * stride : start;
+        // Player names can wrap. Measure the actual rounds above this one so
+        // as much draft history as possible fits under the sticky team row.
+        let first = target.closest('tr');
+        const height = board.clientHeight - header - 3 * gap;
+        while (first.previousElementSibling && cell.bottom - first.previousElementSibling.getBoundingClientRect().top <= height + 1) {
+            first = first.previousElementSibling;
+        }
+        board.scrollTop += first.getBoundingClientRect().top - frame.top - board.clientTop - header - 2 * gap;
+    }
+
     function WrTimeLeagueDraftPanel({ league, cards, onUpdate, onlineMeta, onRevealReadyChange, draftControls, auctionControls, onDraftAction, onRevealEra, logIndex, eraFactors, throughWeek }) {
         const phone = window.WR?.useViewport ? window.WR.useViewport().isPhone : false;
         const archiveCards = cards;
@@ -108,7 +141,10 @@
         const eligibleSeasons = card => league.settings.hiddenYears && window.App.TimeLeagueHiddenYears
             ? window.App.TimeLeagueHiddenYears.eligibleSeasons(league, card)
             : EraRules.filterSeasonsForEra(card.seasons, eraRules, card.position);
-        const showBoardGrid = boardView?.leagueId === league.leagueId && boardView.recap === recap ? boardView.grid : recap;
+        const showBoardGrid = boardView?.leagueId === league.leagueId && boardView.recap === recap ? boardView.grid : true;
+        const [expanded, setExpanded] = useState(false);
+        const [showDetails, setShowDetails] = useState(false);
+        const boardRef = useRef(null);
         const [pinnedRosterId, setPinnedRosterId] = useState(null);
         const [note, setNote] = useState('');
         const [pickReceipt, setPickReceipt] = useState(null);
@@ -140,6 +176,15 @@
             .map(teamId => league.teams.find(team => team.teamId === teamId)).filter(Boolean), [league]);
         const gridTeamIndex = teamId => orderedTeams.findIndex(team => team.teamId === teamId);
         const isAuction = league.settings.draftFormat === 'auction';
+        // An opening bid applies only to this team's turn. Every nomination
+        // control shows and submits the same amount from the player pool.
+        const [opening, setOpening] = useState(null);
+        const bidKey = isAuction && seat && !league.draftAuction?.nomination
+            ? JSON.stringify([league.leagueId, seat.teamId, seat.overall, league.draftPicks.length]) : null;
+        const maxOpening = bidKey ? Engine.auctionMaxBid(league, seat.teamId) : 0;
+        const amount = bidKey && opening?.key === bidKey ? opening.amount : 1;
+        const validOpening = Number.isInteger(amount) && amount >= 1 && amount <= maxOpening;
+        const draftLabel = !isAuction ? 'Draft' : validOpening ? 'Nominate $' + amount : 'Nominate';
         const clockReady = !league.draftClock || league.draftClock.status === 'running';
         const canSim = !onlineMeta || onlineMeta.role === 'commissioner';
         useEffect(() => {
@@ -154,6 +199,11 @@
             if (activeReceipt.message !== message) setPickReceipt({ ...activeReceipt, status: belongsToYou ? 'confirmed' : 'rejected', message });
         }, [activeReceipt, league.draftPicks, league.draftAuction?.nomination, humanTeam?.teamId, isAuction]);
 
+        useEffect(() => {
+            if (activeReceipt?.status !== 'confirmed') return;
+            const timer = setTimeout(() => setPickReceipt(null), 4500);
+            return () => clearTimeout(timer);
+        }, [activeReceipt]);
         const eraRules = useMemo(() => EraRules.normalizeEraDraftRules(league.settings.eraRules), [league.settings.eraRules]);
         const publicSnapshot = league.publicSnapshotVersion === 1;
         const eraRestricted = eraRules.mode !== 'any-era' && (eraRules.decades.length > 0 || Boolean(eraRules.positionDecades));
@@ -388,6 +438,7 @@
             if (!clockReady) return league.draftClock.status === 'paused' ? 'Draft paused' : 'Start the draft to make picks';
             if (isAuction && league.draftAuction?.nomination) return 'Bidding is open — finish the current player first';
             if (onlineMeta && seat.teamId !== onlineMeta.seatTeamId) return `Waiting for ${onClockTeam.name} to pick`;
+            if (isAuction && !validOpening) return 'Enter a whole opening bid from $1 to $' + maxOpening;
             if (drafted.has(card.identity)) return 'Already drafted';
             if (!card.seasons.length) return 'No playable seasons on file';
             if (!EraRules.eraEligibleCard(card, eraRules)) return "No season on file clears the league's era rule";
@@ -416,7 +467,7 @@
             const current = () => draftAttemptRef.current === attempt && activeLeagueRef.current === attempt.leagueId;
             try {
                 let saved;
-                if (isAuction) saved = await onDraftAction({ type: 'auction-nominate', identity: card.identity, amount: 1, teamId: seat.teamId });
+                if (isAuction) saved = await onDraftAction({ type: 'auction-nominate', identity: card.identity, amount, teamId: seat.teamId });
                 else if (onDraftAction) saved = await onDraftAction({ type: 'draft', identity: card.identity });
                 else {
                     const next = Engine.applyDraftPick(league, card, { madeBy, createdAt: new Date().toISOString() });
@@ -533,17 +584,23 @@
         const scoutBlock = selectedCard ? (onClockTeam && !humanOnClock ? `${onClockTeam.name} is on the clock — sim picks to advance.` : draftBlockReason(selectedCard)) : null;
         const canDraftSelected = Boolean(selectedCard && myTurn && !draftBlockReason(selectedCard));
         const selectedQueued = Boolean(selectedCard && humanTeam?.queue.includes(selectedCard.identity));
-        const draftRows = revealReady ? draftPool.map(({ card, seasons, rank, peak, ppg }) => {
-            const pick = league.draftPicks.find(item => item.identity === card.identity);
-            const block = !myTurn && !drafted.has(card.identity) ? `${onClockTeam?.name || 'Another manager'} is on the clock` : draftBlockReason(card);
-            return {
-                id: card.identity, name: card.name, position: card.position, card, rank,
-                detail: `${seasons.length} season${seasons.length === 1 ? '' : 's'}`,
-                years: availableYears(seasons), firstYear: Math.min(...seasons.map(season => season.season)),
-                peak, ppg, seasons, drafted: Boolean(pick), draftedBy: pick ? teamName(pick.teamId) : null,
-                canDraft: myTurn && !draftBlockReason(card), draftDisabledReason: block,
-            };
-        }) : [];
+        // The archive contains thousands of identities. Typing a search or
+        // expanding the board should only filter the rows, not rebuild them.
+        const draftRows = useMemo(() => {
+            if (!revealReady || recap || !GameDraftTable) return [];
+            const picks = new Map(league.draftPicks.map(pick => [pick.identity, pick]));
+            return draftPool.map(({ card, seasons, rank, peak, ppg }) => {
+                const pick = picks.get(card.identity);
+                const block = !myTurn && !drafted.has(card.identity) ? `${onClockTeam?.name || 'Another manager'} is on the clock` : draftBlockReason(card);
+                return {
+                    id: card.identity, name: card.name, position: card.position, card, rank,
+                    detail: `${seasons.length} season${seasons.length === 1 ? '' : 's'}`,
+                    years: availableYears(seasons), firstYear: Math.min(...seasons.map(season => season.season)),
+                    peak, ppg, seasons, drafted: Boolean(pick), draftedBy: pick ? teamName(pick.teamId) : null,
+                    canDraft: myTurn && !block, draftDisabledReason: block,
+                };
+            });
+        }, [league, draftPool, myTurn, validOpening, revealReady, recap, GameDraftTable, savingDraftLeague, onlineMeta?.seatTeamId]);
         const draftColumns = [
             { key: 'years', label: 'Eligible years', title: 'Seasons inside this league’s era and archive rules', getValue: row => row.firstYear, render: row => row.years, defaultDirection: 'asc' },
             { key: 'ppg', label: 'Archive PPG', title: 'Reference scoring points per recorded game across eligible seasons; not a weekly projection', getValue: row => row.ppg, render: row => row.ppg == null ? '—' : row.ppg.toFixed(1), defaultDirection: 'desc' },
@@ -636,7 +693,7 @@
                                     statColumnsFor(selectedCard.position).map((c) => h('td', { className: 'num', key: c.key }, season[c.key]))))))),
                             scoutOpen && pickFeedback,
                             h('div', { className: 'tl-draft-card-actions', style: { display: 'flex', gap: 8 } },
-                                h('button', { className: 'tl-btn primary', disabled: !canDraftSelected, onClick: () => draftCard(selectedCard, 'human') }, `${isAuction ? 'NOMINATE' : 'DRAFT'} ${selectedCard.name.toUpperCase()}${isAuction ? ' · $1' : ''}`),
+                                h('button', { className: 'tl-btn primary', disabled: !canDraftSelected, onClick: () => draftCard(selectedCard, 'human') }, `${isAuction ? 'NOMINATE' : 'DRAFT'} ${selectedCard.name.toUpperCase()}${isAuction && validOpening ? ' · $' + amount : ''}`),
                                 h('button', { className: 'tl-btn', disabled: !humanTeam || !revealReady || drafted.has(selectedCard.identity), 'aria-pressed': selectedQueued, onClick: () => toggleQueueFor(selectedCard.identity) }, selectedQueued ? 'Unqueue' : 'Queue')),
                             scoutBlock && h('p', { style: { fontSize: 11.5, color: 'var(--warn)', marginTop: 8 } }, scoutBlock))
                             : null);
@@ -759,7 +816,7 @@
             const decades = card ? [...new Set(eligibleSeasons(card).map(season => EraRules.decadeOf(season.season)))].filter(Boolean).sort() : [];
             return decades.join(', ') || null;
         };
-        const pickFeed = h('div', { className: 'tl-draft-pick-feed' },
+        const pickFeed = !recap && !showBoardGrid && h('div', { className: 'tl-draft-pick-feed' },
             h('ol', { className: 'tl-draft-feed-list', 'aria-label': 'Recent draft picks, newest first' }, recentPicks.slice(0, historyLimit).map((pick, index) =>
                 h('li', { key: pick.overall, className: `tl-draft-feed-pick tl-draft-pick-${pick.position}${index === 0 ? ' is-latest' : ''}` },
                     h('span', { className: 'tl-draft-feed-number' }, `#${pick.overall}`),
@@ -768,15 +825,80 @@
                         h('small', null, `${teamName(pick.teamId)} · ${draftPickLabel(pick)}${Number.isFinite(pick.auctionPrice) ? ` · $${pick.auctionPrice}` : ''}`)),
                     h('span', { className: 'tl-draft-feed-position' }, pick.position)))),
             recentPicks.length > historyLimit && h('button', { type: 'button', className: 'tl-btn tl-draft-feed-more', onClick: () => setHistoryLimit(limit => limit + 12) }, `Show earlier picks (${recentPicks.length - historyLimit})`));
-        const drawnByOverall = new Map((reveal?.teams || []).flatMap((row) => row.picks.map((pick) => [pick.overall, pick])));
+        const followPick = () => {
+            const board = boardRef.current;
+            if (!board?.clientWidth) return;
+            const visible = board.clientWidth >= orderedTeams.length * 96
+                ? orderedTeams.length : Math.max(2, Math.round(board.clientWidth / 110));
+            board.style.setProperty('--visible-teams', visible);
+            followSelection(board, board?.querySelector?.('[aria-current="step"]') || board?.querySelector?.('.is-latest'));
+        };
+        useBoardLayout(() => {
+            if (!showBoardGrid || recap || !revealReady) return;
+            followPick();
+            if (!boardRef.current || typeof ResizeObserver === 'undefined') return;
+            const observer = new ResizeObserver(followPick);
+            observer.observe(boardRef.current);
+            return () => observer.disconnect();
+        }, [showBoardGrid, recap, revealReady, league.leagueId, seat?.teamId, seat?.overall, latestPick?.overall, expanded]);
+
+        // The live board uses public picks only. Auction rows count acquisitions
+        // per owner. A nomination never reserves a cell for the nominator.
+        const liveBoard = !recap && revealReady && h('section', { className: 'tl-live-board', 'aria-label': 'Draft board' },
+            showBoardGrid ? h('div', { className: 'tl-live-scroll', ref: boardRef, role: 'region', tabIndex: 0,
+                'aria-label': 'Draft grid by round and team', 'data-expanded': expanded },
+                h('table', { style: { '--teams': orderedTeams.length }, 'aria-label': isAuction ? 'Auction awards by team' : 'Picks in draft order' },
+                    h('thead', null, h('tr', null, orderedTeams.map(team => {
+                        const mine = team.teamId === humanTeam?.teamId;
+                        const shell = window.App.TimeLeagueHelmet.shellColorFor?.(team.helmet);
+                        return h('th', { key: team.teamId, scope: 'col', 'data-mine': mine, title: team.name, style: { '--team-color': shell },
+                            'aria-label': mine ? 'Your team, ' + team.name : team.name },
+                            h('div', null, h(window.TimeLeagueHelmetIcon, { helmet: team.helmet,
+                                letter: window.App.TimeLeagueHelmet.monogramFor(team.name), size: 30 }),
+                                h('span', null, mine ? 'You' : team.name)));
+                    }))),
+                    h('tbody', null, boardRounds.map(([round, slots]) => {
+                        const columns = new Map(slots.map((slot, index) => [slot.teamId, { slot, index }]));
+                        const reverse = columns.get(orderedTeams[0].teamId)?.index > 0;
+                        return h('tr', { key: round }, orderedTeams.map(team => {
+                            const { slot, index } = columns.get(team.teamId) || {};
+                            const pick = pickByOverall.get(slot?.overall);
+                            const current = !isAuction && !pick && slot && seat && slot.overall === seat.overall;
+                            const label = isAuction ? pick ? '$' + pick.auctionPrice : '#' + round
+                                : slot ? round + '.' + String(index + 1).padStart(2, '0') : '—';
+                            const last = index === slots.length - 1;
+                            return h('td', { key: team.teamId, 'data-mine': team.teamId === humanTeam?.teamId,
+                                'data-slot': pick?.position, 'aria-current': current ? 'step' : undefined },
+                                pick ? h('div', { className: 'tl-live-pick' + (pick.overall === latestPick?.overall ? ' is-latest' : ''), title: pick.name },
+                                    h('small', null, h('b', null, pick.position), label),
+                                    h('strong', null, pick.name))
+                                : h('div', { className: 'tl-live-open' },
+                                    h('small', null, label, !isAuction && h('span', { 'aria-hidden': true }, last ? round === boardRounds.length ? '' : '↓' : reverse ? '←' : '→')),
+                                    current && h('strong', null, !clockReady ? league.draftClock?.status === 'paused' ? 'Paused' : 'First up'
+                                        : turn.yours ? 'Your pick' : 'On clock')));
+                        }));
+                    }))))
+                : h('div', { className: 'tl-live-recent' }, recentPicks.length ? pickFeed : h('p', null, 'No picks yet.')),
+            h('div', { className: 'tl-board-actions' },
+                boardAction(showBoardGrid ? 'Recent picks' : 'Board grid', showBoardGrid ? 'Recent' : 'Board',
+                    showBoardGrid ? 'M3 4v6h6M3.5 10a9 9 0 1 1 2 8M12 7v5l3 2' : 'M3 3h18v18H3zM3 12h18M12 3v18',
+                    { onClick: () => setBoardView({ leagueId: league.leagueId, recap, grid: !showBoardGrid }) }),
+                showBoardGrid && boardAction(isAuction ? 'Last award' : 'Current pick', isAuction ? 'Last' : 'Now',
+                    'M12 4a8 8 0 1 0 0 16 8 8 0 1 0 0-16M12 1v6m0 10v6M1 12h6m10 0h6M12 11v2',
+                    { onClick: followPick, disabled: isAuction && !latestPick }),
+                showBoardGrid && boardAction(expanded ? 'Shrink board' : 'Expand board', expanded ? 'Shrink' : 'Expand',
+                    expanded ? 'M3 9h6V3m12 6h-6V3M3 15h6v6m12-6h-6v6' : 'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6',
+                    { 'aria-expanded': expanded, onClick: () => setExpanded(!expanded) })));
+
+        const drawnByOverall = recap && new Map((reveal?.teams || []).flatMap((row) => row.picks.map((pick) => [pick.overall, pick])));
         const draftCell = (pick) => {
             const drawn = drawnByOverall.get(pick.overall);
-            return h('div', { className: `tl-draft-pick tl-draft-pick-${pick.pos || pick.position}${!recap && pick.overall === latestPick?.overall ? ' is-latest' : ''}`, title: pick.name },
+            return h('div', { className: `tl-draft-pick tl-draft-pick-${pick.pos || pick.position}`, title: pick.name },
                 h('small', null, `#${pick.overall} · ${pick.pos || pick.position}${Number.isFinite(pick.auctionPrice) ? ` · $${pick.auctionPrice}` : ''}`),
                 h('strong', null, pick.name),
                 drawn && h('span', null, `${drawn.drawnSeason ?? '—'} · ${drawn.points.toFixed(1)} pts`));
         };
-        const dhqState = {
+        const dhqState = recap && showBoardGrid && {
             picks: gridPicks.map((pick) => ({ ...pick, pos: pick.position, teamIdx: gridTeamIndex(pick.teamId), isUser: pick.teamId === humanTeam?.teamId })),
             pickOrder: gridOrder.map((slot) => ({ ...slot, teamIdx: gridTeamIndex(slot.teamId), rosterId: slot.teamId, ownerName: teamName(slot.teamId) })),
             userSlot: gridTeamIndex(humanTeam?.teamId) + 1,
@@ -784,13 +906,13 @@
             currentIdx: league.draftPicks.length, phase: 'vault', mode: 'ghost', pinnedRosterId,
             personas: Object.fromEntries(league.teams.map((team) => [team.teamId, { teamName: team.name }]))
         };
-        const sharedGrid = window.DraftCC?.DraftGridPanel ? h(window.DraftCC.DraftGridPanel, {
+        const sharedGrid = dhqState && window.DraftCC?.DraftGridPanel ? h(window.DraftCC.DraftGridPanel, {
             state: dhqState, currentSlot: seat && !isAuction ? dhqState.pickOrder.find((slot) => slot.overall === seat.overall) : null,
             isUserTurn: turn.yours, dispatch: (action) => { if (action.type === 'PIN_TEAM') setPinnedRosterId(action.rosterId); }, renderPick: draftCell, embedded: true
         }) : null;
-        const draftLog = h('div', { className: 'tl-card tl-draft-log' },
-            h('div', { className: 'tl-card-title' }, h('span', null, !recap && !league.draftPicks.length ? 'Draft order' : !recap && !showBoardGrid ? 'Recent picks' : isAuction ? 'Auction results' : 'Draft board'),
-                h('button', { className: 'tl-btn', onClick: () => setBoardView({ leagueId: league.leagueId, recap, grid: !showBoardGrid }) }, showBoardGrid ? recap ? 'Pick list' : 'Recent picks' : 'Board grid')),
+        const draftLog = recap && h('div', { className: 'tl-card tl-draft-log' },
+            h('div', { className: 'tl-card-title' }, h('span', null, isAuction ? 'Auction results' : 'Draft board'),
+                h('button', { className: 'tl-btn', onClick: () => setBoardView({ leagueId: league.leagueId, recap, grid: !showBoardGrid }) }, showBoardGrid ? 'Pick list' : 'Board grid')),
             showBoardGrid && league.draftPicks.length > 0 && h('p', { className: 'tl-draft-scroll-hint' }, isAuction ? 'Each row is an acquisition' : 'Swipe across to see every team'),
             league.draftPicks.length === 0 && !showBoardGrid ? null
                 : showBoardGrid
@@ -804,7 +926,7 @@
                                 const pick = pickByOverall.get(cell.overall);
                                 return h('td', { key: team.teamId }, h('div', null, h('span', { className: 'tl-label', style: { display: 'block' } }, teamName(cell.teamId)), pick ? draftCell(pick) : h('span', null, '—')));
                             }))))))
-                    : !recap ? pickFeed : h('div', { style: { overflowX: 'auto' } }, h('table', { className: 'tl-tbl' },
+                    : h('div', { style: { overflowX: 'auto' } }, h('table', { className: 'tl-tbl' },
                         h('thead', null, h('tr', null, h('th', null, 'Pick'), h('th', null, 'Team'), h('th', null, 'Player'), h('th', null, 'Pos'), h('th', null, 'By'))),
                         h('tbody', null, [...league.draftPicks].reverse().map((pick) => h('tr', { key: pick.overall },
                             h('td', null, draftPickLabel(pick)), h('td', null, teamName(pick.teamId)),
@@ -869,14 +991,14 @@
 
         if (!revealReady) return h('div', { className: 'tl-draft-sealed' }, eraBanner, scoutDialog);
 
-        return h('div', { className: 'tl-draft-workspace' },
-            eraBanner,
+        return h('div', { className: 'tl-draft-workspace tl-live-draft', 'data-format': league.settings.draftFormat },
             scoutDialog,
             h('div', { ref: draftRoomRef, role: 'region', 'aria-label': 'Draft room', tabIndex: -1, className: `tl-card tl-on-clock${turn.yours ? ' your-turn' : ''}` },
                 h('div', { className: 'tl-draft-progress', 'aria-label': `Draft ${Math.round(league.draftPicks.length / league.draftOrder.length * 100)} percent complete` }, h('span', { style: { width: `${league.draftPicks.length / league.draftOrder.length * 100}%` } })),
                 draftControls,
                 h('div', { className: 'tl-draft-turn', role: 'status', 'aria-live': 'polite', 'aria-atomic': true },
                     h('strong', { className: 'tl-draft-turn-label' }, turn.label),
+                    turn.yours && seat && h('span', { className: 'tl-pick-count' }, (isAuction ? 'Nomination ' : 'Pick ') + seat.overall + ' of ' + league.draftOrder.length),
                     turn.detail && (!humanTeam || isAuction || turn.distance > 0 || league.draftClock?.status === 'paused') && h('span', { className: 'tl-draft-turn-detail' }, turn.detail)),
                 h('div', { className: 'tl-draft-turn-footer', 'aria-label': 'Current draft turn' },
                     h('div', { className: 'tl-draft-current-manager' },
@@ -895,23 +1017,33 @@
                         h('button', { className: 'tl-btn', disabled: !clockReady, onClick: simAiPick }, '▶ Sim pick'),
                         h('button', { className: 'tl-btn', disabled: !clockReady, onClick: simToMyPick }, '⏭ Sim to my pick'))),
                 note && h('p', { className: 'tl-pick-feedback', role: 'status', style: { fontSize: 12, color: 'var(--warn)', marginTop: 8 } }, note)),
-            auctionControls,
+            isAuction && h('div', { className: 'tl-auction-desk' },
+                bidKey && myTurn && h('label', { className: 'tl-opening' },
+                    h('span', null, 'Opening bid', h('small', null, 'Max $' + maxOpening)),
+                    h('input', { className: 'tl-input', 'aria-label': 'Opening bid', 'aria-invalid': !validOpening,
+                        type: 'number', inputMode: 'numeric', min: 1, max: maxOpening, step: 1, value: amount, disabled: !clockReady,
+                        onChange: event => setOpening({ key: bidKey, amount: event.target.value === '' ? '' : Number(event.target.value) }) }),
+                    !validOpening && h('small', { role: 'alert' }, 'Enter $1 to $' + maxOpening + ' in whole dollars.')),
+                auctionControls),
+            liveBoard,
             league.phase === 'draft' && selectedCard && !scoutOpen && !GameDraftTable && h('div', { className: 'tl-draft-dock' },
                 humanTeam && DraftRoster && h('button', { type: 'button', className: 'tl-dock-roster', 'aria-label': 'View my drafted team', onClick: viewMyDraft }, h('small', null, 'My team'), h('strong', { className: 'tabular' }, `${humanTeam.roster.length}/${Engine.rosterCapacity(league.settings)}`)),
                 h('button', { className: 'tl-dock-player', onClick: (event) => openScout(selectedCard, event), 'aria-label': `Scout ${selectedCard.name}` },
                     h('span', { className: `tl-pos-badge tl-pos-${selectedCard.position}` }, selectedCard.position), h('span', null, h('small', null, turn.label), h('b', null, selectedCard.name))),
-                h('button', { className: 'tl-btn primary', 'aria-label': `${isAuction ? 'Nominate $1' : 'Draft'} ${selectedCard.name}`, disabled: !canDraftSelected, onClick: () => draftCard(selectedCard, 'human') }, isAuction ? 'Nominate $1' : 'Draft', h('span', { 'aria-hidden': 'true' }, '↗'))),
+                h('button', { className: 'tl-btn primary', 'aria-label': `${draftLabel} ${selectedCard.name}`, disabled: !canDraftSelected, onClick: () => draftCard(selectedCard, 'human') }, draftLabel, h('span', { 'aria-hidden': 'true' }, '↗'))),
             h('div', { className: 'tl-grid-2 tl-draft-grid' },
                 h('div', { className: 'tl-draft-main-board' },
                     !scoutOpen && pickFeedback,
                     GameDraftTable ? h(GameDraftTable, {
-                        key: league.leagueId, className: 'tl-vault-draft-table', title: 'Draft board', compactTools: true, boardContext: league.settings.hiddenYears ? 'Hidden year' : 'Year drawn after draft',
+                        key: league.leagueId, className: 'tl-vault-draft-table' + (showDetails ? '' : ' tl-pick-list'), title: 'Players', compactTools: true,
+                        toolbarAction: h('button', { type: 'button', 'aria-pressed': showDetails, onClick: () => setShowDetails(value => !value) },
+                            showDetails ? 'Less detail' : 'Scout & compare'), boardContext: league.settings.hiddenYears ? 'Hidden year' : 'Year drawn after draft',
                         preferenceKey: 'vault-draft-board-v1', workspaceKey: `vault:${league.leagueId}:${onlineMeta?.userId || 'local'}:${humanTeam?.teamId || 'viewer'}`,
                         scoutingForRow,
                         rows: draftRows, columns: draftColumns, positionOptions: draftPositionOptions,
                         selectedId: selectedIdentity, onSelect: (row, event) => openScout(row.card, event),
                         queuedIds: humanTeam?.queue || [], onToggleQueue: humanTeam ? row => toggleQueueFor(row.id) : undefined,
-                        onDraft: row => myTurn ? draftCard(row.card, 'human') : undefined, draftLabel: isAuction ? 'Nominate $1' : 'Draft',
+                        onDraft: row => myTurn ? draftCard(row.card, 'human') : undefined, draftLabel,
                         query, onQueryChange: setQuery, restoreQuery: true,
                         emptyText: cards.size === 0 ? 'No player cards loaded.' : 'No eligible players match these filters.',
                         filterControls: h('p', { className: 'tl-draft-metric-note' }, 'PPG and peak use reference scoring for eligible seasons.'),
@@ -944,9 +1076,9 @@
                                             onClick: (e) => { e.stopPropagation(); toggleQueueFor(card.identity); },
                                         }, '★')));
                                 }))))),
-                    filtered.length > visible.length && h('button', { className: 'tl-btn tl-show-more', onClick: () => setBoardLimit(value => value + 24) }, `Show more legends · ${filtered.length - visible.length} more`)),
-                    draftLog),
+                    filtered.length > visible.length && h('button', { className: 'tl-btn tl-show-more', onClick: () => setBoardLimit(value => value + 24) }, `Show more legends · ${filtered.length - visible.length} more`))),
                 h('div', { className: 'tl-draft-sidebar' },
+                    eraBanner,
                     league.phase === 'draft' && humanTeam && DraftRoster && h('div', { ref: myDraftRef, className: 'tl-draft-my-roster' }, h(DraftRoster, { league, team: humanTeam,
                         highlightIdentity: !isAuction && activeReceipt?.status === 'confirmed' ? activeReceipt.identity : null,
                         onScout: (identity, event) => openScout(cards.get(identity), event) }), onDeck),
@@ -958,7 +1090,7 @@
                                 h('button', { type: 'button', className: 'tl-queue-player-card', onClick: event => openScout(card, event) }, card.name),
                                 h('span', { className: `tl-pos-badge tl-pos-${card.position}` }, card.position),
                                 h('button', { className: 'tl-btn icon', style: { padding: '2px 5px' }, 'aria-label': `Remove ${card.name} from queue`, onClick: (e) => { e.stopPropagation(); toggleQueueFor(card.identity); } }, '✕')))),
-                        h('button', { className: 'tl-btn', disabled: !myTurn || !clockReady || (isAuction && Boolean(league.draftAuction?.nomination)) || queueCards.length === 0, onClick: autoFromQueue, style: { marginTop: 8 } }, isAuction ? 'Nominate from queue · $1' : 'Auto from queue')))));
+                        h('button', { className: 'tl-btn', disabled: !myTurn || !clockReady || (isAuction && !validOpening) || queueCards.length === 0, onClick: autoFromQueue, style: { marginTop: 8 } }, isAuction ? 'Nominate from queue' + (validOpening ? ' · $' + amount : '') : 'Auto from queue')))));
     }
 
     window.WrTimeLeagueDraftPanel = WrTimeLeagueDraftPanel;

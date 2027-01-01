@@ -162,9 +162,16 @@ let livePage = liveRender({ league: liveLeague });
 assert(text(roomActivity(livePage)).includes('RB run') && text(roomActivity(livePage)).includes('3 straight picks'));
 assert(text(roomActivity(livePage)).includes('Pick 4 of '), 'Banner advances beyond the last completed pick');
 assert(!text(roomActivity(livePage)).includes('RB Legend live2'), 'Latest selection stays in the pick feed, not the pinned banner');
-assert.equal(find(livePage, node => node.props.className === 'tl-draft-pick-feed').length, 1, 'Live draft defaults to the incoming pick feed');
+const liveGrid = page => find(page, node => node.props['aria-label'] === 'Draft grid by round and team')[0];
+assert(liveGrid(livePage), 'Live draft opens with the board');
+assert.equal(find(liveGrid(livePage), node => node.type === 'td').length, 20);
+assert.equal(find(liveGrid(livePage), node => node.props['aria-current'] === 'step').length, 1);
+assert.equal(find(liveGrid(livePage), node => node.props.className === 'tl-live-pick is-latest').length, 1, 'Only the newest grid cell is highlighted');
+assert.equal(find(livePage, node => node.props.className === 'tl-draft-pick-feed').length, 0);
+button(livePage, 'Recent picks').props.onClick(); livePage = liveRender();
+assert(!liveGrid(livePage));
 button(livePage, 'Board grid').props.onClick(); livePage = liveRender();
-assert.equal(find(livePage, node => node.props.className?.endsWith(' is-latest') && node.props.className.startsWith('tl-draft-pick ')).length, 1, 'Only the newest grid cell is highlighted');
+assert(liveGrid(livePage));
 button(livePage, 'Recent picks').props.onClick();
 liveLeague = Engine.applyDraftPick(liveLeague, liveCards.get('live3'), { madeBy: 'human' });
 assert(!text(roomActivity(liveRender({ league: liveLeague }))).includes('RB run'), 'A WR ends the consecutive RB run');
@@ -191,7 +198,13 @@ const privateEraLeague = { ...liveLeague, settings: { ...liveLeague.settings, hi
         return publicEntry;
     }) })) };
 for (const field of ['seed', 'hiddenYearAssignments', 'gameAssignments']) Object.defineProperty(privateEraLeague, field, { enumerable: false, get() { throw new Error('Recent picks consulted private assignments'); } });
-const privateEraPage = mount({ league: privateEraLeague, cards: liveCards, onUpdate() { throw new Error('Reading a pick feed must not save'); } })();
+const privateRender = mount({ league: privateEraLeague, cards: liveCards, onUpdate() { throw new Error('Reading a pick feed must not save'); } });
+const privateGrid = privateRender();
+assert.equal(find(liveGrid(privateGrid), node => node.props.className?.startsWith('tl-live-pick')).length, 7);
+assert(!text(liveGrid(privateGrid)).includes('2000'));
+button(privateGrid, 'Recent picks').props.onClick();
+const privateEraPage = privateRender();
+assert.equal(feedRows(privateEraPage).length, 6);
 assert(feedRows(privateEraPage).every(row => text(find(row, node => node.props.className === 'tl-draft-feed-era')[0]) === '2000s'));
 assert(!feedRows(privateEraPage).some(row => /\b2000\b/.test(text(row))), 'The public decade never becomes the assigned season');
 
@@ -510,6 +523,19 @@ turnPage = auctionTurnRender({ league: activeLot });
 assert.equal(turnLabel(turnPage), 'BIDDING OPEN');
 assert.equal(turnDetail(turnPage), '', 'The active bidding desk carries the bid controls');
 assert(!hero(turnPage).props.className.includes('your-turn'), 'Nominating a player never implies an exclusive bidding turn');
+const liveAwards = page => find(page, node => node.props['aria-label'] === 'Auction awards by team')[0];
+assert(!find(liveAwards(turnPage), node => node.props['aria-current'] || node.props['data-slot']).length,
+    'An open nomination does not reserve a tile or count as an award');
+const outbid = Engine.bidAuctionPlayer(activeLot, 't2', 17, '2026-09-08T12:00:02Z', turnCards);
+const settled = Engine.closeAuction(outbid, turnCards, '2026-09-08T12:03:00Z');
+const awards = liveAwards(auctionTurnRender({ league: settled }));
+const winnerColumn = find(awards, node => node.type === 'th').findIndex(node => node.props['aria-label'] === 'Second Human');
+const awardRow = find(awards, node => node.type === 'tr')[1];
+assert.equal(winnerColumn, 1);
+assert.equal(awardRow.children[winnerColumn].props['data-slot'], 'RB');
+assert(text(awardRow.children[winnerColumn]).includes('$17') && text(awardRow.children[winnerColumn]).includes('turn-0'),
+    'Only the winning manager gets the tile with the actual award price');
+assert.equal(find(awards, node => node.props['data-slot']).length, 1);
 assert.equal(turnLabel(auctionTurnRender({ league: Engine.pauseDraft(activeLot, '2026-09-08T12:00:02Z') })), 'DRAFT PAUSED');
 for (const spectatorSeat of [null, 'missing-seat', 't3']) {
     const watch = mount({ league: { ...linearTurn, publicSnapshotVersion: 1 }, cards: turnCards, onUpdate() {}, onlineMeta: { seatTeamId: spectatorSeat, role: 'viewer' } });
@@ -618,6 +644,24 @@ await table.onDraft(table.rows[0]);
 assert.equal(tableActions.at(-1).type, 'auction-nominate', 'Auction row action nominates without applying a snake pick');
 assert.equal(tableActions.at(-1).amount, 1, 'One-tap opening bid matches the exact price on the row');
 tableActions.length = 0;
+const bidField = page => find(page, node => node.props['aria-label'] === 'Opening bid')[0];
+for (const value of ['', '0', '1.5', '99999']) {
+    bidField(tableRender()).props.onChange({ target: { value } });
+    const blocked = tableRender();
+    assert(bidField(blocked).props['aria-invalid']);
+    table = tableOf(blocked).props;
+    assert(table.rows.every(row => !row.canDraft));
+    await table.onDraft(table.rows[0]);
+    assert.equal(tableActions.length, 0, 'An invalid price cannot generate a nomination');
+}
+bidField(tableRender()).props.onChange({ target: { value: '17' } });
+table = tableOf(tableRender()).props;
+assert.equal(table.draftLabel, 'Nominate $17');
+await table.onDraft(table.rows[0]);
+assert.equal(tableActions.at(-1).amount, 17, 'A custom opening bid is used by the same player list');
+tableActions.length = 0;
+const nextAuction = { ...tableAuction, draftPicks: [{ ...tableLeague.draftOrder[0], identity: 'taken-rb', name: 'RB Legend taken-rb', position: 'RB', auctionPrice: 17 }] };
+assert.equal(bidField(tableRender({ league: nextAuction })).props.value, 1, 'The next nomination starts at $1');
 table = tableOf(tableRender({ league: { ...tableAuction, draftAuction: { nomination: { identity: 'taken-rb' } } } })).props;
 assert(table.rows.every(row => !row.canDraft));
 await table.onDraft(table.rows[0]);

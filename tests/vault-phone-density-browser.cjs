@@ -129,18 +129,22 @@ async function save(page) { return page.evaluate(id => App.TimeLeagueStorage.dec
    await page.getByRole('region',{name:'Vault main menu'}).getByRole('button',{name:/Resume/i}).click();
    const league=page.locator('.tl-season-card').filter({has:page.getByText(original.name,{exact:true})});
    await league.getByRole('button',{name:/Continue/i}).click();
+   const lineup=page.locator('.tl-mobile-nav:visible, .tl-sidenav:visible').getByRole('button',{name:'Lineup',exact:true});
+   await lineup.click();
    await rows.first().waitFor({timeout:60000});
   };
   await resumeRoster();
   const observedRow=rows.filter({has:page.getByRole('button',{name:`Explore ${observed.name}'s history`,exact:true})});
   const estimatedRow=rows.filter({has:page.getByRole('button',{name:`Explore ${estimated.name}'s history`,exact:true})});
-  await page.waitForFunction(()=>document.querySelector('.tl-player-average strong')?.textContent!=='—');
-  assert.equal((await observedRow.locator('.tl-player-average strong').innerText()).trim(),observedRead.average.toFixed(1));
-  assert.equal((await estimatedRow.locator('.tl-player-average strong').innerText()).trim(),estimatedRead.estimatedAverage.toFixed(1));
-  assert.match(await observedRow.locator('.tl-player-average').getAttribute('title'),/recorded completed Vault game/);
-  assert.match(await estimatedRow.locator('.tl-player-average').getAttribute('title'),/Archive estimate.*no completed Vault games/);
-  assert.match(await observedRow.locator('.tl-player-average').innerText(),/PPG|Avg pts/);
-  assert.match(await estimatedRow.locator('.tl-player-average').innerText(),/est\.|estimate/i);
+  await expect(observedRow.locator('.tl-lineup-ppg')).toBeVisible();
+  await expect(estimatedRow.locator('.tl-lineup-ppg')).toBeVisible();
+  assert.equal(await observedRow.locator('.tl-lineup-ppg').evaluate(n=>n.firstChild.textContent),observedRead.average.toFixed(1));
+  assert.equal(await estimatedRow.locator('.tl-lineup-ppg').evaluate(n=>n.firstChild.textContent),estimatedRead.estimatedAverage.toFixed(1));
+  assert.match(await observedRow.locator('.tl-lineup-ppg').getAttribute('title'),/recorded completed Vault game/);
+  assert.match(await estimatedRow.locator('.tl-lineup-ppg').getAttribute('title'),/Archive estimate.*no completed Vault games/);
+  await expect(page.locator('.tl-starting-lineup .tl-lineup-head')).toContainText('PPG');
+  assert.equal(await observedRow.locator('.tl-ppg-estimate').count(),0);
+  assert.match(await estimatedRow.locator('.tl-lineup-ppg').innerText(),/est\.|estimate/i);
   const yearChecks={roster:[]};
   const collapsedBench=page.locator('.tl-reserve-lineup:not([open]) > summary').filter({hasText:/^Bench/});
   if(await collapsedBench.count())await collapsedBench.click();
@@ -156,7 +160,7 @@ async function save(page) { return page.evaluate(id => App.TimeLeagueStorage.dec
   const nameSize=await size(observedRow.locator('.name'));
   if(width<768) {
    assert(nameSize.fontSize>=15,'Phone player names remain readable');
-   const supportFonts=await page.locator('.tl-roster-player-link .meta:visible, .tl-roster-signals small:visible').evaluateAll(nodes=>nodes.map(node=>parseFloat(getComputedStyle(node).fontSize)));
+   const supportFonts=await page.locator('.tl-roster-player-link .meta:visible, .tl-roster-week-rating:visible').evaluateAll(nodes=>nodes.map(node=>parseFloat(getComputedStyle(node).fontSize)));
    assert(supportFonts.every(font=>font>=13),'Phone supporting text stays at least13px');
   }
   await hit(observedRow.getByRole('button',{name:`Explore ${observed.name}'s history`,exact:true}),'Player history');
@@ -167,7 +171,7 @@ async function save(page) { return page.evaluate(id => App.TimeLeagueStorage.dec
   // Public inference can identify an edition before the official final reveal.
   // The historical dossier must still explain the completed games behind it.
   await observedRow.getByRole('button',{name:`Explore ${observed.name}'s history`,exact:true}).click();
-  const dossier=page.getByRole('complementary',{name:'Historical player dossier'}); await dossier.waitFor();
+  const dossier=page.getByRole(width<1200?'dialog':'complementary',{name:'Historical player dossier'}); await dossier.waitFor();
   await dossier.getByRole('button',{name:'Vault games',exact:true}).click();
   const history=dossier.getByRole('table',{name:'Completed Vault game log'});
   const firstWeek=history.getByRole('row').filter({has:page.getByRole('rowheader',{name:'W1',exact:true})});
@@ -200,7 +204,7 @@ async function save(page) { return page.evaluate(id => App.TimeLeagueStorage.dec
   assert.equal(own.roster.find(e=>e.entryId===estimated.entryId).slot,'BN');
   assert.equal(own.roster.find(e=>e.entryId===bench.entryId).slot,'RB');
   assert.deepEqual(own.roster.map(e=>e.entryId).sort(),team.roster.map(e=>e.entryId).sort());
-  const nav=page.locator(width<768?'.tl-mobile-nav':'.tl-sidenav');
+  const nav=page.locator('.tl-mobile-nav:visible, .tl-sidenav:visible');
   await nav.getByRole('button',{name:/^Game.?day$/i}).click();
   const lineups=page.locator('.tl-live-lineups');await lineups.scrollIntoViewIfNeeded();
   const starters=await lineups.locator('.tl-live-player[data-entry-id]').count();
