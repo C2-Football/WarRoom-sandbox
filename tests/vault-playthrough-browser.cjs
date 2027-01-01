@@ -114,8 +114,14 @@ async function test() {
         await page.getByPlaceholder('My Vault Season').fill('Custom league test');
         await next(5);
         await shot('review');
-        const editButton = await button('Edit positions & scoring').boundingBox();
-        assert(editButton.y + editButton.height <= (await page.locator('.tl-launch-bar').boundingBox()).y);
+        const reviewSize = page.viewportSize();
+        for (const size of [{ width: 375, height: 641 }, { width: 390, height: 664 }, reviewSize]) {
+            await page.setViewportSize(size);
+            const editButton = await button('Edit positions & scoring').boundingBox();
+            const launchBar = await page.locator('.tl-launch-bar').boundingBox();
+            assert(editButton.y + editButton.height <= launchBar.y, 'Edit is fully visible at ' + size.height + 'px');
+            assert(launchBar.y + launchBar.height <= size.height, 'Start draft stays on screen');
+        }
         assert.match(await page.locator('#vault-setup-5').innerText(), /6 per pass TD/i);
         await button('Edit positions & scoring').click();
         assert.equal(await fields('roster-WR').inputValue(), '2');
