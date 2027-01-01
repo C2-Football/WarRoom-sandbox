@@ -17,8 +17,12 @@ test('Only game styles are tagged. Raw pages retain their cascade.', () => {
         assert.ok(read(file).length);
         files.add(file);
     }
-    assert.equal(files.size, 39);
-    assert.deepEqual(counts, {timeleague:19, duat:16, 'timeleague duat':4});
+    assert.equal(files.size, 40);
+    assert.deepEqual(counts, {timeleague:20, duat:16, 'timeleague duat':4});
+    const draft = tags.findIndex(tag => tag.includes('href="vault-draft-table.css'));
+    const playthrough = tags.findIndex(tag => tag.includes('href="time-league-playthrough.css'));
+    assert.ok(draft >= 0 && playthrough > draft, 'The Vault layout follows its base draft styles');
+    assert.match(tags[playthrough], /data-wr-styles="timeleague"/, 'The playthrough layout loads only in The Vault');
 });
 
 function browser() {
